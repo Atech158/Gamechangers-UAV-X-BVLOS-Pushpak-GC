@@ -1,0 +1,138 @@
+# ==============================================================================
+# UAV-X Swarm Mission Configuration
+# Parameter-driven configuration for disaster survey & aerial relay swarm
+# ==============================================================================
+
+mission:
+  name: "Disaster_Zone_Alpha_Survey"
+  allotted_time_s: 1800           # 30 minutes mission budget
+  time_step_s: 0.1                # 10 Hz simulation tick rate
+
+# Ground Control Station (Outside disaster perimeter)
+gcs:
+  id: "GCS_0"
+  latitude_deg: 47.397742
+  longitude_deg: 8.545594
+  altitude_m: 488.0
+  local_x_m: 0.0
+  local_y_m: 0.0
+  local_z_m: 0.0
+  comm_range_m: 350.0             # Direct wireless reach of GCS antenna
+
+# Safety and Operational Envelopes
+safety:
+  min_separation_m: 10.0          # Collision avoidance minimum distance
+  geofence:
+    min_lat: 47.394000
+    max_lat: 47.402000
+    min_lon: 8.540000
+    max_lon: 8.555000
+    min_alt_m: 5.0
+    max_alt_m: 120.0              # Regulatory ceiling above ground
+  battery:
+    warning_percent: 25.0         # Reconfiguration trigger / alert threshold
+    critical_rth_percent: 15.0    # Mandatory Return-To-Home trigger
+    discharge_rate_per_min: 2.5   # Estimated consumption under load (%/min)
+
+# Network and ns-3 Comms Layer Defaults
+comms:
+  default_nominal_range_m: 250.0  # Line-of-sight range per UAV node
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5   # N ticks of lost packets to declare link/node failure
+  recovery_timeout_s: 15.0
+
+# Points of Interest (Disaster survey zones)
+points_of_interest:
+  - id: "POI_1"
+    name: "Collapsed_Bridge_North"
+    latitude_deg: 47.398500
+    longitude_deg: 8.548000
+    altitude_m: 508.0             # 20m AGL
+    priority: 8                   # Scale 1-10 (10 = highest)
+    dwell_time_s: 20.0
+    payload_packets: 50
+    assigned_uav: null
+
+  - id: "POI_2"
+    name: "Hospital_Access_Road"
+    latitude_deg: 47.400200
+    longitude_deg: 8.551000
+    altitude_m: 508.0
+    priority: 10
+    dwell_time_s: 30.0
+    payload_packets: 80
+    assigned_uav: null
+
+  - id: "POI_3"
+    name: "Residential_Zone_South"
+    latitude_deg: 47.395800
+    longitude_deg: 8.549500
+    altitude_m: 508.0
+    priority: 6
+    dwell_time_s: 25.0
+    payload_packets: 40
+    assigned_uav: null
+
+  - id: "POI_4"
+    name: "Power_Substation"
+    latitude_deg: 47.399800
+    longitude_deg: 8.543000
+    altitude_m: 508.0
+    priority: 7
+    dwell_time_s: 20.0
+    payload_packets: 45
+    assigned_uav: null
+
+  - id: "POI_5"
+    name: "River_Embankment_Check"
+    latitude_deg: 47.396500
+    longitude_deg: 8.553500
+    altitude_m: 508.0
+    priority: 5
+    dwell_time_s: 15.0
+    payload_packets: 30
+    assigned_uav: null
+
+# UAV Fleet Definition (Configured for 5 UAVs; unique MAVLink UDP and gRPC ports)
+fleet:
+  - id: "UAV_1"
+    mavlink_sysid: 1
+    mavlink_udp_port: 14540
+    mavlink_address: "udpin://0.0.0.0:14540"
+    grpc_port: 50040
+    initial_role: "surveyor"
+    home_position: { x: 0.0, y: 0.0, z: 0.0 }
+  - id: "UAV_2"
+    mavlink_sysid: 2
+    mavlink_udp_port: 14541
+    mavlink_address: "udpin://0.0.0.0:14541"
+    grpc_port: 50041
+    initial_role: "relay"
+    home_position: { x: 12.0, y: 0.0, z: 0.0 }
+  - id: "UAV_3"
+    mavlink_sysid: 3
+    mavlink_udp_port: 14542
+    mavlink_address: "udpin://0.0.0.0:14542"
+    grpc_port: 50042
+    initial_role: "surveyor"
+    home_position: { x: 24.0, y: 0.0, z: 0.0 }
+  - id: "UAV_4"
+    mavlink_sysid: 4
+    mavlink_udp_port: 14543
+    mavlink_address: "udpin://0.0.0.0:14543"
+    grpc_port: 50043
+    initial_role: "relay"
+    home_position: { x: 0.0, y: 12.0, z: 0.0 }
+  - id: "UAV_5"
+    mavlink_sysid: 5
+    mavlink_udp_port: 14544
+    mavlink_address: "udpin://0.0.0.0:14544"
+    grpc_port: 50044
+    initial_role: "reserve"
+    home_position: { x: 12.0, y: 12.0, z: 0.0 }
+
+# Telemetry & Structured Logging Settings
+logging:
+  output_dir: "logs"
+  summary_file: "mission_metrics.json"
+  telemetry_rate_hz: 5
