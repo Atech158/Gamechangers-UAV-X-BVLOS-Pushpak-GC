@@ -1,0 +1,159 @@
+ M config/default_mission.yaml
+ D docs/architecture.md
+ D docs/details.md
+ D docs/plan.md
+ D docs/tools.md
+ M logs/mission_metrics.json
+ M pyproject.toml
+ D scripts/run_single_px4_sitl.sh
+ M scripts/run_swarm_mission.py
+ D scripts/test_single_uav.py
+ D src/uavx/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/__pycache__/config.cpython-312.pyc
+ D src/uavx/__pycache__/swarm_orchestrator.cpython-312.pyc
+ D src/uavx/bridge/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/bridge/__pycache__/physical_network_bridge.cpython-312.pyc
+ M src/uavx/bridge/physical_network_bridge.py
+ M src/uavx/config.py
+ M src/uavx/flight/__init__.py
+ D src/uavx/flight/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/flight/__pycache__/mavsdk_interface.cpython-312.pyc
+ M src/uavx/flight/mavsdk_interface.py
+ D src/uavx/network/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/network/__pycache__/ns3_client.cpython-312.pyc
+ M src/uavx/network/ns3_client.py
+ D src/uavx/planner/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/planner/__pycache__/mission_planner.cpython-312.pyc
+ M src/uavx/planner/mission_planner.py
+ D src/uavx/reconfig/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/reconfig/__pycache__/reconfig_handler.cpython-312.pyc
+ D src/uavx/relay/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/relay/__pycache__/relay_manager.cpython-312.pyc
+ M src/uavx/relay/relay_manager.py
+ D src/uavx/safety/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/safety/__pycache__/safety_monitor.cpython-312.pyc
+ M src/uavx/safety/safety_monitor.py
+ M src/uavx/swarm_orchestrator.py
+ D src/uavx/telemetry/__pycache__/__init__.cpython-312.pyc
+ D src/uavx/telemetry/__pycache__/metrics_logger.cpython-312.pyc
+ M src/uavx/telemetry/metrics_logger.py
+?? .agent-plugin/
+?? .app.json
+?? .claude-plugin/
+?? .codex-plugin/
+?? .mcp.json
+?? .well-known/
+?? DISTURBANCE_FRAMEWORK.md
+?? GUIDE.md
+?? LICENSE
+?? PHASE1_SEARCH_ARCHITECTURE_REPORT.md
+?? PHASE1_TO_DOCKER_INTEGRATION_HANDOFF.md
+?? PHASE2_DOCKER_INTEGRATION_REPORT.md
+?? PHASE_4_HANDOFF.md
+?? PHASE_4_IMPLEMENTATION_REPORT.md
+?? PHASE_4_TEST_AND_VALIDATION_REPORT.md
+?? PLUGIN_README.md
+?? UAVX_2D_Dynamic_Mission.mp4
+?? UAVX_Final_Submission.zip
+?? UAV_X_COMPLETE_CODEBASE_ANALYSIS.md
+?? config/clean_gazebo_gui.config
+?? config/competition_constraints.yaml
+?? config/forest_rescue_phase1.yaml
+?? config/sample_disturbances.yaml
+?? config/uavsim_link_failsafe_overlay.parm
+?? config/uavsim_single_uav_validation.yaml
+?? datasets/
+?? docs/UAVX_2D_Dynamic_Mission.mp4
+?? docs/UAVX_2D_Mission_Final.mp4
+?? docs/UAVX_2D_Mission_Final.webm
+?? docs/UAVX_Cinematic_Final.mcap
+?? docs/UAVX_Cinematic_Telemetry.mcap
+?? docs/UAVX_Foxglove_Telemetry.mcap
+?? docs/final_submission_video.mp4
+?? docs/index.html
+?? docs/uavx_tactical_2d_mission.mp4
+?? logo.png
+?? logs/live_terminal_output.md
+?? logs/live_terminal_output.txt
+?? logs/runs/
+?? logs/smoke_tests/
+?? main.py
+?? mcp_workspace_server/
+?? mission_viewer.html
+?? openapi.json
+?? openapi.yaml
+?? outputs/
+?? phase_reports/
+?? plugin.json
+?? render_dynamic_2d_video.py
+?? render_final_mission_video.py
+?? requirements.txt
+?? scratch/
+?? scripts/chunk_scan_integration.py
+?? scripts/compliant_autonomous_image_collector.py
+?? scripts/controlled_airborne_camera_test.py
+?? scripts/displaywire.sh
+?? scripts/execute_phase2_flight_and_capture.py
+?? scripts/follow_drone.sh
+?? scripts/generate_all_deliverables.sh
+?? scripts/generate_run_diagnostics.sh
+?? scripts/launch_multi_px4_sitl.sh
+?? scripts/patch_meity_mount.py
+?? scripts/record_cinematic_mission.sh
+?? scripts/run_and_stream.py
+?? scripts/run_matrix_eval.py
+?? scripts/single_uav_flight.py
+?? scripts/smoke_test_headless.sh
+?? scripts/smoke_test_real_gazebo.sh
+?? scripts/start_monitoring_dashboard.py
+?? scripts/stop_multi_px4_sitl.sh
+?? scripts/track_drone.sh
+?? scripts/uavsim_camera_bridge.py
+?? scripts/validate_single_uav_ardupilot.py
+?? scripts/verify_fleet_connectivity.py
+?? scripts/verify_manual_dashboard_flight.py
+?? scripts/verify_uavsim_integration.py
+?? skills/
+?? src/uavx.egg-info/
+?? src/uavx/competition.py
+?? src/uavx/coordinates.py
+?? src/uavx/dashboard/
+?? src/uavx/disturbance/
+?? src/uavx/dtn/
+?? src/uavx/fault/
+?? src/uavx/flight/accel_preflight.py
+?? src/uavx/flight/ardupilot_async_backend.py
+?? src/uavx/flight/ardupilot_interface.py
+?? src/uavx/flight/backend.py
+?? src/uavx/flight/command_arbiter.py
+?? src/uavx/flight/guarded_rts.py
+?? src/uavx/flight/relay_controller.py
+?? src/uavx/flight/uavsim_adapter.py
+?? src/uavx/flight/uavsim_binding.py
+?? src/uavx/logging/
+?? src/uavx/mesh/
+?? src/uavx/mule/
+?? src/uavx/network/los_calculator.py
+?? src/uavx/perception/
+?? src/uavx/planner/target_registry.py
+?? src/uavx/relay/role_reallocator.py
+?? src/uavx/reporting/
+?? src/uavx/reporting_contract.py
+?? src/uavx/safety/battery_safety_monitor.py
+?? src/uavx/safety/failsafe_audit.py
+?? src/uavx/safety/failsafe_policy.py
+?? src/uavx/safety/speed_compliance.py
+?? src/uavx/search/
+?? src/uavx/telemetry/flight_run_logger.py
+?? src/uavx/telemetry/metrics_verifier.py
+?? src/uavx/telemetry/mobile_audio_server.py
+?? src/uavx/telemetry/pdr.py
+?? src/uavx/telemetry/voice_announcer.py
+?? src/uavx/tests/
+?? src/uavx/timebase.py
+?? tests/
+?? uavx_chatgpt_plugin.py
+?? uavx_chatgpt_plugin.zip
+?? uavx_mcp_watcher.py
+?? validate_plugin.py
+?? worlds/

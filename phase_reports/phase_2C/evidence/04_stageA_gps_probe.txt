@@ -1,0 +1,15 @@
+2026-11-03T18:15:32Z
+heartbeat sysid=1 mode=STABILIZE armed=False
+param GPS1_TYPE = 1.0
+param SIM_GPS1_ENABLE = 1.0
+param EK3_SRC1_POSXY = 3.0
+param AHRS_EKF_TYPE = 10.0
+18:15:37 GPS_RAW_INT fix=6 sats=10 lat=-35.3892727 lon=149.2152652 eph=121
+   EKF flags=0x037f
+18:15:44 GPS_RAW_INT fix=6 sats=10 lat=-35.3892727 lon=149.2152652 eph=121
+   EKF flags=0x037f
+18:15:51 GPS_RAW_INT fix=6 sats=10 lat=-35.3892727 lon=149.2152652 eph=121
+   EKF flags=0x037f
+18:15:57 GPS_RAW_INT fix=6 sats=10 lat=-35.3892727 lon=149.2152652 eph=121
+   EKF flags=0x037f
+rc=0

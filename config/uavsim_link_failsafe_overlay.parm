@@ -1,0 +1,13 @@
+# UAV-X Phase 2D-FIX: optional overlay, loaded AFTER the official gazebo-iris-gimbal.parm.
+# NOT active unless a scenario lists it in backend_config.param_files (UAVSim docs/CUSTOM_DRONES.md, Level 2):
+#   param_files: [config/gazebo-iris-gimbal.parm, <path>/uavsim_link_failsafe_overlay.parm]
+# Requires flight_backend.companion_heartbeat_sysid: 250 in the mission configuration.
+# Trade-off: after link loss the vehicle LANDS IN PLACE, possibly in the forest, instead of hovering forever.
+# Team acceptance for the final run is pending. See phase_reports/phase_2D_FIX/.
+
+# FS_GCS watches heartbeats from this sysid only. The default 255 is MAVProxy, which would hide a dead companion.
+MAV_GCS_SYSID    250
+# 5 = Land. Never RTL. Timeout is counted in simulated seconds (default 5).
+FS_GCS_ENABLE    5
+# Land instead of RTL if a dead-reckoning failsafe can ever fire. It cannot while AHRS_EKF_TYPE=10.
+FS_DR_ENABLE     1

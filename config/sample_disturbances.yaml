@@ -1,0 +1,34 @@
+# Sample Disturbance Scenario Definition for UAV-X Swarm Mission
+# Competition: PUSHPAK Grand Challenge 2026-27, Stage 2
+scenario_id: sample_stress_test_scenario_01
+description: Evaluates swarm resilience against node failure, link severance, packet degradation, and emergency task insertion.
+
+events:
+  - id: dist_fail_uav3
+    type: UAV_FAILURE
+    target: UAV_3
+    mode: sudden
+    at: 5s
+
+  - id: dist_outage_uav4_gcs
+    type: COMMS_OUTAGE
+    link: UAV_4-GCS_0
+    duration: 6s
+    at: 8s
+
+  - id: dist_loss_uav1_uav2
+    type: PACKET_LOSS
+    link: UAV_1-UAV_2
+    rate: 0.30
+    duration: 5s
+    at: 10s
+
+  - id: dist_emergency_poi
+    type: EMERGENCY_TASK
+    poi: EMG_SURV_01
+    x: 700.0
+    y: 400.0
+    priority: 10
+    dwell: 3s
+    packets: 30
+    at: 12s

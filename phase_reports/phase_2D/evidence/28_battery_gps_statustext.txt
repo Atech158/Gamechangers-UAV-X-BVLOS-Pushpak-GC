@@ -1,0 +1,2 @@
+session1_mav.tlog battery_remaining values [100] voltage 12.6 12.6 gps fix [0, 1, 6] prearm/failsafe texts []
+session2_mav.tlog battery_remaining values [100] voltage 12.6 12.6 gps fix [0, 1, 6] prearm/failsafe texts []

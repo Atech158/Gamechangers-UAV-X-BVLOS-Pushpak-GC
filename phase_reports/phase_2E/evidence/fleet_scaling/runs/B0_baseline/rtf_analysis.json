@@ -1,0 +1,41 @@
+{
+  "run": "runs/B0_baseline",
+  "idle": {
+    "wall_s": 188.8,
+    "sim_s": 88.0,
+    "rtf": 0.4661,
+    "samples": 353,
+    "window30_min": 0.4619,
+    "window30_max": 0.4708,
+    "window30_median": 0.4657
+  },
+  "airborne": {
+    "wall_s": 144.4,
+    "sim_s": 99.75,
+    "rtf": 0.691,
+    "samples": 400,
+    "window30_min": 0.6588,
+    "window30_max": 0.7128,
+    "window30_median": 0.7082
+  },
+  "airborne_window": {
+    "armed_mono": 502.2149193286896,
+    "landed_mono": 647.2149193286896
+  },
+  "stack_flight_summary": {
+    "rtf_mean": 0.707,
+    "rtf_min": 0.661,
+    "rtf_max": 0.745,
+    "wall_clock_duration_s": 128.125
+  },
+  "gz_stats": {
+    "n": 39,
+    "mean": 0.5317,
+    "median": 0.4661
+  },
+  "gpu": {
+    "util_mean_pct": 5.5,
+    "util_max_pct": 16.0,
+    "vram_max_mib": 252.0
+  }
+}

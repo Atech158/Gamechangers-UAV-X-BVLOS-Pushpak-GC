@@ -1,0 +1,33 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.1.1, pluggy-1.6.0 -- /home/azureuser/uavx-env/bin/python
+rootdir: /home/azureuser/uavx-project
+configfile: pyproject.toml
+plugins: ament_lint-0.20.6, ament_xmllint-0.20.6, ament_copyright-0.20.6, ament_mypy-0.20.6, ament_pep257-0.20.6, ament_flake8-0.20.6, anyio-4.15.1, platformdirs-4.12.3
+collecting ... collected 24 items
+
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_defaults_to_process_start_and_cli_epoch_overrides PASSED [  4%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_already_expired_before_takeoff_sends_no_takeoff PASSED [  8%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_in_each_flight_stage_stops_progression_then_staggered_recovery[TAKEOFF] PASSED [ 12%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_in_each_flight_stage_stops_progression_then_staggered_recovery[HOLD] PASSED [ 16%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_in_each_flight_stage_stops_progression_then_staggered_recovery[LEG] PASSED [ 20%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_in_each_flight_stage_stops_progression_then_staggered_recovery[DWELL] PASSED [ 25%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_deadline_during_recovery_never_abandons_recovery PASSED [ 29%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_low_battery_on_one_vehicle_stops_its_guidance_and_recovers_fleet_staggered PASSED [ 33%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_critical_battery_with_position_goes_through_the_staggered_queue PASSED [ 37%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_critical_battery_without_gps_forced_landing_on_that_vehicle_only PASSED [ 41%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_link_loss_suspends_one_vehicle_while_the_other_completes_its_leg PASSED [ 45%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_geofence_breach_stops_guidance_and_recovers PASSED [ 50%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_both_vehicles_needing_recovery_are_landed_one_at_a_time PASSED [ 54%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_operator_takeover_isolates_that_vehicle_and_shutdown_reports_unconfirmed_while_it_flies PASSED [ 58%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_recovery_timeout_locks_zone_continues_queue_and_reports_blocked PASSED [ 62%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_safety_loop_runs_through_recovery_and_stops_after_confirmation PASSED [ 66%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_sigint_in_flight_stops_progression_and_recovers_in_the_same_event_loop[TAKEOFF] PASSED [ 70%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_sigint_in_flight_stops_progression_and_recovers_in_the_same_event_loop[HOLD] PASSED [ 75%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_sigint_in_flight_stops_progression_and_recovers_in_the_same_event_loop[LEG] PASSED [ 79%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_sigint_during_landing_does_not_start_a_second_recovery PASSED [ 83%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_repeated_sigint_and_sigterm_give_one_stop_and_one_recovery PASSED [ 87%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_second_shutdown_call_returns_the_first_result_without_new_commands PASSED [ 91%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_interrupted_shutdown_is_never_restarted PASSED [ 95%]
+src/uavx/tests/test_phase2f_1c0_safety.py::test_single_uav_path_has_no_signal_handlers_or_deadline PASSED [100%]
+
+============================= 24 passed in 32.53s ==============================

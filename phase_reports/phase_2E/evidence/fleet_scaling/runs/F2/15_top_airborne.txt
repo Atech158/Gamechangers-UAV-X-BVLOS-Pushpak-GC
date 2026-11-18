@@ -1,0 +1,30 @@
+top - 17:34:28 up 21 min,  0 users,  load average: 3.07, 2.27, 1.49
+Tasks: 227 total,   2 running, 223 sleeping,   0 stopped,   2 zombie
+%Cpu(s): 22.9 us,  7.4 sy,  0.0 ni, 69.3 id,  0.0 wa,  0.0 hi,  0.4 si,  0.0 st
+MiB Mem :  56239.5 total,  51902.0 free,   2770.9 used,   1566.6 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52882.3 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+  36334 azureus+  20   0 4574968   2.0g 516136 R 175.4   3.6   3:06.13 ruby
+  36518 azureus+  20   0  738884 107700  41116 S   9.0   0.2   0:10.48 mavproxy.py
+  36569 azureus+  20   0  737860 109624  40904 S   8.8   0.2   0:10.51 mavproxy.py
+  36580 azureus+  20   0  167272   8836   7332 S   8.6   0.0   0:07.35 arducopter
+  36523 azureus+  20   0  167252   8908   7400 S   8.2   0.0   0:07.36 arducopter
+  36707 azureus+  20   0  586544  49760  34640 S   7.8   0.1   0:06.38 parameter_bridg
+  36425 azureus+  20   0  757252  68188  37060 S   2.8   0.1   0:04.41 python3
+  36444 azureus+  20   0  353840  35088  17048 S   1.8   0.1   0:02.30 python3
+  36665 azureus+  20   0    7864   3464   3144 S   0.8   0.0   0:00.72 bash
+  36669 azureus+  20   0  184564  48012  18644 S   0.6   0.1   0:00.77 python
+    293 root      20   0    3936   2960   2048 S   0.4   0.0   0:00.36 hv_kvp_daemon
+     16 root      20   0       0      0      0 I   0.2   0.0   0:00.95 rcu_sched
+    112 root      20   0       0      0      0 I   0.2   0.0   0:00.14 kworker/u16:4-ext4-rsv-conversion
+    723 root      20   0   82784   4104   3728 S   0.2   0.0   0:00.04 irqbalance
+    852 root      20   0  408424  33648  12052 S   0.2   0.1   0:01.25 python3
+   1145 root      20   0 2193628  51960  32952 S   0.2   0.1   0:01.53 containerd
+   1157 root      20   0 2381388 102464  67860 S   0.2   0.2   0:01.71 dockerd
+  36257 azureus+  20   0  189256  21788   6676 S   0.2   0.0   0:00.24 nvidia-smi
+  36666 azureus+  20   0    6456   2432   2036 S   0.2   0.0   0:00.04 pidstat
+      1 root      20   0  167672  13196   8404 S   0.0   0.0   0:03.19 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:00.00 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_workqueue_release
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-rcu_g

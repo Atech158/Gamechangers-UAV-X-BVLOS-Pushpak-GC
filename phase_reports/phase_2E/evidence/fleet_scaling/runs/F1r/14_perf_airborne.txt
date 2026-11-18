@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '2616':
+
+          17066.76 msec task-clock                       #    1.706 CPUs utilized             
+            304803      context-switches                 #   17.859 K/sec                     
+             99344      cpu-migrations                   #    5.821 K/sec                     
+
+      10.002434724 seconds time elapsed
+

@@ -1,0 +1,7 @@
+2026-11-05T17:16:59Z
+# Second attempt, after the 2026-11-04 failed down and docker stop
+  pose recorder: had already exited
+  run log: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2dfix_20261104T182121Z (4582 pose samples)
+  hand in: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2dfix_20261104T182121Z.tar.gz
+  sha256:  5bc50f2280ea2f31b78ef75a0ecad6a817cccc241e3791b3367bd7779c7115b5
+rc=0

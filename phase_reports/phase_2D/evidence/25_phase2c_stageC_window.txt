@@ -1,0 +1,2 @@
+window 18:45:14..18:52:54 airborne samples 299 max_h=10.004 >5.0:59 >5.1:55
+window 09:16:09..09:25:55 airborne samples 372 max_h=4.959 >5.0:0 >5.1:0

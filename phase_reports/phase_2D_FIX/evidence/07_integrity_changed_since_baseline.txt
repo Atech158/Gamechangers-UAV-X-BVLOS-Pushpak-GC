@@ -1,0 +1,14 @@
+CHANGED ./logs/orchestrator_execution.log
+CHANGED ./scripts/run_matrix_eval.py
+CHANGED ./scripts/run_swarm_mission.py
+CHANGED ./src/uavx/config.py
+CHANGED ./src/uavx/flight/ardupilot_async_backend.py
+CHANGED ./src/uavx/flight/ardupilot_interface.py
+CHANGED ./src/uavx/flight/guarded_rts.py
+CHANGED ./src/uavx/relay/relay_manager.py
+CHANGED ./src/uavx/safety/battery_safety_monitor.py
+CHANGED ./src/uavx/safety/failsafe_policy.py
+CHANGED ./src/uavx/swarm_orchestrator.py
+CHANGED ./src/uavx/telemetry/metrics_logger.py
+CHANGED ./src/uavx/telemetry/metrics_verifier.py
+runner log prefix identical (838931 bytes)

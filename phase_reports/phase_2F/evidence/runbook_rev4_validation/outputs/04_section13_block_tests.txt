@@ -1,0 +1,9 @@
+$ bash s13_test.sh   (blocks extracted from the runbook; stub docker on PATH)
+normal=blocks/block_19.sh never=blocks/block_20.sh
+PASS  NORMAL block with missing exit status: gate refuses, docker never called, no cleanup_done
+PASS  NORMAL block with exit=3: refused, docker never called
+PASS  NORMAL block with complete evidence: gate permits, cleanup commands run (stub docker)
+PASS  NEVER-ARMED block with a BLOCKED record: refused, docker never called
+PASS  NEVER-ARMED block, mission never started, probe TRUE: permitted (stub docker)
+5 passed, 0 failed
+rc=0

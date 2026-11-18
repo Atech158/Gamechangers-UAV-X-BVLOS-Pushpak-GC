@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '66951':
+
+          18521.43 msec task-clock                       #    1.852 CPUs utilized             
+            333217      context-switches                 #   17.991 K/sec                     
+            101956      cpu-migrations                   #    5.505 K/sec                     
+
+      10.002369526 seconds time elapsed
+

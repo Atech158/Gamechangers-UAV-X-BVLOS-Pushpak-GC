@@ -1,0 +1,256 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sdf version="1.9">
+  <world name="urban_canyon">
+    <physics type="ode">
+      <max_step_size>0.004</max_step_size>
+      <real_time_factor>1.0</real_time_factor>
+      <real_time_update_rate>250</real_time_update_rate>
+    </physics>
+    <gravity>0 0 -9.8</gravity>
+    <magnetic_field>6e-06 2.3e-05 -4.2e-05</magnetic_field>
+    <atmosphere type="adiabatic"/>
+    <scene>
+      <grid>false</grid>
+      <ambient>0.4 0.4 0.4 1</ambient>
+      <background>0.7 0.7 0.7 1</background>
+      <shadows>true</shadows>
+    </scene>
+<model name="ground_plane">
+  <static>true</static>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <plane>
+          <normal>0 0 1</normal>
+          <size>1 1</size>
+        </plane>
+      </geometry>
+      <surface>
+        <friction><ode/></friction>
+        <bounce/>
+        <contact/>
+      </surface>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <plane>
+          <normal>0 0 1</normal>
+          <size>500 500</size>
+        </plane>
+      </geometry>
+      <material>
+        <ambient>0.8 0.8 0.8 1</ambient>
+        <diffuse>0.8 0.8 0.8 1</diffuse>
+        <specular>0.8 0.8 0.8 1</specular>
+      </material>
+    </visual>
+    <pose>0 0 0 0 -0 0</pose>
+    <inertial>
+      <pose>0 0 0 0 -0 0</pose>
+      <mass>1</mass>
+      <inertia>
+        <ixx>1</ixx><ixy>0</ixy><ixz>0</ixz>
+        <iyy>1</iyy><iyz>0</iyz><izz>1</izz>
+      </inertia>
+    </inertial>
+    <enable_wind>false</enable_wind>
+  </link>
+  <pose>0 0 0 0 -0 0</pose>
+  <self_collide>false</self_collide>
+</model>
+<light name="sunUTC" type="directional">
+  <pose>0 0 500 0 -0 0</pose>
+  <cast_shadows>true</cast_shadows>
+  <intensity>1</intensity>
+  <direction>0.001 0.625 -0.78</direction>
+  <diffuse>0.904 0.904 0.904 1</diffuse>
+  <specular>0.271 0.271 0.271 1</specular>
+  <attenuation>
+    <range>2000</range>
+    <linear>0</linear>
+    <constant>1</constant>
+    <quadratic>0</quadratic>
+  </attenuation>
+  <spot>
+    <inner_angle>0</inner_angle>
+    <outer_angle>0</outer_angle>
+    <falloff>0</falloff>
+  </spot>
+</light>
+<model name="bldg_0">
+  <static>true</static>
+  <pose>70.84 7.15 13.55 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>12.00 15.00 27.10</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>12.00 15.00 27.10</size></box>
+      </geometry>
+      <material>
+        <ambient>0.55 0.52 0.50 1.0</ambient>
+        <diffuse>0.55 0.52 0.50 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_1">
+  <static>true</static>
+  <pose>93.34 41.42 16.35 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>10.00 12.00 32.71</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>10.00 12.00 32.71</size></box>
+      </geometry>
+      <material>
+        <ambient>0.50 0.48 0.45 1.0</ambient>
+        <diffuse>0.50 0.48 0.45 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_2">
+  <static>true</static>
+  <pose>122.35 -7.48 10.84 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>14.00 10.00 21.69</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>14.00 10.00 21.69</size></box>
+      </geometry>
+      <material>
+        <ambient>0.58 0.55 0.52 1.0</ambient>
+        <diffuse>0.58 0.55 0.52 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_3">
+  <static>true</static>
+  <pose>82.18 -31.69 17.51 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>11.00 14.00 35.02</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>11.00 14.00 35.02</size></box>
+      </geometry>
+      <material>
+        <ambient>0.52 0.50 0.48 1.0</ambient>
+        <diffuse>0.52 0.50 0.48 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_4">
+  <static>true</static>
+  <pose>137.16 58.19 12.80 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>13.00 11.00 25.60</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>13.00 11.00 25.60</size></box>
+      </geometry>
+      <material>
+        <ambient>0.48 0.46 0.44 1.0</ambient>
+        <diffuse>0.48 0.46 0.44 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_5">
+  <static>true</static>
+  <pose>160.27 18.32 15.18 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>10.00 16.00 30.36</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>10.00 16.00 30.36</size></box>
+      </geometry>
+      <material>
+        <ambient>0.56 0.54 0.50 1.0</ambient>
+        <diffuse>0.56 0.54 0.50 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_6">
+  <static>true</static>
+  <pose>111.86 67.04 9.61 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>12.00 12.00 19.22</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>12.00 12.00 19.22</size></box>
+      </geometry>
+      <material>
+        <ambient>0.54 0.52 0.48 1.0</ambient>
+        <diffuse>0.54 0.52 0.48 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<model name="bldg_7">
+  <static>true</static>
+  <pose>151.19 -40.96 12.31 0 0 0</pose>
+  <link name="link">
+    <collision name="collision">
+      <geometry>
+        <box><size>15.00 10.00 24.62</size></box>
+      </geometry>
+    </collision>
+    <visual name="visual">
+      <geometry>
+        <box><size>15.00 10.00 24.62</size></box>
+      </geometry>
+      <material>
+        <ambient>0.50 0.48 0.46 1.0</ambient>
+        <diffuse>0.50 0.48 0.46 1.0</diffuse>
+        <specular>0.3 0.3 0.3 1</specular>
+      </material>
+    </visual>
+  </link>
+</model>
+<spherical_coordinates>
+  <surface_model>EARTH_WGS84</surface_model>
+  <world_frame_orientation>ENU</world_frame_orientation>
+  <latitude_deg>47.397742</latitude_deg>
+  <longitude_deg>8.545594</longitude_deg>
+  <elevation>488.0</elevation>
+</spherical_coordinates>
+  </world>
+</sdf>

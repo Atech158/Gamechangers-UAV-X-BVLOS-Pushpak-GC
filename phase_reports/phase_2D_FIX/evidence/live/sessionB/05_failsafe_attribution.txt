@@ -1,0 +1,11 @@
+mode transitions (sim s, mode, armed): [(None, 'STABILIZE', False), (20.35, 'GUIDED', False), (25.85, 'GUIDED', True), (51.1, 'LAND', True), (97.85, 'LAND', False)]
+sysid 250 heartbeats: 169, up to LAND 168; largest gap before LAND 10.1s wall
+sysid 255 (MAVProxy) heartbeats between the last 250 heartbeat and LAND: 35
+last sysid 250 heartbeat -> LAND: 35.5s wall, 5.25s sim (FS_GCS_TIMEOUT 5 s sim)
+RC_CHANNELS_OVERRIDE / MANUAL_CONTROL in the log: []
+mode-changing or arming commands after the last 250 heartbeat and up to disarm: []
+all LAND/mode commands in the flight (time relative to LAND, type, sender, command, arg): [(-202.2, 'COMMAND_LONG', 250, 176, 4.0)]
+failsafe text: [(0.0, 51.1, 'GCS Failsafe'), (307.5, 98.101, 'GCS Failsafe Cleared')]
+position at the stop (-324.35,-1.81,20.05); at LAND (-319.95,0.02,20.00); at disarm (-320.00,0.00,0.19)
+LAND -> disarm: 306.3s wall, 46.8s sim
+max horizontal movement after LAND: 0.06 m

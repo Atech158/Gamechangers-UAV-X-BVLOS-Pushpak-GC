@@ -1,0 +1,7 @@
+start 2026-11-08T09:02:18Z host techfest
+unix_minus_monotonic 1794126788.792104
+up_done 2026-11-08T09:02:35Z
+idle_end 2026-11-08T09:05:56Z
+mission_start 2026-11-08T09:05:56Z
+mission_end 2026-11-08T09:15:51Z
+end 2026-11-08T09:16:00Z

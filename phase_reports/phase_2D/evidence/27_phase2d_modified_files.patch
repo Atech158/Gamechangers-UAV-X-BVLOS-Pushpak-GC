@@ -1,0 +1,1242 @@
+--- a/config/uavsim_single_uav_validation.yaml
++++ b/config/uavsim_single_uav_validation.yaml
+@@ -26,6 +26,8 @@
+   connect_timeout_s: 30.0
+   return_alt_m: 20.0              # explicit return-to-spawn transit altitude
+   max_altitude_m: 40.0            # conservative ceiling for validation
++  speed_command_margin_mps: 0.2   # Phase 2D: autopilot is commanded 4.8 m/s against the 5.0 m/s limit
++  sim_stall_abort_wall_s: 120.0   # Phase 2D: end the mission if simulation time stops this long
+ 
+ # Placeholder; overwritten from manifest gcs.pose_enu at runtime.
+ gcs:
+@@ -41,6 +43,7 @@
+ safety:
+   min_separation_m: 20.0
+   max_flight_speed_mps: 5.0
++  speed_noise_tolerance_mps: 0.1  # Phase 2D: 2-sigma of measured hover noise (Phase 2C tlog)
+   max_poi_reporting_latency_s: 10.0
+   geofence:                       # x/y and lat/lon replaced from the manifest ROI + GCS + spawn
+     min_x: -400.0
+--- a/scripts/run_swarm_mission.py
++++ b/scripts/run_swarm_mission.py
+@@ -275,7 +275,10 @@
+         logger.info("Mission Completion Rate:      %.1f%% (%d/%d POIs)", comp_rate, summary.completed_pois, summary.total_pois)
+         logger.info("Termination Reason:           %s", getattr(summary, "termination_reason", "unknown"))
+         logger.info("Wall-Clock Elapsed Time:      %.2f s", getattr(summary, "wall_clock_duration_s", 0.0))
+-        logger.info("Mission / Sim Duration:       %.2f s", getattr(summary, "total_flight_time_s", 0.0))
++        logger.info("Mission Duration:             %.2f s (%s)", getattr(summary, "mission_elapsed_time_s", 0.0),
++                    getattr(summary, "mission_clock_source", "wall_clock"))
++        logger.info("Real-Time Factor:             mean %s, min %s, max %s; stalls %s", getattr(summary, "rtf_mean", None),
++                    getattr(summary, "rtf_min", None), getattr(summary, "rtf_max", None), getattr(summary, "sim_stall_events", 0))
+         logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+         logger.info("Packet Delivery Ratio (PDR):  %.3f (%d/%d packets)", summary.packet_delivery_ratio, summary.total_packets_delivered, summary.total_packets_generated)
+         logger.info("Average Hop Latency:          %.2f ms", summary.average_latency_ms)
+@@ -285,7 +288,18 @@
+         logger.info("Data Mule Climbs / Recovs:    %d / %d", orchestrator.data_mule_climbs_count, orchestrator.data_mule_recoveries_count)
+         logger.info("Data Mule Physical Deliveries:%d", orchestrator.data_mule_physical_deliveries_count)
+         logger.info("Comms Downtime:               %.2f s", summary.comms_downtime_s)
+-        logger.info("Safety Violations:            %d (Geofence: %d, Collisions: %d)", summary.total_safety_violations, summary.geofence_violations, summary.collision_risks)
++        logger.info("Safety Compliance:            %s", getattr(summary, "safety_compliance", "UNVERIFIED"))
++        logger.info("Safety Violations:            %d (Geofence: %d, Collisions: %d, Speed samples: %d, Speed episodes: %d)",
++                    summary.total_safety_violations, summary.geofence_violations, summary.collision_risks,
++                    summary.speed_violation_count, getattr(summary, "speed_violation_episodes", 0))
++        logger.info("Horizontal Speed:             max %.2f m/s, limit %.2f + tolerance %.2f m/s, commanded %s m/s, governor %s",
++                    summary.max_speed_recorded_mps, summary.max_flight_speed_limit_mps,
++                    getattr(summary, "speed_noise_tolerance_mps", 0.0), getattr(summary, "speed_commanded_mps", None),
++                    getattr(summary, "speed_governor_status", "NOT_APPLICABLE"))
++        logger.info("Vertical Speed:               max %.2f m/s (3D max %.2f m/s)",
++                    getattr(summary, "max_vertical_speed_recorded_mps", 0.0), getattr(summary, "max_3d_speed_recorded_mps", 0.0))
++        logger.info("Return-to-Spawn Outcome:      %s; failsafe events: %s", getattr(summary, "rts_outcome", None),
++                    getattr(summary, "failsafe_events", []))
+         logger.info("Summary JSON Log:             %s", orchestrator.metrics_logger.summary_file)
+         logger.info("==========================================================")
+ 
+--- a/scripts/validate_single_uav_ardupilot.py
++++ b/scripts/validate_single_uav_ardupilot.py
+@@ -73,7 +73,8 @@
+         return 0
+ 
+     backend = AsyncArduPilotBackend(vehicle, return_alt_m=args.return_alt, max_altitude_m=MAX_VALIDATION_ALT_M,
+-                                    safe_landing_zone=safe_zone_from_manifest(manifest))
++                                    safe_landing_zone=safe_zone_from_manifest(manifest),
++                                    speed_tolerance_mps=0.1, speed_margin_mps=0.2)
+     print(f"safe landing zone: {backend.safe_landing_zone}")
+     print(f"\nConnecting to {vehicle.mavlink_endpoint} (timeout {args.connect_timeout:.0f}s)...")
+     if not await backend.connect(timeout_s=args.connect_timeout):
+@@ -125,6 +126,12 @@
+                       f"{o.outcome.value if o else None} ({o.detail if o else backend.last_error})")
+                 rc = rc or (0 if ok else 4)
+         await backend.disconnect()
++        if args.stage == "hover":
++            r = backend.speed_report()
++            print(f"[SPEED] governor={backend.speed_governor_status} commanded={r.commanded_mps} limit={r.limit_mps} "
++                  f"tolerance={r.tolerance_mps} samples={r.samples} max_h={r.max_horizontal_mps:.3f} "
++                  f"max_climb={r.max_climb_mps:.3f} max_descent={r.max_descent_mps:.3f} "
++                  f"violations={r.violation_samples} over_limit={r.over_limit_samples}")
+     print(f"RESULT: {args.stage} {'OK' if rc == 0 else f'FAILED (rc={rc})'}")
+     return rc
+ 
+--- a/src/uavx/config.py
++++ b/src/uavx/config.py
+@@ -81,6 +81,7 @@
+     min_separation_m: float = MIN_SEPARATION_M
+     max_flight_speed_mps: float = MAX_FLIGHT_SPEED_MPS
+     max_poi_reporting_latency_s: float = MAX_POI_REPORTING_LATENCY_S
++    speed_noise_tolerance_mps: float = 0.0  # telemetry noise allowance above the limit; 0 = legacy behaviour
+     geofence: GeofenceConfig = field(default_factory=GeofenceConfig)
+     battery: BatteryConfig = field(default_factory=BatteryConfig)
+ 
+@@ -264,6 +265,8 @@
+     connect_timeout_s: float = 30.0
+     return_alt_m: float = 20.0             # transit altitude for explicit return-to-spawn (trees reach 6.5 m)
+     max_altitude_m: float = 100.0          # hard ceiling applied to commanded setpoints
++    speed_command_margin_mps: float = 0.2  # commanded speed = safety limit - margin (Phase 2D)
++    sim_stall_abort_wall_s: float = 120.0  # end the mission after this long with no simulation time
+ 
+ 
+ @dataclass
+@@ -324,6 +327,7 @@
+         min_separation_m=float(s.get("min_separation_m", MIN_SEPARATION_M)),
+         max_flight_speed_mps=float(s.get("max_flight_speed_mps", MAX_FLIGHT_SPEED_MPS)),
+         max_poi_reporting_latency_s=float(s.get("max_poi_reporting_latency_s", MAX_POI_REPORTING_LATENCY_S)),
++        speed_noise_tolerance_mps=float(s.get("speed_noise_tolerance_mps", 0.0)),
+         geofence=GeofenceConfig(
+             min_lat=float(gf.get("min_lat", 47.390000)),
+             max_lat=float(gf.get("max_lat", 47.410000)),
+@@ -497,6 +501,8 @@
+             connect_timeout_s=float(fb.get("connect_timeout_s", fb_cfg.connect_timeout_s)),
+             return_alt_m=float(fb.get("return_alt_m", fb_cfg.return_alt_m)),
+             max_altitude_m=float(fb.get("max_altitude_m", fb_cfg.max_altitude_m)),
++            speed_command_margin_mps=float(fb.get("speed_command_margin_mps", fb_cfg.speed_command_margin_mps)),
++            sim_stall_abort_wall_s=float(fb.get("sim_stall_abort_wall_s", fb_cfg.sim_stall_abort_wall_s)),
+         )
+ 
+     return MissionConfig(
+--- a/src/uavx/flight/ardupilot_async_backend.py
++++ b/src/uavx/flight/ardupilot_async_backend.py
+@@ -34,6 +34,8 @@
+ from uavx.flight.guarded_rts import RtsOutcome, RtsPolicy, RtsResult, SafeLandingZone
+ from uavx.flight.mavsdk_interface import UAVTelemetryState
+ from uavx.flight.uavsim_adapter import UAVSimVehicle
++from uavx.safety.speed_compliance import SpeedComplianceTracker, SpeedReport
++from uavx.timebase import SimEnduranceModel, effective_battery_pct
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -45,6 +47,9 @@
+ MIN_COMMAND_ALT_M = 5.0
+ ABORT_GRACE_S = 3.0
+ TAKEOFF_CLIMB_BUDGET_S = 30.0     # autopilot seconds (the adapter's original wall-clock value)
++ARM_BUDGET_S = 30.0               # autopilot seconds; covers the 10 s accel-consistency window after boot
++LAND_BUDGET_S = 60.0              # autopilot seconds
++SPEED_CONFIG_WALL_S = 130.0       # worst case: 4 parameter round trips, each with one retry
+ UNKNOWN_RTF = 0.1                 # assumed real-time factor before one has been measured
+ RTF_WINDOW_S = 3.0
+ RTS_HARD_CAP_S = 3600.0           # outer wall-clock bound; the guarded procedure bounds each leg itself
+@@ -66,6 +71,9 @@
+         interface: Any = None,
+         safe_landing_zone: Optional[SafeLandingZone] = None,
+         rts_policy: Optional[RtsPolicy] = None,
++        speed_tolerance_mps: float = 0.0,
++        speed_margin_mps: float = 0.0,
++        max_flight_time_s: float = 1200.0,
+     ):
+         self.vehicle = vehicle
+         self.uav_id = uav_id or vehicle.name
+@@ -89,6 +97,15 @@
+             )
+         self.iface = interface
+ 
++        # Speed: the limit is the rule, the command sits below it by a margin (see speed_compliance.py).
++        self.speed_limit_mps = float(max_speed_mps)
++        self.speed_command_mps = max(0.1, self.speed_limit_mps - float(speed_margin_mps))
++        self.speed_tracker = SpeedComplianceTracker(self.speed_limit_mps, speed_tolerance_mps, self.speed_command_mps)
++        if hasattr(self.iface, "enable_speed_governor"):
++            self.iface.enable_speed_governor(self.speed_command_mps, self.speed_tracker)
++        self.endurance = SimEnduranceModel(max_flight_time_s)
++        self.mission_target_enu: Optional[Tuple[float, float, float]] = None
++
+         self.state = UAVTelemetryState(uav_id=self.uav_id)
+         self.true_geo: Tuple[float, float, float] = (0.0, 0.0, 0.0)
+         self.last_error: Optional[str] = None
+@@ -132,6 +149,27 @@
+         self.state.longitude_deg = lon
+         self.state.absolute_altitude_m = GCS_ORIGIN_ALT + src.relative_altitude_m
+         self._update_rtf()
++        # Effective battery: autopilot report capped by a simulation-time endurance model.
++        self.endurance.update(getattr(self.iface, "autopilot_time_s", None), bool(src.armed and src.relative_altitude_m > 0.5))
++        self.iface.modelled_battery_pct = self.endurance.remaining_pct
++        self.state.battery_percentage = effective_battery_pct(src.battery_percentage, self.endurance.remaining_pct)
++
++    # ------------------------------------------------------------------ clocks and evidence
++    @property
++    def sim_time_s(self) -> Optional[float]:
++        """The vehicle's own autopilot clock, which follows the lock-stepped simulation."""
++        return getattr(self.iface, "autopilot_time_s", None)
++
++    def rx_age_s(self, kind: str) -> Optional[float]:
++        fn = getattr(self.iface, "rx_age_s", None)
++        return fn(kind) if fn else None
++
++    def speed_report(self) -> SpeedReport:
++        return self.speed_tracker.report()
++
++    @property
++    def speed_governor_status(self) -> str:
++        return getattr(self.iface, "speed_governor_status", "UNKNOWN")
+ 
+     def _update_rtf(self) -> None:
+         """Real-time factor = autopilot (simulation) seconds per wall second, over a sliding window."""
+@@ -266,11 +304,24 @@
+     async def takeoff(self, altitude_m: float = 15.0) -> bool:
+         """GUIDED -> arm (pre-arm checks active, never forced) -> NAV_TAKEOFF -> wait for altitude."""
+         target = self._clamp_alt(altitude_m)
+-        # The adapter's climb wait is wall-clock: scale the autopilot-time budget by the real-time factor.
+-        climb_wall_s = max(TAKEOFF_CLIMB_BUDGET_S, self.wall_seconds_for(TAKEOFF_CLIMB_BUDGET_S))
+-        # Adapter budget: set_mode 10 s + arm 45 s + climb; outer deadline adds margin.
+-        return bool(await self._command("takeoff", self.iface.takeoff, target, deadline_s=climb_wall_s + 70.0,
+-                                        timeout_s=climb_wall_s, force_arm=False))
++        if hasattr(self.iface, "configure_speed_limits"):
++            config = await self._command("configure_speed_limits", self.iface.configure_speed_limits,
++                                         self.speed_command_mps, deadline_s=SPEED_CONFIG_WALL_S)
++            if not config or not config.ok:
++                detail = f"{config.status}: {config.detail}" if config else self.last_error
++                self.last_error = f"takeoff refused, speed limit not verified: {detail}"
++                logger.error("[%s] %s", self.uav_id, self.last_error)
++                return False
++            logger.info("[%s] Speed limit configured: %s (%s); commanded %.2f m/s, limit %.2f m/s",
++                        self.uav_id, config.status, config.detail, self.speed_command_mps, self.speed_limit_mps)
++        # The climb is bounded in autopilot time. The wall-clock figures below are only hard caps,
++        # computed at the slowest supported real-time factor, because RTF can change during the climb.
++        climb_cap_s = TAKEOFF_CLIMB_BUDGET_S / self.rts_policy.rtf_floor
++        arm_cap_s = max(45.0, self.wall_seconds_for(ARM_BUDGET_S))
++        return bool(await self._command("takeoff", self.iface.takeoff, target,
++                                        deadline_s=climb_cap_s + arm_cap_s + 25.0,
++                                        timeout_s=climb_cap_s, force_arm=False, arm_timeout_s=arm_cap_s,
++                                        sim_budget_s=TAKEOFF_CLIMB_BUDGET_S))
+ 
+     def _guidance_allowed(self, op: str) -> bool:
+         if self.rts_requested:
+@@ -290,6 +341,7 @@
+             return False
+         east, north = gps_to_local_xy(latitude_deg, longitude_deg)
+         up = self._clamp_alt(altitude_m)
++        self.mission_target_enu = (east, north, up)
+         # yaw is not forced: the orchestrator always passes the default 0.0, which would spin the airframe.
+         return bool(await self._command("goto_location", self.iface.send_position_target_enu,
+                                         east, north, up, None, deadline_s=2.0))
+@@ -299,12 +351,30 @@
+         if not self._guidance_allowed("hold"):
+             return False
+         s = self.iface.telemetry
++        self.mission_target_enu = None
+         return bool(await self._command("hold", self.iface.send_position_target_enu,
+                                         s.local_x_m, s.local_y_m, max(s.local_z_m, 2.0), None, deadline_s=2.0))
+ 
+     async def land(self) -> bool:
+         """Land at the CURRENT position (explicit request only; shutdown uses return_to_spawn)."""
+-        return bool(await self._command("land", self.iface.land, deadline_s=75.0, timeout_s=60.0))
++        wall_s = max(LAND_BUDGET_S, self.wall_seconds_for(LAND_BUDGET_S))
++        return bool(await self._command("land", self.iface.land, deadline_s=wall_s + 15.0, timeout_s=wall_s,
++                                        disarm_on_timeout=False))
++
++    async def land_if_open_ground(self) -> bool:
++        """
++        Failsafe landing: LAND in place only when the last CONFIRMED position is in the manifest-derived
++        open-ground zone. Over the forest or with no zone it commands nothing and returns False.
++        """
++        s = self.iface.telemetry
++        zone = self.safe_landing_zone
++        if zone is None or not getattr(self.iface, "position_received", False) or not zone.contains(s.local_x_m, s.local_y_m):
++            logger.critical("[%s] No landing commanded: position (%.1f, %.1f) is not confirmed open ground. "
++                            "OPERATOR ACTION REQUIRED", self.uav_id, s.local_x_m, s.local_y_m)
++            return False
++        self.rts_requested = True   # latches mission guidance off
++        logger.warning("[%s] Failsafe LAND at (%.1f, %.1f): confirmed open ground", self.uav_id, s.local_x_m, s.local_y_m)
++        return bool(await self._command("failsafe_land", self.iface.set_mode, "LAND", deadline_s=20.0, timeout_s=15.0))
+ 
+     async def return_to_launch(self) -> bool:
+         """
+--- a/src/uavx/flight/ardupilot_interface.py
++++ b/src/uavx/flight/ardupilot_interface.py
+@@ -19,6 +19,7 @@
+ import math
+ import threading
+ import time
++from collections import deque
+ from dataclasses import dataclass, field
+ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+ 
+@@ -33,6 +34,27 @@
+     """Raised inside a blocking flight loop when request_abort() was called (Phase 2B)."""
+ 
+ 
++# Phase 2D speed governor.
++SPEED_REASSERT_WALL_S = 5.0        # re-send period; a GUIDED submode change silently resets the limit
++PARAM_REPLY_WALL_S = 15.0          # one parameter read/write round trip (the autopilot answers in sim time)
++PARAM_ATTEMPTS = 2
++SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
++TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
++
++
++@dataclass
++class SpeedConfigResult:
++    """Outcome of the pre-flight speed configuration. `ok=False` means do not fly."""
++    ok: bool
++    status: str           # ALREADY_WITHIN_LIMIT, SET_VERIFIED, ARMED_NOT_CHANGED, UNSUPPORTED, REJECTED
++    detail: str = ""
++    param_name: Optional[str] = None
++    value_before_mps: Optional[float] = None
++    value_after_mps: Optional[float] = None
++    climb_limit_mps: Optional[float] = None
++    descent_limit_mps: Optional[float] = None
++
++
+ class ArduPilotFlightInterface:
+     """
+     Flight controller interface for ArduPilot SITL instances in UAVSim.
+@@ -78,6 +100,20 @@
+         self.autopilot_time_s: Optional[float] = None
+         # UAVTelemetryState stamps last_position_update_s at construction; this records a real position.
+         self.position_received = False
++        # Phase 2D: monotonic receive times for link health, independent of the simulation clock.
++        self._rx_monotonic: Dict[str, float] = {}
++        # Phase 2D speed governor; inert until enable_speed_governor() is called (legacy callers never do).
++        self.speed_tracker: Optional[Any] = None
++        self._speed_command_mps: Optional[float] = None
++        self._speed_last_send = -math.inf
++        self.speed_commands_sent = 0
++        self.speed_commands_accepted = 0
++        self.speed_commands_rejected = 0
++        self.speed_last_result: Optional[int] = None
++        self.speed_config: Optional[SpeedConfigResult] = None
++        self.param_values: Dict[str, float] = {}
++        self.status_texts: deque = deque(maxlen=50)
++        self.modelled_battery_pct: Optional[float] = None
+ 
+     @property
+     def is_connected(self) -> bool:
+@@ -99,6 +135,104 @@
+         if self._abort_event.wait(seconds):
+             raise FlightOperationAborted(f"[{self.uav_id}] blocking flight operation aborted")
+ 
++    def rx_age_s(self, kind: str) -> Optional[float]:
++        """Monotonic seconds since a 'position', 'heartbeat', 'gps' or 'battery' message; None if never."""
++        stamp = self._rx_monotonic.get(kind)
++        return None if stamp is None else time.monotonic() - stamp
++
++    # ------------------------------------------------------------------ Phase 2D speed governor
++    def enable_speed_governor(self, commanded_mps: float, tracker: Optional[Any] = None) -> None:
++        self._speed_command_mps = float(commanded_mps)
++        self.speed_tracker = tracker
++
++    @property
++    def speed_governor_status(self) -> str:
++        if self._speed_command_mps is None:
++            return "DISABLED"
++        if self.speed_commands_sent == 0:
++            return "NOT_SENT"
++        if self.speed_last_result is None:
++            return "UNCONFIRMED"
++        return "ACTIVE" if self.speed_last_result == 0 else "REJECTED"
++
++    def _maybe_send_speed_command(self) -> None:
++        """
++        ArduCopter resets the GUIDED speed limit to WP_SPD whenever it enters the position submode
++        (ModeGuided::pva_control_start), so this must follow the position target, never precede it.
++        """
++        if self._speed_command_mps is None or self._telemetry.flight_mode != "GUIDED":
++            return
++        now = time.monotonic()
++        if now - self._speed_last_send < SPEED_REASSERT_WALL_S:
++            return
++        self._speed_last_send = now
++        self.speed_commands_sent += 1
++        self._conn.mav.command_long_send(
++            self._target_system, self._target_component,
++            mavutil.mavlink.MAV_CMD_DO_CHANGE_SPEED, 0,
++            SPEED_TYPE_GROUNDSPEED, self._speed_command_mps, -1, 0, 0, 0, 0,
++        )
++
++    def _read_param(self, name: str) -> Optional[float]:
++        self.param_values.pop(name, None)
++        for _ in range(PARAM_ATTEMPTS):
++            self._conn.mav.param_request_read_send(self._target_system, self._target_component, name.encode(), -1)
++            deadline = time.monotonic() + PARAM_REPLY_WALL_S
++            while time.monotonic() < deadline:
++                self.poll_telemetry(timeout_s=0.2)
++                if name in self.param_values:
++                    return self.param_values[name]
++                self._sleep(0.1)
++        return None
++
++    def _write_param(self, name: str, value: float) -> Optional[float]:
++        """PARAM_SET, returning the value the autopilot echoed. Never assumed to survive a restart."""
++        for _ in range(PARAM_ATTEMPTS):
++            self.param_values.pop(name, None)
++            self._conn.mav.param_set_send(self._target_system, self._target_component, name.encode(), float(value),
++                                          mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
++            deadline = time.monotonic() + PARAM_REPLY_WALL_S
++            while time.monotonic() < deadline:
++                self.poll_telemetry(timeout_s=0.2)
++                if name in self.param_values:
++                    return self.param_values[name]
++                self._sleep(0.1)
++        return None
++
++    def configure_speed_limits(self, commanded_mps: float) -> SpeedConfigResult:
++        """
++        Make the autopilot's own default navigation speed no faster than `commanded_mps`, and verify
++        it from the autopilot's reply. Runs before every flight: UAVSim starts SITL with an EEPROM
++        wipe, so nothing written here is assumed to persist. A disarmed vehicle whose limit cannot be
++        verified must not fly; an armed one is never reconfigured.
++        """
++        if not self._conn:
++            return SpeedConfigResult(False, "UNSUPPORTED", "no MAVLink connection")
++        if self._telemetry.armed:
++            return SpeedConfigResult(True, "ARMED_NOT_CHANGED", "already armed; relying on MAV_CMD_DO_CHANGE_SPEED")
++        scale, name = 1.0, "WP_SPD"              # ArduCopter 4.7 name, m/s
++        current = self._read_param(name)
++        if current is None:
++            scale, name = 100.0, "WPNAV_SPEED"   # older name in cm/s (as in UAVSim's CUSTOM_DRONES.md)
++            current = self._read_param(name)
++        if current is None:
++            return SpeedConfigResult(False, "UNSUPPORTED", "autopilot reported neither WP_SPD nor WPNAV_SPEED")
++        before = current / scale
++        up_name, down_name = ("WP_SPD_UP", "WP_SPD_DN") if scale == 1.0 else ("WPNAV_SPEED_UP", "WPNAV_SPEED_DN")
++        up, down = self._read_param(up_name), self._read_param(down_name)
++        result = SpeedConfigResult(True, "ALREADY_WITHIN_LIMIT", f"{name}={current}", name, before, before,
++                                   None if up is None else up / scale, None if down is None else down / scale)
++        if before > commanded_mps + 1e-3:
++            echoed = self._write_param(name, commanded_mps * scale)
++            if echoed is None or abs(echoed / scale - commanded_mps) > 0.01:
++                result.ok, result.status = False, "REJECTED"
++                result.detail = f"{name} write not confirmed (requested {commanded_mps * scale}, echoed {echoed})"
++            else:
++                result.status, result.value_after_mps = "SET_VERIFIED", echoed / scale
++                result.detail = f"{name} {current} -> {echoed} (runtime only)"
++        self.speed_config = result
++        return result
++
+     def send_position_target_enu(
+         self,
+         east_m: float,
+@@ -136,6 +270,7 @@
+             math.radians(yaw_deg) if yaw_deg is not None else 0.0,
+             0,
+         )
++        self._maybe_send_speed_command()
+         return True
+ 
+     def connect(self, timeout_s: float = 30.0) -> bool:
+@@ -170,7 +305,7 @@
+             )
+             return True
+         except Exception as e:
+-            logger.error("[%s] Failed to connect: %e", self.uav_id, e)
++            logger.error("[%s] Failed to connect: %s", self.uav_id, e)
+             self._connected = False
+             return False
+ 
+@@ -195,6 +330,9 @@
+ 
+             if mtype == "HEARTBEAT":
+                 self._last_heartbeat_time = now
++                self._rx_monotonic["heartbeat"] = time.monotonic()
++                if self._conn.flightmode != self._telemetry.flight_mode and self._conn.flightmode == "GUIDED":
++                    self._speed_last_send = -math.inf  # re-entering GUIDED resets the autopilot's limit
+                 self._telemetry.flight_mode = self._conn.flightmode
+                 self._telemetry.armed = bool(self._conn.motors_armed())
+                 self._telemetry.in_air = self._telemetry.relative_altitude_m > 0.5
+@@ -213,6 +351,9 @@
+                 self._telemetry.last_position_update_s = now
+                 self.position_received = True
+                 self._telemetry.last_update_s = now
++                self._rx_monotonic["position"] = time.monotonic()
++                if self.speed_tracker is not None and self._telemetry.armed and float(-msg.z) > 0.5:
++                    self.speed_tracker.add(self.autopilot_time_s, float(msg.vx), float(msg.vy), float(msg.vz))
+ 
+             elif mtype == "GLOBAL_POSITION_INT":
+                 self._telemetry.latitude_deg = msg.lat / 1e7
+@@ -236,10 +377,16 @@
+                     self._telemetry.battery_current_a = msg.current_battery / 100.0
+                 self._telemetry.last_battery_update_s = now
+                 self._telemetry.last_update_s = now
++                self._rx_monotonic["battery"] = time.monotonic()
+ 
+             elif mtype == "GPS_RAW_INT":
+                 self._telemetry.gps_num_satellites = msg.satellites_visible
+                 self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
++                self._rx_monotonic["gps"] = time.monotonic()
++
++            elif mtype == "PARAM_VALUE":
++                param_id = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode("utf-8", errors="ignore")
++                self.param_values[param_id.rstrip("\x00")] = float(msg.param_value)
+ 
+             elif mtype == "COMMAND_ACK":
+                 if msg.command == mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM:
+@@ -253,10 +400,18 @@
+                         logger.info("[%s] Received COMMAND_ACK: NAV_TAKEOFF accepted", self.uav_id)
+                     else:
+                         logger.warning("[%s] Received COMMAND_ACK: NAV_TAKEOFF rejected (result=%d)", self.uav_id, msg.result)
++                elif msg.command == mavutil.mavlink.MAV_CMD_DO_CHANGE_SPEED:
++                    self.speed_last_result = int(msg.result)
++                    if msg.result == 0:
++                        self.speed_commands_accepted += 1
++                    else:
++                        self.speed_commands_rejected += 1
++                        logger.error("[%s] Speed limit REJECTED by the autopilot (MAV_RESULT=%d)", self.uav_id, msg.result)
+ 
+             elif mtype == "STATUSTEXT":
+                 text = msg.text if isinstance(msg.text, str) else msg.text.decode("utf-8", errors="ignore")
+                 logger.info("[%s STATUSTEXT] %s", self.uav_id, text.strip())
++                self.status_texts.append(text.strip())
+ 
+         return self._telemetry
+ 
+@@ -351,16 +506,26 @@
+         self.poll_telemetry()
+         return not self._telemetry.armed
+ 
+-    def takeoff(self, target_altitude_m: float = 15.0, timeout_s: float = 30.0, force_arm: bool = False) -> bool:
++    def takeoff(
++        self,
++        target_altitude_m: float = 15.0,
++        timeout_s: float = 30.0,
++        force_arm: bool = False,
++        arm_timeout_s: float = 45.0,
++        sim_budget_s: Optional[float] = None,
++    ) -> bool:
+         """
+         Command takeoff to target relative altitude in GUIDED mode.
+         param7 is the target relative altitude in meters above home.
++
++        With `sim_budget_s` the climb wait is bounded in autopilot time, and `timeout_s` is only the
++        wall-clock cap; the wait also ends if position messages stop (a stalled simulation or link).
+         """
+         if not self._conn:
+             return False
+ 
+         if not self._telemetry.armed:
+-            if not self.arm(force=force_arm):
++            if not self.arm(wait_timeout_s=arm_timeout_s, force=force_arm):
+                 return False
+ 
+         initial_alt = self._telemetry.relative_altitude_m
+@@ -381,9 +546,19 @@
+ 
+         deadline = time.time() + timeout_s
+         last_takeoff_send = time.time()
++        sim_start = self.autopilot_time_s
++        self._speed_last_send = -math.inf  # the takeoff submode ends at the first position target
+ 
+         while time.time() < deadline:
+             self.poll_telemetry(timeout_s=0.3)
++            if sim_budget_s is not None:
++                ap = self.autopilot_time_s
++                if ap is not None and sim_start is not None and ap - sim_start > sim_budget_s:
++                    break
++                age = self.rx_age_s("position")
++                if age is not None and age > TAKEOFF_LINK_STALL_WALL_S:
++                    logger.error("[%s] No position for %.0fs during takeoff; ending the wait", self.uav_id, age)
++                    break
+             current_alt = self._telemetry.relative_altitude_m
+             alt_gain = current_alt - initial_alt
+ 
+@@ -525,9 +700,10 @@
+             self.poll_telemetry(timeout_s=0.2)
+             self._sleep(0.2)
+ 
+-    def land(self, timeout_s: float = 60.0) -> bool:
++    def land(self, timeout_s: float = 60.0, disarm_on_timeout: bool = True) -> bool:
+         """
+         Switch to LAND mode and monitor descent until disarmed or touch-down.
++        `disarm_on_timeout=False` (async backend) never sends a disarm while possibly still airborne.
+         """
+         logger.info("[%s] Initiating landing...", self.uav_id)
+         if not self.set_mode("LAND", timeout_s=8.0):
+@@ -555,7 +731,8 @@
+             self._sleep(0.3)
+ 
+         logger.warning("[%s] Landing timeout reached. Alt: %.2f m", self.uav_id, self._telemetry.relative_altitude_m)
+-        self.disarm()
++        if disarm_on_timeout:
++            self.disarm()
+         return not self._telemetry.armed
+ 
+     def return_to_spawn(
+--- a/src/uavx/flight/guarded_rts.py
++++ b/src/uavx/flight/guarded_rts.py
+@@ -165,6 +165,12 @@
+     def _pos(self) -> Tuple[float, float, float]:
+         return self.t.local_x_m, self.t.local_y_m, self.t.local_z_m
+ 
++    def _battery_pct(self) -> float:
++        """Autopilot report, capped by the backend's simulation-time endurance model when present."""
++        model = getattr(self.iface, "modelled_battery_pct", None)
++        reported = self.t.battery_percentage
++        return reported if model is None else min(reported, model)
++
+     def _send(self, target: Tuple[float, float, float], force: bool = False) -> None:
+         now = self._wall()
+         if force or now - self._last_send >= self.p.resend_period_s:
+@@ -237,8 +243,8 @@
+ 
+     def _hold_for_operator(self, hold_at: Tuple[float, float, float]) -> Optional[RtsResult]:
+         """Bounded hold over unsafe terrain. Returns a result if the operator/link ended the procedure."""
+-        if self.t.battery_percentage < self.p.battery_floor_pct:
+-            self._event("hold", f"battery {self.t.battery_percentage:.0f}% < {self.p.battery_floor_pct:.0f}%: "
++        if self._battery_pct() < self.p.battery_floor_pct:
++            self._event("hold", f"battery {self._battery_pct():.0f}% < {self.p.battery_floor_pct:.0f}%: "
+                         "skipping the operator hold window", logging.ERROR)
+             return None
+         self._event("hold", f"OPERATOR ATTENTION: transit failed over unsafe terrain at "
+@@ -255,7 +261,7 @@
+             if why:
+                 self._event("hold", f"operator took over: {why}", logging.WARNING)
+                 return RtsResult(RtsOutcome.OPERATOR_OVERRIDE, why)
+-            if self.t.battery_percentage < self.p.battery_floor_pct:
++            if self._battery_pct() < self.p.battery_floor_pct:
+                 self._event("hold", "battery fell below floor; ending hold", logging.ERROR)
+                 return None
+             self._send(hold_at)
+--- a/src/uavx/safety/safety_monitor.py
++++ b/src/uavx/safety/safety_monitor.py
+@@ -7,7 +7,7 @@
+ import logging
+ import math
+ from dataclasses import dataclass
+-from typing import Dict, List, Optional
++from typing import TYPE_CHECKING, Dict, List, Optional
+ 
+ from uavx.config import (
+     SafetyConfig,
+@@ -18,6 +18,9 @@
+ )
+ from uavx.flight.mavsdk_interface import UAVTelemetryState
+ 
++if TYPE_CHECKING:
++    from uavx.safety.speed_compliance import SpeedReport
++
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -54,6 +57,13 @@
+         self.collision_risks: int = 0
+         self.geofence_violations: int = 0
+         self.speed_violation_count: int = 0
++        # Phase 2D. Defaults keep legacy results identical: tolerance 0 means "> limit is a violation".
++        self.max_vertical_speed_recorded_mps: float = 0.0
++        self.speed_violation_episodes: int = 0
++        self.speed_over_limit_samples: int = 0
++        self.speed_samples_evaluated: int = 0
++        self.speed_evidence_required: bool = False
++        self._in_speed_episode: Dict[str, bool] = {}
+ 
+     def check_geofence(self, telemetry: UAVTelemetryState, now_s: float = 0.0) -> Optional[SafetyViolation]:
+         """
+@@ -156,9 +166,19 @@
+ 
+         if speed > self.max_speed_recorded_mps:
+             self.max_speed_recorded_mps = speed
++        self.max_vertical_speed_recorded_mps = max(self.max_vertical_speed_recorded_mps, abs(telemetry.velocity_ned[2]))
+ 
+         max_speed = getattr(self.config, "max_flight_speed_mps", MAX_FLIGHT_SPEED_MPS)
+-        if speed > max_speed and telemetry.in_air:
++        tolerance = getattr(self.config, "speed_noise_tolerance_mps", 0.0)
++        if telemetry.in_air:
++            self.speed_samples_evaluated += 1
++            if speed > max_speed:
++                self.speed_over_limit_samples += 1
++        over = speed > max_speed + tolerance and telemetry.in_air
++        if over and not self._in_speed_episode.get(telemetry.uav_id, False):
++            self.speed_violation_episodes += 1
++        self._in_speed_episode[telemetry.uav_id] = over
++        if over:
+             self.speed_violation_count += 1
+             self.total_safety_violations += 1
+             v = SafetyViolation(
+@@ -173,6 +193,43 @@
+ 
+         return None
+ 
++    def apply_speed_report(self, uav_id: str, report: "SpeedReport", now_s: float = 0.0) -> None:
++        """
++        Replace the loop-sampled speed result with the adapter's report, which covers every autopilot
++        velocity message over the whole flight, including takeoff and the return leg. One violation
++        entry is recorded per overspeed episode, so a flight with any overspeed can never total zero.
++        """
++        self.violations = [v for v in self.violations if v.violation_type != "MAX_SPEED"]
++        self.total_safety_violations = (self.total_safety_violations - self.speed_violation_count)
++        self.speed_violation_count = report.violation_samples
++        self.speed_violation_episodes = report.violation_episodes
++        self.speed_over_limit_samples = report.over_limit_samples
++        self.speed_samples_evaluated = report.samples
++        self.max_speed_recorded_mps = report.max_horizontal_mps
++        self.max_vertical_speed_recorded_mps = max(report.max_climb_mps, report.max_descent_mps)
++        self.speed_evidence_required = True
++        self.total_safety_violations += report.violation_samples
++        for episode in range(report.violation_episodes):
++            self.violations.append(SafetyViolation(
++                violation_type="MAX_SPEED",
++                uav_id=uav_id,
++                message=(f"Overspeed episode {episode + 1}/{report.violation_episodes}: peak "
++                         f"{report.max_horizontal_mps:.2f} m/s, limit {report.limit_mps:.2f} + tolerance "
++                         f"{report.tolerance_mps:.2f} m/s; {report.violation_samples} samples in total"),
++                timestamp_s=now_s,
++            ))
++
++    def compliance_status(self) -> str:
++        """
++        COMPLIANT only when no violation was recorded AND speed evidence exists. A flight whose speed
++        was never measured is UNVERIFIED, never compliant.
++        """
++        if self.violations or self.total_safety_violations or self.speed_violation_count:
++            return "VIOLATIONS_RECORDED"
++        if self.speed_evidence_required and self.speed_samples_evaluated == 0:
++            return "UNVERIFIED"
++        return "COMPLIANT"
++
+     def check_swarm_separation(
+         self,
+         telemetry_map: Dict[str, UAVTelemetryState] | List[UAVTelemetryState],
+--- a/src/uavx/swarm_orchestrator.py
++++ b/src/uavx/swarm_orchestrator.py
+@@ -29,7 +29,7 @@
+ from uavx.flight.mavsdk_interface import MAVSDKInterface, UAVTelemetryState
+ from uavx.flight.backend import FLIGHT_BACKEND_ARDUPILOT, FlightBackend, normalize_flight_backend
+ from uavx.flight.ardupilot_async_backend import AsyncArduPilotBackend
+-from uavx.flight.guarded_rts import safe_zone_from_manifest
++from uavx.flight.guarded_rts import RtsOutcome, safe_zone_from_manifest
+ from uavx.flight.uavsim_binding import (
+     apply_uavsim_manifest_to_config,
+     load_uavsim_manifest,
+@@ -53,6 +53,8 @@
+ from uavx.relay.role_reallocator import RoleReallocator
+ from uavx.mule import Phase3OrchestratorIntegration
+ from uavx.safety.battery_safety_monitor import BatterySafetyMonitor, BatterySafetyState
++from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor
++from uavx.timebase import MissionClock
+ from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
+ from uavx.telemetry.metrics_verifier import MetricsVerifier
+ from uavx.disturbance import DisturbanceManager, DisturbanceCommandParser, DisturbanceRequest, DisturbanceEventRecord
+@@ -148,6 +150,12 @@
+         self._emergency_land_triggered: bool = False
+         self._termination_reason: str = "COMPLETED"
+         self._start_perf: float = 0.0
++        # Phase 2D time base. Legacy modes: sim time == wall time, so nothing changes for them.
++        self.mission_clock: MissionClock = MissionClock(wall_source=time.perf_counter)
++        self._comms_now_s: float = 0.0
++        self._last_status_key: int = -1
++        self._guidance_suspended: Set[str] = set()
++        self.failsafe_supervisors: Dict[str, FailsafeSupervisor] = {}
+ 
+         # UAV Endurance & Battery Tracking (Rule 2: 20 min ceiling, 20% RTH threshold)
+         self.uav_max_flight_time_s: float = getattr(config.safety.battery, "uav_max_flight_time_s", UAV_MAX_FLIGHT_TIME_S)
+@@ -390,8 +398,12 @@
+             max_altitude_m=fb_cfg.max_altitude_m,
+             max_speed_mps=self.config.safety.max_flight_speed_mps,
+             safe_landing_zone=safe_zone_from_manifest(self.uavsim_manifest),
++            speed_tolerance_mps=self.config.safety.speed_noise_tolerance_mps,
++            speed_margin_mps=fb_cfg.speed_command_margin_mps,
++            max_flight_time_s=self.uav_max_flight_time_s,
+         )
+         self.drones[uav_cfg.id] = drone
++        self.failsafe_supervisors[uav_cfg.id] = FailsafeSupervisor(uav_id=uav_cfg.id)
+         if not await drone.connect(timeout_s=fb_cfg.connect_timeout_s):
+             logger.error("[%s] ArduPilot backend connection failed (%s); mission will not take off.",
+                          uav_cfg.id, drone.last_error)
+@@ -441,12 +453,88 @@
+                 t.flight_mode = "OFFBOARD"
+ 
+         if takeoff_tasks:
+-            await asyncio.gather(*takeoff_tasks, return_exceptions=True)
++            results = await asyncio.gather(*takeoff_tasks, return_exceptions=True)
++            if self._uses_sim_clock() and not all(r is True for r in results):
++                # MAVSDK's takeoff returns nothing, so this outcome check is ArduPilot-only.
++                self._termination_reason = "TAKEOFF_FAILED"
++                logger.error("Takeoff failed (%s); mission will not start.",
++                             [getattr(d, "last_error", None) for d in self.drones.values()])
++                return
+ 
+         logger.info("All fleet drones successfully airborne at assigned cruising altitudes.")
+         if self.enable_voice:
+             self.voice.announce("Swarm airborne. Mission underway.")
+ 
++    # =========================================================================
++    # PHASE 2D: TIME BASE AND FAILSAFE SUPERVISION (ArduPilot SITL only)
++    # =========================================================================
++
++    def _uses_sim_clock(self) -> bool:
++        return self.sim_mode == "sitl" and self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and bool(self.drones)
++
++    def _build_mission_clock(self) -> MissionClock:
++        if not self._uses_sim_clock():
++            return MissionClock(wall_source=time.perf_counter)
++        lead = next(iter(self.drones.values()))
++        abort_s = getattr(getattr(self.config, "flight_backend", None), "sim_stall_abort_wall_s", 120.0)
++        return MissionClock(sim_source=lambda: getattr(lead, "sim_time_s", None), stall_after_wall_s=min(10.0, abort_s))
++
++    async def _failsafe_tick(self, sim_elapsed_s: float) -> Optional[str]:
++        """Evaluate the failsafe policy; execute its action. Returns a termination reason, if any."""
++        wall = time.monotonic()
++        for u_id, drone in self.drones.items():
++            supervisor = self.failsafe_supervisors.get(u_id)
++            if supervisor is None or not hasattr(drone, "rx_age_s"):
++                continue
++            t = drone.state
++            target = getattr(drone, "mission_target_enu", None)
++            dist = None if target is None else math.hypot(t.local_x_m - target[0], t.local_y_m - target[1])
++            task = getattr(drone, "_rts_task", None)
++            fix_text = (t.gps_fix_type or "").replace("FIX_", "")
++            decision = supervisor.evaluate(FailsafeInputs(
++                wall_s=wall, sim_s=sim_elapsed_s,
++                airborne=t.relative_altitude_m > 0.5, armed=t.armed, mode=t.flight_mode,
++                link_age_wall_s=drone.rx_age_s("position"),
++                gps_fix=int(fix_text) if fix_text.isdigit() else 0,
++                gps_age_wall_s=drone.rx_age_s("gps"),
++                battery_pct=t.battery_percentage, battery_age_wall_s=drone.rx_age_s("battery"),
++                rts_active=bool(drone.rts_requested), distance_to_target_m=dist,
++            ))
++            action = decision.action
++            if action == FailsafeAction.CONTINUE:
++                self._guidance_suspended.discard(u_id)
++            else:
++                self._guidance_suspended.add(u_id)
++            if action == FailsafeAction.HOLD_POSITION:
++                await drone.hold()
++            elif action == FailsafeAction.RETURN_TO_SPAWN:
++                await drone.return_to_launch()
++            elif action == FailsafeAction.LAND_IF_OPEN_GROUND:
++                await drone.land_if_open_ground()
++            elif action == FailsafeAction.OPERATOR_TAKEOVER:
++                return "OPERATOR_TAKEOVER"
++            if drone.rts_requested and task is None and not t.armed:
++                return "FAILSAFE_LANDED_OPEN_GROUND"
++            # A finished guarded return ends the mission loop; a failed one must not be waited out.
++            if task is not None and task.done() and drone.rts_outcome is not None:
++                outcome = drone.rts_outcome.outcome
++                if outcome == RtsOutcome.LANDED_AT_SPAWN:
++                    return "RETURN_TO_SPAWN_COMPLETE"
++                logger.critical("[%s] Guarded return ended %s (%s). OPERATOR ATTENTION.",
++                                u_id, outcome.value, drone.rts_outcome.detail)
++                return f"RETURN_TO_SPAWN_{outcome.value}"
++        return None
++
++    async def _monitor_during_return(self, stop: asyncio.Event) -> None:
++        """The mission loop has ended, but the vehicle is still flying: keep evaluating the geofence."""
++        while not stop.is_set():
++            for telem in self.telemetry_map.values():
++                self.safety.check_geofence(telem, self._comms_now_s)
++            try:
++                await asyncio.wait_for(stop.wait(), timeout=0.5)
++            except asyncio.TimeoutError:
++                pass
++
+     def compute_relay_waypoints(self) -> Dict[str, Tuple[float, float, float]]:
+         """Compute optimal Line-of-Sight relay waypoints for active relays positioned along the communication corridor."""
+         active_relays = [u_id for u_id, r in self.relay_manager.roles.items() if r == "relay" and u_id not in self.failed_nodes]
+@@ -936,6 +1024,8 @@
+         for uav_id, role in self.relay_manager.roles.items():
+             if role != "surveyor" or uav_id in self.failed_nodes or not self.command_arbiter.can_issue_mission_nav(uav_id):
+                 continue
++            if uav_id in self._guidance_suspended:
++                continue
+ 
+             dtn_state = self.uav_dtn_states.get(uav_id, "NORMAL")
+ 
+@@ -1057,6 +1147,10 @@
+                             self.voice.announce_poi_completed(uav_id, poi.id)
+ 
+                         detection_time = self._surveyor_dwell_starts.get(uav_id, now_s)
++                        packet_now_s = now_s
++                        if self._uses_sim_clock():
++                            # The relay/DTN layer times packets on the wall clock (see run()).
++                            detection_time = packet_now_s = self._comms_now_s
+                         self.relay_manager.generate_poi_packets(
+                             uav_id=uav_id,
+                             poi_id=poi.id,
+@@ -1064,7 +1158,7 @@
+                             num_packets=poi.payload_packets,
+                             packet_size_bytes=self.config.comms.packet_size_bytes,
+                             detection_epoch=detection_time,
+-                            now_s=now_s,
++                            now_s=packet_now_s,
+                         )
+                         self.planner.mark_poi_completed(poi.id, poi.payload_packets)
+                         del self._surveyor_dwell_starts[uav_id]
+@@ -1173,6 +1267,8 @@
+             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
+             return await self.shutdown()
+         await self.takeoff_fleet()
++        if self._termination_reason == "TAKEOFF_FAILED":
++            return await self.shutdown()
+ 
+         if max_duration_s is not None:
+             self.max_duration_s = max_duration_s
+@@ -1195,6 +1291,11 @@
+         start_time = time.time()
+         self._start_perf = time.perf_counter()
+         self.metrics_logger.start_time_s = start_time
++        self.mission_clock = self._build_mission_clock()
++        self.mission_clock.start()
++        sim_clock = self.mission_clock.uses_sim_time
++        fb_cfg = getattr(self.config, "flight_backend", None)
++        sim_stall_abort_s = getattr(fb_cfg, "sim_stall_abort_wall_s", 120.0)
+ 
+         logger.info(
+             "=== UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: %.1fs, Wall-Clock Timeout: %.1fs, RTH Deadline: %.1fs) ===",
+@@ -1205,8 +1306,14 @@
+             while self._running and not self._shutdown_event.is_set():
+                 cycle_start_perf = time.perf_counter()
+                 dt_s = self.config.mission.time_step_s
+-                now_s = time.time()
+-                elapsed = time.perf_counter() - self._start_perf
++                # Two timelines (timebase.py). `elapsed`/`now_s` follow the simulation and drive mission
++                # progress, dwell, deadlines and battery. `comms_now_s` stays on the wall clock because
++                # the relay/DTN/planner modules time their own packets with time.time().
++                self.mission_clock.update()
++                elapsed = self.mission_clock.sim_elapsed_s
++                comms_now_s = time.time()
++                now_s = start_time + elapsed if sim_clock else comms_now_s
++                self._comms_now_s = comms_now_s
+                 self._current_elapsed_s = elapsed
+ 
+                 # Hard Wall-Clock Watchdog Check (20 minutes max)
+@@ -1216,13 +1323,25 @@
+                     logger.warning("=== 20-MINUTE (%.1fs) HARD WALL-CLOCK WATCHDOG EXPIRED! Terminating safely ===", wall_clock_elapsed)
+                     break
+ 
++                # Real-world hang detection: simulation time has stopped (paused, frozen, or link lost).
++                if sim_clock and self.mission_clock.stalled_for_wall_s >= sim_stall_abort_s:
++                    self._termination_reason = "SIM_CLOCK_STALLED"
++                    logger.critical("=== Simulation time has not advanced for %.0fs of wall time. Ending the mission. "
++                                    "Check `uavsim verify --live`. OPERATOR ATTENTION ===",
++                                    self.mission_clock.stalled_for_wall_s)
++                    break
++
+                 # 1. Update Telemetry Map & Battery Discharge
+                 if self.sim_mode == "sitl":
+                     for u_id, drone in self.drones.items():
+                         self.telemetry_map[u_id] = drone.state
+ 
+                 for u_id, telem in self.telemetry_map.items():
+-                    if telem.in_air:
++                    if sim_clock:
++                        # Effective battery comes from the backend (autopilot + sim-time endurance model).
++                        if telem.battery_percentage <= 0.0:
++                            self.no_uav_zero_charge_violation = False
++                    elif telem.in_air:
+                         telem.battery_percentage = max(0.0, telem.battery_percentage - (self.battery_burn_rate_pct_per_s * dt_s))
+                         if self.sim_mode == "sitl" and u_id in self.drones:
+                             self.drones[u_id].state.battery_percentage = telem.battery_percentage
+@@ -1250,7 +1369,11 @@
+                         now_s=now_s
+                     )
+ 
+-                    if bat_state == BatterySafetyState.RTH_REQUESTED and u_id not in self.battery_critical_rth_uavs:
++                    # ArduPilot only: a reading that jumps straight below the critical threshold skips
++                    # RTH_REQUESTED, and must still trigger the return (legacy behaviour left unchanged).
++                    wants_return = bat_state == BatterySafetyState.RTH_REQUESTED or (
++                        sim_clock and bat_state == BatterySafetyState.CRITICAL_BATTERY)
++                    if wants_return and u_id not in self.battery_critical_rth_uavs:
+                         # Request safety command priority from CommandArbiter
+                         granted = self.command_arbiter.request_command(
+                             u_id,
+@@ -1307,7 +1430,7 @@
+                 self.safety.check_swarm_separation(self.telemetry_map, now_s)
+ 
+                 # 3. Synchronize Bridge & ns-3 Network Simulation
+-                await self.bridge.sync_tick(self.telemetry_map, now_s)
++                await self.bridge.sync_tick(self.telemetry_map, comms_now_s)
+ 
+                 # 4. Autonomous Fault Injection & Core Disturbance Management
+                 self.fault_injector.check_and_apply(elapsed, self)
+@@ -1351,24 +1474,32 @@
+                         )
+ 
+                 # 5. Continuous Heartbeat & 3-Ping Failure Detection (Requirement 3)
+-                self.process_heartbeats_and_detect_failures(now_s)
++                self.process_heartbeats_and_detect_failures(comms_now_s)
+ 
+                 # 6. Total Signal Loss & Data Mule Protocol State Tracker (Requirement 4)
+-                self.check_dtn_and_data_mule_states(now_s)
++                self.check_dtn_and_data_mule_states(comms_now_s)
+ 
+                 # 7. Store-and-Forward DTN Routing & End-to-End ACKs (Requirement 2)
+-                self.route_dtn_packets_and_process_acks(now_s)
++                self.route_dtn_packets_and_process_acks(comms_now_s)
+ 
+                 # 7b. Phase 3: Data Mule Rendezvous, RF Jamming Resilience & Solo Mode
+                 for u_id, telem in self.telemetry_map.items():
+                     self.phase3_integration.update_gps(
+-                        u_id, telem.latitude_deg, telem.longitude_deg, telem.relative_altitude_m, now_s
++                        u_id, telem.latitude_deg, telem.longitude_deg, telem.relative_altitude_m, comms_now_s
+                     )
+                 for u_a, nbrs in getattr(self.bridge, "current_link_qualities", {}).items():
+                     for u_b, lq in nbrs.items():
+                         self.phase3_integration.update_rssi(u_a, u_b, getattr(lq, "rssi_dbm", -60.0))
+ 
+-                self.phase3_integration.execute_phase3_mule_and_jamming_tick(now_s)
++                self.phase3_integration.execute_phase3_mule_and_jamming_tick(comms_now_s)
++
++                # 7c. Companion failsafe policy (ArduPilot SITL only)
++                if sim_clock:
++                    failsafe_end = await self._failsafe_tick(elapsed)
++                    if failsafe_end:
++                        self._termination_reason = failsafe_end
++                        logger.warning("=== Mission ended by failsafe policy: %s ===", failsafe_end)
++                        break
+ 
+                 # 8. Dynamic Guidance Execution (Requirement 1)
+                 await self.execute_guidance_tick(now_s)
+@@ -1407,8 +1538,11 @@
+                     geofence_status="SAFE" if self.safety.geofence_violations == 0 else f"BREACH({self.safety.geofence_violations})",
+                 )
+ 
+-                # Live Terminal Logging (every 2.0s)
+-                if int(elapsed * 10) % 20 == 0:
++                # Live Terminal Logging (every 2.0s of mission time)
++                status_key = int(elapsed / 2.0)
++                log_status = status_key != self._last_status_key if sim_clock else int(elapsed * 10) % 20 == 0
++                self._last_status_key = status_key
++                if log_status:
+                     status_chunks = []
+                     for u_id, t in self.telemetry_map.items():
+                         role = self.relay_manager.roles.get(u_id, "idle")
+@@ -1447,9 +1581,12 @@
+ 
+                     if remaining_buffers == 0 and flush_elapsed >= 4.0:
+                         self._termination_reason = "ALL_POIS_COMPLETED"
++                        # The return flight has not happened yet, so this states the count so far, not a verdict.
+                         self.flight_recorder.record_milestone(
+                             "FINISH",
+-                            f"All {p_metrics['total_pois']:.0f} POIs completed | 100% PDR achieved | Zero safety violations",
++                            f"All {p_metrics['total_pois']:.0f} POIs completed | 100% PDR achieved | "
++                            f"Safety violations so far: {self.safety.total_safety_violations} "
++                            f"(speed samples: {self.safety.speed_violation_count})",
+                             time_s=elapsed,
+                         )
+                         logger.info("=== ALL PACKETS DELIVERED (100%% PDR)! Mission Complete. ===")
+@@ -1476,6 +1613,25 @@
+             logger.info("Mission run cancelled.")
+         return await self.shutdown()
+ 
++    def _apply_phase2d_summary(self, summary: SwarmMetricsSummary) -> None:
++        """Clock, speed-governor and failsafe evidence for the final summary."""
++        clock = self.mission_clock.report()
++        summary.mission_clock_source = clock["mission_clock_source"]
++        summary.sim_mission_duration_s = clock["sim_mission_duration_s"]
++        summary.rtf_mean, summary.rtf_min, summary.rtf_max = clock["rtf_mean"], clock["rtf_min"], clock["rtf_max"]
++        summary.sim_stall_events = clock["sim_stall_events"]
++        if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or not self.drones:
++            return
++        drone = next(iter(self.drones.values()))
++        if hasattr(drone, "speed_report"):
++            report = drone.speed_report()
++            summary.speed_commanded_mps = report.commanded_mps
++            summary.max_3d_speed_recorded_mps = round(report.max_3d_mps, 2)
++            summary.speed_governor_status = drone.speed_governor_status
++        outcome = getattr(drone, "rts_outcome", None)
++        summary.rts_outcome = outcome.outcome.value if outcome else None
++        summary.failsafe_events = sorted({e for s in self.failsafe_supervisors.values() for e in s.events_seen})
++
+     async def shutdown(self) -> SwarmMetricsSummary:
+         """Graceful teardown, landing, and final evaluation metrics export."""
+         self._running = False
+@@ -1485,15 +1641,26 @@
+             if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
+                 # UAVSim: recover to the manifest spawn pad (explicit return-to-spawn), never
+                 # land in place over the forest and never native RTL (home = forest centre).
+-                land_tasks = [drone.return_to_spawn() for drone in self.drones.values()
+-                              if drone.state.in_air or drone.rts_requested]
++                # Never start a return on a vehicle the operator has taken over.
++                land_tasks = [drone.return_to_spawn() for u_id, drone in self.drones.items()
++                              if (drone.state.in_air or drone.rts_requested)
++                              and not (u_id in self.failsafe_supervisors
++                                       and self.failsafe_supervisors[u_id].operator_latched)]
+             else:
+                 land_tasks = [drone.land() for drone in self.drones.values() if drone.state.in_air]
+             if land_tasks:
++                monitor_stop = asyncio.Event()
++                monitor = asyncio.create_task(self._monitor_during_return(monitor_stop))
+                 await asyncio.gather(*land_tasks, return_exceptions=True)
++                monitor_stop.set()
++                await monitor
+             await asyncio.sleep(1.0)
+             disconnect_tasks = [drone.disconnect() for drone in self.drones.values()]
+             await asyncio.gather(*disconnect_tasks, return_exceptions=True)
++            if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
++                for u_id, drone in self.drones.items():
++                    if hasattr(drone, "speed_report"):
++                        self.safety.apply_speed_report(u_id, drone.speed_report(), self._comms_now_s)
+ 
+         await self.ns3_client.close()
+ 
+@@ -1546,6 +1713,7 @@
+             wall_clock_duration_s=wall_clock_elapsed,
+             termination_reason=self._termination_reason,
+         )
++        self._apply_phase2d_summary(summary)
+         self.metrics_logger.save_summary_json(summary)
+ 
+         from dataclasses import asdict
+--- a/src/uavx/telemetry/metrics_logger.py
++++ b/src/uavx/telemetry/metrics_logger.py
+@@ -71,6 +71,26 @@
+     max_flight_speed_limit_mps: float = 5.0
+     max_speed_recorded_mps: float = 0.0
+     speed_violation_count: int = 0
++    # Phase 2D: speed evidence and an explicit compliance verdict
++    speed_noise_tolerance_mps: float = 0.0
++    speed_commanded_mps: Optional[float] = None
++    speed_governor_status: str = "NOT_APPLICABLE"
++    speed_violation_episodes: int = 0
++    speed_over_limit_samples: int = 0
++    speed_samples_evaluated: int = 0
++    max_vertical_speed_recorded_mps: float = 0.0
++    max_3d_speed_recorded_mps: float = 0.0
++    safety_compliance: str = "UNVERIFIED"
++    # Phase 2D: simulation time vs wall time
++    mission_clock_source: str = "wall_clock"
++    sim_mission_duration_s: float = 0.0
++    rtf_mean: Optional[float] = None
++    rtf_min: Optional[float] = None
++    rtf_max: Optional[float] = None
++    sim_stall_events: int = 0
++    # Phase 2D: failsafe outcome
++    rts_outcome: Optional[str] = None
++    failsafe_events: List[str] = field(default_factory=list)
+     max_reporting_latency_limit_s: float = 10.0
+     max_reporting_latency_recorded_s: float = 0.0
+     reporting_latency_breach_count: int = 0
+@@ -332,9 +352,15 @@
+             max_height_recorded_m=round(max_height_recorded_m, 2),
+             max_height_limit_m=100.0,
+             safety_violation_count=safety_violation_count,
+-            max_flight_speed_limit_mps=5.0,
++            max_flight_speed_limit_mps=float(getattr(safety.config, "max_flight_speed_mps", 5.0)),
+             max_speed_recorded_mps=round(max_speed_recorded_mps, 2),
+             speed_violation_count=speed_violation_count,
++            speed_noise_tolerance_mps=float(getattr(safety.config, "speed_noise_tolerance_mps", 0.0)),
++            speed_violation_episodes=int(getattr(safety, "speed_violation_episodes", 0)),
++            speed_over_limit_samples=int(getattr(safety, "speed_over_limit_samples", 0)),
++            speed_samples_evaluated=int(getattr(safety, "speed_samples_evaluated", 0)),
++            max_vertical_speed_recorded_mps=round(float(getattr(safety, "max_vertical_speed_recorded_mps", 0.0)), 2),
++            safety_compliance=safety.compliance_status() if hasattr(safety, "compliance_status") else "UNVERIFIED",
+             max_reporting_latency_limit_s=10.0,
+             max_reporting_latency_recorded_s=round(max_reporting_latency_recorded_s, 2),
+             max_reporting_latency_ms=round(max_reporting_latency_recorded_s * 1000.0, 2),
+--- a/src/uavx/telemetry/metrics_verifier.py
++++ b/src/uavx/telemetry/metrics_verifier.py
+@@ -54,7 +54,15 @@
+     min_separation_recorded_m: float = 20.0
+     max_height_recorded_m: float = 0.0
+     max_speed_recorded_mps: float = 0.0
+-    
++    speed_violation_episodes: int = 0
++    max_vertical_speed_recorded_mps: float = 0.0
++    speed_governor_status: str = "UNKNOWN"
++    safety_compliance: str = "UNVERIFIED"
++    sim_mission_duration_s: float = 0.0
++    mission_clock_source: str = "UNKNOWN"
++    rtf_mean: Optional[float] = None
++    rts_outcome: Optional[str] = None
++
+     # Phase 3 & Mule Metrics
+     mule_sessions_completed: int = 0
+     mule_packets_transferred: int = 0
+@@ -198,6 +206,17 @@
+             min_separation_recorded_m=float(data.get("min_inter_uav_separation_m", 20.0)),
+             max_height_recorded_m=float(data.get("max_height_recorded_m", 0.0)),
+             max_speed_recorded_mps=float(data.get("max_speed_recorded_mps", 0.0)),
++            speed_violation_episodes=int(data.get("speed_violation_episodes", 0)),
++            max_vertical_speed_recorded_mps=float(data.get("max_vertical_speed_recorded_mps", 0.0)),
++            speed_governor_status=str(data.get("speed_governor_status", "UNKNOWN")),
++            # A summary that records any violation can never verify as compliant.
++            safety_compliance=("VIOLATIONS_RECORDED" if int(data.get("total_safety_violations", 0)) > 0
++                               or int(data.get("speed_violation_count", 0)) > 0
++                               else str(data.get("safety_compliance", "UNVERIFIED"))),
++            sim_mission_duration_s=float(data.get("sim_mission_duration_s", 0.0)),
++            mission_clock_source=str(data.get("mission_clock_source", "UNKNOWN")),
++            rtf_mean=data.get("rtf_mean"),
++            rts_outcome=data.get("rts_outcome"),
+             mule_sessions_completed=int(data.get("mule_sessions_completed", 0)),
+             mule_packets_transferred=int(data.get("mule_packets_transferred", 0)),
+             rf_jamming_events=int(data.get("jamming_events_detected", 0)),
+--- a/src/uavx/tests/test_phase2b_ardupilot_backend.py
++++ b/src/uavx/tests/test_phase2b_ardupilot_backend.py
+@@ -117,7 +117,7 @@
+         self.calls.append(("poll_telemetry", (timeout_s,), {}))
+         return self.telemetry
+ 
+-    def takeoff(self, target_altitude_m=15.0, timeout_s=30.0, force_arm=False):
++    def takeoff(self, target_altitude_m=15.0, timeout_s=30.0, force_arm=False, arm_timeout_s=45.0, sim_budget_s=None):
+         self._record("takeoff", target_altitude_m, timeout_s=timeout_s, force_arm=force_arm)
+         return True
+ 
+@@ -125,7 +125,7 @@
+         self._record("send_position_target_enu", east_m, north_m, up_m, yaw_deg)
+         return True
+ 
+-    def land(self, timeout_s=60.0):
++    def land(self, timeout_s=60.0, disarm_on_timeout=True):
+         self._record("land", timeout_s=timeout_s)
+         return True
+ 
+@@ -158,7 +158,7 @@
+     instances = []
+     connect_result = True
+ 
+-    def __init__(self, vehicle, uav_id, return_alt_m, max_altitude_m, max_speed_mps, safe_landing_zone=None):
++    def __init__(self, vehicle, uav_id, return_alt_m, max_altitude_m, max_speed_mps, safe_landing_zone=None, **_phase2d):
+         self.vehicle, self.uav_id = vehicle, uav_id
+         self.kwargs = dict(return_alt_m=return_alt_m, max_altitude_m=max_altitude_m, max_speed_mps=max_speed_mps,
+                            safe_landing_zone=safe_landing_zone)
+--- a/src/uavx/tests/test_phase2c_guarded_rts.py
++++ b/src/uavx/tests/test_phase2c_guarded_rts.py
+@@ -374,12 +374,15 @@
+     def request_abort(self):
+         pass
+ 
+-    def takeoff(self, target_altitude_m, timeout_s=30.0, force_arm=False):
+-        self.takeoff_kwargs = dict(timeout_s=timeout_s, force_arm=force_arm)
++    def takeoff(self, target_altitude_m, timeout_s=30.0, force_arm=False, arm_timeout_s=45.0, sim_budget_s=None):
++        self.takeoff_kwargs = dict(timeout_s=timeout_s, force_arm=force_arm, arm_timeout_s=arm_timeout_s,
++                                   sim_budget_s=sim_budget_s)
+         return True
+ 
+ 
+-def test_takeoff_timeout_scales_with_measured_real_time_factor(monkeypatch):
++def test_arm_wait_scales_with_measured_real_time_factor_and_climb_is_bounded_in_sim_time(monkeypatch):
++    # Phase 2D: the climb is now budgeted in autopilot time (RTF can change mid-climb); the wall-clock
++    # value is a fixed hard cap. Only the arm wait still uses the measured RTF.
+     import uavx.flight.ardupilot_async_backend as mod
+     rec = TakeoffRecorder()
+     backend = AsyncArduPilotBackend(_vehicle(), interface=rec)
+@@ -392,18 +395,20 @@
+     assert backend.rtf_estimate == pytest.approx(1 / 6.5)
+     asyncio.run(backend.takeoff(15.0))
+     assert rec.takeoff_kwargs["force_arm"] is False
+-    assert rec.takeoff_kwargs["timeout_s"] == pytest.approx(30.0 * 6.5)
++    assert rec.takeoff_kwargs["sim_budget_s"] == pytest.approx(30.0)
++    assert rec.takeoff_kwargs["timeout_s"] == pytest.approx(30.0 / 0.05)
++    assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(30.0 * 6.5)
+ 
+ 
+-def test_takeoff_timeout_is_never_shorter_than_legacy_value():
++def test_arm_wait_is_never_shorter_than_legacy_value():
+     rec = TakeoffRecorder()
+     backend = AsyncArduPilotBackend(_vehicle(), interface=rec)
+-    backend.rtf_estimate = 2.0                # faster than real time: keep the 30 s floor
++    backend.rtf_estimate = 2.0                # faster than real time: keep the adapter's 45 s floor
+     asyncio.run(backend.takeoff(15.0))
+-    assert rec.takeoff_kwargs["timeout_s"] == pytest.approx(30.0)
++    assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(45.0)
+     backend.rtf_estimate = None               # unknown: assume a slow simulation
+     asyncio.run(backend.takeoff(15.0))
+-    assert rec.takeoff_kwargs["timeout_s"] == pytest.approx(300.0)
++    assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(300.0)
+ 
+ 
+ class GuardedAdapter(KinematicAutopilot):

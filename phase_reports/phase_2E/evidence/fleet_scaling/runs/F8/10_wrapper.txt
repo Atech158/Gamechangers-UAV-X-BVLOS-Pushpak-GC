@@ -1,0 +1,6 @@
+N=8 mode=affinity start=2026-11-08T18:36:51Z t0=1794163011
+14:    count: 10
+17:  count: 8
+up rc=0 at 53s
+gz_pid=161553 arducopter_pids=161773,161852,161915,161968,162030,162092,162143,162214 count=8
+USER STOP 2026-11-08T18:46:53Z: F8 stopped by user; F10 not run

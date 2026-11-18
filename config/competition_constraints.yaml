@@ -1,0 +1,17 @@
+# UAV-X Stage 2: team-selected parameters, validated against the official limits in src/uavx/competition.py.
+# Official limits are not configurable here. This file does not change flight behaviour: flights still take their
+# values from the mission configuration, and this file is checked against that configuration.
+fleet_size: 1                     # team-defined. Single-UAV validation until multi-UAV is authorized
+endurance_s: 1200.0               # may be shorter than the 20 min ceiling, never longer
+radio_range_m: 100.0              # from the team's brief. The official repo's test/params.yaml ships R_COMM: 50, and says
+                                  # evaluators change it: use `run_swarm_mission.py --evaluation-params`. Unresolved, see Phase 2E report
+reporting_deadline_s: 10.0        # team budget; may be tighter than the official 10 s, never looser
+# 5 m/s is OUR validated development setting, not a competition limit. The official figure is a recommended 10 m/s.
+active_speed_profile: verified_5mps
+speed_profiles:
+  # A profile must be validated in live flight before a mission may use it.
+  # Live evidence: phase_reports/phase_2D and phase_2D_FIX (peak 4.98 m/s against the 5.0 m/s limit).
+  verified_5mps: {limit_mps: 5.0, validated: true}
+  # Official recommendation. Not flown: gains, waypoint accuracy and return budgets are unproven at this speed.
+  recommended_10mps: {limit_mps: 10.0, validated: false}
+sensors: [gps, camera]

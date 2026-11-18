@@ -1,0 +1,3 @@
+mode=baseline start=2026-11-08T17:17:45Z
+gz_pid=3061 arducopter=3303
+end=2026-11-08T17:24:53Z elapsed_s=428

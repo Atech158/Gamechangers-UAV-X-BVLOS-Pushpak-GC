@@ -1,0 +1,6 @@
+18:34:05 monitor: 18:34:05 wall+  703.8s MODE=GUIDED ARMED=False
+18:34:08 monitor: 18:34:08 wall+  706.9s MODE=GUIDED ARMED=True
+18:35:40 MAVProxy console: param set SIM_GPS1_ENABLE 0
+18:38:53 GPS window over: sim 35.0s, mode GUIDED, x -337.5
+18:38:53 MAVProxy console: param set SIM_GPS1_ENABLE 1
+18:38:53 driver done

@@ -1,0 +1,2 @@
+09:33:12 TRIGGER at: 09:33:12 wall+  273.1s sim_t=    46.0s ENU=( -339.93,   -8.30, 20.22) v=( 4.37, 1.82,-0.05)
+09:33:12 operator `mode land` sent

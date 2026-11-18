@@ -1,0 +1,6 @@
+timestamp,packet_id,src_uav,relay_path,dst,hop_count,latency_ms,pdr_pct
+79.250,PKT_HOVER_STATION_001_76337,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+79.250,PKT_HOVER_STATION_002_76337,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+79.250,PKT_HOVER_STATION_003_76337,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+79.250,PKT_HOVER_STATION_004_76337,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+79.250,PKT_HOVER_STATION_005_76337,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000

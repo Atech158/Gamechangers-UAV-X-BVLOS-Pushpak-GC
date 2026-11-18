@@ -8,15 +8,47 @@ version = "0.1.0"
 description = "UAV-X: Multi-UAV Swarm Disaster Survey and Resilient Aerial Mesh Network"
 readme = "README.md"
 requires-python = ">=3.10"
+# Core runtime: everything imported (directly or transitively) by
+# uavx.swarm_orchestrator and the Stage 2 flight/perception modules.
+#   pymavlink  - Stage 2 ArduPilot backend (flight/ardupilot_interface.py, top-level import)
+#                and UAVSim heartbeat verification; >=2.4 matches UAVSim requirements.txt.
+#   numpy/cv2  - perception (ArUco detection, AI guidance interface); OpenCV >=4.7 is
+#                required for cv2.aruco.ArucoDetector / generateImageMarker.
+#   mavsdk     - Stage 1 PX4 backend (import is guarded in flight/mavsdk_interface.py).
+# NOTE: do not add opencv-python on hosts that already provide cv2 via the distro
+# package (python3-opencv) inside the same environment; pick one source of cv2.
 dependencies = [
     "mavsdk>=2.0.0",
     "pyyaml>=6.0",
+    "pymavlink>=2.4",
+    "numpy>=1.24",
+    "opencv-python>=4.7",
 ]
 
 [project.optional-dependencies]
+# Host development / unit tests only.
 dev = [
     "pytest>=7.0",
 ]
+# Manual-flight dashboard (src/uavx/dashboard). Also needs ROS 2 rclpy + sensor_msgs,
+# which are NOT on PyPI: they come from the ROS 2 apt install (source /opt/ros/<distro>/setup.bash).
+dashboard = [
+    "starlette>=0.27",
+    "uvicorn>=0.20.0",
+]
+# Simulator-side dependencies are intentionally NOT declared here. They belong to the
+# official UAVSim checkout (uavx-dataset-generator/UAVSim/requirements.txt: PyYAML, Jinja2,
+# jsonschema, pymavlink) plus apt-only Gazebo bindings (python3-gz-transport13, python3-gz-msgs10).
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.pytest.ini_options]
+# Root-level tests (MCP workspace server) + Stage 2 suite inside the package.
+testpaths = ["tests", "src/uavx/tests"]
+# "src" -> uavx package; "." -> repo-root packages such as mcp_workspace_server
+# (needed when invoked via the bare `pytest` entry point rather than `python -m pytest`).
+pythonpath = ["src", "."]
+# ROS 2 (/opt/ros/*) registers pytest plugins via entry points; they break collection.
+# NOTE: launch_testing_ros registers under the entry-point name "launch_ros".
+addopts = "-p no:launch_testing -p no:launch_ros -p no:launch_testing_ros -p no:launch_testing_ros_pytest_entrypoint -p no:launch_testing_pytest_entrypoint"

@@ -1,0 +1,698 @@
+--- phase_reports/phase_2F/evidence/backup_before_2F_1c_runbook_rev5/RUNBOOK_2F_1C_LIVE_2UAV.md	2026-11-12 17:58:59.311667577 +0000
++++ phase_reports/phase_2F/RUNBOOK_2F_1C_LIVE_2UAV.md	2026-11-16 18:35:49.612469750 +0000
+@@ -1,10 +1,17 @@
+ # Runbook: Phase 2F-1c, first live two-UAV test (PREPARED; NOT EXECUTED)
+ 
+-**Status:** PLANNED. **Not ready for live use until an independent review of revision 4 is complete**, and live testing then needs separate user authorization. Nothing in this runbook has been run.
++**Status:** PLANNED. **Not ready for live use until an independent review of revision 5 is complete**, the open decisions in §19 are answered, and live testing then has separate user authorization. Nothing in this runbook has been run.
+ 
+-**Revision:** 4 (2026-11-12). It fixes seven safety findings from the revision 3 review. `STEP_2F_1C0_SAFETY_REPORT.md` remains the source of truth for the mission code's behaviour.
++**Revision:** 5 (2026-11-16, documentation only). It brings the runbook in line with the code of steps 2F-1c-B, C, D and E: interruptible climb, battery-aware landing queue, command gate and delivery status, emergency-versus-scheduled landing, recovery supervisor, exit 4 and the liveness record. Code behaviour by step is in §17. Evidence classes and the step E verification are in §18. **Open decisions are in §19.**
++- Revision 4 (2026-11-12) fixed seven safety findings from the revision 3 review.
++- Sources of truth for the mission code's behaviour: `STEP_2F_1C0_SAFETY_REPORT.md` and `STEP_2F_1C_{B,C,D,E}_REPORT.md`.
+ - The full change record is in `RUNBOOK_2F_1C_REVISION_NOTES.md`.
+-- Earlier revisions are backed up in `evidence/backup_before_2F_1c_runbook_rev4/` (revision 3), `…_rev3/` (revision 2) and `…_rev/` (revision 1).
++- Earlier revisions are backed up in:
++  - `evidence/backup_before_2F_1c_runbook_rev5/` (revision 4);
++  - `…_rev4/` (revision 3);
++  - `…_rev3/` (revision 2);
++  - `…_rev/` (revision 1).
++- **The embedded tools are unchanged from revision 4** (§2; checksums in the revision notes).
+ 
+ **Fixed for this test (unchanged):**
+ - **Fleet:** exactly 2 UAVs:
+@@ -21,14 +28,16 @@
+ - **Worker:** `pushpak-spot` (Spot NC8as_T4_v3).
+ 
+ **Time budget:** a 15-minute target from T0 (just before `uavsim up`) to the end of cleanup.
+-- The mission stops its own progression at T0+12:00 (`--deadline-epoch`; §10). The stop can be delayed by up to 240 s while a climb is in progress.
++- The mission stops its own progression at T0+12:00 (`--deadline-epoch`; §10).
++- **Since step B the deadline is also checked during the climb, every 0.5 s.** On a stop, each climbing vehicle is interrupted and held. VERIFIED (mock), UNVERIFIED live.
++- Revision 4's "delayed by up to 240 s while a climb is in progress" described the code before step B and no longer applies.
+ - Recovery always takes priority over the budget.
+ 
+ **Evidence labels:**
+ 
+ | Label | Meaning |
+ |---|---|
+-| VERIFIED (code/mock) | Checked by reading the code or by mocked tests (2F-1c0 suite: 764 passed, 1 xfailed). **Not live-validated** |
++| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1068 passed, 1 xfailed** after step E (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+ | VERIFIED (local) | Checked on the main VM only: syntax, loopback logic tests with synthetic MAVLink packets, a local UDP experiment. **Not against a vehicle or simulator** |
+ | REPORTED | From earlier live runs |
+ | PLANNED | Intended, not yet done |
+@@ -36,7 +45,12 @@
+ | UNKNOWN | Evidence missing. UNKNOWN never counts as a pass |
+ | BLOCKED | No safe action can be verified from the existing implementation, so none is prescribed |
+ 
+-**Every 2F-1c0 safety behaviour and every tool in this runbook is UNVERIFIED live.**
++**Every 2F-1c0 and 2F-1c-B to E safety behaviour, and every tool in this runbook, is UNVERIFIED in SITL and in flight.** No step after 2F-1c0 has run against a simulator or a vehicle.
++
++**Companion-loss overlay: DISABLED.**
++- `config/uavsim_link_failsafe_overlay.parm` is not copied, loaded or edited anywhere in this runbook.
++- Revision 5 changed nothing about it. Its sha `a2972bed…` is unchanged since 2D-FIX (§18).
++- Enabling it is open decision E-D1 (§19).
+ 
+ ## Operator responsibilities (read before starting)
+ 
+@@ -53,29 +67,38 @@
+ 4. **Whole-run stop:** one SIGINT to the mission's Python process (§11 B).
+ 5. Record every BLOCKED classification with `blocked "<reason>"`. This appends to `$RUN/BLOCKED`, and while that file is non-empty §13 refuses cleanup. Clearing it needs the user's decision.
+ 6. Record every manual action, with its UTC time, using `oplog` (`$RUN/operator_log.txt`).
+-7. **Manual LAND is BLOCKED in revision 4** (§11, L1). Do not send any mode or flight command to a vehicle. The only permitted intervention is the single SIGINT.
++7. **Manual LAND is BLOCKED in revisions 4 and 5** (§11, L1). Do not send any mode or flight command to a vehicle. The only permitted intervention is the single SIGINT.
+ 8. The extra_out UDP ports have **one owner at a time** (§12). Never start a probe while the recorder or another probe is running.
+ 9. If a situation matches a BLOCKED row in §16:
+    - do not improvise;
+    - keep everything running;
+    - record it;
+    - escalate to the user.
++10. **Exit 3 and exit 4 are both non-success results (§11 E and H).**
++    - Exit 4 means every vehicle is down, but a recovery decision needed a human.
++    - Neither result permits the §13 NORMAL cleanup.
++11. The liveness checker (`scripts/check_mission_liveness.py`, §12) only **reads a file**.
++    - It is an alert aid and never a recovery action.
++    - Nothing runs it automatically (open decision E-D4, §19). The operator runs it by hand.
+ 
+ ## 0. Preconditions (stop if any fails)
+ 
+-- [ ] An independent review of revision 4 is complete and its findings are resolved.
++- [ ] An independent review of revision 5 is complete and its findings are resolved.
++- [ ] The open decisions in §19 have been answered by the user. Answers that change code or parameters need their own approved step first.
+ - [ ] The user has separately authorized 2F-1c live testing.
+-- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **764 passed, 1 xfailed**. Any other count means STOP.
++- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1068 passed, 1 xfailed**, the step E result. Any other count means STOP.
+ 
+   ```bash
+   # [MAIN VM], after §1 has defined LOCAL_EV
+   cd /home/azureuser/uavx-project
+   git rev-parse HEAD > $LOCAL_EV/00_head.txt; git status --short | sha256sum >> $LOCAL_EV/00_head.txt
+   PYTHONDONTWRITEBYTECODE=1 ~/uavx-env/bin/python -m pytest -p no:cacheprovider -q > $LOCAL_EV/00_pytest_full.txt 2>&1; echo "rc=$?" >> $LOCAL_EV/00_pytest_full.txt
+-  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 764 passed, 1 xfailed ... rc=0
++  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1068 passed, 1 xfailed ... rc=0
+   sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py src/uavx/perception/camera_router.py \
+     src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py scripts/run_swarm_mission.py \
+-    config/uavsim_2uav_short_hop.yaml > $LOCAL_EV/00_main_sha.txt
++    config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py src/uavx/flight/recovery_supervisor.py \
++    src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py > $LOCAL_EV/00_main_sha.txt   # rev 5: + 4 files from steps D, E
++  sha256sum -c phase_reports/phase_2F/evidence/step_2F_1c_E/SHA256SUMS_after_2F_1c_E   # must be all OK (or STOP and explain)
+   ```
+ - [ ] Appendix A (the disarmed SITL validation) has been run and passed under its own separate authorization. Until it has, the items it covers stay UNVERIFIED.
+ - [ ] The worker is running: `ssh pushpak-spot uptime`. No Azure action without approval.
+@@ -669,7 +692,8 @@
+ for d in src scripts config; do eval $SYNC $d/ pushpak-spot:gpu_worker/uavx-project/$d/; done | tee $LOCAL_EV/03_sync.txt
+ ssh pushpak-spot 'cd ~/gpu_worker/uavx-project && sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py \
+   src/uavx/perception/camera_router.py src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py \
+-  scripts/run_swarm_mission.py config/uavsim_2uav_short_hop.yaml' > $LOCAL_EV/03_worker_sha.txt
++  scripts/run_swarm_mission.py config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py \
++  src/uavx/flight/recovery_supervisor.py src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py' > $LOCAL_EV/03_worker_sha.txt
+ diff $LOCAL_EV/00_main_sha.txt $LOCAL_EV/03_worker_sha.txt && echo "worker source == main VM source"   # otherwise STOP
+ ssh pushpak-spot 'cd ~/gpu_worker/uavx-project && ~/uavx-env/bin/python scripts/run_swarm_mission.py --help | grep -c -- --deadline-epoch'   # must print 1 or more (2 on the main VM)
+ ```
+@@ -832,19 +856,21 @@
+ ```bash
+ # [WORKER]
+ source ~/gpu_worker/bench/2f1c/env.sh
+-tail -F $RUN/mission_console.txt | grep --line-buffered -E "Fleet preflight|Speed limit configured|Launch complete|NOT released|STOP REQUESTED|Mission stopped|no further launch wave|SAFETY |FAILSAFE|Short hop rejected|isolated|Executing graceful swarm shutdown|return_to_launch ->|RTS |return-to-spawn finished|Staggered recovery finished|Recovery confirmed|RECOVERY NOT CONFIRMED|Exit 3|deadline reached during|received \(#"
++tail -F $RUN/mission_console.txt | grep --line-buffered -E "Fleet preflight|Speed limit configured|Launch complete|NOT released|STOP REQUESTED|Mission stopped|no further launch wave|SAFETY |FAILSAFE|Short hop rejected|isolated|Executing graceful swarm shutdown|return_to_launch ->|RTS |return-to-spawn finished|Staggered recovery finished|Recovery confirmed|RECOVERY NOT CONFIRMED|Exit 3|deadline reached during|received \(#|CLIMB INTERRUPTED|NOT SENT|DELIVERY UNKNOWN|RECOVERY SUPERVISOR|OPERATOR INTERVENTION|OPERATOR ATTENTION|OPERATOR ACTION|Exit 4"
+ ```
+ 
++The last eight patterns are new in revision 5 (steps B–E). Each one is a log call at WARNING or CRITICAL that exists in the source (VERIFIED code). None of them has been seen in a live console.
++
+ What the code does. Every row is VERIFIED (code/mock) and UNVERIFIED live:
+ 
+ | Phase | Behaviour | Wall bound | Safety monitoring |
+ |---|---|---|---|
+ | Connect, preflight | Sysid-strict connect, then fleet preflight | Connect timeouts | Gate: failure means no takeoff |
+-| **Launch (climb)** | One wave. Each vehicle enters `takeoff()`, which logs `Speed limit configured` before arming, then climbs vertically over its own pad to 20 m or 25 m | `climb_timeout_wall_s` **240 s** | **The safety supervisor does NOT monitor the climb.** Only the climb timeout and per-vehicle land-and-isolate apply. A deadline or SIGINT during the climb acts only when the climb command returns: **up to 240 s later** |
+-| Release | Horizontal movement only when both are at their layer ±1.5 m | 240 s | Stop requests checked every 0.5 s |
++| **Launch (climb)** | One wave. Each vehicle enters `takeoff()`, which logs `Speed limit configured` before arming, then climbs vertically over its own pad to 20 m or 25 m. **Since step B** each climb is its own task, monitored every 0.5 s | `climb_timeout_wall_s` **240 s** | **Monitored (step B).** Every tick checks the deadline, the `FailsafeSupervisor` (evaluated first) and the per-vehicle climb checks (§17.1). On a stop or a fault, every climbing vehicle is interrupted **concurrently** (step D): cooperative abort, cancelled after 4 s if it does not return; then a hold if airborne. A hold goes only through the command gate. A non-commandable vehicle is sent nothing. Console: `CLIMB INTERRUPTED`. Any interruption stops the fleet and starts staggered recovery |
++| Release | Horizontal movement only when both are at their layer ±1.5 m | 240 s | Stop requests checked every 0.5 s; **the same safety tick runs while waiting for release** (step B) |
+ | Check, hold, leg, dwell | Static leg check, then hold 10 s simulated; one 40 m east leg per vehicle at its own layer (end points (−316, −15) and (−316, −9), inside the open-ground zone); dwell 20 s simulated. **These phase changes are not logged** | 300 s, 240 s, 300 s | Hop safety loop every 0.5 s: geofence, battery (20% return, 10% critical), FailsafeSupervisor. Stop requests checked continuously |
+-| Recovery (`shutdown()`) | Logs `Executing graceful swarm shutdown...`; both hold. `LandingScheduler` releases vehicle 0 first (`[…_0] return_to_launch -> explicit return-to-spawn …`): guarded return to its own pad, then descent. The next vehicle is released only after landed and disarmed. Ends with `Staggered recovery finished: {…}` | 900 s per vehicle | Hop safety loop continues. A deadline or signal is recorded only, and never stops recovery |
+-| Confirmation | Every vehicle, isolated ones included, disarmed and below 0.5 m (mission telemetry) | 120 s | `Recovery confirmed…`, or `RECOVERY NOT CONFIRMED` with exit code 3 |
++| Recovery (`shutdown()`) | Logs `Executing graceful swarm shutdown...`. Each **commandable** vehicle holds; a non-commandable one is sent nothing. `LandingScheduler` releases **one vehicle at a time** (`[…] return_to_launch -> explicit return-to-spawn …`): guarded return to its own pad, then descent. The next is released only after the previous one has landed and disarmed. **Order (step C):** battery tier first (CRITICAL, UNKNOWN, LOW, NORMAL), then the default order (lowest layer, then sysid). Any change from the default order needs fresh positions and a conflict-free path, otherwise it is refused and flagged. **Emergency (step D):** a vehicle whose path conflicts with an emergency descent is PAUSED, and BLOCKED after the wait. **Supervisor (step E):** the recovery loop runs under `RecoveryWatch` (stall 120 s). Ends with `Staggered recovery finished: {…}` | 900 s per vehicle; 120 s with no progress, then the supervisor cancels the loop | The waiting vehicles' batteries are reviewed every 0.5 s while one descends (step C). A deadline or signal is recorded only, and never stops recovery |
++| Confirmation | Every vehicle, isolated ones included. **Step E:** `CONFIRMED_LANDED_DISARMED` only with disarmed, finite altitude ≤ 0.5 m, **and** heartbeat and position ≤ 5 s old. Armed or airborne, contradictory (for example NaN altitude, or disarmed above 0.5 m), stale or missing data are never a success. Per-vehicle result: `safety_timeline.final_vehicle_status` | 120 s | `Recovery confirmed…` (exit 0); `Every vehicle landed and disarmed, but OPERATOR INTERVENTION was required` (**exit 4**); or `RECOVERY NOT CONFIRMED` (exit 3) |
+ 
+ Safety-event effects during the hop (VERIFIED code/mock):
+ 
+@@ -854,10 +880,31 @@
+ | Link lost, GPS | That vehicle is suspended. **The other vehicle continues** |
+ | Critical battery without a position | The existing `forced_land()` on that vehicle only, as an emergency: zone protected, never re-commanded |
+ | Operator or mode takeover | That vehicle is isolated. The other continues |
++| Any fault during the **climb** or the release wait (step B) | The vehicle is interrupted (held or sent nothing). Fleet progression stops, then staggered recovery |
++
++**Every fleet-path command (steps D–E)** goes through one gate, `_dispatch`, immediately before the backend call. The gate requires:
++- the bound sysid, and component 1;
++- a HEARTBEAT ≤ 5 s old;
++- a position ≤ 5 s old (except for the LAND mode changes);
++- the right owner (once an EMERGENCY landing may have reached a vehicle, only EMERGENCY may command it).
++
++A refused command logs `<op> (<owner>) NOT SENT` and is recorded as `COMMAND_FAILED`. A command whose link is not fresh afterwards, or that raised or was cancelled, is `DELIVERY_UNKNOWN`, **never** assumed received. All of this is VERIFIED (mock).
+ 
+ The expected end is `SHORT_HOP_COMPLETE`, exit code 0, and `recovery_status: CONFIRMED_LANDED_DISARMED`.
+ 
+-The summary JSON path is printed on the console line `Summary JSON Log:`. Its `fleet_diagnostics.safety_timeline` holds `deadline_activated`, `stop`, `signals`, `safety_events`, `recovery_started_epoch_s`, `recovery_completed_epoch_s`, `recovery_status`, `airborne_after_recovery` and `termination_before_recovery`.
++The summary JSON path is printed on the console line `Summary JSON Log:`. Its `fleet_diagnostics.safety_timeline` holds:
++- **From revision 4:** `deadline_activated`, `stop`, `signals`, `safety_events`, `recovery_started_epoch_s`, `recovery_completed_epoch_s`, `recovery_status`, `airborne_after_recovery`, `termination_before_recovery`.
++- **Step B:** `climb_interruptions`; `fleet_diagnostics.climb_status`.
++- **Step C:** `battery_events`, `operator_interventions`.
++- **Step D:** `commands`, the ledger: one entry per command with owner and delivery status.
++- **Step E:** `recovery_supervisor` (status, detail, last step), `recovery_transitions`, `recovery_transition_violations`, `final_vehicle_status`, `recovery_skipped_already_landed`. A supervisor fault appears as `operator_interventions._recovery_supervisor`.
++
++`recovery_status` is one of:
++- `CONFIRMED_LANDED_DISARMED` (exit 0);
++- `LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED` (exit 4);
++- `BLOCKED` (exit 3).
++
++**Liveness record (step E).** While the fleet mission runs, it rewrites `$RUN/run/mission_liveness.json` atomically every 1 s (the `--log-dir` directory), and writes a final record after confirmation (§12). It is VERIFIED (mock) and has never been written by a live mission.
+ 
+ ## 10. Deadline, stop and recovery: seven separate states
+ 
+@@ -865,12 +912,12 @@
+ 
+ | # | State | Evidence (console, unless noted) | Not sufficient on its own |
+ |---|---|---|---|
+-| S1 | Deadline activated | `=== STOP REQUESTED: WALL_CLOCK_DEADLINE in phase <phase>`. If already in recovery: `Wall-clock deadline reached during RECOVERY` (recorded only). Later also in `safety_timeline.deadline_activated` | The clock passing T0+12:00: during a climb, activation waits up to 240 s |
+-| S2 | Stop requested (any reason) | `=== STOP REQUESTED: <reason> in phase <phase>`, or before takeoff `Mission stopped before takeoff (<reason>)` | — |
+-| S3 | Recovery actually started | `Executing graceful swarm shutdown...` **followed by** the first per-vehicle recovery command: `[<vehicle>] return_to_launch -> explicit return-to-spawn`, or, for a vehicle without a confirmed position, `Failsafe LAND at` or `FORCED DESCENT`. If no vehicle was airborne, there is no recovery command and S6 follows directly | `Executing graceful swarm shutdown...` alone: the scheduler may still be waiting |
+-| S4 | Recovery progressing | New `[<vehicle>] RTS <phase>: …` lines (target, arrived, land) for the vehicle being recovered, then `return-to-spawn finished: <outcome>`, then the next vehicle's `return_to_launch ->` | Silence. The code bounds each vehicle's recovery at 900 s wall |
+-| S5 | Recovery completed | `Staggered recovery finished: {…}`, with each vehicle's scheduler state | — |
+-| S6 | Recovery confirmation | `Recovery confirmed: every vehicle landed and disarmed.`, or `RECOVERY NOT CONFIRMED: [...]` (at most 120 s after S5) | S5 without S6 |
++| S1 | Deadline activated | `=== STOP REQUESTED: WALL_CLOCK_DEADLINE in phase <phase>`. If already in recovery: `Wall-clock deadline reached during RECOVERY` (recorded only). Later also in `safety_timeline.deadline_activated` | The clock passing T0+12:00. Since step B the deadline is checked every 0.5 s, during the climb too (VERIFIED mock) |
++| S2 | Stop requested (any reason) | `=== STOP REQUESTED: <reason> in phase <phase>`, or before takeoff `Mission stopped before takeoff (<reason>)`. During a climb it is followed by one `CLIMB INTERRUPTED` line per climbing vehicle | — |
++| S3 | Recovery actually started | `Executing graceful swarm shutdown...` **followed by** the first per-vehicle recovery command: `[<vehicle>] return_to_launch -> explicit return-to-spawn`, or, for a vehicle without a confirmed position, `Failsafe LAND at` or `FORCED DESCENT`. If no vehicle was airborne, there is no recovery command and S6 follows directly. **Rev 5:** a `[<vehicle>] … NOT SENT` line means the gate refused that vehicle's command, because its link or identity was not confirmed. That vehicle has **not** started recovering; record it with `oplog` | `Executing graceful swarm shutdown...` alone: the scheduler may still be waiting, or **PAUSED for an emergency** (§11 I) |
++| S4 | Recovery progressing | New `[<vehicle>] RTS <phase>: …` lines (target, arrived, land) for the vehicle being recovered, then `return-to-spawn finished: <outcome>`, then the next vehicle's `return_to_launch ->`. The next vehicle may be **any** vehicle: step C reorders by battery tier | Silence. The code bounds each vehicle's recovery at 900 s wall. **Step E:** if the recovery loop itself makes no progress for 120 s, `RECOVERY SUPERVISOR: recovery loop STALLED` is logged and the loop is cancelled, without sending a command; confirmation (S6) follows |
++| S5 | Recovery completed | `Staggered recovery finished: {…}`, with each vehicle's scheduler state. **Step E:** after a supervisor STALL or FAULT, S5 may be **absent** and S6 still follows | — |
++| S6 | Recovery confirmation | `Recovery confirmed: every vehicle landed and disarmed.`; or `Every vehicle landed and disarmed, but OPERATOR INTERVENTION was required` (exit 4, rev 5); or `RECOVERY NOT CONFIRMED: [...]` (exit 3). Each comes at most 120 s after S5 or after the supervisor's verdict | S5 without S6 |
+ | S7 | Mission exited | `$RUN/mission_exit.txt` exists (`exit=<code>`) **and** `pgrep -f -- "--log-dir $RUN/run"` prints nothing | The process disappearing without `mission_exit.txt`: treat as a crash |
+ 
+ State-check command (reprint whenever needed):
+@@ -878,27 +925,31 @@
+ ```bash
+ # [WORKER]
+ source ~/gpu_worker/bench/2f1c/env.sh
+-grep -nE "Speed limit configured|Launch complete|STOP REQUESTED|Mission stopped before takeoff|no further launch wave|deadline reached during|Executing graceful swarm shutdown|return_to_launch ->|Failsafe LAND at|FORCED DESCENT|return-to-spawn finished|Staggered recovery finished|Recovery confirmed|RECOVERY NOT CONFIRMED" $RUN/mission_console.txt | tail -20
++grep -nE "Speed limit configured|Launch complete|STOP REQUESTED|Mission stopped before takeoff|no further launch wave|deadline reached during|Executing graceful swarm shutdown|return_to_launch ->|Failsafe LAND at|FORCED DESCENT|return-to-spawn finished|Staggered recovery finished|Recovery confirmed|RECOVERY NOT CONFIRMED|CLIMB INTERRUPTED|NOT SENT|DELIVERY UNKNOWN|RECOVERY SUPERVISOR|OPERATOR INTERVENTION" $RUN/mission_console.txt | tail -20
+ cat $RUN/mission_exit.txt 2>/dev/null || echo "no exit file"; pgrep -f -- "--log-dir $RUN/run" || echo "no mission process"
++$PY -I $PRJ/scripts/check_mission_liveness.py $RUN/run/mission_liveness.json; echo "liveness exit $?"   # rev 5, read-only; §12
+ ```
+ 
+ **Decision table.** At each time, record the result with `oplog`. "Climb in progress" means `Speed limit configured` is present but neither `Launch complete` nor `NOT released` is.
+ 
++**Rev 5:** after step B, a climb no longer delays the deadline or a SIGINT (VERIFIED mock, UNVERIFIED live). The revision 4 classification `DEADLINE_PENDING_CLIMB` therefore no longer describes expected behaviour. A climb still in progress with no S1 at T0+12:30 is now **anomalous**.
++
+ | Time | Observed | Classification and action |
+ |---|---|---|
+ | T0+12:00 | S7 already | Run ended. Go to §12 |
+ | T0+12:00 | S3 already | Recovery under way. Watch S4–S7 |
+ | T0+12:00 | S1 or S2 present | Expected. Within a few seconds S3 must follow. Re-check at T0+12:30 |
+-| T0+12:00 | No S1 and climb in progress | `DEADLINE_PENDING_CLIMB`: expected, up to 240 s. Re-check at T0+12:30 and T0+16:30 |
+-| T0+12:00 | No S1 and no climb in progress | Re-check at T0+12:30 (the deadline is checked at least every 0.5 s) |
++| T0+12:00 | No S1, climb in progress or not | Re-check at T0+12:30. The deadline is checked at least every 0.5 s, during the climb too (step B) |
+ | T0+12:30 | S3, S6 or S7 | Continue to §12 when S7 arrives |
+-| T0+12:30 | S1 or S2 present but **no S3** and no climb in progress | **BLOCKED**: `blocked "stop requested but recovery not started"`. Do not send SIGINT (it would be ignored as already owned). Do not kill anything. Keep everything running and escalate |
+-| T0+12:30 | No S1, no S2, no climb in progress | The automatic deadline has not acted. Send **one** SIGINT (§11 B) and `oplog` it. Re-check at T0+13:00: S2 (`OPERATOR_SIGINT`) and then S3 must appear. If S2 is still missing: **BLOCKED**, mission unresponsive |
+-| T0+12:30 | Climb in progress | Still `DEADLINE_PENDING_CLIMB`. Wait for T0+16:30 |
+-| T0+16:30 | S3 not reached and S7 not reached | **BLOCKED**: `blocked "recovery not started by T0+16:30"`. Do not send further signals and never SIGKILL. Keep everything running, record, escalate |
+-| Any time after S3 | No S4 line for the current vehicle for more than 900 s wall, with no S5 | **BLOCKED**: the mission's own 900 s per-vehicle bound should have fired. Record, keep running, escalate |
+-| Any time | Mission process gone and no `mission_exit.txt` | **BLOCKED**: crash. §11 D |
++| T0+12:30 | S1 or S2 present but **no S3** | **BLOCKED**: `blocked "stop requested but recovery not started"`. Do not send SIGINT (it would be ignored as already owned). Do not kill anything. Keep everything running and escalate. (Rev 5: this now applies during a climb too. After step B a stop interrupts the climb within one tick plus at most 4 s of abort grace) |
++| T0+12:30 | No S1, no S2, climb in progress or not | The automatic deadline has not acted. Send **one** SIGINT (§11 B) and `oplog` it. Re-check at T0+13:00: S2 (`OPERATOR_SIGINT`) and then S3 must appear. If S2 is still missing: **BLOCKED**, mission unresponsive. (Rev 5: revision 4 waited for T0+16:30 during a climb. After step B a SIGINT acts during the climb, VERIFIED mock) |
++| T0+16:30 | S3 not reached and S7 not reached | **BLOCKED**: `blocked "recovery not started by T0+16:30"`. Do not send further signals and never SIGKILL. Keep everything running, record, escalate. Kept as a backstop |
++| Any time after S3 | `RECOVERY SUPERVISOR: recovery loop STALLED` or `… raised` | Rev 5. The in-process supervisor has cancelled or lost the recovery loop. Vehicles keep their last command. Expect S6 within 120 s, with exit 3 or 4. Record with `oplog`; do not signal. If S6 does not follow within 120 s: **BLOCKED** |
++| Any time after S3 | No S4 line for the current vehicle for more than 900 s wall, with no S5 and no `RECOVERY SUPERVISOR` line | **BLOCKED**: the mission's own 900 s per-vehicle bound and the 120 s stall detection should have fired. Record, keep running, escalate |
++| Any time | `NOT SENT` or `DELIVERY UNKNOWN` for a vehicle | Rev 5. Record with `oplog`. It is not success evidence for that vehicle. Confirmation (S6) decides the outcome |
++| Any time | Mission process gone and no `mission_exit.txt` | **BLOCKED**: crash. §11 D. The liveness checker should then report STALE (exit 2) |
+ | S7 with `exit=3` | — | §11 E |
++| S7 with `exit=4` | — | §11 H (rev 5) |
+ 
+ Recovery may run past 15 minutes. Record that as `BUDGET_EXCEEDED_FOR_SAFE_RECOVERY`: a benchmark miss, not a safety failure.
+ 
+@@ -910,18 +961,28 @@
+ - Never SIGKILL.
+ - No new failsafe behaviour. The companion-loss failsafe stays OFF.
+ 
+-### LAND conditions and why manual LAND is BLOCKED in revision 4
++### LAND conditions and why manual LAND is BLOCKED in revisions 4 and 5
+ 
+ A manual `mode LAND` for one vehicle would need ALL of the conditions below. The age and separation rules use only existing code values (Appendix B).
+ 
+ | # | Condition | How it is checked | Revision 4 status |
+ |---|---|---|---|
+-| L1 | The target's current position is confirmed inside the open-ground zone (x −365…−260, y −250…250) by **two current, consistent sources**: the mission's position and the independent probe | Probe side: `vehicle_probe.py gate` gives `L1_probe_side` PASS: probe trusted (§7), GLOBAL_POSITION_INT at most 5 s old, GPS fix at least 3 and at most 5 s old, inside the zone. Mission side: the same position, at most 5 s old, within 2 m | **BLOCKED.** The short-hop and recovery code paths emit **no periodic vehicle position** (VERIFIED by code: the periodic snapshot is only in the search-mission loop; guarded-return lines are event-only). The mission-side source does not exist, so L1 cannot be met |
++| L1 | The target's current position is confirmed inside the open-ground zone (x −365…−260, y −250…250) by **two current, consistent sources**: the mission's position and the independent probe | Probe side: `vehicle_probe.py gate` gives `L1_probe_side` PASS: probe trusted (§7), GLOBAL_POSITION_INT at most 5 s old, GPS fix at least 3 and at most 5 s old, inside the zone. Mission side: the same position, at most 5 s old, within 2 m | **BLOCKED** (rev 5: this reason has been out of date since step A; see the correction below the table). Rev 4 text: the short-hop and recovery code paths emit **no periodic vehicle position** (VERIFIED by code: the periodic snapshot is only in the search-mission loop; guarded-return lines are event-only). The mission-side source does not exist, so L1 cannot be met |
+ | L2 | The other vehicle's position is current, and the effective separation from the target is at least 4.2 m. That also clears the descent column | The gate: both positions at most 5 s old with fix; effective separation = distance − (target speed × age + other speed × age); required ≥ 4.2 m (`required_horizontal_separation_m`). Observation skew is reported | Computable by the probe (VERIFIED local); UNVERIFIED live |
+ | L3 | The mission is not currently landing this vehicle successfully | §10 S4 lines for this vehicle | Operator judgement from the log |
+ | L4 | The command goes to that vehicle's own MAVProxy console, through tmux `send-keys` | Pane capture shows the expected master port and sysid | **UNVERIFIED** delivery path. Its validation is Appendix A |
+ 
+-**Result: manual LAND is BLOCKED for every case in revision 4.**
++**Result: manual LAND is BLOCKED for every case in revision 4, and still in revision 5.**
++
++**Rev 5 correction: the reason has changed, the outcome has not.**
++- Revision 4's L1 reason ("no periodic vehicle position") is out of date since **step 2F-1c-A**. Step A added a mission-side periodic per-vehicle telemetry log (`fleet_telemetry_log.py`: one CSV per vehicle every 0.5 s with ENU position, freshness and validity) and a `two_source_position_check` in code (`STEP_2F_1C_A_REPORT.md` §3.1 and §3.3).
++- Per that report, manual LAND **stays BLOCKED** because:
++  - the 5 s freshness threshold is PROVISIONAL and unapproved;
++  - the live streams are unverified (Appendix A not run);
++  - the runbook's probe `gate` is **not wired** to the mission CSV;
++  - both sources share the same autopilot EKF.
++- The embedded `vehicle_probe.py gate` still prints its revision 4 text `L1_mission_side: UNAVAILABLE…`. The tool is deliberately unchanged in revision 5, so that text is out of date but the verdict (`land_permitted: false`) is still correct.
++- Steps B–E did not change this. The step E liveness record has no horizontal position and is not an L1 source.
+ - The gate prints `land_permitted: false` with verdict `BLOCKED_L1_SECOND_SOURCE_UNAVAILABLE`, even when the probe-side checks pass.
+ - Lifting this needs a separate user decision on one of these options. Each would need its own review:
+   - (a) an approved code step that logs per-vehicle positions periodically in the hop and recovery paths;
+@@ -953,7 +1014,7 @@
+ 
+ - Send it **once**. This is equivalent to Ctrl-C in a foreground terminal.
+ - Effect (VERIFIED code/mock; UNVERIFIED live): S2 `OPERATOR_SIGINT`, progression ends, and the staggered recovery runs in the same event loop.
+-- During a climb it acts only when the climb returns (up to 240 s).
++- **During a climb (rev 5, step B):** it acts at the next 0.5 s tick. Every climbing vehicle is interrupted concurrently and held if commandable, then recovery follows. Revision 4's "up to 240 s" no longer applies.
+ - Repeats or SIGTERM are recorded as ignored. **Never SIGKILL.**
+ - Track S3–S7 (§10).
+ 
+@@ -966,9 +1027,27 @@
+ - Manual LAND: BLOCKED (L1).
+ - Mission restart: BLOCKED (untested).
+ - Action: `blocked "mission dead/unresponsive with vehicles possibly airborne"`. Stop the recorder (§12 handover), run `vehicle_probe.py state` every few minutes to record the vehicles' state, keep everything running, and escalate.
++- **Rev 5, steps D and E: what is and is not covered.**
++  - No in-process mechanism (signal handlers, `finally`, the recovery supervisor, the liveness task) runs after an abrupt death (SIGKILL, OOM, segfault, host or Spot-VM loss).
++  - Each vehicle keeps its last command: a GUIDED target means it hovers; LAND means it continues and disarms.
++  - With the official parameters (`FS_GCS_ENABLE 0`, `BATT_FS_LOW_ACT 0`, `BATT_FS_CRT_ACT 0`) no autopilot failsafe follows: VERIFIED (recorded, 2D-FIX boot dump sha `270b75f5…`).
++  - What SITL does when the battery runs out is UNKNOWN.
++  - **This is not solved (D-B1, open decision E-D1 in §19).**
++- **Detection aid (step E, read-only):** `$PY -I $PRJ/scripts/check_mission_liveness.py $RUN/run/mission_liveness.json`.
++  - **STALE** (exit 2): no update for more than 10 s. It lists the vehicles last seen armed or airborne.
++  - **MISSING** or **CORRUPT** (exit 1): no usable record. This is **not** evidence that the mission is alive.
++  - The checker detects only. It sends nothing and decides nothing.
++  - It runs on the same host as the mission, so a worker eviction removes both.
+ 
+ **E. Exit code 3 (`RECOVERY_UNCONFIRMED`).**
+-- After recovery, at least one vehicle was still armed or above 0.5 m (`airborne_after_recovery`). `recovery_status` is BLOCKED, and the original outcome is in `termination_before_recovery`.
++- After recovery, at least one vehicle was not confirmed landed and disarmed (`airborne_after_recovery`). `recovery_status` is BLOCKED, and the original outcome is in `termination_before_recovery`.
++- **Rev 5 (step E):** "not confirmed" now has four forms. `safety_timeline.final_vehicle_status` says which one applies to each vehicle:
++  - `ARMED_OR_AIRBORNE`;
++  - `CONTRADICTORY`: for example NaN altitude, or disarmed but above 0.5 m;
++  - `STALE_UNCONFIRMED`: the last report says down, but the heartbeat or position is older than 5 s;
++  - `MISSING`.
++- Exit 3 can also follow a recovery-supervisor STALL or FAULT, when any vehicle is unconfirmed.
++- In every case the vehicle may still be airborne.
+ - Action:
+   - `blocked "exit 3: <vehicles>"`;
+   - **no §13**;
+@@ -996,7 +1075,43 @@
+   UNKNOWN is **never** a critical reading and never a fine reading.
+ - Action: if a waiting vehicle shows a VALID reading at or below 10% and the hop's own logic has not acted: `blocked "queued vehicle battery <pct>%"` and escalate. Manual LAND: BLOCKED.
+ 
+-**Any airborne vehicle that needs an intervention:** BLOCKED in revision 4. Record it, keep everything running, escalate.
++**Rev 5, battery queue (step C), replacing the first bullet of G:** the order is **no longer fixed**.
++- A waiting vehicle whose own battery is CRITICAL or UNKNOWN is released ahead of the default order, **but only when** these all hold:
++  - its own position and every other airborne vehicle's position are ≤ 5 s old;
++  - its whole path (vertical move, transit, descent column) conflicts with no other airborne vehicle (4.2 m horizontal, 3.9 m vertical);
++  - its column and pad are clear of protected zones.
++- Otherwise the change is refused, the vehicle keeps holding, and the operator is flagged (exit 4 at best).
++- There is **no pre-emption**. A vehicle that turns critical while another descends waits, up to 900 s, and is flagged.
++- The rest of G is unchanged.
++- All of this is VERIFIED (mock). How real ArduPilot reports `battery_remaining` is UNKNOWN.
++
++**H. Exit code 4 (`RECOVERY_OPERATOR_INTERVENTION`, rev 5, step C).**
++- Every vehicle is confirmed landed and disarmed, but a recovery decision needed a human. `recovery_status` is `LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED`.
++- The reasons are in `safety_timeline.operator_interventions`. For example:
++  - a refused priority change;
++  - an urgent battery waiting behind a descent;
++  - an unreachable vehicle retired after 15 s;
++  - a pad blocked with no command possible;
++  - `EMERGENCY_CONFLICT_*`;
++  - a refused transition (`recovery_transition_violations`);
++  - `_recovery_supervisor` (a STALL or FAULT).
++- **It is not a success.** §15.1 counts it as a fail.
++- The §13 NORMAL gate **refuses** it (it requires `exit=0`), by design and unchanged.
++- Action:
++  - `blocked "exit 4: <operator_interventions keys>"`;
++  - stop the recorder (§12) and record `vehicle_probe.py state`;
++  - keep everything running and escalate.
++- Cleanup needs the user's decision. Revision 5 adds no cleanup path for exit 4.
++
++**I. Emergency landing versus a scheduled descent (rev 5, step D).**
++- An emergency landing has priority. It stays outside the queue and only EMERGENCY may command that vehicle again.
++- A queued vehicle whose path conflicts with an airborne emergency's descent column, or whose separation cannot be verified because a position is stale, is **PAUSED**: it keeps holding and gets no new command.
++- After `emergency_wait_wall_s` (default 900 s) it becomes BLOCKED `EMERGENCY_CONFLICT_UNRESOLVED`, with no command, and the operator is flagged. **A timeout never releases a conflicting descent.**
++- **An emergency that begins during a descent already under way is not paused (D-B3, BLOCKED).** It is recorded as `EMERGENCY_CONFLICT_DURING_DESCENT` and flagged, and nothing is sent.
++- Operator action in every case: record and escalate. Manual LAND stays BLOCKED.
++- All of this is VERIFIED (mock), UNVERIFIED live.
++
++**Any airborne vehicle that needs an intervention:** BLOCKED in revision 5, as in revision 4. Record it, keep everything running, escalate.
+ 
+ ## 12. Monitoring, port handover and the landed-and-disarmed check
+ 
+@@ -1009,6 +1124,28 @@
+ - `vehicle_probe.py` binds without `SO_REUSEADDR`, so a second owner is refused with `BLOCKED_PORT_IN_USE` and exit code 2.
+ - Revision 3's pymavlink-based probes used `SO_REUSEADDR`. A local experiment showed that a second listener then binds silently and receives every datagram while the first receives none (VERIFIED local; revision notes).
+ 
++### Liveness check (rev 5, step E; read-only; does not touch the UDP ports)
++
++```bash
++# [WORKER] any time after §9; safe to repeat
++source ~/gpu_worker/bench/2f1c/env.sh
++$PY -I $PRJ/scripts/check_mission_liveness.py $RUN/run/mission_liveness.json | tee -a $RUN/probes/45_liveness.jsonl; echo "liveness exit ${PIPESTATUS[0]}"
++```
++
++| Exit | Verdict | Meaning | Operator action |
++|---|---|---|---|
++| 0 | ALIVE | Record updated within 10 s. **Not a safety verdict** | None |
++| 0 | FINISHED, `recovery_status` CONFIRMED_LANDED_DISARMED | Final record written after confirmation | Continue with §12 and §13. The gate does its own independent checks |
++| 3 | FINISHED, any other status | The mission ended without a confirmed recovery | §11 E or H |
++| 2 | STALE | No update for more than 10 s: the mission may be dead or frozen. It lists the vehicles last seen armed or airborne | §11 D. `blocked`, escalate. **The checker sends nothing** |
++| 1 | MISSING or CORRUPT | No usable record | Not evidence of anything. Use §10 S7 and `pgrep` |
++
++- The checker reads one JSON file and prints a summary. It opens no socket, sends no MAVLink and signals no process (VERIFIED code; VERIFIED mock: 50-case step E suite).
++- It does not use the extra_out ports, so it does not conflict with the recorder.
++- The record is written only for the fleet SITL ArduPilot path (`_start_liveness`), so it is expected in this run.
++- It has **never** been produced by a live mission: whether it appears in `$RUN/run/` is UNVERIFIED until the first run.
++- A MISSING result in a live run is a finding to record, not a stop condition on its own.
++
+ ### Stopping the recorder (required before any `state` or `gate` probe)
+ 
+ ```bash
+@@ -1089,6 +1226,7 @@
+ ```
+ 
+ - A refusal is not an error to work around. Record the reason, keep everything running, and escalate if it cannot be resolved by evidence (for example, by waiting for S7).
++- **Rev 5:** the gate script is byte-identical to revision 4. With exit 4 the NORMAL gate refuses on `mission exit is not 0`, which is the intended fail-closed result (§11 H). Exit 4 has no cleanup path until the user decides.
+ - **Never** bypass the gate.
+ - If simulator processes remain after a **permitted** `uavsim down`: `docker exec $C bash -c 'pkill -TERM -f "[g]z sim|[a]rducopter|[m]avproxy"'`, inside the benchmark container only, bracketed patterns, never `-9`.
+ - Leave the container idle. Deallocating the worker needs the user's approval.
+@@ -1101,7 +1239,9 @@
+ rsync -a --exclude '*.tlog*' pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ $LOCAL_EV/worker/
+ ssh pushpak-spot 'cd ~/gpu_worker/uavx-project && sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py \
+   src/uavx/perception/camera_router.py src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py \
+-  scripts/run_swarm_mission.py config/uavsim_2uav_short_hop.yaml' | diff $LOCAL_EV/00_main_sha.txt - && echo "worker source unchanged"
++  scripts/run_swarm_mission.py config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py \
++  src/uavx/flight/recovery_supervisor.py src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py' \
++  | diff $LOCAL_EV/00_main_sha.txt - && echo "worker source unchanged"
+ ```
+ 
+ Copy the tlogs separately.
+@@ -1109,7 +1249,8 @@
+ Evidence set:
+ - **Records:** `00_*`, `01_up.txt`, `07_down.txt`, `manifest.json`, `T0*`, `13_cleanup_gate.txt`, `13_cleanup_done.txt`.
+ - **Mission:** `mission_console.txt`, `mission_exit.txt`, `mission.pid`, `operator_log.txt`, `BLOCKED` (if any), the summary JSON and the run dir.
+-- **Probes:** `11_*`, `20_*`, `21_*`, `30_record*.csv`, `31`–`34`, `40_gate.jsonl` (if any), `50_*`, `60_analysis.json`.
++- **Probes:** `11_*`, `20_*`, `21_*`, `30_record*.csv`, `31`–`34`, `40_gate.jsonl` (if any), `45_liveness.jsonl` (rev 5, if run), `50_*`, `60_analysis.json`.
++- **Liveness record (rev 5):** `run/mission_liveness.json`, which lives in the run dir.
+ - **Consoles and tlogs.**
+ 
+ ## 15. Acceptance criteria
+@@ -1131,10 +1272,14 @@
+ Results that count as a fail, reported with evidence:
+ - exit code 3;
+ - `RECOVERY_UNCONFIRMED`;
++- exit code 4 / `RECOVERY_OPERATOR_INTERVENTION` (rev 5);
++- any `recovery_transition_violations`, or a `recovery_supervisor` status other than COMPLETED (rev 5);
+ - any BLOCKED record;
+ - a cleanup refusal that evidence does not resolve.
+ 
+-A pass shows only that the nominal path worked live **once**. The failsafe paths (deadline, SIGINT, battery, link loss, geofence, recovery timeout) stay mocked-only unless they actually occur and are recorded.
++A pass shows only that the nominal path worked live **once**. These paths stay mocked-only unless they actually occur and are recorded:
++- deadline, SIGINT, battery, link loss, geofence, recovery timeout;
++- climb interruption, battery reordering, gate refusal, emergency pause, supervisor STALL or FAULT, liveness STALE (rev 5).
+ 
+ ### 15.2 Evidence required before any fleet expansion (2 → 4)
+ 
+@@ -1160,23 +1305,133 @@
+ | Item | Status |
+ |---|---|
+ | Every 2F-1c0 safety behaviour (deadline, hop safety loop, SIGINT recovery, recovery confirmation, exit code 3) | VERIFIED (code/mock); **UNVERIFIED live** |
++| Every 2F-1c-B to E behaviour (§17): climb monitoring and interruption, battery queue, command gate and delivery status, emergency pause, recovery supervisor, strict final confirmation, transition table, exit 4, liveness record | VERIFIED (mock) only. **Never run in SITL or flight** (§18) |
+ | `vehicle_probe.py` and `cleanup_gate.sh` | VERIFIED (local) logic; **UNVERIFIED** against a vehicle (Appendix A) |
+-| **Manual LAND (any vehicle, any case)** | **BLOCKED:** L1 has no mission-side position source (VERIFIED code). Needs a user decision on options (a), (b) or (c) in §11 |
++| **Manual LAND (any vehicle, any case)** | **BLOCKED.** Rev 5 correction: since step A a mission-side position log and a two-source check exist in code. The threshold is unapproved, the streams are unverified, and the gate is not wired to them (§11). Needs a user decision on options (a), (b) or (c) in §11 |
+ | Manual command delivery via tmux `send-keys` to MAVProxy | **UNVERIFIED.** Validation is defined in Appendix A, which needs separate authorization |
+-| Deadline or SIGINT during the climb | Delayed until the climb returns (≤ 240 s). Mid-climb cancellation: **BLOCKED** |
+-| Safety supervisor during the climb | **Not monitored.** Climb timeout and per-vehicle land-and-isolate only |
++| Deadline or SIGINT during the climb | Rev 5: acts within one 0.5 s tick, with a concurrent interruption and at most 4 s of abort grace (steps B and D). VERIFIED (mock); real autopilot reaction to a mid-climb hold is **UNKNOWN** |
++| Safety supervisor during the climb | Rev 5: **monitored every 0.5 s** (step B). VERIFIED (mock); UNVERIFIED live |
++| Hold with degraded GPS (climb or hop) | ArduPilot EKF reaction **UNKNOWN** (step B finding 4) |
++| Recovery-loop exception or stall | Rev 5: detected (FAULT; STALLED after 120 s), never a success, exit 3 or 4. VERIFIED (mock). Whether 120 s suits the slowest real-time factor: open decision E-D5 |
++| Emergency begins during a scheduled descent already under way | **BLOCKED (D-B3):** detected and flagged, not paused |
++| Mission-process crash: protection after death | **BLOCKED (D-B1, decision E-D1).** Only detection (liveness STALE) exists |
++| Liveness checker run automatically | Not wired (decision E-D4). Manual only |
++| Exit 4 cleanup | Gate refuses. Needs a user decision |
++| Gate enforcement on the single-vehicle legacy path | Recorded only, not enforced (D-P2). Not used by this 2-UAV run |
++| Positions used for separation decisions | Companion view, ≤ 5 s old (D-G3). UNKNOWN live |
+ | Stop requested but no recovery start; no recovery start by T0+16:30; recovery silent beyond 900 s; mission crash | **BLOCKED** (§10). No SIGKILL. Escalate |
+ | Exit code 3 / `RECOVERY_UNCONFIRMED` | **BLOCKED:** no cleanup. Escalate |
+ | Link-lost vehicle at recovery | Expected exit code 3. **BLOCKED** |
+ | Low battery in the landing queue | No reordering. A VALID reading of 10% or less means **BLOCKED** and escalate. A battery reading of −1, missing or stale is UNKNOWN |
+ | EXTENDED_SYS_STATE availability on extra_out | **UNKNOWN** until §7 or Appendix A. If absent, the run stops at §7, because cleanup could never be permitted |
+-| Per-phase (HOLD/LEG/DWELL) altitude statistics | **UNKNOWN:** not logged. Combined window used |
++| Per-phase (HOLD/LEG/DWELL) altitude statistics | **UNKNOWN:** not logged. Combined window used. (Rev 5 note: step A added per-vehicle phase events and per-phase statistics in code, VERIFIED mock. §15.2 has **not** been revised to use them. That is outside this B–E update and is listed in the revision notes) |
+ | Tlog location and content (command isolation) | **UNKNOWN** until located. Without it, isolation is UNKNOWN |
+ | Cleanup after a failed `up` with no manifest | **BLOCKED:** the gate cannot check the vehicles. User decision |
+ | Process killed with SIGKILL, process crash, worker eviction | No companion recovery possible. The overlay stays OFF. **BLOCKED** |
+ | Freshness and drift thresholds for manual decisions (Appendix B) | Taken from existing code; their adequacy for **manual** decisions **needs approval** |
+ | Two camera streams; camera → detection → GCS | Not part of 2F-1c (cameras off); planned for 2F-1d |
+ 
++## 17. Code behaviour by step, 2F-1c-B to E (rev 5)
++
++Each subsection gives the behaviour, the safety gates, the recovery logic, the limitations and the test evidence. The source is the step report, cross-checked against the code for every console string and threshold quoted in this runbook. **All evidence below is mocked (§18).**
++
++### 17.1 Step B: interruptible climb and in-flight monitoring (`STEP_2F_1C_B_REPORT.md`)
++
++| | |
++|---|---|
++| Behaviour | The climb is no longer a blind `gather(wait_for(takeoff), 240 s)`. Each takeoff is a task. A monitoring loop runs every 0.5 s through the climb **and** the wait for horizontal release |
++| Safety gates | Per tick: deadline, then `FailsafeSupervisor` (its FORCED_LAND or LAND_IF_OPEN_GROUND takes priority), then `_climb_check`, in this order: identity or stale link; GPS (age > 5 s or fix < 3); operator takeover (mode ≠ GUIDED); battery −1; disarmed in the air; overshoot (> layer + 1.5 m); geofence; battery RTH or CRITICAL. Missing telemetry is a problem, never a pass |
++| Recovery logic | `_interrupt_climb`: cooperative abort, cancel after 4 s. Then, first match: supervisor landing; operator takeover → isolate, send nothing; not commandable → send nothing; airborne → hold; armed on the ground → land. Any interruption stops the fleet, then staggered recovery and confirmation. `_land_and_isolate` and the recovery's opening hold no longer command a vehicle without a fresh link |
++| Limitations | Real ArduPilot reaction to a mid-climb hold or LAND: UNKNOWN. Abort latency on a real link: UNKNOWN (≤ 0.2 s mocked). Hold with degraded GPS: EKF reaction UNKNOWN. Sequential interruption and the supervisor clock were fixed in step D |
++| Test evidence | 34 new tests (2, 4 and 6 fakes). Full suite 833 passed, 1 xfailed. 16 of 16 mutations detected. One existing test fake adjusted (no assertion changed; step B §5) |
++
++### 17.2 Step C: battery-aware landing scheduler (`STEP_2F_1C_C_REPORT.md`)
++
++| | |
++|---|---|
++| Behaviour | Each vehicle's own battery is assessed with its age and validity: NORMAL, LOW (≤ 20 %), CRITICAL (≤ 10 %) or UNKNOWN. UNKNOWN covers −1, no message, older than 30 s, and invalid values. Release order: CRITICAL, UNKNOWN, LOW, NORMAL; within a tier, the default order |
++| Safety gates | At most **one** released descent, whatever the configuration says. No release and no stuck-pad landing without a confirmed link and identity. A priority change needs fresh positions for all, a conflict-free whole path (4.2 m / 3.9 m) and a clear column and pad; otherwise it is refused, the vehicle holds and the operator is flagged |
++| Recovery logic | Waiting batteries are reviewed every 0.5 s during a descent. There is no pre-emption: an urgent vehicle behind a descent is flagged. An unreachable vehicle is retired after 15 s with no command and its zone protected. Any operator intervention gives `LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED` and **exit 4** |
++| Limitations | Battery reporting by real ArduPilot: UNKNOWN. A critical vehicle may wait up to 900 s behind a descent, and nothing automatic acts meanwhile. Fake returns take 0.05–1.4 s; real ones take minutes |
++| Test evidence | 100 new cases (2, 4 and 6 fakes, randomised invariants). Full suite 933 passed, 1 xfailed. 17 of 17 mutations detected. Two existing tests adjusted, with no assertion removed (step C §6) |
++
++### 17.3 Step D: link-loss resilience and failure recovery (`STEP_2F_1C_D_REPORT.md`)
++
++| | |
++|---|---|
++| Behaviour | Every fleet-path command goes through `_dispatch`. Delivery status is never better than the evidence: REQUESTED, SENT (no-ACK protocol, for example a hold), ACKNOWLEDGED (seen from the vehicle), FAILED, or DELIVERY_UNKNOWN. The ledger is in `safety_timeline.commands`. Climb interruptions run concurrently and are deduplicated. One supervisor clock is used for the whole flight, plus a rewind guard |
++| Safety gates | Sysid and component 1; HEARTBEAT ≤ 5 s; position ≤ 5 s (not for LAND mode changes); EMERGENCY ownership latch. The interface accepts HEARTBEAT and COMMAND_ACK from component 1 only. An in-place landing (blocked pad, no GPS) is checked against every airborne vehicle below it |
++| Recovery logic | Emergency over scheduled: a conflicting or unverifiable path is PAUSED, then BLOCKED `EMERGENCY_CONFLICT_UNRESOLVED` after 900 s. A timeout never releases. A refused release goes back in the queue (`RELEASE_WITHDRAWN`) |
++| ArduPilot audit | Official parameters, recorded boot dump: no autopilot failsafe for mission or link loss (`FS_GCS_ENABLE 0`) or low battery (`BATT_FS_*_ACT 0`). `FS_EKF`/`FS_DR` cannot fire with `AHRS_EKF_TYPE 10`. No parameter changed; overlay not activated |
++| Limitations | D-B1 (crash), D-B2 (all mocked), D-B3 (no pause of a descent under way), D-G1 (stand-ins without a component are checked by sysid only), D-G2 (unbounded ledger), D-G3 (positions ≤ 5 s old), D-P2 (legacy path recorded only). Two race windows inherent to a radio link remain; both are reported as DELIVERY_UNKNOWN |
++| Test evidence | 85 new cases (40 functions; 2, 4 and 6 fakes). Full suite **1018 passed, 1 xfailed**. 21 of 21 mutations detected. No existing test changed. Fixed defects from earlier steps: an empty `asyncio.wait` crash (B), the supervisor clock rewind (B), the stuck-pad link and separation (C) |
++
++### 17.4 Step E: recovery supervisor (`STEP_2F_1C_E_REPORT.md`)
++
++| | |
++|---|---|
++| Behaviour | `_supervised_recovery` runs the recovery loop under `RecoveryWatch`. An exception becomes FAULT; previously it was silently dropped. 120 s without progress becomes STALLED and the loop is cancelled; previously shutdown waited forever. Neither is ever a success. `ALLOWED_TRANSITIONS` governs every scheduler state change; an illegal one is refused, recorded and flagged. A restarted recovery skips vehicles that are provably landed (no command). The liveness record is written every 1 s, with a final record |
++| Safety gates | Final confirmation per vehicle (`assess_final_state`): disarmed, finite altitude ≤ 0.5 m, and heartbeat and position ≤ 5 s old. Anything else is ARMED_OR_AIRBORNE, CONTRADICTORY, STALE_UNCONFIRMED or MISSING, and means exit 3 |
++| Recovery logic | Exit 0 needs all vehicles confirmed, the supervisor COMPLETED and no operator item. All confirmed but a supervisor fault or an operator item gives exit 4. Any vehicle unconfirmed gives exit 3. No automatic restart (E-D3) |
++| Limitations | **No protection after an abrupt process death** (E-D1). The liveness record is detection only, on the same host, and nothing runs the checker (E-D4). One vehicle's safety event still stops the whole fleet's progression (E-D2, conservative). The stall threshold is not tuned to live timing (E-D5) |
++| Test evidence | 50 new cases (18 functions; 2, 4 and 6 fakes). Full suite **1068 passed, 1 xfailed**. 13 of 13 mutations detected, all sources restored and sha-verified. No existing test changed |
++
++## 18. Evidence classification and the step E verification (rev 5)
++
++### 18.1 What kind of evidence exists for steps B–E
++
++| Evidence class | Steps B–E | Notes |
++|---|---|---|
++| **Mocked tests** (fake vehicles, mocked MAVLink, inside pytest) | **All of it.** 269 new cases (34 + 100 + 85 + 50); full suite 1068 passed, 1 xfailed; 67 of 67 mutations detected (16 + 17 + 21 + 13) | Shows the logic. It says nothing about timing, link behaviour or autopilot reactions |
++| Source review | Every log string and threshold in this runbook was checked in the code for revision 5 | |
++| Recorded live parameters | Official-parameter failsafe values: 2D-FIX session A boot dump, sha `270b75f5…` | Parameter values only, not behaviour |
++| **Disarmed SITL** | **None.** Appendix A has not been run | |
++| **Armed SITL flight** | **None** for any step after 2F-1c0. Earlier REPORTED live runs predate steps B–E | |
++| **Real flight** | **None** | |
++
++No item in §17 may be described as SITL- or flight-validated until a run under separate authorization records it. **UNKNOWN is never PASS.**
++
++Thin coverage, where a safeguard is caught by exactly one test:
++- B: F03, F09, F10, F11, F14, F15, F16 (widened in step D);
++- C: C14, C16;
++- D: D03, D05, D07, D09, D10, D12, D17, D19, D20, D21;
++- E: E10, E12, E13.
++
++### 18.2 Step E checksum and backup verification (re-run 2026-11-16 for revision 5)
++
++The full output is in `evidence/runbook_rev5_validation/01_verification.txt`.
++
++| Check | Result |
++|---|---|
++| `step_2F_1c_E/SHA256SUMS_after_2F_1c_E` (from the repository root) | **10 of 10 OK**, rc 0: the 5 source and test files, the patch, the two pytest records, the mutation results and the report |
++| `backup_before_2F_1c_E/SHA256SUMS` | **6 of 6 OK**, rc 0 |
++| `backup_before_2F_1c_D/SHA256SUMS` | 9 of 9 OK |
++| `backup_before_2F_1c_C/SHA256SUMS` | 8 of 8 OK |
++| `backup_before_2F_1c_B/SHA256SUMS` | 10 of 10 content files OK. **One expected FAILED line:** the file lists its own checksum, which cannot match once written. Not a content change |
++| `step_2F_1c_D/SHA256SUMS_after_2F_1c_D` | 8 OK, 2 FAILED: `swarm_orchestrator.py` and `fleet_safety.py`, both changed again in step E. Their step D checksums **match** the pre-step-E backups exactly (`109ce71a…`, `626fb99b…`), so the D → E chain is intact |
++| Step E mutation campaign | `ALL RESTORED (sha256 verified)` |
++| Official parm | `82fca0591f45…26282f`, unchanged |
++| Companion-loss overlay | `a2972bed…34214`, mtime 2026-11-04. It matches the sha recorded in 2D-FIX. It is untracked in git (`??`), never committed, and **not modified**. **Remains DISABLED** |
++| Embedded runbook tools | `vehicle_probe.py` `893764dd…`, `cleanup_gate.sh` `5c772201…`: identical to revision 4, before and after the revision 5 edits |
++
++## 19. OPEN DECISIONS (unresolved; the user must answer before any live run)
++
++> **None of these is decided.** This runbook keeps the current behaviour shown in the third column. Any answer that changes code or parameters needs its own approved step and tests first, and then a further runbook revision.
++
++| ID | Decision | Current behaviour (kept) | Runbook effect today |
++|---|---|---|---|
++| **E-D1** (= D-B1) | Protection after an abrupt mission-process death: **A** autopilot-native overlay (`FS_GCS_ENABLE 5` = Land, companion heartbeat; lands in place); **B** an independent watchdog process with command authority (same host, needs a lease protocol, second commander); **C** operator procedure only | **C**, plus the liveness alert. Not solved. **Overlay DISABLED** | §11 D: BLOCKED, escalate. Vehicles may hover with no supervision |
++| **E-D2** | Should one vehicle's safety event let the others **continue** their mission instead of stopping fleet progression? | Fleet progression stops; all vehicles are recovered (conservative) | §9 safety-event table |
++| **E-D3** | Should the supervisor **automatically restart** recovery after a FAULT or STALL? | No automatic restart; operator | §10 supervisor row: record, expect exit 3 or 4, escalate |
++| **E-D4** | Should anything run `check_mission_liveness.py` **automatically** (cron, operator console), and with what alert path? | Not wired; manual (§12) | Operator runs it by hand |
++| **E-D5** | Is `recovery_stall_wall_s` = 120 s right at the slowest real-time factor? | 120 s; review with live timing | Appendix B |
++
++Related open items carried forward (not E decisions, still unresolved):
++- **D-B3:** a scheduled descent already under way cannot be paused for a new emergency (§11 I).
++- **Manual LAND:** BLOCKED. Choose one of options (a), (b) or (c) in §11.
++- **Exit 4 cleanup:** no gate path; user decision (§11 H).
++- **Appendix B freshness thresholds for manual decisions:** need approval.
++
+ ## Appendix A. Future disarmed SITL validation (needs its own authorization; NOT part of 2F-1c; not run)
+ 
+ **Purpose:** move the UNVERIFIED tool and command-delivery items to VERIFIED, with **both vehicles disarmed on the ground** for the whole test. This means `uavsim up` with the official 2-UAV scenario and parm, **no mission process**, and no arming or takeoff command.
+@@ -1218,3 +1473,10 @@
+ | 2 m | Pad check (§7); mission/probe position agreement (L1) | `RtsPolicy.pad_tolerance_m` | VERIFIED (code) |
+ | 120 s, 900 s, 240 s | Confirmation wait; per-vehicle recovery bound; climb bound | `ShortHop.recovery_confirm_wall_s`, `recovery_timeout_wall_s`, `climb_timeout_wall_s` | VERIFIED (code) |
+ | 30 s | Wait for the recorder to exit after SIGTERM | Procedural only: the recorder polls every 0.5 s. Not a safety threshold | PLANNED |
++| 0.5 s | Safety tick (climb, release wait, hop, recovery) | `ShortHop.safety_tick_wall_s` | VERIFIED (code) |
++| 3 s + 1 s | Cooperative abort grace, then cancel (climb interruption) | `ABORT_GRACE_S` (`ardupilot_async_backend.py`) + 1 | VERIFIED (code) |
++| 20 % / 10 % / 30 s | Battery LOW / CRITICAL / stale (landing queue) | `FailsafePolicy` (unchanged) | VERIFIED (code) |
++| 15 s | Unreachable queued vehicle retired (no command) | `FailsafePolicy` link-lost window | VERIFIED (code) |
++| 900 s | Wait before a PAUSED vehicle becomes `EMERGENCY_CONFLICT_UNRESOLVED` | `emergency_wait_wall_s` default = `recovery_timeout_wall_s` | VERIFIED (code) |
++| 120 s | Recovery loop with no progress → STALLED | `recovery_stall_wall_s` | VERIFIED (code); value open (E-D5) |
++| 1 s / 10 s | Liveness write period / STALE threshold of the checker | `liveness_period_s`; `--stale-after-s` default | VERIFIED (code) |
+--- phase_reports/phase_2F/evidence/backup_before_2F_1c_runbook_rev5/RUNBOOK_2F_1C_REVISION_NOTES.md	2026-11-12 18:02:38.038718921 +0000
++++ phase_reports/phase_2F/RUNBOOK_2F_1C_REVISION_NOTES.md	2026-11-16 18:36:19.946396734 +0000
+@@ -1,5 +1,102 @@
+ # 2F-1c runbook: revision notes
+ 
++## Revision 5 (2026-11-16): steps 2F-1c-B, C, D and E (documentation only)
++
++**Authorization:** the user's explicit approval of "Option 3: update the Phase 2F runbook to cover Steps B, C, D and E", for documentation changes only.
++
++**Scope:**
++- Changed: `RUNBOOK_2F_1C_LIVE_2UAV.md`, this file and `PAUSE_CHECKPOINT.md`.
++- Added: `evidence/runbook_rev5_validation/` and `evidence/backup_before_2F_1c_runbook_rev5/`.
++- No Python source, configuration, test, mission script, vehicle parameter, world or overlay file was modified.
++- No SITL, simulator worker, Docker, SSH or Azure operation. No commit or push. Step F not started.
++
++**Readiness:** revision 5 is **not** ready for live use. It needs an independent review, answers to the open decisions (runbook §19), and separate authorization.
++
++**Backup:** `evidence/backup_before_2F_1c_runbook_rev5/` holds:
++- the revision 4 runbook, sha `1069de52…f9`;
++- these notes before revision 5, sha `9ee2c2be…48`;
++- the checkpoint, sha `a998ca7b…62`;
++- `git_status_short.txt`;
++- `SHA256SUMS`.
++
++Each copy was compared byte for byte with `cmp` at backup time.
++
++**Validation:** `evidence/runbook_rev5_validation/01_verification.txt` (all read-only):
++- step E, B, C and D checksums and backups (results in runbook §18.2);
++- official parm and overlay sha;
++- the embedded tools before and after the edits;
++- a liveness checker `--help` under `python -I`;
++- a `bash -n` syntax check of all 22 shell blocks in the runbook;
++- confirmation that every new console pattern exists in the source.
++
++**Embedded tool checksums: unchanged from revision 4.**
++- `vehicle_probe.py` `893764dd…aae92`
++- `cleanup_gate.sh` `5c772201…c604b`
++
++### Changes, by runbook section
++
++| Section | Change | Source |
++|---|---|---|
++| Header | Revision 5 status; §17–19 pointers; time budget no longer says "delayed up to 240 s during a climb"; suite count 1068; **overlay DISABLED** statement with sha | Steps B, E; verification |
++| Operator responsibilities | New items 10 (exit 3 and 4 are non-success) and 11 (the liveness checker is read-only, run by hand). Manual LAND wording now covers revision 5 | C, E |
++| §0 | Review of revision 5; §19 decisions answered; expected **1068 passed, 1 xfailed**; four more files in the main-VM sha list; `sha256sum -c` of `SHA256SUMS_after_2F_1c_E` | E |
++| §3, §14 | The same four files added to the worker sha comparisons, in the same order as §0, so the `diff` stays valid | D, E |
++| §9 | Console filter: eight more patterns. Behaviour table: climb monitored and interrupted (B, D); release wait monitored; recovery order by battery tier (C); emergency pause (D); supervisor (E); strict final confirmation and exit 4. New safety-event row for the climb. Command-gate paragraph. Timeline keys by step. Liveness record path `$RUN/run/mission_liveness.json` | B, C, D, E |
++| §10 | S1–S6 evidence updated (`CLIMB INTERRUPTED`, `NOT SENT`, supervisor STALL, exit 4). State-check command adds the new patterns and the liveness checker. Decision table: `DEADLINE_PENDING_CLIMB` retired; the climb no longer defers the SIGINT row; new rows for supervisor STALL or FAULT, `NOT SENT`/`DELIVERY UNKNOWN`, and exit 4. The T0+16:30 backstop is kept | B, D, E |
++| §11 | B: SIGINT acts within a tick during a climb. D: what an abrupt death leaves and what the liveness checker can and cannot do. E: the four unconfirmed forms. G: the battery order is no longer fixed. **New H** (exit 4) and **I** (emergency versus scheduled, D-B3). Manual LAND rationale corrected (see below) | B–E, A |
++| §12 | New "Liveness check" subsection: command, exit-code table, limits; does not use the UDP ports | E |
++| §13 | Note that the unchanged NORMAL gate refuses exit 4 by design | C |
++| §15 | Exit 4, transition violations and supervisor not COMPLETED count as a fail. Newly mocked-only paths listed | C, E |
++| §16 | Climb rows corrected. New rows: GPS hold, supervisor, D-B3, D-B1/E-D1, E-D4, exit 4 cleanup, D-P2, D-G3. Manual LAND row corrected | A–E |
++| **§17 (new)** | Per step: behaviour, safety gates, recovery logic, limitations, test evidence | Step reports |
++| **§18 (new)** | Evidence classification (mocked / source / recorded parameters / disarmed SITL none / armed SITL none / flight none); step E checksum and backup verification | Verification |
++| **§19 (new)** | **OPEN DECISIONS** E-D1 to E-D5, plus carried items (D-B3, manual LAND options, exit 4 cleanup, thresholds) | E report §8 |
++| Appendix B | Thresholds added: 0.5 s tick, 3 + 1 s abort grace, 20 % / 10 % / 30 s battery, 15 s retirement, 900 s emergency wait, 120 s stall, 1 s / 10 s liveness. Each was checked in the source | Code |
++
++### Procedure changes that the independent review must examine
++
++1. **Climb rows in the §10 decision table.** If there is no S1 and no S2 at T0+12:30 **while a climb is in progress**, the operator now sends one SIGINT. Revision 4 waited until T0+16:30. Basis: step B makes the climb interruptible (VERIFIED mock only).
++2. **Exit 4** is classified as `blocked`, with no cleanup path. This is fail-closed: the gate script was not changed.
++3. **Supervisor STALL or FAULT:** expect S6 within 120 s; otherwise BLOCKED.
++
++### Discrepancies found while writing revision 5
++
++| # | Finding | Handling |
++|---|---|---|
++| R5-1 | Revision 4's L1 reason ("short-hop and recovery paths emit no periodic vehicle position") has been **out of date since step 2F-1c-A**. Step A added `fleet_telemetry_log.py`, a 0.5 s per-vehicle CSV with ENU position, and `two_source_position_check` | Runbook §11 and §16 corrected. Manual LAND **stays BLOCKED** for step A's stated reasons: provisional 5 s threshold, streams unverified, gate not wired, shared EKF |
++| R5-2 | The embedded `vehicle_probe.py gate` still prints `L1_mission_side: UNAVAILABLE…` (revision 4 wording) | The tool is **not changed**, to keep its verified checksum. The text is out of date; the verdict `land_permitted: false` is still correct. A wording change needs a tool revision and re-validation |
++| R5-3 | §15.2 still treats per-phase HOLD/LEG/DWELL statistics as UNKNOWN, but step A logs phase events and per-phase statistics (mock) | **Not revised.** It is outside this B–E update and changes acceptance criteria. Noted in §16. PLANNED |
++| R5-4 | Step D `SHA256SUMS_after_2F_1c_D` shows 2 FAILED lines (`swarm_orchestrator.py`, `fleet_safety.py`) | Expected: step E changed both later. Their step D shas equal the pre-step-E backups (chain intact) |
++| R5-5 | `backup_before_2F_1c_B/SHA256SUMS` lists itself, so one self-check line always fails | All 10 content files OK. No action |
++
++### Still BLOCKED, UNKNOWN or open after revision 5
++
++- **BLOCKED:**
++  - manual LAND;
++  - mission crash with vehicles airborne (D-B1, E-D1);
++  - pausing a descent already under way (D-B3);
++  - exit 3;
++  - exit 4 cleanup;
++  - stop without recovery start;
++  - no recovery by T0+16:30;
++  - cleanup without a manifest.
++- **Open decisions:** E-D1 to E-D5 (runbook §19).
++- **UNKNOWN or UNVERIFIED live:**
++  - every step B–E behaviour;
++  - both tools;
++  - the liveness record in a real run;
++  - stream rates;
++  - tlogs;
++  - real ArduPilot reactions to a hold or LAND mid-climb;
++  - battery reporting;
++  - GPS degradation.
++- **PLANNED:**
++  - independent review of revision 5;
++  - Appendix A (disarmed SITL) under its own authorization;
++  - R5-2 and R5-3.
++
++---
++
+ ## Revision 4 (2026-11-12): safety hardening of the runbook (documentation only)
+ 
+ **Scope:**
+--- phase_reports/phase_2F/evidence/backup_before_2F_1c_runbook_rev5/PAUSE_CHECKPOINT.md	2026-11-16 17:58:32.229224678 +0000
++++ phase_reports/phase_2F/PAUSE_CHECKPOINT.md	2026-11-16 18:36:40.285611651 +0000
+@@ -284,3 +284,22 @@
+ - PLANNED before any live run: runbook update for steps B–E.
+ - Nothing was committed or pushed. No live simulator, UAV, Azure, worker, SSH or Docker activity. Overlay disabled and unmodified. Official parm sha `82fca059…`.
+ - Next: step F. It has **not started** and needs separate approval.
++
++## Runbook revision 5 COMPLETE, 2026-11-16 (documentation only; STOP: waiting for approval)
++
++- Approved by the user as "Option 3": runbook update for steps B, C, D and E, documentation only.
++- Changed:
++  - `RUNBOOK_2F_1C_LIVE_2UAV.md` (revision 5; new §17 per-step behaviour, §18 evidence classes and step E verification, **§19 OPEN DECISIONS E-D1 to E-D5**);
++  - `RUNBOOK_2F_1C_REVISION_NOTES.md` (revision 5 entry);
++  - this checkpoint.
++- Backup: `evidence/backup_before_2F_1c_runbook_rev5/` (`SHA256SUMS`; each copy checked with `cmp`).
++- Validation: `evidence/runbook_rev5_validation/01_verification.txt`.
++  - Step E sums 10/10 OK; backups C, D, E all OK; backup B 10/10 content files OK (its self-listing line always fails).
++  - Step D sums: 2 expected mismatches (files changed in E; chain intact).
++  - Parm `82fca059…` unchanged; overlay `a2972bed…` unchanged and DISABLED.
++  - Embedded tools identical to revision 4; 22 shell blocks pass `bash -n`; every console pattern exists in the source.
++- Found while writing (revision notes R5-1 to R5-5):
++  - revision 4's manual-LAND reason has been out of date since step A; the outcome is still BLOCKED;
++  - §15.2 per-phase statistics were not revised (PLANNED).
++- No Python, config, test, mission script, parameter, world or overlay change. No SITL, worker, Docker, SSH or Azure. No commit or push. Step F **not started**.
++- Next: the user reviews revision 5 and answers §19. Then an independent review. Live testing needs separate authorization.

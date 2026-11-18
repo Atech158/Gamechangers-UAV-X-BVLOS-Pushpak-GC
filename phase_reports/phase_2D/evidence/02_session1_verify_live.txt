@@ -1,0 +1,12 @@
+  PASS  1 unique MAVLink sysids
+== environment ==
+  PASS  backend preflight clean (or skipped)
+== gazebo ==
+  PASS  sim advancing (iterations=1801)
+  PASS  all 1 vehicles present in the world
+== ports ==
+  PASS  ardupilot_iris_gimbal_0: UDP/9002 owned by one server
+== autopilots ==
+  PASS  ardupilot_iris_gimbal_0: autopilot responding (sysid 1)
+
+10 passed, 0 failed

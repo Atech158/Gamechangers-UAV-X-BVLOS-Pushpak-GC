@@ -1,0 +1,2738 @@
+"""
+Swarm Orchestrator Module (Stage 2 Delay-Tolerant Network & Dynamic Fault Tolerance).
+Central simulation and coordination engine executing:
+1. Dynamic GPS/Coordinate-based Tasking & Navigation.
+2. Dynamic Opportunistic Mesh Networking & Store-and-Forward (DTN) with end-to-end ACKs.
+3. Continuous Heartbeat System with 3-Ping Failure Detection and Autonomous Task/Role Reallocation.
+4. Total Signal Loss Data Mule Protocol with Altitude Climb, Mid-Flight Recovery, and Physical Delivery.
+"""
+
+from __future__ import annotations
+import asyncio
+import logging
+import math
+import os
+import signal
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Dict, List, Optional, Set, Tuple, Any
+
+from uavx.config import (
+    MissionConfig,
+    PointOfInterest,
+    UAVConfig,
+    MISSION_MAX_DURATION_S,
+    MISSION_RTH_DEADLINE_S,
+    UAV_MAX_FLIGHT_TIME_S,
+    BATTERY_RTH_THRESHOLD_PCT,
+)
+from uavx.flight.mavsdk_interface import MAVSDKInterface, UAVTelemetryState
+from uavx.flight.backend import FLIGHT_BACKEND_ARDUPILOT, FlightBackend, normalize_flight_backend
+from uavx.flight.ardupilot_async_backend import AsyncArduPilotBackend
+from uavx.flight.guarded_rts import RtsOutcome, safe_zone_from_manifest
+from uavx.flight.uavsim_binding import (
+    apply_uavsim_manifest_to_config,
+    load_uavsim_manifest,
+    parse_vehicle_selection,
+    select_uavsim_vehicle,
+    select_uavsim_vehicles,
+    validate_pois_in_geofence,
+)
+from uavx.perception.camera_pipeline import PoseSample
+from uavx.perception.camera_router import FleetCameraRouter
+from uavx.flight.fleet_safety import (
+    AltitudePlan, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, fleet_preflight, horizontal_release,
+    identities_from_vehicles, plan_launch,
+)
+from uavx.perception.camera_source import FrameReceiver
+from uavx.planner.mission_planner import MissionPlanner, PoITaskState
+from uavx.reporting.link import ReportLinkConfig
+from uavx.reporting.service import DetectionReportingService
+from uavx.safety.safety_monitor import SafetyMonitor, SafetyViolation
+from uavx.relay.relay_manager import RelayManager, SwarmPacket, LinkQuality
+from uavx.reconfig.reconfig_handler import ReconfigurationHandler, FailureEvent
+from uavx.network.ns3_client import NS3Client
+from uavx.bridge.physical_network_bridge import PhysicalNetworkBridge
+from uavx.coordinates import gps_to_local_xy, local_xy_to_gps, calc_distance_3d
+from uavx.telemetry.metrics_logger import MetricsLogger, SwarmMetricsSummary
+from uavx.telemetry.fleet_telemetry_log import FleetTelemetryLog
+from uavx.telemetry.fleet_evidence import phase_altitude_stats, read_rows
+from uavx.telemetry.pdr import format_pdr
+from uavx.telemetry.flight_run_logger import FlightRunLogger
+from uavx.logging.flight_recorder import FlightRecorder
+from uavx.telemetry.voice_announcer import VoiceAnnouncer
+from uavx.flight.relay_controller import RelayController
+from uavx.network.los_calculator import load_obstacles_from_sdf
+from uavx.fault.fault_injector import FaultInjector
+from uavx.relay.role_reallocator import RoleReallocator
+from uavx.mule import Phase3OrchestratorIntegration
+from uavx.safety.battery_safety_monitor import BatterySafetyMonitor, BatterySafetyState
+from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor, NATIVE_RTL_MODES
+from uavx.timebase import (
+    DEFAULT_FLOOR_RTF, LEGACY_WALL_WATCHDOG_S, FleetSimSource, MissionClock, SimProgressMonitor, WallBudget, projected_wall_remaining_s,
+    resolve_wall_budget,
+)
+from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
+from uavx.competition import CompetitionConfigError, check_manifest_area, check_mission_config, load_profile
+from uavx.telemetry.metrics_verifier import MetricsVerifier
+from uavx.disturbance import DisturbanceManager, DisturbanceCommandParser, DisturbanceRequest, DisturbanceEventRecord
+from uavx.search import (
+    GlobalChunkMap,
+    HierarchicalChunkSelector,
+    GCSChunkValidator,
+    LocalCoveragePlanner,
+    LocalScanMap,
+)
+from uavx.perception import ArUcoDetector, NullAIGuidanceModel
+from uavx.mesh import (
+    LogicalMeshNetwork,
+    ElasticRelayChainManager,
+    IsolationRecoveryStateMachine,
+    MeshMessage,
+    MessageType,
+)
+
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class UAVHeartbeat:
+    """Telemetry heartbeat packet sent from UAV to GCS/Mesh every 1.0s."""
+    uav_id: str
+    timestamp_s: float
+    seq_num: int
+    battery_percentage: float
+    local_pos_m: Tuple[float, float, float]
+    gps_pos: Tuple[float, float, float]
+    buffered_packets_count: int
+    role: str
+    state: str  # "NORMAL", "DATA_MULE_ISOLATED", "DATA_MULE_RECOVERED", "RTH", "FAILED"
+
+
+# Launch-gate outcomes that must stop the mission before any guidance (2F-1b2 fix: all of them, not just one).
+PRE_MISSION_ABORTS = frozenset({"TAKEOFF_FAILED", "FLEET_NOT_VERIFIED", "FLEET_PREFLIGHT_FAILED",
+                                "LAUNCH_SEPARATION_NOT_CONFIRMED"})
+
+
+class SwarmOrchestrator:
+    """
+    Coordinates multi-UAV mission execution across flight, comms, DTN, and safety layers.
+    """
+
+    def __init__(
+        self,
+        config: MissionConfig,
+        sim_mode: str = "realtime",
+        num_uavs: Optional[int] = None,
+        is_smoke_test: bool = False,
+        custom_log_dir: Optional[str] = None,
+        world_sdf_path: str = "",
+        fault_scenario: str = "none",
+        custom_fault_trigger_time: Optional[float] = None,
+        enable_voice: bool = False,
+        disturbances: Optional[List[Any] | str] = None,
+        wall_clock_timeout_s: Optional[float] = None,
+        flight_backend: Optional[str] = None,
+        uavsim_manifest: Optional[Any] = None,
+        uavsim_vehicle: Optional[str] = None,
+        uavsim_vehicles: Optional[Any] = None,
+        deadline_epoch_s: Optional[float] = None,
+    ):
+        # Flight backend selection (Phase 2B). Default stays the legacy MAVSDK/PX4 path.
+        self.flight_backend = normalize_flight_backend(
+            flight_backend or getattr(getattr(config, "flight_backend", None), "backend", None)
+        )
+        self.uavsim_manifest = None
+        self.uavsim_vehicle = None
+        self.uavsim_vehicles: List[Any] = []
+        # Phase 2F: per-vehicle connection results and vehicles retired from the mission (isolated, not commanded).
+        self.fleet_connection_report: Dict[str, str] = {}
+        self.fleet_connection_verified = False
+        self.vehicle_outcomes: Dict[str, str] = {}
+        # Phase 2F-1b (multi-UAV only; all None/empty for a single UAV, whose behaviour is unchanged)
+        self.fleet_safety_cfg: Optional[FleetSafetyConfig] = None
+        self.fleet_identities: List[Any] = []
+        self.parked_identities: List[Any] = []
+        self.altitude_plan: Optional[AltitudePlan] = None
+        self.preflight_failures: List[str] = []
+        self.launch_waves: List[List[str]] = []
+        self.landing_scheduler: Optional[LandingScheduler] = None
+        self.camera_router: Optional[FleetCameraRouter] = None
+        self.short_hop: Optional[ShortHop] = None
+        self.short_hop_result: Dict[str, Any] = {}
+        if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
+            fb_cfg = config.flight_backend
+            self.uavsim_manifest = load_uavsim_manifest(
+                uavsim_manifest if uavsim_manifest is not None else fb_cfg.uavsim_manifest_path
+            )
+            multi_sel = parse_vehicle_selection(
+                uavsim_vehicles if uavsim_vehicles is not None else getattr(fb_cfg, "uavsim_vehicles", None))
+            if multi_sel is not None:
+                # Phase 2F multi-UAV binding: up to MAX_FLEET_VEHICLES, unique names, sysids and endpoints.
+                self.uavsim_vehicles = select_uavsim_vehicles(self.uavsim_manifest, multi_sel)
+                self.uavsim_vehicle = self.uavsim_vehicles[0]
+                config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicles)
+            else:
+                self.uavsim_vehicle = select_uavsim_vehicle(
+                    self.uavsim_manifest, uavsim_vehicle if uavsim_vehicle is not None else fb_cfg.uavsim_vehicle
+                )
+                self.uavsim_vehicles = [self.uavsim_vehicle]
+                config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicle)
+            config.flight_backend.backend = FLIGHT_BACKEND_ARDUPILOT
+            if len(self.uavsim_vehicles) > 1:
+                # Phase 2F-1b: per-vehicle layers from verified identity; invalid plans are rejected here, pre-takeoff.
+                self.fleet_safety_cfg = FleetSafetyConfig.from_dict(getattr(fb_cfg, "fleet_safety", None))
+                self.fleet_identities = identities_from_vehicles(self.uavsim_vehicles)
+                selected = {v.name for v in self.uavsim_vehicles}
+                self.parked_identities = identities_from_vehicles(
+                    v for v in self.uavsim_manifest.vehicles if v.name not in selected)
+                self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
+                                                  ceiling_m=self._altitude_ceiling(config))
+                if getattr(fb_cfg, "short_hop", None):
+                    self.short_hop = ShortHop.from_dict(fb_cfg.short_hop)
+            for warning in validate_pois_in_geofence(config):
+                logger.warning("[UAVSim binding] %s", warning)
+            num_uavs = None  # the fleet is exactly the selected manifest vehicle(s)
+
+        # Phase 2F-1c0 (multi-UAV only): stop requests (wall deadline, SIGINT/SIGTERM, safety), mission phase,
+        # in-flight hop safety supervision and the safety timeline. A stop request ends mission PROGRESSION only:
+        # it always leads into the existing staggered recovery and never shortens or abandons it.
+        self._stop_request: Optional[str] = None
+        self._mission_phase: str = "INIT"
+        self._stop_signals_received: int = 0
+        self._signals_installed: List[Any] = []
+        self._hop_safety_task: Optional[asyncio.Task] = None
+        self.telemetry_log: Optional[FleetTelemetryLog] = None          # 2F-1c-A per-vehicle evidence log
+        self.altitude_by_phase: Dict[str, Any] = {}
+        self._hop_safety_stop: Optional[asyncio.Event] = None
+        self._hop_recovery_required: Dict[str, str] = {}
+        self._hop_emergency_landing: Dict[str, str] = {}
+        self._hop_events_seen: Set[Tuple[str, str]] = set()
+        self._shutdown_started: bool = False
+        self._shutdown_result: Optional[Any] = None
+        deadline_source = "CLI_DEADLINE_EPOCH" if deadline_epoch_s is not None else None
+        if deadline_epoch_s is None and self.short_hop is not None:
+            deadline_epoch_s = time.time() + self.short_hop.deadline_wall_s
+            deadline_source = f"PROCESS_START+{self.short_hop.deadline_wall_s:.0f}s"
+        self._deadline_epoch_s: Optional[float] = float(deadline_epoch_s) if deadline_epoch_s is not None else None
+        self.safety_timeline: Dict[str, Any] = {
+            "deadline_epoch_s": self._deadline_epoch_s, "deadline_source": deadline_source,
+            "deadline_activated": None, "stop": None, "signals": [], "safety_events": [],
+            "recovery_started_epoch_s": None, "recovery_completed_epoch_s": None,
+            "recovery_status": None, "airborne_after_recovery": [],
+        }
+
+        if num_uavs is not None and num_uavs > 0:
+            config.fleet = config.fleet[:num_uavs]
+        self.config = config
+        self.sim_mode = sim_mode.lower()  # "sitl" or "realtime"
+        self.is_smoke_test = is_smoke_test
+        self._running = False
+        self._shutdown_event = asyncio.Event()
+
+        # Operational Timing & Deadlines (Rule 1: 45 min ceiling, 42 min coordinated RTH). The wall watchdog is
+        # infrastructure, resolved in run() once the mission length and clock are known (timebase.resolve_wall_budget).
+        self.max_duration_s: float = getattr(config.mission, "allotted_time_s", MISSION_MAX_DURATION_S)
+        self.rth_deadline_s: float = getattr(config.mission, "rth_deadline_s", MISSION_RTH_DEADLINE_S)
+        self._explicit_wall_timeout_s: Optional[float] = wall_clock_timeout_s
+        self.wall_budget: WallBudget = WallBudget(LEGACY_WALL_WATCHDOG_S, "LEGACY_DEFAULT")
+        self.wall_clock_timeout_s: float = LEGACY_WALL_WATCHDOG_S if wall_clock_timeout_s is None else wall_clock_timeout_s
+        self.sim_progress: Optional[SimProgressMonitor] = None
+        self._progress_state: str = "RUNNING"
+        self._wall_budget_warned: bool = False
+        self._rth_deadline_triggered: bool = False
+        self._emergency_land_triggered: bool = False
+        self._termination_reason: str = "COMPLETED"
+        self._start_perf: float = 0.0
+        # Phase 2D time base. Legacy modes: sim time == wall time, so nothing changes for them.
+        self.mission_clock: MissionClock = MissionClock(wall_source=time.perf_counter)
+        self._comms_now_s: float = 0.0
+        self._last_status_key: int = -1
+        self._guidance_suspended: Set[str] = set()
+        self.failsafe_supervisors: Dict[str, FailsafeSupervisor] = {}
+
+        # UAV Endurance & Battery Tracking (Rule 2: 20 min ceiling, 20% RTH threshold)
+        self.uav_max_flight_time_s: float = getattr(config.safety.battery, "uav_max_flight_time_s", UAV_MAX_FLIGHT_TIME_S)
+        self.battery_rth_threshold_pct: float = getattr(config.safety.battery, "critical_rth_percent", BATTERY_RTH_THRESHOLD_PCT)
+        self.effective_max_flight_time_s: float = self.uav_max_flight_time_s
+        self.battery_burn_rate_pct_per_s: float = 100.0 / self.uav_max_flight_time_s
+        self.battery_critical_rth_uavs: Set[str] = set()
+        self.task_handoff_count: int = 0
+        self.no_uav_zero_charge_violation: bool = True
+
+        # Dedicated flight run logger
+        self.flight_logger = FlightRunLogger(
+            base_logs_dir="logs",
+            is_smoke_test=is_smoke_test,
+            custom_log_dir=custom_log_dir,
+        )
+
+        # Dedicated multi-file flight recorder & milestone streamer
+        self.flight_recorder = FlightRecorder(
+            base_logs_dir="logs",
+            is_smoke_test=is_smoke_test,
+            custom_log_dir=self.flight_logger.run_dir,
+        )
+        self._last_logged_delivered_idx: int = 0
+
+        # Voice Annunciation Engine
+        self.enable_voice = enable_voice
+        self.voice = VoiceAnnouncer(enabled=enable_voice)
+        self._announced_armed: Set[str] = set()
+        self._announced_takeoff: Set[str] = set()
+        self._announced_alt_15: Set[str] = set()
+        self._announced_poi_rx: Set[str] = set()
+
+        # Comms Flush Window state
+        self._comms_flush_active: bool = False
+        self._comms_flush_start_s: float = 0.0
+
+        # Autonomous Fault Injection & Role Reallocation
+        self.fault_scenario = fault_scenario
+        self.fault_injector = FaultInjector(
+            scenario_name=fault_scenario,
+            is_smoke_test=is_smoke_test,
+            custom_trigger_time=custom_fault_trigger_time,
+        )
+
+        # World Obstacles & Relay Controller
+        self.world_sdf_path = world_sdf_path
+        self.obstacles = load_obstacles_from_sdf(world_sdf_path) if world_sdf_path else []
+        self.relay_controller = RelayController(
+            gcs_position=(config.gcs.local_x_m, config.gcs.local_y_m, 1.5),
+            obstacles=self.obstacles,
+            min_altitude_m=50.0,
+            max_altitude_m=60.0,
+        )
+
+        # Core subsystem instances
+        self.planner = MissionPlanner(config)
+        self.safety = SafetyMonitor(config.safety)
+        self.relay_manager = RelayManager(config)
+        self.reconfig = ReconfigurationHandler(config, self.relay_manager, self.planner)
+        self.role_reallocator = RoleReallocator(
+            relay_manager=self.relay_manager,
+            mission_planner=self.planner,
+            disconnect_threshold_s=3.0,
+        )
+        self.metrics_logger = MetricsLogger(config.logging)
+        self.phase3_integration = Phase3OrchestratorIntegration(node_id="GCS")
+        self.battery_monitor = BatterySafetyMonitor(safety_config=config.safety)
+        self.command_arbiter = CommandArbiter()
+        for u in config.fleet:
+            h_pos = (u.home_position.x, u.home_position.y, self._get_cruise_altitude(u.id))
+            self.battery_monitor.register_uav(u.id, home_pos=h_pos)
+        self.ns3_client = NS3Client(
+            nominal_range_m=config.comms.default_nominal_range_m,
+            max_range_m=config.comms.default_nominal_range_m * 1.4,
+            fallback_to_analytical=True,
+        )
+        if self.obstacles:
+            self.ns3_client.set_obstacles(self.obstacles)
+        self.bridge = PhysicalNetworkBridge(config, self.ns3_client, self.relay_manager, world_sdf_path=self.world_sdf_path)
+
+        # Disturbance Management Subsystem
+        self.disturbance_manager = DisturbanceManager(run_dir=self.flight_logger.run_dir, run_id=self.flight_logger.run_id)
+        if disturbances:
+            parsed_dists = DisturbanceCommandParser.parse_multiple(disturbances)
+            self.disturbance_manager.submit_multiple(parsed_dists, self, now_elapsed_s=0.0)
+
+        # Fleet MAVSDK Interfaces & Telemetry Maps
+        self.drones: Dict[str, FlightBackend] = {}
+        self.telemetry_map: Dict[str, UAVTelemetryState] = {}
+        self._surveyor_dwell_starts: Dict[str, float] = {}
+        self._spawned_dynamic_poi_ids: Set[str] = set()
+
+        # =========================================================================
+        # STAGE 2: DTN & Fault-Tolerance Architecture Extensions
+        # =========================================================================
+        # 1. Continuous Heartbeat Tracker (3-ping failure detection)
+        self.heartbeat_interval_s: float = 1.0
+        self._last_heartbeat_time: Dict[str, float] = {}
+        self._consecutive_missed_pings: Dict[str, int] = {}
+        self._heartbeat_seq: Dict[str, int] = {u.id: 0 for u in config.fleet}
+        self.failed_nodes: Set[str] = set()
+        self.node_failure_events_count: int = 0
+
+        # 2. Total Signal Loss & Data Mule Protocol State Tracker
+        # States: "NORMAL", "DATA_MULE_ISOLATED", "DATA_MULE_RECOVERED", "DATA_MULE_DELIVERED"
+        self.uav_dtn_states: Dict[str, str] = {u.id: "NORMAL" for u in config.fleet}
+        self.uav_isolated_rf: Set[str] = set()
+        self.uav_isolated_since: Dict[str, float] = {}
+        self.data_mule_climbs_count: int = 0
+        self.data_mule_recoveries_count: int = 0
+        self.data_mule_physical_deliveries_count: int = 0
+
+        # 3. End-to-End DTN ACK Tracker (origin UAV clears cache only after GCS ACK)
+        self.gcs_acked_packet_ids: Set[str] = set()
+        self.origin_cache_cleared_count: int = 0
+
+        # =========================================================================
+        # PHASE 1: Forest Rescue Search, Chunk Grid, & 100m Mesh Architecture
+        # =========================================================================
+        search_cfg = getattr(config, "search", None)
+        mesh_cfg = getattr(config, "mesh", None)
+        perception_cfg = getattr(config, "perception", None)
+
+        from uavx.config import SearchConfig, MeshConfig, PerceptionConfig
+        self.search_config = search_cfg or SearchConfig()
+        self.mesh_config = mesh_cfg or MeshConfig()
+        self.perception_config = perception_cfg or PerceptionConfig()
+
+        self.global_chunk_map = GlobalChunkMap(
+            x_min=self.search_config.forest_x_min,
+            x_max=self.search_config.forest_x_max,
+            y_min=self.search_config.forest_y_min,
+            y_max=self.search_config.forest_y_max,
+            chunk_size_m=self.search_config.chunk_size_m,
+            default_lease_duration_s=self.search_config.lease_duration_s,
+        )
+        self.gcs_validator = GCSChunkValidator(
+            global_chunk_map=self.global_chunk_map,
+            min_coverage_threshold=self.search_config.min_coverage_ratio,
+        )
+
+        self.chunk_selector = HierarchicalChunkSelector(
+            global_chunk_map=self.global_chunk_map,
+        )
+
+        self.logical_mesh = LogicalMeshNetwork(
+            gcs_position=self.mesh_config.gcs_pos,
+            max_link_range_m=self.mesh_config.max_link_range_m,
+            warning_margin_m=self.mesh_config.warning_margin_m,
+        )
+        self.relay_chain_mgr = ElasticRelayChainManager(
+            mesh_network=self.logical_mesh,
+            relay_1_anchor_pos=self.mesh_config.relay_1_anchor_pos,
+            warning_margin_m=self.mesh_config.warning_margin_m,
+            max_hop_distance_m=self.mesh_config.max_link_range_m,
+        )
+        self.isolation_recovery_sm: Dict[str, IsolationRecoveryStateMachine] = {}
+        self.local_planners: Dict[str, LocalCoveragePlanner] = {}
+        for u in config.fleet:
+            spawn_pos = (u.home_position.x, u.home_position.y, u.home_position.z)
+            self.isolation_recovery_sm[u.id] = IsolationRecoveryStateMachine(
+                uav_id=u.id,
+                spawn_pos=spawn_pos,
+                relay_1_anchor_pos=self.mesh_config.relay_1_anchor_pos,
+                disconnection_threshold_s=self.mesh_config.isolation_threshold_s,
+            )
+            self.relay_chain_mgr.register_uav(u.id, initial_role=u.initial_role)
+            self.logical_mesh.set_node(u.id, spawn_pos, role=u.initial_role)
+
+        self.aruco_detector = ArUcoDetector(
+            valid_id_range=(self.perception_config.min_marker_id, self.perception_config.max_marker_id),
+            hfov_deg=self.perception_config.hfov_deg,
+            vfov_deg=self.perception_config.vfov_deg,
+        )
+
+        self.ai_guidance = NullAIGuidanceModel()
+
+        # Phase 2E: camera-to-GCS reporting, only when the mission enables it and only on the ArduPilot path.
+        self.reporting: Optional[DetectionReportingService] = None
+        self.frame_receiver: Optional[FrameReceiver] = None
+        self._reporting_task: Optional[asyncio.Task] = None
+        self.reporting_tick_errors = 0
+
+    async def initialize(self) -> bool:
+        """Initialize simulation, telemetry states, and MAVSDK connections."""
+        logger.info("Initializing Swarm Orchestrator (sim_mode=%s, fleet_size=%d)...", self.sim_mode, len(self.config.fleet))
+        
+        # Initialize telemetry state map for all UAVs
+        for uav_cfg in self.config.fleet:
+            t = UAVTelemetryState(uav_id=uav_cfg.id)
+            t.local_x_m = uav_cfg.home_position.x
+            t.local_y_m = uav_cfg.home_position.y
+            t.local_z_m = uav_cfg.home_position.z
+            t.relative_altitude_m = 0.0
+            lat, lon, _ = self.bridge.local_cartesian_to_gps(t.local_x_m, t.local_y_m, t.local_z_m)
+            t.latitude_deg = lat
+            t.longitude_deg = lon
+            t.battery_percentage = 100.0
+            t.connected = True
+            t.armed = False
+            t.in_air = False
+            t.flight_mode = "STANDBY"
+            self.telemetry_map[uav_cfg.id] = t
+            self._last_heartbeat_time[uav_cfg.id] = time.time()
+            self._consecutive_missed_pings[uav_cfg.id] = 0
+
+        if self.sim_mode == "sitl" and self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
+            if not await self._initialize_ardupilot_backend():
+                return False
+        elif self.sim_mode == "sitl":
+            connect_tasks = []
+            for uav_cfg in self.config.fleet:
+                grpc_port = 50040 + uav_cfg.instance_id
+                mavlink_udp = 14540 + uav_cfg.instance_id
+                drone = MAVSDKInterface(
+                    uav_id=uav_cfg.id,
+                    grpc_port=grpc_port,
+                    mavlink_udp_port=mavlink_udp,
+                    max_speed_mps=5.0,
+                )
+                self.drones[uav_cfg.id] = drone
+                connect_tasks.append(drone.connect(timeout_s=15.0))
+
+            results = await asyncio.gather(*connect_tasks, return_exceptions=True)
+            for uav_cfg, res in zip(self.config.fleet, results):
+                if isinstance(res, Exception) or not res:
+                    logger.warning("[%s] SITL connection failed. Operating in hybrid telemetry mode.", uav_cfg.id)
+
+        # Initial task allocation using non-intersecting Y-ordered corridor routing
+        initial_assignments = self.planner.assign_initial_tasks()
+        logger.info("Initial surveyor assignments: %s", initial_assignments)
+
+        self._running = True
+        logger.info("Swarm Orchestrator successfully initialized.")
+        return True
+
+    async def _initialize_ardupilot_backend(self) -> bool:
+        """
+        Connect every manifest-bound UAVSim vehicle and verify it BEFORE any takeoff (Phase 2F fleet check).
+
+        Each vehicle gets its own backend on its own endpoint, bound to its own sysid (a heartbeat from another
+        sysid is ignored, see ArduPilotFlightInterface.connect). All connections run concurrently; one vehicle's
+        failure never cancels or redirects another's. The check passes only if at least
+        `flight_backend.min_connected_vehicles` vehicles (default: all) connect with the right sysid:
+          * pass with a partial fleet -> the failed vehicles are isolated (closed, put in failed_nodes, never
+            commanded) and the others continue;
+          * fail -> every link is closed, nothing takes off (fails closed), FLIGHT_BACKEND_CONNECT_FAILED.
+        Single-UAV missions behave exactly as before: the one vehicle must connect.
+        """
+        fb_cfg = self.config.flight_backend
+        # Only passed when configured: the default construction is unchanged.
+        heartbeat_kwargs = ({"companion_heartbeat_sysid": fb_cfg.companion_heartbeat_sysid}
+                            if fb_cfg.companion_heartbeat_sysid is not None else {})
+        vehicles = {v.name: v for v in (self.uavsim_vehicles or [self.uavsim_vehicle])}
+        backends: Dict[str, Any] = {}
+        for uav_cfg in self.config.fleet:
+            vehicle = vehicles[uav_cfg.id]
+            backends[uav_cfg.id] = AsyncArduPilotBackend(
+                vehicle=vehicle,
+                uav_id=uav_cfg.id,
+                # Multi-UAV: the guarded return transits at the vehicle's OWN layer, never a shared altitude.
+                return_alt_m=(self.altitude_plan.altitude(uav_cfg.id) if self.altitude_plan else fb_cfg.return_alt_m),
+                max_altitude_m=fb_cfg.max_altitude_m,
+                max_speed_mps=self.config.safety.max_flight_speed_mps,
+                safe_landing_zone=safe_zone_from_manifest(self.uavsim_manifest),
+                speed_tolerance_mps=self.config.safety.speed_noise_tolerance_mps,
+                speed_margin_mps=fb_cfg.speed_command_margin_mps,
+                max_flight_time_s=self.uav_max_flight_time_s,
+                **heartbeat_kwargs,
+            )
+        results = await asyncio.gather(*(b.connect(timeout_s=fb_cfg.connect_timeout_s) for b in backends.values()),
+                                       return_exceptions=True)
+        ok_ids: List[str] = []
+        for (u_id, drone), res in zip(backends.items(), results):
+            expected = int(vehicles[u_id].sysid)
+            observed = getattr(getattr(drone, "iface", None), "_target_system", expected)
+            if isinstance(res, BaseException):
+                self.fleet_connection_report[u_id] = f"FAILED: {type(res).__name__}: {res}"
+            elif res is not True:
+                self.fleet_connection_report[u_id] = f"FAILED: {getattr(drone, 'last_error', None) or 'no heartbeat'}"
+            elif observed != expected:
+                # Defence in depth: the backend already refuses this, a stand-in might not.
+                self.fleet_connection_report[u_id] = f"FAILED: SYSID_MISMATCH expected {expected}, observed {observed}"
+            else:
+                self.fleet_connection_report[u_id] = "OK"
+                ok_ids.append(u_id)
+                continue
+            logger.error("[%s] Fleet check: %s", u_id, self.fleet_connection_report[u_id])
+
+        required = len(backends)
+        if len(backends) > 1 and fb_cfg.min_connected_vehicles is not None:
+            required = max(1, min(int(fb_cfg.min_connected_vehicles), len(backends)))
+        if len(ok_ids) < required:
+            logger.error("Fleet connection check FAILED: %d/%d vehicles connected, %d required; nothing takes off. %s",
+                         len(ok_ids), len(backends), required, self.fleet_connection_report)
+            for drone in backends.values():
+                await drone.disconnect()
+            self._termination_reason = "FLIGHT_BACKEND_CONNECT_FAILED"
+            return False
+
+        for u_id, drone in backends.items():
+            if u_id in ok_ids:
+                self.drones[u_id] = drone
+                self.failsafe_supervisors[u_id] = FailsafeSupervisor(uav_id=u_id)
+                self.telemetry_map[u_id] = drone.state
+            else:
+                await drone.disconnect()
+                self._isolate_vehicle(u_id, "CONNECT_FAILED")
+                if self.altitude_plan is not None:
+                    # Not airborne: the remaining vehicles' layers are recomputed (locked ones never move).
+                    self.altitude_plan.remove_before_takeoff(u_id)
+                    self.fleet_identities = [v for v in self.fleet_identities if v.name != u_id]
+        if self.altitude_plan is not None:
+            for u_id in ok_ids:
+                backends[u_id].return_alt_m = self.altitude_plan.altitude(u_id)
+        self.fleet_connection_verified = True
+        logger.info("Fleet connection check passed: %d/%d vehicles (%s)", len(ok_ids), len(backends),
+                    self.fleet_connection_report)
+        return True
+
+    def _isolate_vehicle(self, u_id: str, reason: str) -> None:
+        """Retire one vehicle from the mission: never commanded again, excluded from planning and reporting."""
+        if u_id in self.vehicle_outcomes:
+            return
+        self.vehicle_outcomes[u_id] = reason
+        self.failed_nodes.add(u_id)
+        self._guidance_suspended.add(u_id)
+        logger.warning("[%s] Vehicle isolated from the mission: %s", u_id, reason)
+
+    def _active_vehicle_ids(self) -> List[str]:
+        return [u for u in self.drones if u not in self.vehicle_outcomes]
+
+    # ------------------------------------------------------------------ Phase 2F-1b: multi-UAV launch and recovery
+    def _run_fleet_preflight(self) -> List[str]:
+        active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
+        launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities)
+        self.launch_waves = launch.waves
+        failures = fleet_preflight(
+            connection_verified=self.fleet_connection_verified, fleet=active,
+            bound_sysids={u: getattr(getattr(self.drones[u], "iface", None), "_target_system", None)
+                          for u in self._active_vehicle_ids()},
+            plan=self.altitude_plan, launch=launch, cfg=self.fleet_safety_cfg, geofence=self.config.safety.geofence,
+            ceiling_m=self._altitude_ceiling(self.config), states={u: self.drones[u].state for u in self._active_vehicle_ids()},
+            homes={u.id: (u.home_position.x, u.home_position.y) for u in self.config.fleet},
+            camera_required=bool(self.perception_config.camera_pipeline_enabled))
+        self.preflight_failures = failures
+        return failures
+
+    async def _land_and_isolate(self, u_id: str, reason: str) -> None:
+        """One vehicle only: land over its own pad, then retire it. Never a command to any other vehicle."""
+        try:
+            await self.drones[u_id].land()
+        except Exception as exc:  # noqa: BLE001
+            logger.critical("[%s] Land after %s raised %s. OPERATOR ATTENTION.", u_id, reason, exc)
+        self._isolate_vehicle(u_id, reason)
+
+    async def _takeoff_fleet_multi(self) -> None:
+        """
+        Deterministic launch (plan_launch): waves by sysid, each vehicle climbing vertically over its own pad to its
+        own locked layer, each climb bounded by climb_timeout_wall_s. A vehicle that fails to arm, climb or reach its
+        layer is landed and isolated on its own. Horizontal movement (the mission loop) is released only when every
+        launched vehicle is at its layer and every failed one is on the ground and disarmed.
+        """
+        cfg = self.fleet_safety_cfg
+        failures = self._run_fleet_preflight()
+        if failures:
+            self._termination_reason = "FLEET_PREFLIGHT_FAILED"
+            logger.error("Fleet preflight FAILED; nothing takes off: %s", failures)
+            return
+        logger.info("Fleet preflight passed. Launch waves %s, layers %s", self.launch_waves, self.altitude_plan.altitudes)
+        for wave in self.launch_waves:
+            if self._progress_stopped():
+                logger.warning("Stop requested (%s): no further launch wave is started.", self._stop_request)
+                return
+            wave = [u for u in wave if u in self._active_vehicle_ids()]
+            alts = {u: self.altitude_plan.lock(u) for u in wave}
+            results = await asyncio.gather(*(asyncio.wait_for(self.drones[u].takeoff(alts[u]), cfg.climb_timeout_wall_s)
+                                             for u in wave), return_exceptions=True)
+            for u_id, res in zip(wave, results):
+                if res is not True:
+                    why = "CLIMB_TIMEOUT" if isinstance(res, asyncio.TimeoutError) else "TAKEOFF_FAILED"
+                    logger.error("[%s] %s (%s)", u_id, why, getattr(self.drones[u_id], "last_error", res))
+                    await self._land_and_isolate(u_id, why)
+        if not self._active_vehicle_ids():
+            self._termination_reason = "TAKEOFF_FAILED"
+            logger.error("Takeoff failed for every vehicle; mission will not start.")
+            return
+        launched = [u for wave in self.launch_waves for u in wave]
+        deadline = time.monotonic() + cfg.climb_timeout_wall_s
+        while True:
+            if self._progress_stopped():
+                logger.warning("Stop requested (%s) before horizontal release; vehicles hold, recovery follows.",
+                               self._stop_request)
+                return
+            states = {u: (self.drones[u].state.relative_altitude_m, bool(self.drones[u].state.armed)) for u in launched}
+            released, blocking = horizontal_release(states, self.altitude_plan, cfg, retired=self.vehicle_outcomes)
+            if released:
+                break
+            if time.monotonic() >= deadline:
+                for u_id in blocking:
+                    if u_id not in self.vehicle_outcomes:
+                        await self._land_and_isolate(u_id, "LAYER_NOT_REACHED")
+                states = {u: (self.drones[u].state.relative_altitude_m, bool(self.drones[u].state.armed)) for u in launched}
+                released, blocking = horizontal_release(states, self.altitude_plan, cfg, retired=self.vehicle_outcomes)
+                if not released:
+                    self._termination_reason = "LAUNCH_SEPARATION_NOT_CONFIRMED"
+                    logger.error("Horizontal movement NOT released: %s still blocking. Vehicles hold at their layers.",
+                                 blocking)
+                    return
+                break
+            await asyncio.sleep(0.5)
+        logger.info("Launch complete: %d vehicle(s) at their layers %s; horizontal movement released.",
+                    len(self._active_vehicle_ids()), {u: self.altitude_plan.altitude(u) for u in self._active_vehicle_ids()})
+
+    def _fleet_positions(self) -> Dict[str, Tuple[float, float, float]]:
+        return {u: (d.state.local_x_m, d.state.local_y_m, d.state.relative_altitude_m) for u, d in self.drones.items()}
+
+    async def _recover_fleet_staggered(self, vehicles: List[str]) -> None:
+        """
+        Staggered end-of-mission recovery (LandingScheduler): one guarded return-to-spawn at a time, at the vehicle's
+        own layer to its own pad. The zone is released only when the vehicle is landed AND disarmed. A timeout, a lost
+        link or an unreachable pad locks that vehicle's zone and the queue moves on; vehicles whose pad stays blocked
+        get an emergency landing on open ground (their own decision, not another vehicle's).
+        """
+        cfg = self.fleet_safety_cfg
+        fleet = [v for v in self.fleet_identities if v.name in vehicles]
+        sched = self.landing_scheduler = LandingScheduler(fleet, self.altitude_plan, cfg)
+        for u_id, why in self._hop_emergency_landing.items():
+            if u_id in sched.recs:   # 2F-1c0: already landing by failsafe; protect where it is, never re-command it
+                d = self.drones[u_id].state
+                sched.declare_emergency(u_id, (d.local_x_m, d.local_y_m), f"FAILSAFE_{why}")
+        for u_id in vehicles:
+            if u_id in self._hop_emergency_landing:
+                continue
+            if self.drones[u_id].state.flight_mode == "GUIDED" and getattr(self.drones[u_id], "_rts_task", None) is None:
+                await self.drones[u_id].hold()  # wait at the own layer until released
+        while not sched.done:
+            u_id = sched.next_release(self._fleet_positions())
+            if u_id is None:
+                for stuck in sched.stuck(self._fleet_positions()):
+                    x, y, _ = self._fleet_positions()[stuck]
+                    sched.declare_emergency(stuck, (x, y), "PAD_BLOCKED")
+                    logger.critical("[%s] Recovery pad blocked; emergency landing on open ground.", stuck)
+                    await self.drones[stuck].land_if_open_ground()
+                if sched.done:
+                    break
+                await asyncio.sleep(0.5)
+                continue
+            drone = self.drones[u_id]
+            try:
+                ok = await asyncio.wait_for(self._recover_vehicle(u_id, drone), cfg.recovery_timeout_wall_s)
+            except asyncio.TimeoutError:
+                ok = None
+            st = drone.state
+            if ok and not st.armed and st.relative_altitude_m < 0.5:
+                sched.mark_landed(u_id, disarmed=True)
+                continue
+            outcome = getattr(getattr(drone, "rts_outcome", None), "outcome", None)
+            reason = ("RECOVERY_TIMEOUT" if ok is None else
+                      f"RECOVERY_{getattr(outcome, 'value', 'FAILED')}")
+            sched.mark_blocked(u_id, reason, (st.local_x_m, st.local_y_m))
+            logger.critical("[%s] %s; its zone stays protected, the queue continues. OPERATOR ATTENTION.", u_id, reason)
+        logger.info("Staggered recovery finished: %s", sched.summary())
+
+    @staticmethod
+    def _altitude_ceiling(config: Any) -> float:
+        return min(float(config.safety.geofence.max_alt_m), float(config.flight_backend.max_altitude_m))
+
+    def _get_cruise_altitude(self, uav_id: str) -> float:
+        """Get deconflicted sliced cruising altitude per UAV to guarantee >22m vertical separation."""
+        if self.altitude_plan is not None:
+            return self.altitude_plan.altitude(uav_id)  # Phase 2F-1b: verified-identity layer (raises if missing)
+        alt_table = {
+            "UAV_1": 14.0,
+            "UAV_3": 18.0,
+            "UAV_4": 22.0,
+            "UAV_5": 26.0,
+            "UAV_7": 30.0,
+            "UAV_2": 52.0,
+            "UAV_8": 74.0,
+            "UAV_6": 96.0,
+        }
+        return alt_table.get(uav_id, 20.0)
+
+    def _get_data_mule_climb_altitude(self, uav_id: str) -> float:
+        """Elevated altitude (+15m) for Data Mule line-of-sight signal search (safe below 100m geofence)."""
+        base_alt = self._get_cruise_altitude(uav_id)
+        if self.altitude_plan is not None:
+            return base_alt  # multi-UAV: +15 m would enter another vehicle's layer; stay on the own layer
+        climb_alt = base_alt + 15.0
+        return min(climb_alt, 96.0)
+
+    async def takeoff_fleet(self, target_alt_m: float = 20.0) -> None:
+        """Command simultaneous or staged takeoff of all active swarm assets."""
+        real_vehicles = self.sim_mode == "sitl" and self.flight_backend == FLIGHT_BACKEND_ARDUPILOT
+        if real_vehicles and not self.fleet_connection_verified:
+            # Phase 2F takeoff gate: no takeoff command may reach any vehicle before the fleet check has passed.
+            self._termination_reason = "FLEET_NOT_VERIFIED"
+            logger.error("Takeoff refused: the fleet connection check has not passed (%s)",
+                         self.fleet_connection_report or "not run")
+            return
+        if real_vehicles and self.altitude_plan is not None:
+            await self._takeoff_fleet_multi()
+            return
+        logger.info("Commanding takeoff across fleet with sliced altitude deconfliction...")
+        takeoff_tasks = []
+
+        for uav_cfg in self.config.fleet:
+            u_id = uav_cfg.id
+            if real_vehicles and (u_id in self.vehicle_outcomes or u_id not in self.drones):
+                continue  # isolated vehicle: no command and no simulated "airborne" telemetry
+            assigned_alt = self._get_cruise_altitude(u_id)
+            if self.sim_mode == "sitl" and u_id in self.drones:
+                takeoff_tasks.append(self.drones[u_id].takeoff(assigned_alt))
+            else:
+                t = self.telemetry_map[u_id]
+                t.armed = True
+                t.in_air = True
+                t.relative_altitude_m = assigned_alt
+                t.local_z_m = assigned_alt
+                t.flight_mode = "OFFBOARD"
+
+        if takeoff_tasks:
+            results = await asyncio.gather(*takeoff_tasks, return_exceptions=True)
+            commanded = [u for u in self.drones if u not in self.vehicle_outcomes]
+            failed = [u for u, r in zip(commanded, results) if r is not True]
+            if self._uses_sim_clock() and failed and len(failed) < len(commanded) and len(commanded) > 1:
+                # Phase 2F: one vehicle's failed takeoff does not stop the others. It is told to land (it is over
+                # its own pad) and then isolated; the mission continues with the vehicles that are airborne.
+                for u_id in failed:
+                    logger.error("[%s] Takeoff failed (%s); landing and isolating this vehicle only",
+                                 u_id, getattr(self.drones[u_id], "last_error", None))
+                    try:
+                        await self.drones[u_id].land()
+                    except Exception as exc:  # noqa: BLE001
+                        logger.critical("[%s] Land after failed takeoff raised %s. OPERATOR ATTENTION.", u_id, exc)
+                    self._isolate_vehicle(u_id, "TAKEOFF_FAILED")
+                results = [True]
+            if self._uses_sim_clock() and not all(r is True for r in results):
+                # MAVSDK's takeoff returns nothing, so this outcome check is ArduPilot-only.
+                self._termination_reason = "TAKEOFF_FAILED"
+                logger.error("Takeoff failed (%s); mission will not start.",
+                             [getattr(d, "last_error", None) for d in self.drones.values()])
+                return
+
+        logger.info("All fleet drones successfully airborne at assigned cruising altitudes.")
+        if self.enable_voice:
+            self.voice.announce("Swarm airborne. Mission underway.")
+
+    # =========================================================================
+    # PHASE 2D: TIME BASE AND FAILSAFE SUPERVISION (ArduPilot SITL only)
+    # =========================================================================
+
+    def _uses_sim_clock(self) -> bool:
+        return self.sim_mode == "sitl" and self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and bool(self.drones)
+
+    def _build_mission_clock(self) -> MissionClock:
+        if not self._uses_sim_clock():
+            return MissionClock(wall_source=time.perf_counter)
+        abort_s = getattr(getattr(self.config, "flight_backend", None), "sim_stall_abort_wall_s", 120.0)
+        if len(self.drones) > 1:
+            # Phase 2F: losing (or isolating) the first vehicle must not stall every other vehicle's mission clock.
+            source = FleetSimSource(lambda: {u: getattr(self.drones[u], "sim_time_s", None)
+                                             for u in self._active_vehicle_ids()})
+            return MissionClock(sim_source=source, stall_after_wall_s=min(10.0, abort_s))
+        lead = next(iter(self.drones.values()))
+        return MissionClock(sim_source=lambda: getattr(lead, "sim_time_s", None), stall_after_wall_s=min(10.0, abort_s))
+
+    async def _failsafe_tick(self, sim_elapsed_s: float) -> Optional[str]:
+        """
+        Evaluate the failsafe policy for every active vehicle and execute its action. Returns a termination reason.
+
+        Single vehicle: a vehicle's terminal event ends the mission, as before. Several vehicles (Phase 2F): a
+        terminal event retires ONLY that vehicle (isolated, never commanded again); the mission ends when no
+        active vehicle is left, with the last vehicle's reason.
+        """
+        wall = time.monotonic()
+        multi = len(self.drones) > 1
+        for u_id, drone in list(self.drones.items()):
+            if u_id in self.vehicle_outcomes:
+                continue
+            supervisor = self.failsafe_supervisors.get(u_id)
+            if supervisor is None or not hasattr(drone, "rx_age_s"):
+                continue
+            reason = await self._failsafe_tick_vehicle(u_id, drone, supervisor, sim_elapsed_s, wall)
+            if reason is None:
+                continue
+            if not multi:
+                return reason
+            self._isolate_vehicle(u_id, reason)
+            if not self._active_vehicle_ids():
+                return reason
+        return None
+
+    async def _failsafe_tick_vehicle(self, u_id: str, drone: Any, supervisor: Any, sim_elapsed_s: float,
+                                     wall: float) -> Optional[str]:
+        """One vehicle's failsafe evaluation (the body of the former single-vehicle loop)."""
+        t = drone.state
+        task = getattr(drone, "_rts_task", None)
+        decision = supervisor.evaluate(self._failsafe_inputs(drone, sim_elapsed_s, wall))
+        action = decision.action
+        if action == FailsafeAction.CONTINUE:
+            self._guidance_suspended.discard(u_id)
+        else:
+            self._guidance_suspended.add(u_id)
+        if action == FailsafeAction.HOLD_POSITION:
+            await drone.hold()
+        elif action == FailsafeAction.RETURN_TO_SPAWN:
+            await drone.return_to_launch()
+        elif action == FailsafeAction.LAND_IF_OPEN_GROUND:
+            await drone.land_if_open_ground()
+        elif action == FailsafeAction.FORCED_LAND:
+            await drone.forced_land()
+        elif action == FailsafeAction.OPERATOR_TAKEOVER:
+            # The autopilot chose this mode; calling it an operator action would misreport a failsafe.
+            return "AUTOPILOT_NATIVE_RTL" if t.flight_mode in NATIVE_RTL_MODES else "OPERATOR_TAKEOVER"
+        if drone.rts_requested and task is None and not t.armed:
+            return ("FAILSAFE_FORCED_LANDING" if getattr(drone, "forced_land_requested", False)
+                    else "FAILSAFE_LANDED_OPEN_GROUND")
+        # A finished guarded return ends the mission loop; a failed one must not be waited out.
+        if task is not None and task.done() and drone.rts_outcome is not None:
+            outcome = drone.rts_outcome.outcome
+            if outcome == RtsOutcome.LANDED_AT_SPAWN:
+                return "RETURN_TO_SPAWN_COMPLETE"
+            if outcome == RtsOutcome.TELEMETRY_LOST and getattr(drone, "rts_retry_available", False):
+                # Not an end state. The link policy suspends guidance, and the stall limit ends the mission
+                # if the link never returns.
+                await drone.return_to_launch()
+                return None
+            logger.critical("[%s] Guarded return ended %s (%s). OPERATOR ATTENTION.",
+                            u_id, outcome.value, drone.rts_outcome.detail)
+            return f"RETURN_TO_SPAWN_{outcome.value}"
+        return None
+
+    def _failsafe_inputs(self, drone: Any, sim_elapsed_s: float, wall: float) -> FailsafeInputs:
+        """The FailsafeSupervisor snapshot for one vehicle (shared by the mission loop and the 2F-1c0 hop loop)."""
+        t = drone.state
+        target = getattr(drone, "mission_target_enu", None)
+        dist = None if target is None else math.hypot(t.local_x_m - target[0], t.local_y_m - target[1])
+        return FailsafeInputs(
+            wall_s=wall, sim_s=sim_elapsed_s,
+            airborne=t.relative_altitude_m > 0.5, armed=t.armed, mode=t.flight_mode,
+            link_age_wall_s=drone.rx_age_s("position"),
+            gps_fix=self._gps_fix(t),
+            gps_age_wall_s=drone.rx_age_s("gps"),
+            battery_pct=t.battery_percentage, battery_age_wall_s=drone.rx_age_s("battery"),
+            rts_active=bool(drone.rts_requested), distance_to_target_m=dist,
+            heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
+            position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
+        )
+
+    @staticmethod
+    def _gps_fix(telemetry: Any) -> int:
+        fix_text = (telemetry.gps_fix_type or "").replace("FIX_", "")
+        return int(fix_text) if fix_text.isdigit() else 0
+
+    def _battery_return_blocked_by_gps(self, u_id: str) -> bool:
+        """A battery return is a transit, so without a confirmed position it is left to the failsafe policy."""
+        supervisor = self.failsafe_supervisors.get(u_id)
+        drone = self.drones.get(u_id)
+        if supervisor is None or drone is None or not hasattr(drone, "rx_age_s"):
+            return False
+        return supervisor.gps_unconfirmed(self._gps_fix(drone.state), drone.rx_age_s("gps"))
+
+    async def _recover_vehicle(self, u_id: str, drone: Any) -> bool:
+        """End of mission. The companion is about to leave, so without a confirmed position a transit is not an
+        option, and nobody would be left to bound a hold: land. A return already under way keeps running."""
+        if getattr(drone, "_rts_task", None) is None and self._battery_return_blocked_by_gps(u_id):
+            if drone.state.flight_mode == "GUIDED" and not await drone.land_if_open_ground():
+                await drone.forced_land()
+            return False
+        return await drone.return_to_spawn()
+
+    async def _monitor_during_return(self, stop: asyncio.Event) -> None:
+        """The mission loop has ended, but the vehicle is still flying: keep evaluating the geofence."""
+        while not stop.is_set():
+            for telem in self.telemetry_map.values():
+                self.safety.check_geofence(telem, self._comms_now_s)
+            try:
+                await asyncio.wait_for(stop.wait(), timeout=0.5)
+            except asyncio.TimeoutError:
+                pass
+
+    def compute_relay_waypoints(self) -> Dict[str, Tuple[float, float, float]]:
+        """Compute optimal Line-of-Sight relay waypoints for active relays positioned along the communication corridor."""
+        active_relays = [u_id for u_id, r in self.relay_manager.roles.items() if r == "relay" and u_id not in self.failed_nodes]
+        if not active_relays:
+            return {}
+
+        # Deconflicted relay bridge positions with both Y and Z offsets (3D distance > 22m)
+        station_coords = {
+            "UAV_2": (150.0, 475.0, 52.0),
+            "UAV_8": (350.0, 500.0, 74.0),
+            "UAV_6": (550.0, 525.0, 96.0),
+        }
+
+        relay_wps = {}
+        for idx, r_id in enumerate(active_relays):
+            if r_id in station_coords:
+                rx, ry, rz = station_coords[r_id]
+            else:
+                rx = 150.0 + (idx * 200.0)
+                ry = 475.0 + (idx * 25.0)
+                rz = self._get_cruise_altitude(r_id)
+
+            r_lat, r_lon = local_xy_to_gps(rx, ry)
+            relay_wps[r_id] = (r_lat, r_lon, rz)
+
+        return relay_wps
+
+    # =========================================================================
+    # STAGE 2 REQUIREMENT 3: Continuous Heartbeat & 3-Ping Failure Detection
+    # =========================================================================
+
+    def process_heartbeats_and_detect_failures(self, now_s: float) -> None:
+        """
+        Evaluate continuous pings from every UAV.
+        If a UAV misses 3 consecutive pings (now_s - last_heartbeat > 3.0s), GCS declares it FAILED.
+        """
+        for uav_cfg in self.config.fleet:
+            u_id = uav_cfg.id
+            if u_id in self.failed_nodes:
+                continue
+
+            telem = self.telemetry_map.get(u_id)
+            is_alive = telem is not None and telem.connected and (u_id not in self.uav_isolated_rf or self.uav_dtn_states.get(u_id) != "FAILED_SIM")
+
+            if is_alive:
+                # Node successfully pinged GCS/mesh
+                self._heartbeat_seq[u_id] = self._heartbeat_seq.get(u_id, 0) + 1
+                self._last_heartbeat_time[u_id] = now_s
+                self._consecutive_missed_pings[u_id] = 0
+                self.phase3_integration.isolation_controller.update_heartbeat_received(now_s)
+            else:
+                # Missed ping
+                last_time = self._last_heartbeat_time.get(u_id, now_s)
+                missed_count = int((now_s - last_time) / self.heartbeat_interval_s)
+                self._consecutive_missed_pings[u_id] = missed_count
+
+                if missed_count >= 3:
+                    # Declare node FAILED
+                    self._declare_uav_failure(u_id, now_s)
+
+    def _declare_uav_failure(self, failed_uav_id: str, now_s: float) -> None:
+        """GCS declares UAV failure after 3 missed pings and triggers dynamic task/role reallocation."""
+        self.failed_nodes.add(failed_uav_id)
+        self.node_failure_events_count += 1
+        role = self.relay_manager.roles.get(failed_uav_id, "unknown")
+        
+        logger.critical(
+            "[Heartbeat] 🚨 UAV %s MISSED 3 CONSECUTIVE PINGS! GCS declared node FAILED (role: %s).",
+            failed_uav_id, role,
+        )
+
+        if self.enable_voice:
+            self.voice.announce(f"Alert: {failed_uav_id.replace('_', ' ')} missed three heartbeats. Declared failed.")
+
+        self.flight_logger.record_action(
+            uav_id=failed_uav_id,
+            role=role,
+            action_type="NODE_FAILED",
+            details=f"Declared failed after 3 missed heartbeats at T+{getattr(self, '_current_elapsed_s', 0.0):.1f}s",
+            now_s=now_s,
+        )
+
+        self.relay_manager.set_uav_role(failed_uav_id, "failed")
+
+        # Reallocate based on role
+        if role == "surveyor":
+            self._reallocate_surveyor_tasks_after_failure(failed_uav_id, now_s)
+        elif role == "relay":
+            self._promote_surveyor_to_relay_after_failure(failed_uav_id, now_s)
+
+    def _reallocate_surveyor_tasks_after_failure(self, failed_uav_id: str, now_s: float) -> None:
+        """Orphaned tasks from failed surveyor are reclaimed and reassigned to nearest active surveyor."""
+        orphaned_pois = []
+        for task in self.planner.tasks.values():
+            if task.assigned_uav == failed_uav_id and not task.completed:
+                orphaned_pois.append(task.poi.id)
+                task.in_progress = False
+                task.assigned_uav = None
+                task.time_started_s = None
+                self.task_handoff_count += 1
+                logger.warning("[Failover] Reclaimed orphaned POI %s from failed %s.", task.poi.id, failed_uav_id)
+
+        # Reassign to nearest active surveyor
+        surviving_surveyors = [
+            u_id for u_id, r in self.relay_manager.roles.items()
+            if r == "surveyor" and u_id not in self.failed_nodes and self.telemetry_map.get(u_id) and self.telemetry_map[u_id].connected
+        ]
+
+        if surviving_surveyors and orphaned_pois:
+            for poi_id in orphaned_pois:
+                poi_task = self.planner.tasks[poi_id]
+                px = getattr(poi_task.poi, "local_x_m", 0.0)
+                py = getattr(poi_task.poi, "local_y_m", 0.0)
+                # Find closest active surveyor
+                best_surveyor = min(
+                    surviving_surveyors,
+                    key=lambda s: math.hypot(self.telemetry_map[s].local_x_m - px, self.telemetry_map[s].local_y_m - py)
+                )
+                logger.info("[Failover] Dynamic Task Reallocation: Assigned orphaned POI %s to nearest surveyor %s.", poi_id, best_surveyor)
+
+    def _promote_surveyor_to_relay_after_failure(self, failed_relay_id: str, now_s: float) -> None:
+        """Promote optimal surviving surveyor to become the new Relay node."""
+        surviving_surveyors = [
+            u_id for u_id, r in self.relay_manager.roles.items()
+            if r == "surveyor" and u_id not in self.failed_nodes and self.telemetry_map.get(u_id) and self.telemetry_map[u_id].connected
+        ]
+
+        if not surviving_surveyors:
+            logger.error("[Failover] No surviving surveyors available to replace failed relay %s!", failed_relay_id)
+            return
+
+        # Optimal candidate scoring: 0.50 * Battery + 0.30 * Altitude + 0.20 * Proximity
+        best_candidate = max(
+            surviving_surveyors,
+            key=lambda s: (
+                0.50 * (self.telemetry_map[s].battery_percentage / 100.0) +
+                0.30 * (self.telemetry_map[s].relative_altitude_m / 30.0) +
+                0.20 * (1.0 / (1.0 + math.hypot(self.telemetry_map[s].local_x_m, self.telemetry_map[s].local_y_m)))
+            )
+        )
+
+        logger.info(
+            "[Failover] ✦ PROMOTING SURVEYOR %s (battery: %.1f%%) TO RELAY to replace failed %s.",
+            best_candidate, self.telemetry_map[best_candidate].battery_percentage, failed_relay_id,
+        )
+
+        # Unassign any active POIs from candidate
+        for task in self.planner.tasks.values():
+            if task.assigned_uav == best_candidate and not task.completed:
+                task.in_progress = False
+                task.assigned_uav = None
+                task.time_started_s = None
+                self.task_handoff_count += 1
+                logger.info("[Failover] Reclaimed POI %s from promoted candidate %s.", task.poi.id, best_candidate)
+
+        self.relay_manager.set_uav_role(best_candidate, "relay")
+        if best_candidate in self.planner.surveyors:
+            self.planner.surveyors.remove(best_candidate)
+        self.relay_manager.relay_reallocations_count += 1
+
+        if self.enable_voice:
+            self.voice.announce(f"{best_candidate.replace('_', ' ')} promoted to active mesh relay.")
+
+        self.flight_logger.record_action(
+            uav_id=best_candidate,
+            role="relay",
+            action_type="PROMOTED_TO_RELAY",
+            details=f"Promoted to assume relay post for failed {failed_relay_id}",
+            now_s=now_s,
+        )
+
+    # =========================================================================
+    # STAGE 2 REQUIREMENT 2 & 4: DTN Forwarding, ACKs, and Data Mule Protocol
+    # =========================================================================
+
+    def check_dtn_and_data_mule_states(self, now_s: float) -> None:
+        """
+        Evaluate mesh connectivity per UAV.
+        If a UAV loses all RF connection to relays and GCS (> 3.0s isolation):
+        - Trigger Data Mule mode: vertical altitude climb + physical return to GCS.
+        - If connection is restored mid-flight: halt return, flush buffer across link, get ACKs, request new POI.
+        - If no recovery: reach GCS, land/hold, physically deliver data packets.
+        """
+        gcs_x = self.config.gcs.local_x_m
+        gcs_y = self.config.gcs.local_y_m
+
+        for uav_cfg in self.config.fleet:
+            u_id = uav_cfg.id
+            if u_id in self.failed_nodes:
+                continue
+
+            telem = self.telemetry_map.get(u_id)
+            if not telem or not telem.in_air:
+                continue
+
+            role = self.relay_manager.roles.get(u_id, "surveyor")
+            if role != "surveyor":
+                continue
+
+            # Check if this UAV has any valid RF link to any other node or GCS
+            neighbors = self.relay_manager.connectivity_graph.get(u_id, {})
+            has_connected_link = any(
+                link.is_connected and link.loss_rate < 0.80 and n_id not in self.failed_nodes
+                for n_id, link in neighbors.items()
+            ) and (u_id not in self.uav_isolated_rf)
+
+            current_dtn_state = self.uav_dtn_states.get(u_id, "NORMAL")
+
+            if not has_connected_link:
+                # Isolated from mesh
+                if u_id not in self.uav_isolated_since:
+                    self.uav_isolated_since[u_id] = now_s
+
+                isolation_duration = now_s - self.uav_isolated_since[u_id]
+
+                if isolation_duration >= 3.0 and current_dtn_state == "NORMAL":
+                    # Transition to DATA_MULE_ISOLATED
+                    self.uav_dtn_states[u_id] = "DATA_MULE_ISOLATED"
+                    self.data_mule_climbs_count += 1
+                    climb_alt = self._get_data_mule_climb_altitude(u_id)
+                    buffered_count = len(self.relay_manager.uav_buffers.get(u_id, []))
+                    logger.warning(
+                        "[DataMule] 📡 UAV %s TOTAL SIGNAL LOSS (isolated for %.1fs). Triggering altitude climb to %.1fm & Data Mule return with %d buffered pkts.",
+                        u_id, isolation_duration, climb_alt, buffered_count,
+                    )
+                    if self.enable_voice:
+                        self.voice.announce(f"{u_id.replace('_', ' ')} total signal loss. Climbing to search line of sight.")
+
+                    self.flight_logger.record_action(
+                        uav_id=u_id,
+                        role=role,
+                        action_type="DATA_MULE_CLIMB",
+                        target_alt=climb_alt,
+                        details=f"Total signal loss: climbing to {climb_alt:.1f}m and returning to GCS as Data Mule",
+                        now_s=now_s,
+                    )
+
+                elif current_dtn_state == "DATA_MULE_ISOLATED":
+                    # Check if reached GCS proximity for physical offload
+                    dist_to_gcs = math.hypot(telem.local_x_m - gcs_x, telem.local_y_m - gcs_y)
+                    if dist_to_gcs <= 5.0:
+                        self._execute_physical_data_mule_offload(u_id, now_s)
+
+            else:
+                # Link is connected / restored
+                if u_id in self.uav_isolated_since:
+                    del self.uav_isolated_since[u_id]
+
+                if current_dtn_state == "DATA_MULE_ISOLATED":
+                    # Mid-Flight Recovery!
+                    self._execute_mid_flight_recovery(u_id, now_s)
+
+    def _execute_mid_flight_recovery(self, uav_id: str, now_s: float) -> None:
+        """UAV regains mesh connection mid-flight: halts return, flushes buffer, requests new POI."""
+        self.uav_dtn_states[uav_id] = "DATA_MULE_RECOVERED"
+        self.data_mule_recoveries_count += 1
+        telem = self.telemetry_map[uav_id]
+        buffered_pkts = list(self.relay_manager.uav_buffers.get(uav_id, []))
+
+        logger.info(
+            "[DataMule] ✦ MID-FLIGHT RECOVERY: %s regained RF mesh connection! Halting return, flushing %d packets, and requesting new POI.",
+            uav_id, len(buffered_pkts),
+        )
+
+        if self.enable_voice:
+            self.voice.announce(f"{uav_id.replace('_', ' ')} connection restored mid-flight. Flushing data.")
+
+        # Record action
+        self.flight_logger.record_action(
+            uav_id=uav_id,
+            role="surveyor",
+            action_type="MID_FLIGHT_RECOVERY",
+            details=f"Connection restored mid-flight at (X={telem.local_x_m:.1f}m, Y={telem.local_y_m:.1f}m). Flushing buffer.",
+            now_s=now_s,
+        )
+
+        # Flush buffer across restored mesh link
+        self.relay_manager.route_packets_tick(now_s)
+
+        # Request new POI assignment
+        next_task_id = self.planner.assign_next_task(uav_id)
+        if next_task_id:
+            logger.info("[DataMule] %s dynamically allocated new POI %s after mid-flight recovery.", uav_id, next_task_id)
+
+        self.uav_dtn_states[uav_id] = "NORMAL"
+
+    def _execute_physical_data_mule_offload(self, uav_id: str, now_s: float) -> None:
+        """UAV completes full return to GCS without RF recovery: physically delivers all buffered survey data."""
+        self.uav_dtn_states[uav_id] = "DATA_MULE_DELIVERED"
+        self.data_mule_physical_deliveries_count += 1
+        buffered = list(self.relay_manager.uav_buffers.get(uav_id, []))
+
+        for pkt in buffered:
+            pkt.delivered = True
+            pkt.delivered_at_s = now_s
+            pkt.hops = [uav_id, "GCS_PHYSICAL_MULE"]
+            pkt.hop_count = 1
+            pkt.latency_ms = (now_s - pkt.created_at_s) * 1000.0
+            self.relay_manager.delivered_packets.append(pkt)
+            self.gcs_acked_packet_ids.add(pkt.packet_id)
+            if pkt in self.relay_manager.pending_packets:
+                self.relay_manager.pending_packets.remove(pkt)
+
+            tot_gen = self.relay_manager.total_packets_generated
+            tot_del = self.relay_manager.delivered_packets_count
+            pdr = (tot_del / tot_gen * 100.0) if tot_gen > 0 else 100.0
+            self.flight_recorder.record_rf_communication(
+                timestamp=getattr(self, "_current_elapsed_s", 0.0),
+                packet_id=pkt.packet_id,
+                src_uav=uav_id,
+                relay_path=f"{uav_id} (PHYSICAL_MULE) -> GCS_0",
+                dst="GCS_0",
+                hop_count=1,
+                latency_ms=pkt.latency_ms,
+                pdr_pct=pdr,
+            )
+
+        # Clear originating UAV's local cache
+        self.relay_manager.uav_buffers[uav_id].clear()
+        self.origin_cache_cleared_count += len(buffered)
+
+        logger.info(
+            "[DataMule] 📦 PHYSICAL DATA MULE DELIVERY: %s physically delivered %d survey packets to GCS base station.",
+            uav_id, len(buffered),
+        )
+
+        if self.enable_voice:
+            self.voice.announce(f"{uav_id.replace('_', ' ')} physically delivered survey data to base station.")
+
+        self.flight_logger.record_action(
+            uav_id=uav_id,
+            role="surveyor",
+            action_type="DATA_MULE_PHYSICAL_OFFLOAD",
+            details=f"Physically delivered {len(buffered)} survey packets at GCS",
+            now_s=now_s,
+        )
+
+        # UAV can hold or land safely at home pad
+        telem = self.telemetry_map[uav_id]
+        telem.flight_mode = "HOLD"
+
+    def route_dtn_packets_and_process_acks(self, now_s: float) -> List[SwarmPacket]:
+        """
+        Store-and-Forward Mesh Routing with End-to-End ACKs.
+        1. Packets route hop-by-hop across mesh to GCS.
+        2. When GCS receives packet -> emits ACK.
+        3. Origin UAV clears packet from local buffer ONLY when ACK is received.
+        """
+        delivered = self.relay_manager.route_packets_tick(now_s)
+        for pkt in delivered:
+            self.gcs_acked_packet_ids.add(pkt.packet_id)
+            src = pkt.source_uav
+            if src in self.relay_manager.uav_buffers and pkt in self.relay_manager.uav_buffers[src]:
+                self.relay_manager.uav_buffers[src].remove(pkt)
+                self.origin_cache_cleared_count += 1
+                logger.debug("[DTN ACK] %s cleared packet %s from local buffer after GCS ACK.", src, pkt.packet_id)
+
+            relay_path = " -> ".join(pkt.hops) if pkt.hops else f"{src} -> GCS_0"
+            tot_gen = self.relay_manager.total_packets_generated
+            tot_del = self.relay_manager.delivered_packets_count
+            pdr = (tot_del / tot_gen * 100.0) if tot_gen > 0 else 100.0
+            self.flight_recorder.record_rf_communication(
+                timestamp=getattr(self, "_current_elapsed_s", 0.0),
+                packet_id=pkt.packet_id,
+                src_uav=src,
+                relay_path=relay_path,
+                dst="GCS_0",
+                hop_count=pkt.hop_count,
+                latency_ms=pkt.latency_ms,
+                pdr_pct=pdr,
+            )
+
+        return delivered
+
+    # =========================================================================
+    # FAULT INJECTION HOOKS
+    # =========================================================================
+
+    def kill_uav_node(self, uav_id: str) -> None:
+        """Simulate catastrophic hardware kill of a node (stops heartbeats, sever telemetry)."""
+        self.failed_nodes.add(uav_id)
+        if hasattr(self.relay_manager, "failed_nodes"):
+            self.relay_manager.failed_nodes.add(uav_id)
+        if uav_id in self.telemetry_map:
+            self.telemetry_map[uav_id].connected = False
+            self.telemetry_map[uav_id].in_air = False
+            self.telemetry_map[uav_id].armed = False
+        if uav_id in self.drones:
+            self.drones[uav_id].state.connected = False
+            self.drones[uav_id].state.in_air = False
+        if hasattr(self, "ns3_client"):
+            self.ns3_client.update_node_position(uav_id, -9999.0, -9999.0, -100.0)
+
+    def isolate_uav_rf(self, uav_id: str) -> None:
+        """Simulate total RF signal loss for a drone."""
+        self.uav_isolated_rf.add(uav_id)
+        if hasattr(self, "ns3_client"):
+            self.ns3_client.update_node_position(uav_id, -9999.0, -9999.0, -100.0)
+
+    def restore_uav_signal(self, uav_id: str) -> None:
+        """Restore RF signal propagation for a drone."""
+        if uav_id in self.uav_isolated_rf:
+            self.uav_isolated_rf.remove(uav_id)
+        if uav_id in self.telemetry_map and hasattr(self, "ns3_client"):
+            t = self.telemetry_map[uav_id]
+            self.ns3_client.update_node_position(uav_id, t.local_x_m, t.local_y_m, t.relative_altitude_m)
+
+    def inject_disturbance(self, command_or_request: str | Dict[str, Any] | DisturbanceRequest) -> DisturbanceEventRecord:
+        """Inject an interactive or scheduled disturbance at runtime."""
+        now_elapsed = getattr(self, "_current_elapsed_s", 0.0)
+        return self.disturbance_manager.submit_request(command_or_request, self, now_elapsed_s=now_elapsed)
+
+    # =========================================================================
+    # GUIDANCE & FLIGHT CONTROL LOOP
+    # =========================================================================
+
+    async def execute_guidance_tick(self, now_s: float) -> None:
+        """Direct surveyors to target POIs, relays to mesh waypoints, and Data Mules home."""
+        guidance_tasks = []
+
+        # 0. Coordinated RTH deadline
+        if self._rth_deadline_triggered:
+            for uav_id, drone in self.drones.items():
+                if not drone.state.connected or not drone.state.in_air:
+                    continue
+                uav_cfg = next((u for u in self.config.fleet if u.id == uav_id), None)
+                home_x = uav_cfg.home_position.x if uav_cfg else 0.0
+                home_y = uav_cfg.home_position.y if uav_cfg else 0.0
+                home_z = self._get_cruise_altitude(uav_id)
+                home_lat, home_lon, _ = self.bridge.local_cartesian_to_gps(home_x, home_y, home_z)
+
+                if self.sim_mode == "sitl":
+                    guidance_tasks.append(drone.return_to_launch())
+                else:
+                    self._kinematic_step_toward(uav_id, home_lat, home_lon, home_z, speed_mps=4.8, dt_s=0.1)
+                    t = self.telemetry_map[uav_id]
+                    if math.hypot(t.local_x_m - home_x, t.local_y_m - home_y) <= 2.0:
+                        t.in_air = False
+                        t.relative_altitude_m = 0.0
+                        t.armed = False
+                        t.flight_mode = "LAND"
+            if guidance_tasks:
+                await asyncio.gather(*guidance_tasks, return_exceptions=True)
+            return
+
+        # 0b. Handle individual battery-critical RTH drones
+        for uav_id in list(self.battery_critical_rth_uavs):
+            if uav_id in self.failed_nodes:
+                continue
+            uav_cfg = next((u for u in self.config.fleet if u.id == uav_id), None)
+            home_x = uav_cfg.home_position.x if uav_cfg else 0.0
+            home_y = uav_cfg.home_position.y if uav_cfg else 0.0
+            home_z = self._get_cruise_altitude(uav_id)
+            home_lat, home_lon, _ = self.bridge.local_cartesian_to_gps(home_x, home_y, home_z)
+
+            if self.sim_mode != "sitl":
+                self._kinematic_step_toward(uav_id, home_lat, home_lon, home_z, speed_mps=4.8, dt_s=0.1)
+                t = self.telemetry_map[uav_id]
+                if math.hypot(t.local_x_m - home_x, t.local_y_m - home_y) <= 2.0:
+                    t.in_air = False
+                    t.relative_altitude_m = 0.0
+                    t.armed = False
+                    t.flight_mode = "LAND"
+                    t.landed_state = "ON_GROUND"
+
+        # 1. Steer Relays to intermediate mesh waypoints
+        relay_wps = self.compute_relay_waypoints()
+        for relay_id, (w_lat, w_lon, w_alt) in relay_wps.items():
+            if relay_id in self.failed_nodes or not self.command_arbiter.can_issue_mission_nav(relay_id):
+                continue
+            if relay_id in self._guidance_suspended:
+                continue
+            self.flight_logger.record_action(
+                uav_id=relay_id,
+                role="relay",
+                action_type="LOITER",
+                target_lat=w_lat,
+                target_lon=w_lon,
+                target_alt=w_alt,
+                details="Dynamic intermediate mesh midpoint",
+                now_s=now_s,
+            )
+            if self.sim_mode == "sitl" and relay_id in self.drones:
+                guidance_tasks.append(self.drones[relay_id].goto_location(w_lat, w_lon, w_alt))
+            else:
+                self._kinematic_step_toward(relay_id, w_lat, w_lon, w_alt, speed_mps=4.8, dt_s=0.1)
+
+        # 2. Steer Surveyors to active POIs / Handle Data Mule return
+        for uav_id, role in self.relay_manager.roles.items():
+            if role != "surveyor" or uav_id in self.failed_nodes or not self.command_arbiter.can_issue_mission_nav(uav_id):
+                continue
+            if uav_id in self._guidance_suspended:
+                continue
+
+            dtn_state = self.uav_dtn_states.get(uav_id, "NORMAL")
+
+            # Handle DATA_MULE_ISOLATED return flight
+            if dtn_state == "DATA_MULE_ISOLATED":
+                climb_alt = self._get_data_mule_climb_altitude(uav_id)
+                gcs_cfg = self.config.gcs
+                gcs_lat, gcs_lon, _ = self.bridge.local_cartesian_to_gps(gcs_cfg.local_x_m, gcs_cfg.local_y_m, climb_alt)
+                self.flight_logger.record_action(
+                    uav_id=uav_id,
+                    role="surveyor",
+                    action_type="DATA_MULE_RTH",
+                    target_lat=gcs_lat,
+                    target_lon=gcs_lon,
+                    target_alt=climb_alt,
+                    details=f"Data Mule navigating home at {climb_alt:.1f}m",
+                    now_s=now_s,
+                )
+                if self.sim_mode == "sitl" and uav_id in self.drones:
+                    guidance_tasks.append(self.drones[uav_id].goto_location(gcs_lat, gcs_lon, climb_alt))
+                else:
+                    self._kinematic_step_toward(uav_id, gcs_lat, gcs_lon, climb_alt, speed_mps=4.8, dt_s=0.1)
+                continue
+
+            # In comms flush window, hold position
+            if self._comms_flush_active:
+                continue
+
+            # Find in-progress task for this surveyor
+            assigned_task = next(
+                (t for t in self.planner.tasks.values() if t.assigned_uav == uav_id and t.in_progress),
+                None,
+            )
+
+            if not assigned_task:
+                # Dynamically allocate next pending POI from priority queue
+                pending = self.planner.get_pending_pois_by_priority()
+                if pending:
+                    assigned_task = pending[0]
+                    assigned_task.in_progress = True
+                    assigned_task.assigned_uav = uav_id
+                    assigned_task.time_started_s = now_s
+                    logger.info("[Orchestrator] Dynamic POI Allocation: %s assigned %s (Priority %d).", uav_id, assigned_task.poi.id, assigned_task.poi.priority)
+                else:
+                    # No tasks left: if carrying buffered packets, fly toward GCS
+                    buffered = len(self.relay_manager.uav_buffers.get(uav_id, []))
+                    if buffered > 0:
+                        surveyor_alt = self._get_cruise_altitude(uav_id)
+                        gcs_lat, gcs_lon, _ = self.bridge.local_cartesian_to_gps(self.config.gcs.local_x_m, self.config.gcs.local_y_m, surveyor_alt)
+                        if self.sim_mode == "sitl" and uav_id in self.drones:
+                            guidance_tasks.append(self.drones[uav_id].goto_location(gcs_lat, gcs_lon, surveyor_alt))
+                        else:
+                            self._kinematic_step_toward(uav_id, gcs_lat, gcs_lon, surveyor_alt, speed_mps=4.8, dt_s=0.1)
+                    continue
+
+            poi = assigned_task.poi
+            surveyor_alt = self._get_cruise_altitude(uav_id)
+            telem = self.telemetry_map[uav_id]
+
+            # Coordinate calculations
+            uav_x = telem.local_x_m
+            uav_y = telem.local_y_m
+            if uav_x == 0.0 and uav_y == 0.0 and telem.latitude_deg != 0.0:
+                uav_x, uav_y = gps_to_local_xy(telem.latitude_deg, telem.longitude_deg)
+            uav_z = telem.relative_altitude_m
+
+            poi_x = getattr(poi, "local_x_m", None)
+            poi_y = getattr(poi, "local_y_m", None)
+            if poi_x is None or poi_y is None:
+                poi_x, poi_y = gps_to_local_xy(poi.latitude_deg, poi.longitude_deg)
+            poi_z = surveyor_alt
+
+            dist_xy, dist_z, dist_3d = calc_distance_3d(uav_x, uav_y, uav_z, poi_x, poi_y, poi_z)
+
+            # Strict acceptance threshold: <= 2.5m in XY and <= 3.0m in Z
+            in_acceptance_zone = (dist_xy <= 2.5 and dist_z <= 3.0)
+
+            if in_acceptance_zone:
+                if self.sim_mode == "sitl" and uav_id in self.drones:
+                    guidance_tasks.append(self.drones[uav_id].hold())
+                else:
+                    telem.ground_speed_m_s = 0.0
+
+                is_stationary = (telem.ground_speed_m_s < 0.5)
+
+                if is_stationary:
+                    if uav_id not in self._surveyor_dwell_starts:
+                        self._surveyor_dwell_starts[uav_id] = now_s
+                        logger.info(
+                            "[Orchestrator] %s reached %s (dist_3d=%.2fm). Starting 3.0s stationary dwell hold...",
+                            uav_id, poi.id, dist_3d,
+                        )
+                        if self.enable_voice:
+                            self.voice.announce_poi_arrived(uav_id, poi.id)
+                        self.flight_recorder.record_milestone(
+                            "ARRIVED",
+                            f"{uav_id} reached {poi.id} -> Starting 3.0s stationary dwell hold",
+                            time_s=getattr(self, "_current_elapsed_s", 0.0),
+                        )
+                        self.flight_logger.record_poi_event(
+                            poi_id=poi.id,
+                            uav_id=uav_id,
+                            event_type="ARRIVED",
+                            distance_to_poi_m=dist_3d,
+                            priority=poi.priority,
+                            payload_packets=poi.payload_packets,
+                            details="Arrived in acceptance zone; 3.0s dwell hold engaged",
+                            now_s=now_s,
+                        )
+
+                    dwell_elapsed = now_s - self._surveyor_dwell_starts[uav_id]
+                    if dwell_elapsed >= self._waypoint_dwell_s(poi):
+                        # Dwell complete: generate survey packets and store in local DTN buffer
+                        logger.info(
+                            "[Orchestrator] %s completed 3.0s dwell at %s. Generating %d packets in local DTN store-and-forward buffer.",
+                            uav_id, poi.id, poi.payload_packets,
+                        )
+                        if self.enable_voice:
+                            self.voice.announce_poi_completed(uav_id, poi.id)
+
+                        detection_time = self._surveyor_dwell_starts.get(uav_id, now_s)
+                        packet_now_s = now_s
+                        if self._uses_sim_clock():
+                            # The relay/DTN layer times packets on the wall clock (see run()).
+                            detection_time = packet_now_s = self._comms_now_s
+                        self.relay_manager.generate_poi_packets(
+                            uav_id=uav_id,
+                            poi_id=poi.id,
+                            priority=poi.priority,
+                            num_packets=poi.payload_packets,
+                            packet_size_bytes=self.config.comms.packet_size_bytes,
+                            detection_epoch=detection_time,
+                            now_s=packet_now_s,
+                        )
+                        self.planner.mark_poi_completed(poi.id, poi.payload_packets)
+                        del self._surveyor_dwell_starts[uav_id]
+
+                        self.flight_recorder.record_milestone(
+                            "COMPLETE",
+                            f"{poi.id} survey complete -> {poi.payload_packets} packets queued for mesh delivery",
+                            time_s=getattr(self, "_current_elapsed_s", 0.0),
+                        )
+
+                        # Dynamically assign next POI
+                        next_id = self.planner.assign_next_task(uav_id)
+                        if next_id:
+                            logger.info("[Orchestrator] %s dynamically assigned next target %s.", uav_id, next_id)
+
+                else:
+                    if uav_id in self._surveyor_dwell_starts:
+                        del self._surveyor_dwell_starts[uav_id]
+            else:
+                if uav_id in self._surveyor_dwell_starts:
+                    del self._surveyor_dwell_starts[uav_id]
+
+                self.flight_logger.record_action(
+                    uav_id=uav_id,
+                    role="surveyor",
+                    action_type="GOTO",
+                    target_poi_id=poi.id,
+                    target_lat=poi.latitude_deg,
+                    target_lon=poi.longitude_deg,
+                    target_alt=surveyor_alt,
+                    details=f"Navigating to {poi.id} (P{poi.priority}) at {surveyor_alt:.1f}m (dist_3d={dist_3d:.1f}m)",
+                    now_s=now_s,
+                )
+
+                if self.sim_mode == "sitl" and uav_id in self.drones:
+                    guidance_tasks.append(self.drones[uav_id].goto_location(poi.latitude_deg, poi.longitude_deg, surveyor_alt))
+                else:
+                    self._kinematic_step_toward(uav_id, poi.latitude_deg, poi.longitude_deg, surveyor_alt, speed_mps=4.8, dt_s=0.1)
+
+        if guidance_tasks:
+            await asyncio.gather(*guidance_tasks, return_exceptions=True)
+
+    def _kinematic_step_toward(self, uav_id: str, target_lat: float, target_lon: float, target_alt: float, speed_mps: float, dt_s: float) -> None:
+        """Simulate kinematic flight step toward GPS destination with speed capping at 4.8 m/s."""
+        t = self.telemetry_map[uav_id]
+        tgt_x, tgt_y = gps_to_local_xy(target_lat, target_lon)
+        curr_x, curr_y = t.local_x_m, t.local_y_m
+        dx = tgt_x - curr_x
+        dy = tgt_y - curr_y
+        curr_dist = math.hypot(dx, dy)
+        max_speed = min(speed_mps, 4.8)
+        step_dist = max_speed * dt_s
+
+        if curr_dist <= 0.05:
+            t.local_x_m = tgt_x
+            t.local_y_m = tgt_y
+            t.latitude_deg = target_lat
+            t.longitude_deg = target_lon
+            t.ground_speed_m_s = 0.0
+            t.velocity_ned = (0.0, 0.0, 0.0)
+        elif curr_dist <= step_dist:
+            t.local_x_m = tgt_x
+            t.local_y_m = tgt_y
+            t.latitude_deg = target_lat
+            t.longitude_deg = target_lon
+            t.ground_speed_m_s = 0.0
+            t.velocity_ned = (0.0, 0.0, 0.0)
+            t.yaw_deg = math.degrees(math.atan2(dy, dx)) % 360.0
+        else:
+            fraction = step_dist / curr_dist
+            t.local_x_m += fraction * dx
+            t.local_y_m += fraction * dy
+            t.latitude_deg, t.longitude_deg = local_xy_to_gps(t.local_x_m, t.local_y_m)
+            t.ground_speed_m_s = max_speed
+            heading_rad = math.atan2(dy, dx)
+            t.yaw_deg = math.degrees(heading_rad) % 360.0
+            vx = max_speed * math.cos(heading_rad)
+            vy = max_speed * math.sin(heading_rad)
+            t.velocity_ned = (vx, vy, 0.0)
+
+        # Smooth vertical altitude climb/descent
+        curr_alt = t.relative_altitude_m
+        d_alt = target_alt - curr_alt
+        alt_step = 2.5 * dt_s
+        if abs(d_alt) <= alt_step:
+            t.relative_altitude_m = target_alt
+            t.local_z_m = target_alt
+        else:
+            t.relative_altitude_m += math.copysign(alt_step, d_alt)
+            t.local_z_m = t.relative_altitude_m
+
+        t.in_air = True
+        t.armed = True
+
+    # =========================================================================
+    # MAIN SIMULATION RUNNER
+    # =========================================================================
+
+    async def _wait_sim(self, sim_s: float, wall_limit_s: float) -> bool:
+        """Wait for sim_s SIMULATED seconds on the mission clock, bounded by wall_limit_s. True if reached."""
+        clock = self.mission_clock
+        clock.update()
+        start, deadline = clock.sim_elapsed_s, time.monotonic() + wall_limit_s
+        while clock.sim_elapsed_s - start < sim_s:
+            if time.monotonic() >= deadline or self._progress_stopped():
+                return False
+            await asyncio.sleep(0.2)
+            clock.update()
+        return True
+
+    async def _run_short_hop(self) -> None:
+        """
+        Phase 2F-1b2 minimal 2-UAV test: hold, one leg per vehicle at its own layer, dwell. No search, no planner.
+        Each goto goes ONLY to the vehicle whose target it is. The legs are checked statically first (paths_conflict,
+        geofence); a conflict or any wait/leg timeout ends the profile and shutdown() recovers the fleet.
+        Phase 2F-1c0: in-flight safety supervision runs from here until recovery is confirmed, and a stop request
+        (wall deadline, SIGINT/SIGTERM, safety event) ends progression at once; recovery is shutdown()'s job.
+        """
+        hop, res = self.short_hop, self.short_hop_result
+        active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
+        self._mission_phase = "CHECK"
+        problems = hop.conflicts(active, self.altitude_plan, self.fleet_safety_cfg, self.config.safety.geofence)
+        res.update(vehicles=[v.name for v in active], plan_problems=problems, legs={}, phase="CHECK")
+        self.mission_clock = self._build_mission_clock()
+        self.mission_clock.start()
+        self._start_hop_safety()
+        if problems:
+            self._termination_reason = "SHORT_HOP_PLAN_REJECTED"
+            logger.error("Short hop rejected before any movement: %s", problems)
+            return
+        if not await self._hop_wait("HOLD", hop.hold_sim_s):
+            return
+        res["phase"] = self._mission_phase = "LEG"
+        if self._progress_stopped():
+            self._termination_reason = self._stop_request
+            return
+        targets = hop.targets(active, self.altitude_plan)
+
+        def withdrawn(u_id: str) -> Optional[str]:
+            if u_id in self.vehicle_outcomes:
+                return "ISOLATED"
+            if u_id in self._hop_recovery_required or u_id in self._guidance_suspended:
+                return "SUSPENDED"   # a safety event stopped guidance for this vehicle only
+            return None
+
+        async def fly(u_id: str) -> str:
+            x, y, alt = targets[u_id]
+            if withdrawn(u_id):
+                return withdrawn(u_id)
+            lat, lon = local_xy_to_gps(x, y)
+            drone = self.drones[u_id]
+            await drone.goto_location(lat, lon, alt)
+            deadline = time.monotonic() + hop.leg_timeout_wall_s
+            while time.monotonic() < deadline:
+                if withdrawn(u_id):
+                    return withdrawn(u_id)
+                if self._progress_stopped():
+                    return "STOPPED"
+                st = drone.state
+                if math.hypot(st.local_x_m - x, st.local_y_m - y) <= hop.arrive_tolerance_m:
+                    return "ARRIVED"
+                await asyncio.sleep(0.2)
+            return "LEG_TIMEOUT"
+
+        ids = [v.name for v in active]
+        outcomes = await asyncio.gather(*(fly(u) for u in ids), return_exceptions=True)
+        for u_id, out in zip(ids, outcomes):
+            res["legs"][u_id] = {"target_enu": targets[u_id], "outcome": out if isinstance(out, str) else repr(out)}
+            if out in ("ARRIVED", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
+                continue   # a suspended or isolated vehicle gets nothing more from the hop
+            await self.drones[u_id].hold()  # this vehicle only; it is recovered with the others
+        if self._progress_stopped():
+            self._termination_reason = self._stop_request
+            return
+        if not await self._hop_wait("DWELL", hop.dwell_sim_s):
+            return
+        res["phase"] = self._mission_phase = "DONE"
+        all_arrived = all(v["outcome"] == "ARRIVED" for v in res["legs"].values())
+        self._termination_reason = "SHORT_HOP_COMPLETE" if all_arrived else "SHORT_HOP_PARTIAL"
+
+    async def _hop_wait(self, phase: str, sim_s: float) -> bool:
+        self.short_hop_result["phase"] = self._mission_phase = phase
+        if not self._progress_stopped() and await self._wait_sim(sim_s, self.short_hop.wait_timeout_wall_s):
+            return True
+        self._termination_reason = self._stop_request or f"SHORT_HOP_{phase}_TIMEOUT"
+        return False
+
+    # ------------------------------------------------------------------ Phase 2F-1c0: stop requests and deadline
+    def _request_stop(self, reason: str, detail: str = "") -> None:
+        """End mission progression (first request wins). Never stops or shortens recovery."""
+        if self._stop_request is not None:
+            return
+        self._stop_request = reason
+        self.safety_timeline["stop"] = {"reason": reason, "phase": self._mission_phase,
+                                        "epoch_s": round(time.time(), 3), "detail": detail}
+        logger.warning("=== STOP REQUESTED: %s in phase %s. No further mission progression; staggered recovery "
+                       "follows. %s ===", reason, self._mission_phase, detail)
+
+    def _deadline_check(self) -> None:
+        tl = self.safety_timeline
+        if self._deadline_epoch_s is None or tl["deadline_activated"] is not None or time.time() < self._deadline_epoch_s:
+            return
+        tl["deadline_activated"] = {"epoch_s": round(time.time(), 3), "phase": self._mission_phase}
+        if self._mission_phase in ("RECOVERY", "DONE"):
+            logger.warning("Wall-clock deadline reached during %s: recovery is never abandoned for a deadline.",
+                           self._mission_phase)
+            return
+        self._request_stop("WALL_CLOCK_DEADLINE", f"deadline epoch {self._deadline_epoch_s:.0f} "
+                                                  f"({tl['deadline_source']})")
+
+    def _progress_stopped(self) -> bool:
+        """Multi-UAV only (single-UAV behaviour unchanged): True once progression must stop."""
+        if self.altitude_plan is None:
+            return False
+        self._deadline_check()
+        return self._stop_request is not None
+
+    def _on_stop_signal(self, signame: str) -> None:
+        """SIGINT/SIGTERM: the first one stops progression (recovery follows); later ones never start anything."""
+        self._stop_signals_received += 1
+        entry = {"signal": signame, "n": self._stop_signals_received, "phase": self._mission_phase,
+                 "epoch_s": round(time.time(), 3)}
+        self.safety_timeline["signals"].append(entry)
+        if self._stop_request is None and self._mission_phase not in ("RECOVERY", "DONE"):
+            entry["effect"] = "STOP_PROGRESSION_THEN_STAGGERED_RECOVERY"
+            self._request_stop(f"OPERATOR_{signame}")
+            return
+        entry["effect"] = "IGNORED_RECOVERY_ALREADY_OWNED"
+        logger.critical("%s received (#%d) in phase %s: recovery is already in progress or scheduled. Not terminating "
+                        "and not starting a second recovery. Aircraft may be airborne: do NOT stop the simulator.",
+                        signame, self._stop_signals_received, self._mission_phase)
+
+    def _install_stop_signal_handlers(self) -> None:
+        if self.altitude_plan is None or self._signals_installed:
+            return
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, self._on_stop_signal, sig.name)
+                self._signals_installed.append(sig)
+            except (NotImplementedError, RuntimeError, ValueError) as exc:
+                self.safety_timeline.setdefault("signal_handler_errors", []).append(f"{sig.name}: {exc}")
+                logger.critical("Cannot handle %s inside the event loop (%s): a Ctrl-C would NOT run a supervised "
+                                "recovery. BLOCKED for live use.", sig.name, exc)
+
+    def _remove_stop_signal_handlers(self) -> None:
+        if not self._signals_installed:
+            return
+        loop = asyncio.get_running_loop()
+        for sig in self._signals_installed:
+            loop.remove_signal_handler(sig)
+        self._signals_installed = []
+
+    # ------------------------------------------------------------------ Phase 2F-1c0: in-flight hop safety
+    def _start_hop_safety(self) -> None:
+        if self._hop_safety_task is None:
+            self._hop_safety_stop = asyncio.Event()
+            self._hop_safety_task = asyncio.create_task(self._hop_safety_loop(), name="hop-safety")
+
+    async def _stop_hop_safety(self) -> None:
+        if self._hop_safety_task is not None:
+            self._hop_safety_stop.set()
+            await asyncio.gather(self._hop_safety_task, return_exceptions=True)
+            self._hop_safety_task = None
+
+    async def _hop_safety_loop(self) -> None:
+        period = self.short_hop.safety_tick_wall_s if self.short_hop else 0.5
+        while not self._hop_safety_stop.is_set():
+            try:
+                await self._hop_safety_tick()
+            except Exception as exc:  # noqa: BLE001
+                logger.critical("Hop safety tick raised %r: stopping mission progression", exc)
+                self._request_stop("SAFETY_MONITOR_FAULT", repr(exc))
+            try:
+                await asyncio.wait_for(self._hop_safety_stop.wait(), timeout=period)
+            except asyncio.TimeoutError:
+                pass
+
+    def _hop_safety_event(self, u_id: str, kind: str, detail: str, needs_recovery: bool) -> None:
+        key = (u_id, kind)
+        if key not in self._hop_events_seen:
+            self._hop_events_seen.add(key)
+            self.safety_timeline["safety_events"].append(
+                {"uav": u_id, "kind": kind, "detail": detail, "phase": self._mission_phase,
+                 "epoch_s": round(time.time(), 3), "needs_recovery": needs_recovery})
+            logger.error("[%s] SAFETY %s in phase %s: %s", u_id, kind, self._mission_phase, detail)
+        self._guidance_suspended.add(u_id)   # any safety event stops further mission guidance for THIS vehicle
+        if needs_recovery and self._mission_phase not in ("RECOVERY", "DONE"):
+            self._hop_recovery_required.setdefault(u_id, kind)
+            self._request_stop("SAFETY_RECOVERY_REQUIRED", f"{u_id}: {kind}")
+
+    async def _hop_safety_tick(self) -> None:
+        """
+        One evaluation of every non-isolated vehicle with the EXISTING monitors: SafetyMonitor.check_geofence,
+        BatterySafetyMonitor thresholds and the companion FailsafeSupervisor (link, heartbeat, GPS, critical battery
+        without position, operator takeover, navigation). Actions are per vehicle; nothing is sent to another one.
+        """
+        self._deadline_check()
+        clock = self.mission_clock
+        clock.update()
+        sim = clock.sim_elapsed_s
+        wall = time.monotonic()
+        recovering = self._mission_phase in ("RECOVERY", "DONE")
+        sched = self.landing_scheduler if recovering else None
+        for u_id, drone in list(self.drones.items()):
+            if u_id in self.vehicle_outcomes:
+                continue
+            t = drone.state
+            if t.armed or t.relative_altitude_m > 0.5:
+                # During recovery _monitor_during_return already records geofence samples (no double counting).
+                violation = None if recovering else self.safety.check_geofence(t, sim)
+                if violation is not None:
+                    self._hop_safety_event(u_id, "GEOFENCE", violation.message, needs_recovery=True)
+                self.battery_monitor.update_telemetry(u_id, t.battery_percentage, voltage_v=t.battery_voltage_v,
+                                                      current_a=t.battery_current_a, now_s=sim)
+                bat_state, bat_event = self.battery_monitor.evaluate_uav(
+                    u_id, (t.local_x_m, t.local_y_m, t.relative_altitude_m), in_air=t.in_air,
+                    landed_state=t.landed_state, now_s=sim)
+                if bat_state in (BatterySafetyState.RTH_REQUESTED, BatterySafetyState.CRITICAL_BATTERY) \
+                        and not self._battery_return_blocked_by_gps(u_id):
+                    self._hop_safety_event(u_id, f"BATTERY_{bat_state.value}",
+                                           bat_event or f"battery {t.battery_percentage:.0f}%", needs_recovery=True)
+            supervisor = self.failsafe_supervisors.get(u_id)
+            if supervisor is None or not hasattr(drone, "rx_age_s"):
+                continue
+            rec = sched.recs.get(u_id) if sched is not None else None
+            if rec is not None and rec.state.value == "RECOVERING":
+                continue   # its guarded return owns it (telemetry loss, operator override handled there)
+            decision = supervisor.evaluate(self._failsafe_inputs(drone, sim, wall))
+            await self._apply_hop_failsafe(u_id, drone, decision, recovering)
+        if self.drones and not self._active_vehicle_ids():
+            self._request_stop("ALL_VEHICLES_RETIRED")
+
+    async def _apply_hop_failsafe(self, u_id: str, drone: Any, decision: Any, recovering: bool) -> None:
+        action = decision.action
+        for ev in decision.events:
+            self._hop_safety_event(u_id, f"FAILSAFE_{ev.value}", decision.detail, needs_recovery=False)
+        if action == FailsafeAction.CONTINUE:
+            if u_id not in self._hop_recovery_required and u_id not in self._hop_emergency_landing:
+                self._guidance_suspended.discard(u_id)
+        else:
+            self._guidance_suspended.add(u_id)
+        if action == FailsafeAction.HOLD_POSITION and not recovering:
+            await drone.hold()
+        elif action == FailsafeAction.RETURN_TO_SPAWN:
+            # The existing policy asks for a guarded return. In a fleet it goes through the staggered LandingScheduler
+            # (sequential descents, protected zones) instead of an independent return beside a flying vehicle.
+            self._hop_safety_event(u_id, "FAILSAFE_RETURN_REQUESTED", decision.detail, needs_recovery=True)
+        elif action in (FailsafeAction.LAND_IF_OPEN_GROUND, FailsafeAction.FORCED_LAND):
+            landing = (await drone.land_if_open_ground() if action == FailsafeAction.LAND_IF_OPEN_GROUND
+                       else await drone.forced_land())
+            if landing:
+                self._hop_emergency_landing[u_id] = action.value
+                if self.landing_scheduler is not None and recovering:
+                    self.landing_scheduler.declare_emergency(u_id, (drone.state.local_x_m, drone.state.local_y_m),
+                                                             f"FAILSAFE_{action.value}")
+            self._hop_safety_event(u_id, f"FAILSAFE_{action.value}", decision.detail, needs_recovery=True)
+        elif action == FailsafeAction.OPERATOR_TAKEOVER:
+            mode = drone.state.flight_mode
+            self._isolate_vehicle(u_id, "AUTOPILOT_NATIVE_RTL" if mode in NATIVE_RTL_MODES else "OPERATOR_TAKEOVER")
+        if drone.rts_requested and getattr(drone, "_rts_task", None) is None and not drone.state.armed:
+            self._isolate_vehicle(u_id, "FAILSAFE_FORCED_LANDING" if getattr(drone, "forced_land_requested", False)
+                                  else "FAILSAFE_LANDED_OPEN_GROUND")
+
+    async def _confirm_fleet_recovery(self, wait_wall_s: float) -> None:
+        """Shutdown never reports success while any vehicle is armed or airborne (isolated ones included)."""
+        def airborne() -> List[str]:
+            return [u for u, d in self.drones.items() if d.state.armed or d.state.relative_altitude_m > 0.5]
+        deadline = time.monotonic() + wait_wall_s
+        left = airborne()
+        while left and time.monotonic() < deadline:
+            await asyncio.sleep(0.5)
+            left = airborne()
+        tl = self.safety_timeline
+        tl["recovery_completed_epoch_s"] = round(time.time(), 3)
+        tl["airborne_after_recovery"] = left
+        if left:
+            tl["recovery_status"] = "BLOCKED"
+            tl["termination_before_recovery"] = self._termination_reason
+            self._termination_reason = "RECOVERY_UNCONFIRMED"
+            logger.critical("RECOVERY NOT CONFIRMED: %s still armed or airborne. BLOCKED: do NOT stop the simulator; "
+                            "operator action per runbook. Mission outcome before recovery: %s", left,
+                            self.short_hop_result.get("phase"))
+        else:
+            tl["recovery_status"] = "CONFIRMED_LANDED_DISARMED"
+            logger.info("Recovery confirmed: every vehicle landed and disarmed.")
+
+    # ------------------------------------------------------------------ Phase 2F-1c-A: per-vehicle evidence log
+    def _vehicle_phase(self, u_id: str) -> str:
+        """Label for one vehicle's telemetry rows. Evidence only; never used for a control decision."""
+        drone = self.drones.get(u_id)
+        if drone is None:
+            return "NOT_CONNECTED"
+        st = drone.state
+        airborne = bool(st.armed) or st.relative_altitude_m > 0.5
+        if u_id in self.vehicle_outcomes:
+            return "ISOLATED_AIRBORNE" if airborne else "ISOLATED"
+        phase = self._mission_phase
+        if phase == "INIT":
+            return "PRE_TAKEOFF"
+        if phase == "TAKEOFF":
+            return "CLIMB" if airborne else "PRE_TAKEOFF"
+        if phase in ("CHECK", "HOLD", "LEG", "DWELL") or (phase == "DONE"
+                                                           and self.safety_timeline["recovery_started_epoch_s"] is None):
+            if u_id in self._hop_recovery_required or u_id in self._guidance_suspended:
+                return "SUSPENDED"        # a safety event: not a nominal sample for the altitude statistics
+            return {"CHECK": "HOLD", "DONE": "DWELL"}.get(phase, phase)
+        if not airborne:
+            return "LANDED_DISARMED"
+        if phase == "DONE":
+            return "AIRBORNE_AFTER_RECOVERY"
+        sched = self.landing_scheduler
+        rec = sched.recs.get(u_id) if sched is not None else None
+        if rec is None:
+            return "RECOVERY_QUEUED"
+        state = rec.state.value
+        if state == "RECOVERING":
+            return "LANDING" if st.flight_mode == "LAND" else "RETURN"
+        return {"QUEUED": "RECOVERY_QUEUED", "BLOCKED": "RECOVERY_BLOCKED", "EMERGENCY": "EMERGENCY_LANDING",
+                "LANDED": "LANDED_NOT_CONFIRMED"}.get(state, state)
+
+    def _start_fleet_telemetry_log(self) -> None:
+        if (self.altitude_plan is None or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or self.sim_mode != "sitl"
+                or self.telemetry_log is not None):
+            return
+        vehicles = {v.name: int(v.sysid) for v in self.fleet_identities}
+        period = self.short_hop.safety_tick_wall_s if self.short_hop else 0.5
+        self.telemetry_log = FleetTelemetryLog(
+            os.path.join(str(self.flight_logger.run_dir), "fleet_telemetry"), vehicles,
+            backends=lambda: self.drones, fleet_phase=lambda: self._mission_phase,
+            vehicle_phase=self._vehicle_phase, period_s=period)
+        try:
+            self.telemetry_log.start()
+        except OSError as exc:
+            logger.critical("Fleet telemetry log could NOT start (%r): position evidence for manual LAND and the "
+                            "altitude statistics will be UNKNOWN for this run.", exc)
+            self.telemetry_log = None
+
+    async def _stop_fleet_telemetry_log(self) -> None:
+        log = self.telemetry_log
+        if log is None or log.stopped_utc is not None:
+            return
+        await log.stop()
+        for name, sysid in log.vehicles.items():
+            try:
+                layer = self.altitude_plan.altitude(name)
+                self.altitude_by_phase[name] = phase_altitude_stats(read_rows(log.paths[name]), layer, sysid)
+            except Exception as exc:  # noqa: BLE001  (evidence must never break shutdown)
+                self.altitude_by_phase[name] = {"error": repr(exc), "altitude_hold_verdict": "UNKNOWN"}
+
+    def _fleet_diagnostics(self) -> Optional[Dict[str, Any]]:
+        if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or len(self.uavsim_vehicles) <= 1:
+            return None
+        per_vehicle = {}
+        for u_id in [v.name for v in self.uavsim_vehicles]:
+            iface = getattr(self.drones.get(u_id), "iface", None)
+            diag = iface.isolation_diagnostics() if hasattr(iface, "isolation_diagnostics") else None
+            per_vehicle[u_id] = {"connection": self.fleet_connection_report.get(u_id),
+                                 "outcome": self.vehicle_outcomes.get(u_id, "ACTIVE"), "mavlink_isolation": diag}
+        return {
+            "vehicles": per_vehicle,
+            "connection_verified": self.fleet_connection_verified,
+            "altitude_layers_m": dict(self.altitude_plan.altitudes) if self.altitude_plan else None,
+            "locked_layers_m": dict(self.altitude_plan.locked) if self.altitude_plan else None,
+            "preflight_failures": list(self.preflight_failures),
+            "launch_waves": [list(w) for w in self.launch_waves],
+            "recovery": self.landing_scheduler.summary() if self.landing_scheduler else None,
+            "short_hop": dict(self.short_hop_result) or None,
+            "safety_timeline": self.safety_timeline,
+            "telemetry_log": self.telemetry_log.summary() if self.telemetry_log else None,
+            "altitude_by_phase": self.altitude_by_phase or None,
+            "hop_recovery_required": dict(self._hop_recovery_required),
+            "hop_emergency_landing": dict(self._hop_emergency_landing),
+        }
+
+    async def run(
+        self,
+        max_duration_s: Optional[float] = None,
+        wall_clock_timeout_s: Optional[float] = None,
+    ) -> SwarmMetricsSummary:
+        """Main simulation execution loop at 10 Hz."""
+        # Phase 2F-1c0: multi-UAV only. SIGINT/SIGTERM are handled INSIDE this event loop, so recovery runs with every
+        # telemetry task alive (no asyncio.run cancellation and no second event loop).
+        self._install_stop_signal_handlers()
+        try:
+            return await self._run_mission(max_duration_s, wall_clock_timeout_s)
+        finally:
+            await self._stop_fleet_telemetry_log()
+            self._remove_stop_signal_handlers()
+
+    async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:
+        if not await self.initialize():
+            logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
+            return await self.shutdown()
+        self._start_fleet_telemetry_log()
+        self._start_detection_reporting()
+        await self._point_cameras()
+        if self._progress_stopped():
+            self._termination_reason = self._stop_request  # deadline or signal before any takeoff command
+            logger.error("Mission stopped before takeoff (%s); no takeoff command sent.", self._stop_request)
+            return await self.shutdown()
+        if self.altitude_plan is not None:
+            self._mission_phase = "TAKEOFF"
+        await self.takeoff_fleet()
+        if self._termination_reason in PRE_MISSION_ABORTS:
+            # 2F-1b2 fix: every launch-gate failure stops here. Before, only TAKEOFF_FAILED did; the others were
+            # overwritten with COMPLETED and the mission loop then guided vehicles. shutdown() recovers any airborne one.
+            return await self.shutdown()
+        if self._progress_stopped():
+            self._termination_reason = self._stop_request
+            logger.warning("Mission progression stopped after launch (%s); staggered recovery follows.", self._stop_request)
+            return await self.shutdown()
+        await self._point_cameras()
+        if self.short_hop is not None:
+            await self._run_short_hop()
+            return await self.shutdown()  # staggered recovery of every airborne vehicle to its own pad
+
+        if max_duration_s is not None:
+            self.max_duration_s = max_duration_s
+            if max_duration_s < MISSION_MAX_DURATION_S and not self.is_smoke_test:
+                self.rth_deadline_s = max_duration_s * (MISSION_RTH_DEADLINE_S / MISSION_MAX_DURATION_S)
+            else:
+                self.rth_deadline_s = getattr(self.config.mission, "rth_deadline_s", MISSION_RTH_DEADLINE_S)
+        else:
+            self.max_duration_s = getattr(self.config.mission, "allotted_time_s", MISSION_MAX_DURATION_S)
+            self.rth_deadline_s = getattr(self.config.mission, "rth_deadline_s", MISSION_RTH_DEADLINE_S)
+
+        if wall_clock_timeout_s is not None:
+            self._explicit_wall_timeout_s = wall_clock_timeout_s
+
+        self.battery_burn_rate_pct_per_s = 100.0 / max(1.0, self.effective_max_flight_time_s)
+        self._rth_deadline_triggered = False
+        self._emergency_land_triggered = False
+        self._termination_reason = "COMPLETED"
+
+        start_time = time.time()
+        self._start_perf = time.perf_counter()
+        self.metrics_logger.start_time_s = start_time
+        self.mission_clock = self._build_mission_clock()
+        self.mission_clock.start()
+        sim_clock = self.mission_clock.uses_sim_time
+        fb_cfg = getattr(self.config, "flight_backend", None)
+        sim_stall_abort_s = getattr(fb_cfg, "sim_stall_abort_wall_s", 120.0)
+        floor_rtf = getattr(fb_cfg, "wall_watchdog_floor_rtf", DEFAULT_FLOOR_RTF)
+        self.wall_budget = resolve_wall_budget(self.max_duration_s, self._explicit_wall_timeout_s, sim_clock, floor_rtf,
+                                               getattr(fb_cfg, "wall_watchdog_hard_cap_s", None))
+        self.wall_clock_timeout_s = self.wall_budget.seconds
+        self.sim_progress = SimProgressMonitor(floor_rtf, self.mission_clock.stall_after_wall_s, sim_stall_abort_s)
+        logger.info("Wall-clock watchdog: %s (%s); simulation stall abort after %.0fs of wall time",
+                    f"{self.wall_budget.seconds:.0f}s" if self.wall_budget.enabled else "disabled",
+                    self.wall_budget.source, sim_stall_abort_s)
+
+        logger.info(
+            "=== UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: %.1fs, Wall-Clock Timeout: %.1fs, RTH Deadline: %.1fs) ===",
+            self.max_duration_s, self.wall_clock_timeout_s, self.rth_deadline_s,
+        )
+
+        try:
+            while self._running and not self._shutdown_event.is_set():
+                cycle_start_perf = time.perf_counter()
+                dt_s = self.config.mission.time_step_s
+                # Two timelines (timebase.py). `elapsed`/`now_s` follow the simulation and drive mission
+                # progress, dwell, deadlines and battery. `comms_now_s` stays on the wall clock because
+                # the relay/DTN/planner modules time their own packets with time.time().
+                self.mission_clock.update()
+                elapsed = self.mission_clock.sim_elapsed_s
+                comms_now_s = time.time()
+                now_s = start_time + elapsed if sim_clock else comms_now_s
+                self._comms_now_s = comms_now_s
+                self._current_elapsed_s = elapsed
+
+                # Infrastructure watchdog on wall time (see timebase.resolve_wall_budget). Not a mission deadline.
+                wall_clock_elapsed = time.perf_counter() - self._start_perf
+                if wall_clock_elapsed >= self.wall_clock_timeout_s:
+                    self._termination_reason = "WALL_CLOCK_WATCHDOG_EXPIRED"
+                    logger.warning("=== WALL-CLOCK WATCHDOG EXPIRED after %.1fs (budget %.1fs, %s; simulated %.1fs of %.1fs). "
+                                   "Terminating safely ===", wall_clock_elapsed, self.wall_clock_timeout_s,
+                                   self.wall_budget.source, elapsed, self.max_duration_s)
+                    break
+                self._watch_simulation_progress(wall_clock_elapsed, elapsed)
+
+                # Real-world hang detection: simulation time has stopped (paused, frozen, or link lost).
+                if sim_clock and self.mission_clock.stalled_for_wall_s >= sim_stall_abort_s:
+                    self._termination_reason = "SIM_CLOCK_STALLED"
+                    logger.critical("=== Simulation time has not advanced for %.0fs of wall time. Ending the mission. "
+                                    "Check `uavsim verify --live`. OPERATOR ATTENTION ===",
+                                    self.mission_clock.stalled_for_wall_s)
+                    break
+
+                # 1. Update Telemetry Map & Battery Discharge
+                if self.sim_mode == "sitl":
+                    for u_id, drone in self.drones.items():
+                        self.telemetry_map[u_id] = drone.state
+
+                for u_id, telem in self.telemetry_map.items():
+                    if sim_clock:
+                        # Effective battery comes from the backend (autopilot + sim-time endurance model).
+                        if telem.battery_percentage <= 0.0:
+                            self.no_uav_zero_charge_violation = False
+                    elif telem.in_air:
+                        telem.battery_percentage = max(0.0, telem.battery_percentage - (self.battery_burn_rate_pct_per_s * dt_s))
+                        if self.sim_mode == "sitl" and u_id in self.drones:
+                            self.drones[u_id].state.battery_percentage = telem.battery_percentage
+                        if telem.battery_percentage <= 0.0:
+                            self.no_uav_zero_charge_violation = False
+
+                # 2. Safety Monitor constraint checks & Centralized Battery Monitor (Phase 4)
+                for u_id, telem in list(self.telemetry_map.items()):
+                    self.safety.check_geofence(telem, now_s)
+                    self.safety.check_speed(telem, now_s)
+
+                    # Update and evaluate centralized Battery Safety Monitor
+                    self.battery_monitor.update_telemetry(
+                        u_id,
+                        telem.battery_percentage,
+                        voltage_v=telem.battery_voltage_v,
+                        current_a=telem.battery_current_a,
+                        now_s=now_s
+                    )
+                    bat_state, bat_event = self.battery_monitor.evaluate_uav(
+                        u_id,
+                        (telem.local_x_m, telem.local_y_m, telem.relative_altitude_m),
+                        in_air=telem.in_air,
+                        landed_state=telem.landed_state,
+                        now_s=now_s
+                    )
+
+                    # ArduPilot only: a reading that jumps straight below the critical threshold skips
+                    # RTH_REQUESTED, and must still trigger the return (legacy behaviour left unchanged).
+                    wants_return = bat_state == BatterySafetyState.RTH_REQUESTED or (
+                        sim_clock and bat_state == BatterySafetyState.CRITICAL_BATTERY)
+                    if wants_return and sim_clock and self._battery_return_blocked_by_gps(u_id):
+                        wants_return = False
+                    if wants_return and u_id not in self.battery_critical_rth_uavs:
+                        # Request safety command priority from CommandArbiter
+                        granted = self.command_arbiter.request_command(
+                            u_id,
+                            CommandPriority.BATTERY_RTH,
+                            "RTL",
+                            issuer="BatterySafetyMonitor",
+                            reason=bat_event or "Battery low threshold",
+                            now_s=now_s
+                        )
+                        if granted:
+                            self.battery_critical_rth_uavs.add(u_id)
+                            role = self.relay_manager.roles.get(u_id, "unknown")
+                            if role == "surveyor":
+                                for task in self.planner.tasks.values():
+                                    if task.assigned_uav == u_id and not task.completed:
+                                        task.in_progress = False
+                                        task.assigned_uav = None
+                                        task.time_started_s = None
+                                        self.task_handoff_count += 1
+                                self.relay_manager.set_uav_role(u_id, "rth")
+                                if u_id in self.planner.surveyors:
+                                    self.planner.surveyors.remove(u_id)
+                            elif role == "relay":
+                                surviving_surveyors = [
+                                    s_id for s_id, r in self.relay_manager.roles.items()
+                                    if r == "surveyor" and self.telemetry_map[s_id].connected and s_id not in self.battery_critical_rth_uavs
+                                ]
+                                if surviving_surveyors:
+                                    best_surveyor = max(surviving_surveyors, key=lambda s: self.telemetry_map[s].battery_percentage)
+                                    for task in self.planner.tasks.values():
+                                        if task.assigned_uav == best_surveyor and not task.completed:
+                                            task.in_progress = False
+                                            task.assigned_uav = None
+                                            task.time_started_s = None
+                                            self.task_handoff_count += 1
+                                    self.relay_manager.set_uav_role(best_surveyor, "relay")
+                                    if best_surveyor in self.planner.surveyors:
+                                        self.planner.surveyors.remove(best_surveyor)
+                                    self.task_handoff_count += 1
+                                    self.relay_manager.relay_reallocations_count += 1
+                                self.relay_manager.set_uav_role(u_id, "rth")
+
+                            self.battery_monitor.mark_rth_in_progress(u_id, command_accepted=True)
+                            self.flight_logger.record_action(
+                                uav_id=u_id,
+                                role=role,
+                                action_type="BATTERY_RTH",
+                                details=f"Battery {telem.battery_percentage:.1f}% <= threshold; returning home",
+                                now_s=now_s
+                            )
+                            if self.sim_mode == "sitl" and u_id in self.drones:
+                                asyncio.create_task(self.drones[u_id].return_to_launch())
+
+                self.safety.check_swarm_separation(self.telemetry_map, now_s)
+
+                # 3. Synchronize Bridge & ns-3 Network Simulation
+                await self.bridge.sync_tick(self.telemetry_map, comms_now_s)
+
+                # 4. Autonomous Fault Injection & Core Disturbance Management
+                self.fault_injector.check_and_apply(elapsed, self)
+                self.disturbance_manager.tick(elapsed, self)
+
+                # 4b. Real-Time Emergent POI Spawning & Priority Task Re-Planning
+                for poi in list(self.planner.unspawned_dynamic_pois):
+                    if elapsed >= poi.spawn_time_s:
+                        logger.warning(
+                            "[MISSION] High-priority emergent POI spawned: %s (Priority %d, Location: (+%.1fm, +%.1fm), Spawned at T=%.1fs)",
+                            poi.id, poi.priority, poi.local_x_m, poi.local_y_m, elapsed,
+                        )
+                        if self.enable_voice:
+                            self.voice.announce(
+                                f"High-priority emergent point of interest spawned: {poi.id.replace('_', ' ')}, priority {poi.priority}."
+                            )
+                        surveyor_coords = {}
+                        for s_id, r in self.relay_manager.roles.items():
+                            if r == "surveyor":
+                                st = self.telemetry_map.get(s_id)
+                                if st:
+                                    surveyor_coords[s_id] = (st.local_x_m, st.local_y_m)
+
+                        replan_result = self.planner.inject_dynamic_poi(poi, surveyor_coords)
+                        self._spawned_dynamic_poi_ids.add(poi.id)
+                        assigned_u = replan_result.get("uav_id", "PENDING") if replan_result else "PENDING"
+                        self.flight_recorder.record_milestone(
+                            "EMERGENT",
+                            f"{poi.id} spawned at (X: {poi.local_x_m:.0f}m, Y: {poi.local_y_m:.0f}m) -> Re-routed {assigned_u}",
+                            time_s=elapsed,
+                        )
+                        self.flight_logger.record_poi_event(
+                            poi_id=poi.id,
+                            uav_id=assigned_u,
+                            event_type="DYNAMIC_SPAWN",
+                            distance_to_poi_m=0.0,
+                            priority=poi.priority,
+                            payload_packets=poi.payload_packets,
+                            details=f"Emergent POI spawned at T+{elapsed:.1f}s; dispatched to {assigned_u}",
+                            now_s=now_s,
+                        )
+
+                # 5. Continuous Heartbeat & 3-Ping Failure Detection (Requirement 3)
+                self.process_heartbeats_and_detect_failures(comms_now_s)
+
+                # 6. Total Signal Loss & Data Mule Protocol State Tracker (Requirement 4)
+                self.check_dtn_and_data_mule_states(comms_now_s)
+
+                # 7. Store-and-Forward DTN Routing & End-to-End ACKs (Requirement 2)
+                self.route_dtn_packets_and_process_acks(comms_now_s)
+
+                # 7b. Phase 3: Data Mule Rendezvous, RF Jamming Resilience & Solo Mode
+                for u_id, telem in self.telemetry_map.items():
+                    self.phase3_integration.update_gps(
+                        u_id, telem.latitude_deg, telem.longitude_deg, telem.relative_altitude_m, comms_now_s
+                    )
+                for u_a, nbrs in getattr(self.bridge, "current_link_qualities", {}).items():
+                    for u_b, lq in nbrs.items():
+                        self.phase3_integration.update_rssi(u_a, u_b, getattr(lq, "rssi_dbm", -60.0))
+
+                self.phase3_integration.execute_phase3_mule_and_jamming_tick(comms_now_s)
+
+                # 7c. Companion failsafe policy (ArduPilot SITL only)
+                if sim_clock:
+                    failsafe_end = await self._failsafe_tick(elapsed)
+                    if failsafe_end:
+                        self._termination_reason = failsafe_end
+                        logger.warning("=== Mission ended by failsafe policy: %s ===", failsafe_end)
+                        break
+
+                # 8. Dynamic Guidance Execution (Requirement 1)
+                await self.execute_guidance_tick(now_s)
+
+                # 9. Periodic Telemetry & CSV Recording
+                for u_id, telem in self.telemetry_map.items():
+                    speed = telem.ground_speed_m_s
+                    if speed == 0.0 and telem.velocity_ned != (0.0, 0.0, 0.0):
+                        speed = math.hypot(telem.velocity_ned[0], telem.velocity_ned[1])
+                    self.flight_recorder.record_fleet_position(
+                        timestamp=elapsed,
+                        uav_id=u_id,
+                        x_m=telem.local_x_m,
+                        y_m=telem.local_y_m,
+                        z_m=telem.relative_altitude_m,
+                        lat=telem.latitude_deg,
+                        lon=telem.longitude_deg,
+                        alt_agl=telem.relative_altitude_m,
+                        speed_mps=speed,
+                        heading_deg=telem.yaw_deg,
+                    )
+                    self.flight_recorder.record_battery_power(
+                        timestamp=elapsed,
+                        uav_id=u_id,
+                        battery_soc_pct=telem.battery_percentage,
+                        voltage=getattr(telem, "battery_voltage_v", 22.2),
+                        rth_status="RTH" if u_id in self.battery_critical_rth_uavs else "NORMAL",
+                    )
+
+                self.flight_recorder.record_safety_envelope(
+                    timestamp=elapsed,
+                    min_inter_uav_sep_m=self.safety.min_separation_recorded_m if self.safety.min_separation_recorded_m != 999.0 else 20.0,
+                    closest_pair=self.safety.closest_pair,
+                    max_speed_mps=self.safety.max_speed_recorded_mps,
+                    max_height_m=self.safety.max_height_recorded_m,
+                    geofence_status="SAFE" if self.safety.geofence_violations == 0 else f"BREACH({self.safety.geofence_violations})",
+                )
+
+                # Live Terminal Logging (every 2.0s of mission time)
+                status_key = int(elapsed / 2.0)
+                log_status = status_key != self._last_status_key if sim_clock else int(elapsed * 10) % 20 == 0
+                self._last_status_key = status_key
+                if log_status:
+                    status_chunks = []
+                    for u_id, t in self.telemetry_map.items():
+                        role = self.relay_manager.roles.get(u_id, "idle")
+                        dtn_st = self.uav_dtn_states.get(u_id, "NORM")
+                        buf_cnt = len(self.relay_manager.uav_buffers.get(u_id, []))
+                        status_chunks.append(f"{u_id}[{role.upper()}:{dtn_st[:4]}]: alt={t.relative_altitude_m:.1f}m buf={buf_cnt} bat={t.battery_percentage:.0f}%")
+
+                    p_info = self.planner.calculate_mission_metrics()
+                    logger.info("[T+%04.1fs] FLEET: %s", elapsed, " | ".join(status_chunks))
+                    logger.info(
+                        "[T+%04.1fs] PROGRESS: POIs=%d/%d (%.1f%%) | Delivered=%d | DTN Buffered=%d",
+                        elapsed, p_info["completed_pois"], p_info["total_pois"], p_info["completion_rate_percent"],
+                        self.relay_manager.delivered_packets_count, self.relay_manager.total_buffered_packets,
+                    )
+                    self.flight_logger.write_periodic_telemetry_snapshot(self.telemetry_map, self.relay_manager.roles, elapsed)
+
+                # 10. Check RTH deadline
+                if elapsed >= self.rth_deadline_s and not self._rth_deadline_triggered:
+                    self._rth_deadline_triggered = True
+                    logger.warning("=== MISSION RTH DEADLINE REACHED! Returning fleet home ===")
+                    if self.enable_voice:
+                        self.voice.announce("Mission return to home deadline reached. Returning fleet.")
+
+                # Check mission completion
+                p_metrics = self.planner.calculate_mission_metrics()
+                all_pois_done = (p_metrics["completion_rate_percent"] >= 100.0 or p_metrics["completed_pois"] >= p_metrics["total_pois"])
+
+                if all_pois_done and not self._rth_deadline_triggered:
+                    if not self._comms_flush_active:
+                        self._comms_flush_active = True
+                        self._comms_flush_start_s = now_s
+                        logger.info("=== ALL POIs SURVEYED! Flushing DTN buffers ===")
+
+                    flush_elapsed = now_s - self._comms_flush_start_s
+                    remaining_buffers = self.relay_manager.total_buffered_packets
+
+                    if remaining_buffers == 0 and flush_elapsed >= 4.0:
+                        self._termination_reason = "ALL_POIS_COMPLETED"
+                        pdr_text = format_pdr(self.relay_manager.delivered_packets_count,
+                                              self.relay_manager.total_packets_generated)
+                        # The return flight has not happened yet, so this states the count so far, not a verdict.
+                        self.flight_recorder.record_milestone(
+                            "FINISH",
+                            f"All {p_metrics['total_pois']:.0f} POIs completed | PDR {pdr_text} | "
+                            f"Safety violations so far: {self.safety.total_safety_violations} "
+                            f"(speed samples: {self.safety.speed_violation_count})",
+                            time_s=elapsed,
+                        )
+                        logger.info("=== Mission complete. No packets left in buffers; PDR %s ===", pdr_text)
+                        break
+                    elif flush_elapsed >= 120.0:
+                        self._termination_reason = "COMMS_FLUSH_TIMEOUT"
+                        logger.warning("=== Comms flush safety timeout reached ===")
+                        break
+
+                # Phase 2F-1c0 (multi-UAV): a SIGINT/SIGTERM handled in this loop ends progression; shutdown() recovers.
+                if self._progress_stopped():
+                    self._termination_reason = self._stop_request
+                    logger.warning("=== Mission loop stopped (%s); staggered recovery follows ===", self._stop_request)
+                    break
+
+                # Check duration limit
+                if elapsed >= self.max_duration_s:
+                    self._termination_reason = "MISSION_DURATION_CEILING_REACHED"
+                    logger.warning("=== Mission duration ceiling reached (%.1fs) ===", elapsed)
+                    break
+
+                # 10 Hz pacing
+                compute_duration = time.perf_counter() - cycle_start_perf
+                sleep_remainder = max(0.0, dt_s - compute_duration)
+                if sleep_remainder > 0.0:
+                    await asyncio.sleep(sleep_remainder)
+
+        except asyncio.CancelledError:
+            self._termination_reason = "OPERATOR_CANCELLED"
+            logger.info("Mission run cancelled.")
+        return await self.shutdown()
+
+    # ------------------------------------------------------------------ Phase 2E: camera to GCS
+    def _waypoint_dwell_s(self, poi: Any) -> float:
+        """3 s has always applied, whatever the POI's configured dwell. A camera mission needs the configured time."""
+        return float(poi.dwell_time_s) if self.perception_config.camera_pipeline_enabled else 3.0
+
+    def _start_detection_reporting(self) -> None:
+        if not self.perception_config.camera_pipeline_enabled or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT:
+            return
+        roi = getattr(self.uavsim_manifest, "roi", None) or {}
+        extent = tuple(self.perception_config.coverage_extent or roi.get("mission_extent_enu") or (-250.0, 250.0, -250.0, 250.0))
+        gcs = self.config.gcs
+        self.reporting = DetectionReportingService(
+            self.relay_manager, self._reporting_positions,
+            (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
+            Path(self.flight_logger.run_dir) / "reporting", extent,
+            ReportLinkConfig(max_range_m=float(self.config.comms.max_range_m),
+                             bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
+            deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
+            confirm_frames=self.perception_config.confirm_frames)
+        self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
+        try:
+            self.frame_receiver.start()
+        except OSError as exc:
+            # No camera means no reports, which the summary shows. It is not a reason to refuse a flight.
+            logger.error("Camera receiver could not start on port %d: %s. Reporting is off for this mission",
+                         self.perception_config.camera_frame_port, exc)
+            self.reporting.close()
+            self.reporting, self.frame_receiver = None, None
+            return
+        if len(self.uavsim_vehicles) > 1:
+            # Phase 2F-1b: one bridge per vehicle into the same receiver; frames are accepted only from the declared
+            # vehicle's own manifest camera topic (FleetCameraRouter). Single-UAV routing is unchanged.
+            self.camera_router = FleetCameraRouter({v.name: v.camera_topic for v in self.uavsim_vehicles})
+        self._reporting_task = asyncio.create_task(self._reporting_loop())
+
+    def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:
+        return {u: (t.local_x_m, t.local_y_m, t.relative_altitude_m) for u, t in self.telemetry_map.items()
+                if u not in self.failed_nodes and all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m))}
+
+    async def _point_cameras(self) -> None:
+        if self.reporting is None:
+            return
+        for uav_id, drone in self.drones.items():
+            if hasattr(drone, "point_camera_nadir") and not await drone.point_camera_nadir():
+                logger.warning("[%s] Could not command the camera to nadir", uav_id)
+
+    async def _reporting_loop(self) -> None:
+        """Independent of the mission loop, so reports still flow during the return. A failure here cannot touch flight."""
+        while self.reporting is not None:
+            try:
+                self._reporting_tick()
+            except Exception:
+                self.reporting_tick_errors += 1
+                if self.reporting_tick_errors <= 5:
+                    logger.exception("Detection reporting tick failed; flight is unaffected")
+            await asyncio.sleep(0.05)
+
+    def _reporting_tick(self) -> None:
+        for uav_id, drone in self.drones.items():
+            sim_s = getattr(drone, "sim_time_s", None)
+            if sim_s is None:
+                continue
+            state = drone.state
+            self.telemetry_map.setdefault(uav_id, state)
+            self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
+                                                          state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
+        frames = self.frame_receiver.drain()
+        if self.camera_router is not None:
+            for u_id in self.vehicle_outcomes:
+                self.camera_router.isolate(u_id)
+            frames = self.camera_router.route(frames)
+        for frame in frames:
+            self.reporting.process_frame(frame)
+        self.reporting.tick()
+
+    async def _stop_detection_reporting(self, summary: SwarmMetricsSummary) -> None:
+        if self.reporting is None:
+            return
+        service, self.reporting = self.reporting, None
+        if self._reporting_task is not None:
+            self._reporting_task.cancel()
+        self.frame_receiver.stop()
+        report = service.summary()
+        report["camera"]["frames_received"] = self.frame_receiver.frames_received
+        report["camera"]["frames_dropped_before_processing"] = self.frame_receiver.frames_dropped
+        report["reporting_tick_errors"] = self.reporting_tick_errors
+        if self.camera_router is not None:
+            report["camera"]["fleet_routing"] = self.camera_router.summary()
+        service.close()
+        summary.detection_to_gcs = report
+        block = report["detection_to_gcs"]
+        logger.info("Detection-to-GCS: %d reports, %s, max %s s against %.1f s (hop model; bandwidth assumed)",
+                    block["reports_created"], block["status_counts"], block["latency_max_s"], block["deadline_s"])
+
+    def _watch_simulation_progress(self, wall_elapsed_s: float, sim_elapsed_s: float) -> None:
+        """Operator alerts only. Ending a mission stays with the two checks in run()."""
+        if self.sim_progress is None or not self.mission_clock.uses_sim_time:
+            return
+        state = self.sim_progress.update(wall_elapsed_s, sim_elapsed_s, self.mission_clock.stalled_for_wall_s)
+        if state != self._progress_state:
+            logger.warning("Simulation progress: %s -> %s (sim %.1fs, wall %.1fs, RTF %s)", self._progress_state, state,
+                           sim_elapsed_s, wall_elapsed_s, self.mission_clock.rtf)
+            self._progress_state = state
+        if self._wall_budget_warned or not self.wall_budget.enabled:
+            return
+        needed = projected_wall_remaining_s(self.max_duration_s - sim_elapsed_s, self.mission_clock.rtf)
+        if needed is not None and wall_elapsed_s > 60.0 and wall_elapsed_s + needed > self.wall_clock_timeout_s:
+            self._wall_budget_warned = True
+            logger.warning("At RTF %.3f this mission needs about %.0fs more wall time but the watchdog allows %.0fs: "
+                           "it will end early, at about %.0fs simulated. Use --wall-clock-timeout to change this.",
+                           self.mission_clock.rtf, needed, self.wall_clock_timeout_s - wall_elapsed_s,
+                           sim_elapsed_s + (self.wall_clock_timeout_s - wall_elapsed_s) * self.mission_clock.rtf)
+
+    def _competition_config_findings(self) -> List[str]:
+        """Reported, never acted on: this check does not change flight behaviour."""
+        try:
+            findings = check_mission_config(load_profile(), self.config)
+        except (CompetitionConfigError, OSError) as exc:
+            findings = [f"competition profile unusable: {exc}"]
+        area = check_manifest_area(self.uavsim_manifest)
+        if area:
+            findings.append(area)
+        for finding in findings:
+            logger.warning("Competition configuration: %s", finding)
+        return findings
+
+    def _apply_phase2d_summary(self, summary: SwarmMetricsSummary) -> None:
+        """Clock, speed-governor and failsafe evidence for the final summary."""
+        clock = self.mission_clock.report()
+        summary.mission_clock_source = clock["mission_clock_source"]
+        summary.sim_mission_duration_s = clock["sim_mission_duration_s"]
+        summary.rtf_mean, summary.rtf_min, summary.rtf_max = clock["rtf_mean"], clock["rtf_min"], clock["rtf_max"]
+        summary.sim_stall_events = clock["sim_stall_events"]
+        summary.wall_watchdog_source = self.wall_budget.source
+        summary.wall_watchdog_budget_s = round(self.wall_budget.seconds, 1) if self.wall_budget.enabled else None
+        summary.sim_pause_episodes = self.sim_progress.pause_episodes if self.sim_progress else 0
+        summary.fleet_diagnostics = self._fleet_diagnostics()
+        if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or not self.drones:
+            return
+        drone = next(iter(self.drones.values()))
+        if hasattr(drone, "speed_report"):
+            report = drone.speed_report()
+            summary.speed_commanded_mps = report.commanded_mps
+            summary.max_3d_speed_recorded_mps = round(report.max_3d_mps, 2)
+            summary.speed_governor_status = drone.speed_governor_status
+        outcome = getattr(drone, "rts_outcome", None)
+        summary.rts_outcome = outcome.outcome.value if outcome else None
+        summary.failsafe_events = sorted({e for s in self.failsafe_supervisors.values() for e in s.events_seen})
+        summary.competition_config_findings = self._competition_config_findings()
+        size = (getattr(self.uavsim_manifest, "roi", None) or {}).get("size_m")
+        if isinstance(size, (list, tuple)) and len(size) == 2:
+            summary.operational_area_m2 = float(size[0]) * float(size[1])
+        audit = drone.update_failsafe_audit() if hasattr(drone, "update_failsafe_audit") else None
+        summary.failsafe_audit = audit.as_dict() if audit else None
+
+    async def shutdown(self) -> SwarmMetricsSummary:
+        """Graceful teardown, landing, and final evaluation metrics export."""
+        if self.altitude_plan is None:
+            return await self._shutdown_impl()
+        # Phase 2F-1c0: exactly one recovery. A second call (e.g. a later KeyboardInterrupt path) never starts another.
+        if self._shutdown_result is not None:
+            return self._shutdown_result
+        if self._shutdown_started:
+            logger.critical("shutdown() requested again while a previous one never finished: NOT starting a second "
+                            "recovery (it would conflict). Recovery state UNKNOWN: BLOCKED, keep the simulator running.")
+            return None
+        self._shutdown_started = True
+        self._shutdown_result = await self._shutdown_impl()
+        return self._shutdown_result
+
+    async def _shutdown_impl(self) -> SwarmMetricsSummary:
+        self._running = False
+        logger.info("Executing graceful swarm shutdown...")
+
+        if self.sim_mode == "sitl":
+            if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
+                # UAVSim: recover to the manifest spawn pad (explicit return-to-spawn), never
+                # land in place over the forest and never native RTL (home = forest centre).
+                # Never start a return on a vehicle the operator has taken over.
+                land_tasks = [self._recover_vehicle(u_id, drone) for u_id, drone in self.drones.items()
+                              if (drone.state.in_air or drone.rts_requested)
+                              and not (u_id in self.failsafe_supervisors
+                                       and self.failsafe_supervisors[u_id].operator_latched)
+                              ] if self.altitude_plan is None else []
+                if self.altitude_plan is not None:
+                    self._mission_phase = "RECOVERY"
+                    self.safety_timeline["recovery_started_epoch_s"] = round(time.time(), 3)
+                    # Phase 2F-1b: never simultaneous returns for several vehicles; isolated ones are not ours.
+                    queue = [u_id for u_id, drone in self.drones.items()
+                             if u_id not in self.vehicle_outcomes and (drone.state.in_air or drone.rts_requested)
+                             and not (u_id in self.failsafe_supervisors
+                                      and self.failsafe_supervisors[u_id].operator_latched)]
+                    land_tasks = [self._recover_fleet_staggered(queue)] if queue else []
+            else:
+                land_tasks = [drone.land() for drone in self.drones.values() if drone.state.in_air]
+            if land_tasks:
+                monitor_stop = asyncio.Event()
+                monitor = asyncio.create_task(self._monitor_during_return(monitor_stop))
+                await asyncio.gather(*land_tasks, return_exceptions=True)
+                monitor_stop.set()
+                await monitor
+            if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and self.altitude_plan is not None:
+                # 2F-1c0: hop safety keeps running through recovery; confirm landed+disarmed before any success.
+                await self._confirm_fleet_recovery(self.short_hop.recovery_confirm_wall_s if self.short_hop else 0.0)
+                await self._stop_fleet_telemetry_log()     # 2F-1c-A: final sample after confirmation, links still open
+                await self._stop_hop_safety()
+                self._mission_phase = "DONE"
+            await asyncio.sleep(1.0)
+            disconnect_tasks = [drone.disconnect() for drone in self.drones.values()]
+            await asyncio.gather(*disconnect_tasks, return_exceptions=True)
+            if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
+                for u_id, drone in self.drones.items():
+                    if hasattr(drone, "speed_report"):
+                        self.safety.apply_speed_report(u_id, drone.speed_report(), self._comms_now_s)
+
+        await self.ns3_client.close()
+
+        # Extract Phase 3 metrics
+        p3_mule = self.phase3_integration.mule_protocol
+        p3_rf = self.phase3_integration.rf_resilience
+        p3_iso = self.phase3_integration.isolation_controller
+
+        jam_by_sev: Dict[str, int] = {}
+        for ev in p3_rf.jamming_events:
+            jam_by_sev[ev.severity] = jam_by_sev.get(ev.severity, 0) + 1
+
+        avg_pre = sum(p3_rf.pre_hop_pers) / len(p3_rf.pre_hop_pers) if p3_rf.pre_hop_pers else 0.0
+        avg_post = sum(p3_rf.post_hop_pers) / len(p3_rf.post_hop_pers) if p3_rf.post_hop_pers else 0.0
+
+        wall_clock_elapsed = (time.perf_counter() - self._start_perf) if self._start_perf > 0 else 0.0
+
+        summary = self.metrics_logger.generate_summary(
+            self.planner,
+            self.relay_manager,
+            self.reconfig,
+            self.safety,
+            comms_downtime_s=self.bridge.total_comms_downtime_s,
+            duration_limit_s=self.max_duration_s,
+            uav_max_flight_time_s=self.uav_max_flight_time_s,
+            battery_critical_rth_count=len(self.battery_critical_rth_uavs),
+            task_handoff_count=self.task_handoff_count,
+            no_uav_zero_charge_violation=self.no_uav_zero_charge_violation,
+            now_s=self.metrics_logger.start_time_s + getattr(self, "_current_elapsed_s", 0.0),
+            mule_sessions_initiated=p3_mule.mule_sessions_initiated,
+            mule_sessions_completed=p3_mule.mule_sessions_completed,
+            mule_sessions_failed=p3_mule.mule_sessions_failed,
+            mule_packets_transferred=p3_mule.mule_packets_transferred_count,
+            mule_transfer_duration_total_s=p3_mule.mule_transfer_duration_s,
+            mule_transfer_duration_max_s=p3_mule.mule_transfer_duration_max_s,
+            mule_avg_chunk_transfer_rate_kbps=50.0,
+            mule_resume_count=p3_mule.mule_resume_count,
+            jamming_events_detected=len(p3_rf.jamming_events),
+            jamming_events_by_severity=jam_by_sev,
+            channel_hops_total=p3_rf.channel_hop_count,
+            channels_used=list(p3_rf.channels_used),
+            average_per_pre_hop=avg_pre,
+            average_per_post_hop=avg_post,
+            isolation_mode_entries=p3_iso.isolation_mode_enter_count,
+            isolation_mode_exits=p3_iso.isolation_mode_exit_count,
+            total_isolation_duration_s=p3_iso.total_isolation_duration_s,
+            max_isolation_duration_s=p3_iso.max_isolation_duration_s,
+            isolation_exit_reason_distribution=p3_iso.isolation_exit_reason_distribution,
+            beacon_transmissions_during_isolation=p3_iso.beacon_transmissions_during_isolation,
+            wall_clock_duration_s=wall_clock_elapsed,
+            termination_reason=self._termination_reason,
+        )
+        self._apply_phase2d_summary(summary)
+        await self._stop_detection_reporting(summary)
+        self.metrics_logger.save_summary_json(summary)
+
+        from dataclasses import asdict
+        self.flight_logger.finalize(asdict(summary))
+        self.flight_recorder.save_flight_summary(summary)
+        self.flight_recorder.close()
+
+        try:
+            self.disturbance_manager.finalize(asdict(summary), custom_run_dir=self.flight_logger.run_dir, orchestrator=self)
+        except Exception as e:
+            logger.debug("DisturbanceManager finalize notice: %s", e)
+
+        try:
+            verifier = MetricsVerifier(self.flight_logger.run_dir)
+            verifier.save_verified_report_json()
+        except Exception as e:
+            logger.debug("MetricsVerifier run notice: %s", e)
+
+        if self.enable_voice:
+            self.voice.announce_mission_finished()
+            self.voice.shutdown()
+
+        logger.info("=== Mission Shutdown Complete ===")
+        return summary

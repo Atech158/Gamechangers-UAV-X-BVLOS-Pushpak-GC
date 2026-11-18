@@ -1,0 +1,301 @@
+================================================================================
+ UAV-X FLIGHT TELEMETRY & EVENT RECORDER - run
+ Mode: SMOKE_TEST
+ Timezone: Indian Standard Time (IST, UTC+05:30)
+ Started: 07-Nov-2026 11:09:44 PM IST (2026-11-07T23:09:44.245051+05:30)
+================================================================================
+
+[0067.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=58.0m)
+
+--- [T+000.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397607, 8.540878) alt_rel= 18.5m alt_amsl=506.5m bat= 99%
+------------------------------------------------------------
+
+--- [T+002.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397619, 8.540919) alt_rel= 20.3m alt_amsl=508.3m bat= 99%
+------------------------------------------------------------
+[0071.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=45.3m)
+
+--- [T+004.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397651, 8.541034) alt_rel= 20.3m alt_amsl=508.3m bat= 99%
+------------------------------------------------------------
+
+--- [T+006.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397684, 8.541150) alt_rel= 20.2m alt_amsl=508.2m bat= 99%
+------------------------------------------------------------
+[0075.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=26.7m)
+
+--- [T+008.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397717, 8.541268) alt_rel= 20.1m alt_amsl=508.1m bat= 99%
+------------------------------------------------------------
+
+--- [T+010.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397740, 8.541349) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+[0079.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.1m)
+
+--- [T+012.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541354) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+014.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541356) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+[0084.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+016.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+018.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+020.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 19.8m alt_amsl=507.8m bat= 98%
+------------------------------------------------------------
+[0088.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+022.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+024.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+[0092.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+026.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+028.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+[0096.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+030.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+032.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+[0100.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+034.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+
+--- [T+036.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+[0104.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+038.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+
+--- [T+040.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+[0108.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+042.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+
+--- [T+044.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+[0112.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+046.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 95%
+------------------------------------------------------------
+
+--- [T+048.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 95%
+------------------------------------------------------------
+[0116.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+050.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 95%
+------------------------------------------------------------
+
+--- [T+052.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 95%
+------------------------------------------------------------
+[0120.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+054.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 95%
+------------------------------------------------------------
+
+--- [T+056.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 95%
+------------------------------------------------------------
+[0125.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+058.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+
+--- [T+060.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+[0129.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+062.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+
+--- [T+064.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+[0133.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+066.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+
+--- [T+068.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+[0137.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=20.0m)
+
+--- [T+070.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397742, 8.541355) alt_rel= 20.0m alt_amsl=508.0m bat= 94%
+------------------------------------------------------------
+
+--- [T+072.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397730, 8.541312) alt_rel= 20.0m alt_amsl=508.0m bat= 93%
+------------------------------------------------------------
+[0141.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=28.9m)
+
+--- [T+074.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397702, 8.541212) alt_rel= 20.0m alt_amsl=508.0m bat= 93%
+------------------------------------------------------------
+
+--- [T+076.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397665, 8.541082) alt_rel= 20.0m alt_amsl=508.0m bat= 93%
+------------------------------------------------------------
+[0145.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=47.5m)
+
+--- [T+078.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397631, 8.540964) alt_rel= 20.0m alt_amsl=508.0m bat= 93%
+------------------------------------------------------------
+
+--- [T+080.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397610, 8.540888) alt_rel= 20.0m alt_amsl=508.0m bat= 93%
+------------------------------------------------------------
+[0149.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=57.7m)
+
+--- [T+082.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397608, 8.540881) alt_rel= 18.9m alt_amsl=506.9m bat= 93%
+------------------------------------------------------------
+
+--- [T+084.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel= 17.8m alt_amsl=505.8m bat= 92%
+------------------------------------------------------------
+[0153.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=58.0m)
+
+--- [T+086.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397608, 8.540879) alt_rel= 17.0m alt_amsl=505.0m bat= 92%
+------------------------------------------------------------
+
+--- [T+088.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel= 15.9m alt_amsl=503.9m bat= 92%
+------------------------------------------------------------
+[0157.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=58.1m)
+
+--- [T+090.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel= 14.8m alt_amsl=502.8m bat= 92%
+------------------------------------------------------------
+
+--- [T+092.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397608, 8.540879) alt_rel= 13.9m alt_amsl=501.9m bat= 92%
+------------------------------------------------------------
+[0161.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=58.3m)
+
+--- [T+094.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397608, 8.540879) alt_rel= 12.8m alt_amsl=500.8m bat= 92%
+------------------------------------------------------------
+
+--- [T+096.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397608, 8.540879) alt_rel= 11.7m alt_amsl=499.7m bat= 91%
+------------------------------------------------------------
+[0165.9s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=58.6m)
+
+--- [T+098.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel= 10.8m alt_amsl=498.8m bat= 91%
+------------------------------------------------------------
+
+--- [T+100.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  9.9m alt_amsl=497.9m bat= 91%
+------------------------------------------------------------
+[0170.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=59.0m)
+
+--- [T+102.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397608, 8.540879) alt_rel=  8.8m alt_amsl=496.8m bat= 91%
+------------------------------------------------------------
+
+--- [T+104.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  7.9m alt_amsl=495.9m bat= 91%
+------------------------------------------------------------
+
+--- [T+106.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  6.9m alt_amsl=494.9m bat= 91%
+------------------------------------------------------------
+[0174.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=59.4m)
+
+--- [T+108.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  5.8m alt_amsl=493.8m bat= 90%
+------------------------------------------------------------
+
+--- [T+110.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  4.9m alt_amsl=492.9m bat= 90%
+------------------------------------------------------------
+[0178.2s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=59.9m)
+
+--- [T+112.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  4.0m alt_amsl=492.0m bat= 90%
+------------------------------------------------------------
+
+--- [T+114.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  2.8m alt_amsl=490.8m bat= 90%
+------------------------------------------------------------
+[0182.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=60.4m)
+
+--- [T+116.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  1.8m alt_amsl=489.8m bat= 90%
+------------------------------------------------------------
+
+--- [T+118.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=LAND       pos=(47.397607, 8.540879) alt_rel=  0.9m alt_amsl=488.9m bat= 90%
+------------------------------------------------------------
+[0186.4s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541355, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=61.0m)
+
+--- [T+120.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    GND mode=LAND       pos=(47.397607, 8.540879) alt_rel=  0.2m alt_amsl=488.2m bat= 89%
+------------------------------------------------------------
+
+================================================================================
+ FLIGHT RUN SUMMARY & EVALUATION METRICS
+ Finished:               07-Nov-2026 11:20:03 PM IST
+================================================================================
+ Total Duration:         121.5 s
+ Completed PoIs:         0 / 1
+ Completion Rate:        0.0 %
+ Priority Weighted Score:0.00 / 100.0
+ Operational Area:       250000 m2 (GCS Standoff: 75.0m)
+ Min Separation:         20.00 m
+ Max Height Observed:    20.34 m
+ Max Speed Observed:     4.96 m/s (Limit: 5.0m/s)
+ Internal Routing Latency: 0.00 s (legacy relay only, NOT detection-to-GCS)
+ Geofence Violations:    0 (No Breach: True)
+ Safety Violations:      0
+ Action Dispatches:      30
+ PoI Lifecycle Events:   0
+ Saved Summary:          /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/S3/run/flight_summary.json
+================================================================================

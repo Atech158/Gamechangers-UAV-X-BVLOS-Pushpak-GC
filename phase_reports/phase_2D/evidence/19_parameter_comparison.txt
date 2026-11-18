@@ -1,0 +1,10 @@
+Boot parameter dumps: Phase 2D session 2 (official file) vs Phase 2C (workspace file with local edits)
+parameter            official (2D)   local edit (2C)
+INS_ACCSCAL_X                1.001               1.0
+INS_ACCSCAL_Y                1.001               1.0
+INS_ACCSCAL_Z                1.001               1.0
+INS_ENABLE_MASK              127.0               1.0
+INS_USE2                       1.0               0.0
+INS_USE3                       1.0               0.0
+official diagnosis  : AccelDiagnosis(accel_count=2, ok=True, problems=[], consistency_wait_autopilot_s=10.0)
+local-edit diagnosis: AccelDiagnosis(accel_count=1, ok=False, problems=['slot 2 unused (accel count 1) but INS_ACC2OFFS_*=[0.001, 0.001, 0.001]', 'slot 2 unused (accel count 1) but INS_ACC2SCAL_*=[1.001, 1.001, 1.001]'], consistency_wait_autopilot_s=0.0)

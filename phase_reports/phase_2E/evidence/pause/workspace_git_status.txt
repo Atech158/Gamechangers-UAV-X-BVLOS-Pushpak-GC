@@ -1,0 +1,4 @@
+ M start_container.sh
+ M uavsim/config/gazebo-iris-gimbal.parm
+ M uavsim/scenarios/forest_rescue.yaml
+?? uavsim/scenarios/forest_rescue_headless.yaml

@@ -1,0 +1,18 @@
+== world ==
+  PASS  exactly one plane collision in the world
+  PASS  world contains no vehicles (they are spawned at runtime)
+== models ==
+  PASS  1 instance models render
+  PASS  1 unique FDM ports
+  PASS  1 unique MAVLink sysids
+== environment ==
+  PASS  backend preflight clean (or skipped)
+== gazebo ==
+  PASS  sim advancing (iterations=3601)
+  PASS  all 1 vehicles present in the world
+== ports ==
+  PASS  ardupilot_iris_gimbal_0: UDP/9002 owned by one server
+== autopilots ==
+  PASS  ardupilot_iris_gimbal_0: autopilot responding (sysid 1)
+
+10 passed, 0 failed

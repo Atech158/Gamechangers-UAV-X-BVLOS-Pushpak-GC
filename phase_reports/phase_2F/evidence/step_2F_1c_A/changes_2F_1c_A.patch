@@ -1,0 +1,1052 @@
+--- a/src/uavx/swarm_orchestrator.py
++++ b/src/uavx/swarm_orchestrator.py
+@@ -11,6 +11,7 @@
+ import asyncio
+ import logging
+ import math
++import os
+ import signal
+ import sys
+ import time
+@@ -56,6 +57,8 @@
+ from uavx.bridge.physical_network_bridge import PhysicalNetworkBridge
+ from uavx.coordinates import gps_to_local_xy, local_xy_to_gps, calc_distance_3d
+ from uavx.telemetry.metrics_logger import MetricsLogger, SwarmMetricsSummary
++from uavx.telemetry.fleet_telemetry_log import FleetTelemetryLog
++from uavx.telemetry.fleet_evidence import phase_altitude_stats, read_rows
+ from uavx.telemetry.pdr import format_pdr
+ from uavx.telemetry.flight_run_logger import FlightRunLogger
+ from uavx.logging.flight_recorder import FlightRecorder
+@@ -202,6 +205,8 @@
+         self._stop_signals_received: int = 0
+         self._signals_installed: List[Any] = []
+         self._hop_safety_task: Optional[asyncio.Task] = None
++        self.telemetry_log: Optional[FleetTelemetryLog] = None          # 2F-1c-A per-vehicle evidence log
++        self.altitude_by_phase: Dict[str, Any] = {}
+         self._hop_safety_stop: Optional[asyncio.Event] = None
+         self._hop_recovery_required: Dict[str, str] = {}
+         self._hop_emergency_landing: Dict[str, str] = {}
+@@ -1945,6 +1950,69 @@
+             tl["recovery_status"] = "CONFIRMED_LANDED_DISARMED"
+             logger.info("Recovery confirmed: every vehicle landed and disarmed.")
+ 
++    # ------------------------------------------------------------------ Phase 2F-1c-A: per-vehicle evidence log
++    def _vehicle_phase(self, u_id: str) -> str:
++        """Label for one vehicle's telemetry rows. Evidence only; never used for a control decision."""
++        drone = self.drones.get(u_id)
++        if drone is None:
++            return "NOT_CONNECTED"
++        st = drone.state
++        airborne = bool(st.armed) or st.relative_altitude_m > 0.5
++        if u_id in self.vehicle_outcomes:
++            return "ISOLATED_AIRBORNE" if airborne else "ISOLATED"
++        phase = self._mission_phase
++        if phase == "INIT":
++            return "PRE_TAKEOFF"
++        if phase == "TAKEOFF":
++            return "CLIMB" if airborne else "PRE_TAKEOFF"
++        if phase in ("CHECK", "HOLD", "LEG", "DWELL") or (phase == "DONE"
++                                                           and self.safety_timeline["recovery_started_epoch_s"] is None):
++            if u_id in self._hop_recovery_required or u_id in self._guidance_suspended:
++                return "SUSPENDED"        # a safety event: not a nominal sample for the altitude statistics
++            return {"CHECK": "HOLD", "DONE": "DWELL"}.get(phase, phase)
++        if not airborne:
++            return "LANDED_DISARMED"
++        if phase == "DONE":
++            return "AIRBORNE_AFTER_RECOVERY"
++        sched = self.landing_scheduler
++        rec = sched.recs.get(u_id) if sched is not None else None
++        if rec is None:
++            return "RECOVERY_QUEUED"
++        state = rec.state.value
++        if state == "RECOVERING":
++            return "LANDING" if st.flight_mode == "LAND" else "RETURN"
++        return {"QUEUED": "RECOVERY_QUEUED", "BLOCKED": "RECOVERY_BLOCKED", "EMERGENCY": "EMERGENCY_LANDING",
++                "LANDED": "LANDED_NOT_CONFIRMED"}.get(state, state)
++
++    def _start_fleet_telemetry_log(self) -> None:
++        if (self.altitude_plan is None or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or self.sim_mode != "sitl"
++                or self.telemetry_log is not None):
++            return
++        vehicles = {v.name: int(v.sysid) for v in self.fleet_identities}
++        period = self.short_hop.safety_tick_wall_s if self.short_hop else 0.5
++        self.telemetry_log = FleetTelemetryLog(
++            os.path.join(str(self.flight_logger.run_dir), "fleet_telemetry"), vehicles,
++            backends=lambda: self.drones, fleet_phase=lambda: self._mission_phase,
++            vehicle_phase=self._vehicle_phase, period_s=period)
++        try:
++            self.telemetry_log.start()
++        except OSError as exc:
++            logger.critical("Fleet telemetry log could NOT start (%r): position evidence for manual LAND and the "
++                            "altitude statistics will be UNKNOWN for this run.", exc)
++            self.telemetry_log = None
++
++    async def _stop_fleet_telemetry_log(self) -> None:
++        log = self.telemetry_log
++        if log is None or log.stopped_utc is not None:
++            return
++        await log.stop()
++        for name, sysid in log.vehicles.items():
++            try:
++                layer = self.altitude_plan.altitude(name)
++                self.altitude_by_phase[name] = phase_altitude_stats(read_rows(log.paths[name]), layer, sysid)
++            except Exception as exc:  # noqa: BLE001  (evidence must never break shutdown)
++                self.altitude_by_phase[name] = {"error": repr(exc), "altitude_hold_verdict": "UNKNOWN"}
++
+     def _fleet_diagnostics(self) -> Optional[Dict[str, Any]]:
+         if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or len(self.uavsim_vehicles) <= 1:
+             return None
+@@ -1964,6 +2032,8 @@
+             "recovery": self.landing_scheduler.summary() if self.landing_scheduler else None,
+             "short_hop": dict(self.short_hop_result) or None,
+             "safety_timeline": self.safety_timeline,
++            "telemetry_log": self.telemetry_log.summary() if self.telemetry_log else None,
++            "altitude_by_phase": self.altitude_by_phase or None,
+             "hop_recovery_required": dict(self._hop_recovery_required),
+             "hop_emergency_landing": dict(self._hop_emergency_landing),
+         }
+@@ -1980,12 +2050,14 @@
+         try:
+             return await self._run_mission(max_duration_s, wall_clock_timeout_s)
+         finally:
++            await self._stop_fleet_telemetry_log()
+             self._remove_stop_signal_handlers()
+ 
+     async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:
+         if not await self.initialize():
+             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
+             return await self.shutdown()
++        self._start_fleet_telemetry_log()
+         self._start_detection_reporting()
+         await self._point_cameras()
+         if self._progress_stopped():
+@@ -2576,6 +2648,7 @@
+             if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and self.altitude_plan is not None:
+                 # 2F-1c0: hop safety keeps running through recovery; confirm landed+disarmed before any success.
+                 await self._confirm_fleet_recovery(self.short_hop.recovery_confirm_wall_s if self.short_hop else 0.0)
++                await self._stop_fleet_telemetry_log()     # 2F-1c-A: final sample after confirmation, links still open
+                 await self._stop_hop_safety()
+                 self._mission_phase = "DONE"
+             await asyncio.sleep(1.0)
+--- a/src/uavx/flight/ardupilot_interface.py
++++ b/src/uavx/flight/ardupilot_interface.py
+@@ -130,6 +130,9 @@
+         self.companion_heartbeats_sent = 0
+         self.home_enu: Optional[tuple] = None
+         self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
++        # Phase 2F-1c-A evidence only (no control logic reads these): raw values exactly as reported.
++        self.battery_remaining_raw: Optional[int] = None   # SYS_STATUS.battery_remaining; -1 = autopilot unknown
++        self.landed_state_raw: Optional[int] = None        # EXTENDED_SYS_STATE.landed_state; None = never received
+ 
+     @property
+     def is_connected(self) -> bool:
+@@ -467,12 +470,14 @@
+                 self._telemetry.yaw_deg = (msg.hdg / 100.0) if msg.hdg != 65535 else self._telemetry.yaw_deg
+                 self._telemetry.last_position_update_s = now
+                 self._telemetry.last_update_s = now
++                self._rx_monotonic["global_position"] = time.monotonic()   # 2F-1c-A: freshness of lat/lon
+ 
+             elif mtype == "ATTITUDE":
+                 self._telemetry.yaw_deg = math.degrees(msg.yaw) % 360.0
+                 self._telemetry.last_update_s = now
+ 
+             elif mtype == "SYS_STATUS":
++                self.battery_remaining_raw = int(msg.battery_remaining)    # 2F-1c-A: -1 kept visible as UNKNOWN
+                 if msg.battery_remaining != -1:
+                     self._telemetry.battery_percentage = float(msg.battery_remaining)
+                 if msg.voltage_battery != 65535:
+@@ -488,6 +493,10 @@
+                 self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
+                 self._rx_monotonic["gps"] = time.monotonic()
+ 
++            elif mtype == "EXTENDED_SYS_STATE":
++                self.landed_state_raw = int(msg.landed_state)              # 2F-1c-A: 1 = ON_GROUND, 0 = UNDEFINED
++                self._rx_monotonic["extended_sys_state"] = time.monotonic()
++
+             elif mtype == "GIMBAL_DEVICE_ATTITUDE_STATUS":
+                 self.gimbal_q = tuple(float(c) for c in msg.q)
+ 
+--- /dev/null
++++ b/src/uavx/telemetry/fleet_telemetry_log.py
+@@ -0,0 +1,210 @@
++"""
++Phase 2F-1c-A: mission-side periodic telemetry log, one CSV per vehicle (multi-UAV ArduPilot only).
++
++Evidence only. Nothing here commands a vehicle or feeds a control decision. Every row of a vehicle's file is built from
++THAT vehicle's backend object alone and carries the identity it was bound with; another vehicle's telemetry is never
++substituted. Rows are flushed as they are written, so a crash or a lost worker keeps everything up to the last sample.
++
++Columns (see ROW_FIELDS):
++  timing        utc, wall_epoch_s, mono_s
++  identity      vehicle, expected_sysid, bound_sysid, identity_ok
++  phase         fleet_phase (orchestrator), vehicle_phase (CLIMB, HOLD, LEG, DWELL, RETURN, LANDING, ...)
++  position      lat_deg, lon_deg (the vehicle's own GLOBAL_POSITION_INT), rel_alt_m, enu_x_m, enu_y_m
++                (LOCAL_POSITION_NED in the mission frame), ground_speed_mps
++  state         armed, flight_mode, landed_state_raw (EXTENDED_SYS_STATE; empty = never received)
++  battery       battery_autopilot_raw (SYS_STATUS.battery_remaining; -1 = autopilot unknown; empty = never),
++                battery_effective_pct (what the mission's safety logic uses)
++  gps           gps_fix
++  freshness     *_age_s for position, global_position, heartbeat, gps, battery, extended_sys_state (empty = never)
++  validity      VALID, or every reason it is not, joined by '|'
++"""
++from __future__ import annotations
++
++import asyncio
++import csv
++import logging
++import math
++import os
++import time
++from datetime import datetime, timezone
++from typing import Any, Callable, Dict, List, Optional
++
++logger = logging.getLogger(__name__)
++
++# Same values the flight code uses (asserted equal in the tests, so they cannot drift apart silently):
++FRESH_WALL_S = 5.0          # ardupilot_async_backend.LINK_FRESH_WALL_S == guarded_rts.RtsPolicy.telemetry_stale_s
++BATTERY_FRESH_WALL_S = 30.0  # failsafe_policy.FailsafePolicy.battery_stale_wall_s
++GPS_MIN_FIX = 3             # failsafe_policy.FailsafePolicy.gps_min_fix
++
++AGE_KINDS = ("position", "global_position", "heartbeat", "gps", "battery", "extended_sys_state")
++ROW_FIELDS = (
++    ["utc", "wall_epoch_s", "mono_s", "vehicle", "expected_sysid", "bound_sysid", "identity_ok",
++     "fleet_phase", "vehicle_phase", "lat_deg", "lon_deg", "rel_alt_m", "enu_x_m", "enu_y_m", "ground_speed_mps",
++     "armed", "flight_mode", "landed_state_raw", "battery_autopilot_raw", "battery_effective_pct", "gps_fix"]
++    + [f"{k}_age_s" for k in AGE_KINDS]
++    + ["validity"]
++)
++EVENT_FIELDS = ["utc", "wall_epoch_s", "mono_s", "vehicle", "from_phase", "to_phase", "fleet_phase"]
++
++
++def _utc(ts: float) -> str:
++    return datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="milliseconds")
++
++
++def _fmt(value: Any, digits: int = 3) -> Any:
++    if value is None:
++        return ""
++    if isinstance(value, bool):
++        return int(value)
++    if isinstance(value, float):
++        return "" if not math.isfinite(value) else round(value, digits)
++    return value
++
++
++def gps_fix_number(fix_text: Any) -> Optional[int]:
++    """'FIX_3' -> 3; anything unreadable -> None (UNKNOWN, never 0 by assumption)."""
++    text = str(fix_text or "").replace("FIX_", "")
++    return int(text) if text.isdigit() else None
++
++
++def sample_vehicle(name: str, expected_sysid: int, backend: Any, fleet_phase: str, vehicle_phase: str,
++                   wall: Optional[float] = None, mono: Optional[float] = None) -> Dict[str, Any]:
++    """One row for ONE vehicle, from that vehicle's own backend only."""
++    wall = time.time() if wall is None else wall
++    mono = time.monotonic() if mono is None else mono
++    st = backend.state
++    iface = getattr(backend, "iface", None)
++    bound = getattr(iface, "_target_system", None)
++    declared = getattr(getattr(backend, "vehicle", None), "sysid", None)
++    identity_ok = (bound == expected_sysid and (declared is None or int(declared) == expected_sysid)
++                   and getattr(backend, "uav_id", name) == name)
++    ages = {k: (backend.rx_age_s(k) if hasattr(backend, "rx_age_s") else None) for k in AGE_KINDS}
++    geo = getattr(backend, "true_geo", None)
++    lat, lon = (geo[0], geo[1]) if geo else (None, None)
++    fix = gps_fix_number(getattr(st, "gps_fix_type", None))
++    vn = getattr(st, "velocity_ned", None)
++    speed = getattr(st, "ground_speed_m_s", None)
++    if (speed is None or speed == 0.0) and vn:
++        speed = math.hypot(vn[0], vn[1])
++
++    reasons: List[str] = []
++    if not identity_ok:
++        reasons.append("IDENTITY_MISMATCH")
++    for kind, limit in (("position", FRESH_WALL_S), ("heartbeat", FRESH_WALL_S), ("gps", FRESH_WALL_S)):
++        age = ages[kind]
++        if age is None:
++            reasons.append(f"NO_{kind.upper()}")
++        elif age > limit:
++            reasons.append(f"STALE_{kind.upper()}")
++    if fix is None or fix < GPS_MIN_FIX:
++        reasons.append("NO_GPS_FIX")
++    if not all(isinstance(c, (int, float)) and math.isfinite(c)
++               for c in (st.local_x_m, st.local_y_m, st.relative_altitude_m)):
++        reasons.append("POSITION_NOT_FINITE")
++    return {
++        "utc": _utc(wall), "wall_epoch_s": round(wall, 3), "mono_s": round(mono, 3), "vehicle": name,
++        "expected_sysid": expected_sysid, "bound_sysid": _fmt(bound), "identity_ok": int(identity_ok),
++        "fleet_phase": fleet_phase, "vehicle_phase": vehicle_phase,
++        "lat_deg": _fmt(lat, 7), "lon_deg": _fmt(lon, 7), "rel_alt_m": _fmt(float(st.relative_altitude_m)),
++        "enu_x_m": _fmt(float(st.local_x_m)), "enu_y_m": _fmt(float(st.local_y_m)), "ground_speed_mps": _fmt(speed),
++        "armed": int(bool(st.armed)), "flight_mode": st.flight_mode,
++        "landed_state_raw": _fmt(getattr(iface, "landed_state_raw", None)),
++        "battery_autopilot_raw": _fmt(getattr(iface, "battery_remaining_raw", None)),
++        "battery_effective_pct": _fmt(float(st.battery_percentage), 1), "gps_fix": _fmt(fix),
++        **{f"{k}_age_s": _fmt(v) for k, v in ages.items()},
++        "validity": "VALID" if not reasons else "|".join(reasons),
++    }
++
++
++class FleetTelemetryLog:
++    """Periodic per-vehicle CSV writer plus a per-vehicle phase-transition log. Start once, stop once."""
++
++    def __init__(self, out_dir: str, vehicles: Dict[str, int], backends: Callable[[], Dict[str, Any]],
++                 fleet_phase: Callable[[], str], vehicle_phase: Callable[[str], str], period_s: float = 0.5):
++        self.out_dir = out_dir
++        self.vehicles = dict(vehicles)            # name -> expected sysid (verified identity)
++        self._backends, self._fleet_phase, self._vehicle_phase = backends, fleet_phase, vehicle_phase
++        self.period_s = float(period_s)
++        self.paths = {name: os.path.join(out_dir, f"telemetry_{name}.csv") for name in self.vehicles}
++        self.events_path = os.path.join(out_dir, "vehicle_phase_events.csv")
++        self.rows: Dict[str, int] = {name: 0 for name in self.vehicles}
++        self.invalid_rows: Dict[str, int] = {name: 0 for name in self.vehicles}
++        self.missing_backend: Dict[str, int] = {name: 0 for name in self.vehicles}
++        self.errors = 0
++        self._last_phase: Dict[str, Optional[str]] = {name: None for name in self.vehicles}
++        self._files: Dict[str, Any] = {}
++        self._writers: Dict[str, Any] = {}
++        self._task: Optional[asyncio.Task] = None
++        self._stop: Optional[asyncio.Event] = None
++        self.started_utc: Optional[str] = None
++        self.stopped_utc: Optional[str] = None
++
++    def _open(self) -> None:
++        os.makedirs(self.out_dir, exist_ok=True)
++        for name, path in list(self.paths.items()) + [("__events__", self.events_path)]:
++            fh = open(path, "w", newline="", buffering=1)        # line-buffered: each row reaches the disk at once
++            writer = csv.DictWriter(fh, fieldnames=EVENT_FIELDS if name == "__events__" else ROW_FIELDS)
++            writer.writeheader()
++            self._files[name], self._writers[name] = fh, writer
++
++    def sample_once(self) -> None:
++        backends = self._backends()
++        fleet_phase = self._fleet_phase()
++        wall, mono = time.time(), time.monotonic()
++        for name, sysid in self.vehicles.items():
++            backend = backends.get(name)
++            if backend is None:
++                self.missing_backend[name] += 1      # never substitute: no backend, no row
++                continue
++            try:
++                phase = self._vehicle_phase(name)
++                row = sample_vehicle(name, sysid, backend, fleet_phase, phase, wall, mono)
++            except Exception as exc:  # noqa: BLE001  (evidence must never stop the mission)
++                self.errors += 1
++                logger.error("[%s] telemetry log sample failed: %r", name, exc)
++                continue
++            self._writers[name].writerow(row)
++            self.rows[name] += 1
++            if row["validity"] != "VALID":
++                self.invalid_rows[name] += 1
++            if phase != self._last_phase[name]:
++                self._writers["__events__"].writerow({
++                    "utc": row["utc"], "wall_epoch_s": row["wall_epoch_s"], "mono_s": row["mono_s"], "vehicle": name,
++                    "from_phase": self._last_phase[name] or "", "to_phase": phase, "fleet_phase": fleet_phase})
++                self._last_phase[name] = phase
++
++    async def _loop(self) -> None:
++        while not self._stop.is_set():
++            self.sample_once()
++            try:
++                await asyncio.wait_for(self._stop.wait(), timeout=self.period_s)
++            except asyncio.TimeoutError:
++                pass
++
++    def start(self) -> None:
++        if self._task is not None:
++            return
++        self._open()
++        self.started_utc = _utc(time.time())
++        self._stop = asyncio.Event()
++        self._task = asyncio.create_task(self._loop(), name="fleet-telemetry-log")
++        logger.info("Fleet telemetry log started (every %.2fs): %s", self.period_s, sorted(self.paths.values()))
++
++    async def stop(self) -> None:
++        if self._task is None:
++            return
++        self._stop.set()
++        await asyncio.gather(self._task, return_exceptions=True)
++        self._task = None
++        self.sample_once()                                        # final state, after recovery confirmation
++        for fh in self._files.values():
++            fh.close()
++        self._files.clear()
++        self.stopped_utc = _utc(time.time())
++        logger.info("Fleet telemetry log stopped: rows %s, invalid %s", self.rows, self.invalid_rows)
++
++    def summary(self) -> Dict[str, Any]:
++        return {"files": dict(self.paths), "phase_events": self.events_path, "period_s": self.period_s,
++                "rows": dict(self.rows), "invalid_rows": dict(self.invalid_rows),
++                "missing_backend_samples": dict(self.missing_backend), "errors": self.errors,
++                "started_utc": self.started_utc, "stopped_utc": self.stopped_utc}
+--- /dev/null
++++ b/src/uavx/telemetry/fleet_evidence.py
+@@ -0,0 +1,274 @@
++"""
++Phase 2F-1c-A: offline evidence from the mission's per-vehicle telemetry logs, the independent probe and MAVProxy
++tlogs. Read-only analysis; nothing here commands a vehicle.
++
++  phase_altitude_stats()      per-vehicle, per-phase altitude statistics (CLIMB, HOLD, LEG, DWELL, RETURN, LANDING)
++  two_source_position_check() the manual-LAND position conditions (L1 + L2) from the mission log AND the probe
++  find_tlogs(), tlog_command_summary()   locate tlogs and check every command's target system
++
++Verdicts are "TRUE", "FALSE" or "UNKNOWN". UNKNOWN is never a pass.
++"""
++from __future__ import annotations
++
++import csv
++import glob
++import math
++import os
++from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence
++
++from uavx.telemetry.fleet_telemetry_log import FRESH_WALL_S, GPS_MIN_FIX
++
++STAT_PHASES = ("CLIMB", "HOLD", "LEG", "DWELL", "RETURN", "LANDING")
++ACCEPTANCE_PHASES = ("HOLD", "LEG", "DWELL")       # commanded altitude == the vehicle's layer throughout
++ALT_P95_LIMIT_M = 1.0                               # fleet_safety.FleetSafetyConfig.altitude_hold_error_m (ASSUMED)
++POSITION_AGREEMENT_M = 2.0                          # guarded_rts.RtsPolicy.pad_tolerance_m
++H_SEPARATION_M = 4.2                                # FleetSafetyConfig.required_horizontal_separation_m (default)
++
++
++# ============================================================================ per-phase altitude statistics
++
++def read_rows(path: str) -> List[Dict[str, str]]:
++    with open(path, newline="") as fh:
++        return list(csv.DictReader(fh))
++
++
++def _num(text: Any) -> Optional[float]:
++    try:
++        v = float(text)
++    except (TypeError, ValueError):
++        return None
++    return v if math.isfinite(v) else None
++
++
++def p95_nearest_rank(values: Sequence[float]) -> Optional[float]:
++    if not values:
++        return None
++    ordered = sorted(values)
++    return ordered[math.ceil(0.95 * len(ordered)) - 1]
++
++
++def phase_altitude_stats(rows: Iterable[Mapping[str, Any]], layer_m: float, expected_sysid: int,
++                         fresh_s: float = FRESH_WALL_S) -> Dict[str, Any]:
++    """
++    Statistics per vehicle_phase for ONE vehicle's rows. A sample is valid only if its row is VALID, its identity
++    is the expected sysid and its altitude is a number. Error = |rel_alt - layer|.
++
++    Coverage: a phase is "insufficient" (verdict UNKNOWN) with fewer than 2 valid samples, or when two consecutive
++    valid samples are more than fresh_s apart (the phase was not continuously observed).
++    Acceptance (HOLD, LEG, DWELL only): p95 error <= ALT_P95_LIMIT_M. CLIMB and LANDING change altitude by design and
++    RETURN may include the return-altitude adjustment, so their error figures are reported as information only.
++    """
++    per: Dict[str, Dict[str, Any]] = {}
++    for phase in STAT_PHASES:
++        per[phase] = {"valid": [], "times": [], "invalid": 0}
++    foreign = 0
++    for r in rows:
++        phase = r.get("vehicle_phase")
++        if phase not in per:
++            continue
++        if str(r.get("expected_sysid")) != str(expected_sysid) or str(r.get("bound_sysid")) != str(expected_sysid):
++            foreign += 1
++            per[phase]["invalid"] += 1
++            continue
++        alt = _num(r.get("rel_alt_m"))
++        t = _num(r.get("mono_s"))
++        if r.get("validity") != "VALID" or alt is None or t is None:
++            per[phase]["invalid"] += 1
++            continue
++        per[phase]["valid"].append(alt)
++        per[phase]["times"].append(t)
++
++    out: Dict[str, Any] = {"layer_m": layer_m, "expected_sysid": expected_sysid, "identity_rejected_rows": foreign,
++                           "phases": {}}
++    for phase, d in per.items():
++        alts, times = d["valid"], d["times"]
++        errs = [abs(a - layer_m) for a in alts]
++        gaps = [b - a for a, b in zip(times, times[1:])]
++        stats: Dict[str, Any] = {"valid_samples": len(alts), "missing_or_stale_samples": d["invalid"],
++                                 "largest_valid_gap_s": round(max(gaps), 3) if gaps else None,
++                                 "acceptance_phase": phase in ACCEPTANCE_PHASES}
++        if alts:
++            stats.update(mean_alt_m=round(sum(alts) / len(alts), 3), min_alt_m=round(min(alts), 3),
++                         max_alt_m=round(max(alts), 3), mean_abs_error_m=round(sum(errs) / len(errs), 3),
++                         p95_abs_error_m=round(p95_nearest_rank(errs), 3), max_deviation_m=round(max(errs), 3))
++        insufficient = len(alts) < 2 or (gaps and max(gaps) > fresh_s)
++        if phase not in ACCEPTANCE_PHASES:
++            stats["verdict"] = "INFORMATION_ONLY"
++        elif insufficient:
++            stats["verdict"] = "UNKNOWN"
++            stats["reason"] = ("fewer than 2 valid samples" if len(alts) < 2
++                               else f"gap of {max(gaps):.1f}s between valid samples > {fresh_s}s")
++        else:
++            stats["verdict"] = "TRUE" if stats["p95_abs_error_m"] <= ALT_P95_LIMIT_M else "FALSE"
++        out["phases"][phase] = stats
++    verdicts = [out["phases"][p]["verdict"] for p in ACCEPTANCE_PHASES]
++    out["altitude_hold_verdict"] = ("FALSE" if "FALSE" in verdicts else "UNKNOWN" if "UNKNOWN" in verdicts else "TRUE")
++    return out
++
++
++# ============================================================================ two-source position check (manual LAND)
++
++def _tri(value: Optional[bool]) -> str:
++    return "UNKNOWN" if value is None else ("TRUE" if value else "FALSE")
++
++
++def mission_observation(row: Optional[Mapping[str, Any]], expected_sysid: int, now_wall: float) -> Dict[str, Any]:
++    """Latest mission-log row for a vehicle -> position with its total age (row age + position age at the row)."""
++    if row is None:
++        return {"available": False, "reason": "no mission row"}
++    wall, pos_age = _num(row.get("wall_epoch_s")), _num(row.get("position_age_s"))
++    x, y, fix = _num(row.get("enu_x_m")), _num(row.get("enu_y_m")), _num(row.get("gps_fix"))
++    gps_age = _num(row.get("gps_age_s"))
++    ok_identity = str(row.get("bound_sysid")) == str(expected_sysid) and str(row.get("identity_ok")) == "1"
++    if None in (wall, pos_age, x, y):
++        return {"available": False, "reason": "mission row lacks position or timing", "identity_ok": ok_identity}
++    age = (now_wall - wall) + pos_age
++    return {"available": True, "x": x, "y": y, "age_s": round(age, 3), "identity_ok": ok_identity,
++            "gps_fix": fix, "gps_age_s": None if gps_age is None else round((now_wall - wall) + gps_age, 3),
++            "speed_mps": _num(row.get("ground_speed_mps")) or 0.0, "validity": row.get("validity")}
++
++
++def two_source_position_check(target: str, other: str, sysids: Mapping[str, int],
++                              mission_latest: Mapping[str, Optional[Mapping[str, Any]]],
++                              probe: Mapping[str, Optional[Mapping[str, Any]]], now_wall: float,
++                              open_ground_zone: Optional[Sequence[float]], fresh_s: float = FRESH_WALL_S,
++                              freshness_threshold_approved: bool = False) -> Dict[str, Any]:
++    """
++    Manual-LAND position evidence for `target` (L1) and separation from `other` (L2). Both sources are required for
++    BOTH vehicles; neither may stand in for the other. Probe entries: {"x", "y", "age_s", "gps_fix", "sysid",
++    "speed_mps"} (ages measured at now_wall). open_ground_zone = (min_x, max_x, min_y, max_y) or None.
++
++    Returns per-check TRUE/FALSE/UNKNOWN and decision PERMITTED only when every check is TRUE AND the provisional
++    freshness threshold has been approved; otherwise BLOCKED with the reasons.
++    """
++    checks: Dict[str, str] = {}
++    obs: Dict[str, Dict[str, Any]] = {}
++    for name in (target, other):
++        m = mission_observation(mission_latest.get(name), sysids[name], now_wall)
++        p = probe.get(name)
++        obs[name] = {"mission": m, "probe": p}
++        checks[f"{name}.mission_identity"] = _tri(m.get("identity_ok")) if m.get("available") or "identity_ok" in m else "UNKNOWN"
++        checks[f"{name}.mission_fresh"] = _tri(m["age_s"] <= fresh_s) if m.get("available") else "UNKNOWN"
++        checks[f"{name}.mission_gps_fix"] = (_tri(m["gps_fix"] >= GPS_MIN_FIX and m["gps_age_s"] is not None
++                                                  and m["gps_age_s"] <= fresh_s)
++                                             if m.get("available") and m.get("gps_fix") is not None else "UNKNOWN")
++        if p is None:
++            checks[f"{name}.probe_identity"] = checks[f"{name}.probe_fresh"] = checks[f"{name}.probe_gps_fix"] = "UNKNOWN"
++        else:
++            checks[f"{name}.probe_identity"] = _tri(p.get("sysid") == sysids[name])
++            checks[f"{name}.probe_fresh"] = _tri(p.get("age_s") is not None and p["age_s"] <= fresh_s)
++            checks[f"{name}.probe_gps_fix"] = _tri(p.get("gps_fix") is not None and p["gps_fix"] >= GPS_MIN_FIX)
++        if m.get("available") and p is not None and p.get("x") is not None:
++            d = math.hypot(m["x"] - p["x"], m["y"] - p["y"])
++            allowance = POSITION_AGREEMENT_M + max(m["speed_mps"], p.get("speed_mps") or 0.0) * abs(m["age_s"] - p["age_s"])
++            obs[name]["disagreement_m"] = round(d, 3)
++            obs[name]["allowed_m"] = round(allowance, 3)
++            checks[f"{name}.sources_agree"] = _tri(d <= allowance)
++        else:
++            checks[f"{name}.sources_agree"] = "UNKNOWN"
++
++    t_m = obs[target]["mission"]
++    if t_m.get("available") and open_ground_zone is not None:
++        zx0, zx1, zy0, zy1 = open_ground_zone
++        checks["target.in_open_ground_zone"] = _tri(zx0 <= t_m["x"] <= zx1 and zy0 <= t_m["y"] <= zy1)
++    else:
++        checks["target.in_open_ground_zone"] = "UNKNOWN"
++
++    # L2: conservative separation from BOTH sources: the smallest distance any source pairing allows, minus drift.
++    sep = None
++    pairs = []
++    for src_t in ("mission", "probe"):
++        for src_o in ("mission", "probe"):
++            a, b = obs[target][src_t], obs[other][src_o]
++            if not a or not b or (src_t == "mission" and not a.get("available")) or (src_o == "mission" and not b.get("available")):
++                continue
++            if a.get("x") is None or b.get("x") is None:
++                continue
++            d = math.hypot(a["x"] - b["x"], a["y"] - b["y"])
++            drift = (a.get("speed_mps") or 0.0) * a["age_s"] + (b.get("speed_mps") or 0.0) * b["age_s"]
++            pairs.append({"target_source": src_t, "other_source": src_o, "distance_m": round(d, 3),
++                          "drift_m": round(drift, 3), "effective_m": round(d - drift, 3),
++                          "skew_s": round(abs(a["age_s"] - b["age_s"]), 3)})
++    if len(pairs) == 4:
++        worst = min(pairs, key=lambda p: p["effective_m"])
++        sep = {"worst_pairing": worst, "pairs": pairs, "required_m": H_SEPARATION_M}
++        checks["separation_effective_ge_required"] = _tri(worst["effective_m"] >= H_SEPARATION_M)
++        checks["observations_close_in_time"] = _tri(max(p["skew_s"] for p in pairs) <= fresh_s)
++    else:
++        checks["separation_effective_ge_required"] = "UNKNOWN"
++        checks["observations_close_in_time"] = "UNKNOWN"
++
++    failing = sorted(k for k, v in checks.items() if v != "TRUE")
++    all_true = not failing
++    if all_true and freshness_threshold_approved:
++        decision = "PERMITTED"
++    else:
++        decision = "BLOCKED"
++    reasons = list(failing)
++    if not freshness_threshold_approved:
++        reasons.append(f"freshness threshold {fresh_s}s is PROVISIONAL (not yet approved)")
++    return {"target": target, "other": other, "checks": checks, "observations": obs, "separation": sep,
++            "all_checks_true": all_true, "decision": decision, "blocking_reasons": reasons, "fresh_s": fresh_s}
++
++
++# ============================================================================ tlogs
++
++def expected_tlog_paths(run_dir: str, vehicle_names: Iterable[str]) -> Dict[str, str]:
++    """
++    Where MAVProxy writes each vehicle's tlog under the official UAVSim adapter: sim_vehicle.py runs with
++    `--use-dir <run_dir>/<name>` and cwd=<run_dir>/<name> (registry/backends/ardupilot/adapter.py), and MAVProxy
++    logs to mav.tlog in its working directory. The location is derived from code; confirm it live (Appendix A).
++    """
++    return {name: os.path.join(run_dir, name, "mav.tlog") for name in vehicle_names}
++
++
++def find_tlogs(roots: Iterable[str], newer_than_epoch: Optional[float] = None) -> List[str]:
++    found = []
++    for root in roots:
++        for path in glob.glob(os.path.join(root, "**", "*.tlog"), recursive=True):
++            if newer_than_epoch is None or os.path.getmtime(path) > newer_than_epoch:
++                found.append(path)
++    return sorted(found)
++
++
++COMMAND_TYPES = ("COMMAND_LONG", "COMMAND_INT", "SET_POSITION_TARGET_LOCAL_NED", "SET_POSITION_TARGET_GLOBAL_INT",
++                 "SET_MODE", "MISSION_ITEM", "MISSION_ITEM_INT", "PARAM_SET")
++
++
++def tlog_command_summary(path: str, own_sysid: int, other_sysids: Sequence[int]) -> Dict[str, Any]:
++    """
++    Every command-type message in ONE vehicle's tlog, grouped by (source sysid/component, type, target_system).
++    Verdict: FALSE if any command targets another fleet vehicle; UNKNOWN if the file is unreadable or holds no
++    mission command (source component 0 is the mission's pymavlink link: both the mission and MAVProxy default to
++    source sysid 255, MAVProxy uses component 230); TRUE otherwise. Broadcast (target 0) commands are counted and
++    listed for review; they do not by themselves make the verdict TRUE.
++    """
++    from pymavlink import mavutil
++    try:
++        mlog = mavutil.mavlink_connection(path, notimestamps=False, robust_parsing=True)
++    except Exception as exc:  # noqa: BLE001
++        return {"path": path, "verdict": "UNKNOWN", "reason": f"unreadable: {exc!r}"}
++    groups: Dict[str, int] = {}
++    foreign_target, broadcast, mission_cmds, total = 0, 0, 0, 0
++    while True:
++        try:
++            msg = mlog.recv_match(type=list(COMMAND_TYPES), blocking=False)
++        except Exception:  # noqa: BLE001
++            msg = None
++        if msg is None:
++            break
++        total += 1
++        target = getattr(msg, "target_system", None)
++        src, comp = msg.get_srcSystem(), msg.get_srcComponent()
++        key = f"src {src}/{comp} {msg.get_type()} -> target {target}"
++        groups[key] = groups.get(key, 0) + 1
++        if target in other_sysids:
++            foreign_target += 1
++        elif target == 0:
++            broadcast += 1
++        if comp == 0 and target == own_sysid:
++            mission_cmds += 1
++    verdict = "FALSE" if foreign_target else ("UNKNOWN" if mission_cmds == 0 else "TRUE")
++    return {"path": path, "own_sysid": own_sysid, "commands": total, "mission_commands_to_own_sysid": mission_cmds,
++            "commands_targeting_other_vehicles": foreign_target, "broadcast_commands": broadcast,
++            "groups": dict(sorted(groups.items())), "verdict": verdict}
+--- /dev/null
++++ b/src/uavx/tests/test_phase2f_1c_a_evidence.py
+@@ -0,0 +1,391 @@
++"""
++Phase 2F-1c-A: mission-side per-vehicle telemetry log, per-phase altitude statistics, two-source position check and
++tlog analysis. MOCKED / SYNTHETIC ONLY: fake backends and hand-built MAVLink packets. Nothing here is evidence about a
++real or simulated aircraft.
++"""
++
++import asyncio
++import csv
++import math
++import os
++import struct
++import time
++from types import SimpleNamespace
++
++import pytest
++
++import uavx.swarm_orchestrator as orch_mod
++from uavx.flight.ardupilot_interface import ArduPilotFlightInterface
++from uavx.telemetry import fleet_evidence as ev
++from uavx.telemetry import fleet_telemetry_log as tl
++from uavx.tests.test_phase2f_1b2_short_hop import HopFake, _msg, calls_of, hop_orch
++from uavx.tests.test_phase2f_1c0_safety import SafeFake, fast
++from uavx.tests.test_phase2f_multi_uav import _Conn, _hb, fleet_fake  # noqa: F401  (fixture)
++
++V0, V1 = "ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_1"
++
++
++# =============================================================================== constants stay tied to the code
++
++def test_evidence_thresholds_equal_the_flight_code_values():
++    from uavx.flight.ardupilot_async_backend import LINK_FRESH_WALL_S
++    from uavx.flight.fleet_safety import FleetSafetyConfig
++    from uavx.flight.guarded_rts import RtsPolicy
++    from uavx.safety.failsafe_policy import FailsafePolicy
++    assert tl.FRESH_WALL_S == LINK_FRESH_WALL_S == RtsPolicy().telemetry_stale_s
++    assert tl.BATTERY_FRESH_WALL_S == FailsafePolicy().battery_stale_wall_s
++    assert tl.GPS_MIN_FIX == FailsafePolicy().gps_min_fix
++    cfg = FleetSafetyConfig()
++    assert ev.ALT_P95_LIMIT_M == cfg.altitude_hold_error_m
++    assert math.isclose(ev.H_SEPARATION_M, cfg.required_horizontal_separation_m)
++    assert ev.POSITION_AGREEMENT_M == RtsPolicy().pad_tolerance_m
++
++
++# =============================================================================== interface: raw evidence fields
++
++def _iface(monkeypatch, conn, sysid=1):
++    import uavx.flight.ardupilot_interface as mod
++    monkeypatch.setattr(mod.mavutil, "mavlink_connection", lambda *a, **k: conn)
++    iface = ArduPilotFlightInterface(uav_id=f"v{sysid}", sysid=sysid, mavlink_endpoint="udp:127.0.0.1:14650")
++    assert iface.connect(timeout_s=1.0) is True
++    return iface
++
++
++def test_interface_keeps_raw_battery_minus_one_and_landed_state_without_changing_control_values(monkeypatch):
++    conn = _Conn(heartbeats=[_hb(1)])
++    iface = _iface(monkeypatch, conn)
++    sys_status = dict(voltage_battery=12000, current_battery=-1)
++    conn.msgs = [_msg(1, 1, "SYS_STATUS", battery_remaining=73, **sys_status)]
++    iface.poll_telemetry(timeout_s=0.2)
++    assert iface.battery_remaining_raw == 73 and iface.telemetry.battery_percentage == 73.0
++    conn.msgs = [_msg(1, 1, "SYS_STATUS", battery_remaining=-1, **sys_status),
++                 _msg(1, 1, "EXTENDED_SYS_STATE", landed_state=1, vtol_state=0),
++                 _msg(1, 1, "GLOBAL_POSITION_INT", lat=-353891380, lon=1492191880, alt=580000, relative_alt=20000,
++                      hdg=65535, time_boot_ms=9000)]
++    iface.poll_telemetry(timeout_s=0.2)
++    assert iface.battery_remaining_raw == -1                     # now visible as "autopilot does not know"
++    assert iface.telemetry.battery_percentage == 73.0            # control value unchanged (existing behaviour)
++    assert iface.landed_state_raw == 1 and iface.rx_age_s("extended_sys_state") is not None
++    assert iface.rx_age_s("global_position") is not None and iface.rx_age_s("position") is None  # kinds stay distinct
++
++
++def test_interface_ignores_extended_sys_state_from_another_sysid(monkeypatch):
++    conn = _Conn(heartbeats=[_hb(1)])
++    iface = _iface(monkeypatch, conn)
++    conn.msgs = [_msg(2, 1, "EXTENDED_SYS_STATE", landed_state=1, vtol_state=0)]
++    iface.poll_telemetry(timeout_s=0.2)
++    assert iface.landed_state_raw is None and iface.rx_age_s("extended_sys_state") is None
++
++
++# =============================================================================== one row from one backend
++
++class RowBackend:
++    def __init__(self, sysid=1, bound=1, uav_id=V0, ages=None, fix="FIX_3"):
++        self.uav_id = uav_id
++        self.vehicle = SimpleNamespace(sysid=sysid)
++        self.iface = SimpleNamespace(_target_system=bound, landed_state_raw=2, battery_remaining_raw=-1)
++        self.state = SimpleNamespace(local_x_m=-316.0, local_y_m=-15.0, relative_altitude_m=20.1, armed=True,
++                                     flight_mode="GUIDED", battery_percentage=81.0, gps_fix_type=fix,
++                                     ground_speed_m_s=0.0, velocity_ned=(3.0, 4.0, 0.0))
++        self.true_geo = (-35.3891, 149.2152, 600.1)
++        self._ages = {"position": 0.2, "global_position": 0.3, "heartbeat": 0.5, "gps": 0.4, "battery": 1.0,
++                      "extended_sys_state": 0.6} if ages is None else ages
++
++    def rx_age_s(self, kind):
++        return self._ages.get(kind)
++
++
++def test_row_is_valid_and_carries_raw_values_and_both_timestamps():
++    row = tl.sample_vehicle(V0, 1, RowBackend(), "LEG", "LEG", wall=1000.0, mono=50.0)
++    assert row["validity"] == "VALID" and row["identity_ok"] == 1 and row["bound_sysid"] == 1
++    assert row["utc"].startswith("1970-01-01T00:16:40") and row["mono_s"] == 50.0
++    assert row["battery_autopilot_raw"] == -1 and row["battery_effective_pct"] == 81.0   # both kept, never merged
++    assert row["landed_state_raw"] == 2 and row["gps_fix"] == 3 and row["ground_speed_mps"] == 5.0
++    assert row["lat_deg"] == -35.3891 and row["enu_y_m"] == -15.0
++
++
++@pytest.mark.parametrize("backend,reason", [
++    (RowBackend(bound=2), "IDENTITY_MISMATCH"),
++    (RowBackend(sysid=2), "IDENTITY_MISMATCH"),
++    (RowBackend(uav_id=V1), "IDENTITY_MISMATCH"),
++    (RowBackend(ages={"heartbeat": 0.1, "gps": 0.1}), "NO_POSITION"),
++    (RowBackend(ages={"position": 9.0, "heartbeat": 0.1, "gps": 0.1}), "STALE_POSITION"),
++    (RowBackend(ages={"position": 0.1, "heartbeat": 6.0, "gps": 0.1}), "STALE_HEARTBEAT"),
++    (RowBackend(fix="FIX_2"), "NO_GPS_FIX"),
++    (RowBackend(fix="NONE"), "NO_GPS_FIX"),
++])
++def test_row_validity_names_every_failure(backend, reason):
++    row = tl.sample_vehicle(V0, 1, backend, "HOLD", "HOLD")
++    assert row["validity"] != "VALID" and reason in row["validity"].split("|")
++
++
++def test_log_never_substitutes_another_vehicle_and_flushes_each_row(tmp_path):
++    backends = {V0: RowBackend()}                                   # vehicle 1 has no backend at all
++    log = tl.FleetTelemetryLog(str(tmp_path), {V0: 1, V1: 2}, backends=lambda: backends,
++                               fleet_phase=lambda: "HOLD", vehicle_phase=lambda n: "HOLD", period_s=0.05)
++
++    async def scenario():
++        log.start()
++        await asyncio.sleep(0.2)
++        mid_rows = list(csv.DictReader(open(log.paths[V0])))       # readable while running: nothing buffered away
++        await log.stop()
++        return mid_rows
++    mid = asyncio.run(scenario())
++    assert len(mid) >= 2
++    assert log.rows[V1] == 0 and log.missing_backend[V1] >= 2
++    assert list(csv.DictReader(open(log.paths[V1]))) == []          # header only: no substituted data
++    assert all(r["vehicle"] == V0 and r["expected_sysid"] == "1" for r in csv.DictReader(open(log.paths[V0])))
++
++
++# =============================================================================== mission integration (fake fleet)
++
++class LogFake(SafeFake):
++    """SafeFake with the backend attributes the log reads, a visible climb, and a return that goes GUIDED -> LAND."""
++
++    def __init__(self, vehicle, uav_id, **kw):
++        super().__init__(vehicle, uav_id, **kw)
++        self.iface.landed_state_raw, self.iface.battery_remaining_raw = 1, 90
++        self.true_geo = (-35.38 - int(vehicle.sysid) * 1e-4, 149.21, 580.0)
++        self.state.gps_fix_type, self.state.battery_percentage = "FIX_3", 90.0
++        self.state.local_x_m, self.state.local_y_m = vehicle.spawn_enu[0], vehicle.spawn_enu[1]
++
++    def rx_age_s(self, kind):
++        return SafeFake.ages.get(int(self.vehicle.sysid), {}).get(kind, 0.1)
++
++    async def takeoff(self, altitude_m=15.0):
++        self.calls.append(("takeoff", altitude_m))
++        self.state.armed, self.state.in_air, self.state.flight_mode = True, True, "GUIDED"
++        self.state.local_x_m, self.state.local_y_m = self.vehicle.spawn_enu[0], self.vehicle.spawn_enu[1]
++        for frac in (0.25, 0.5, 0.75, 1.0):
++            self.state.relative_altitude_m = altitude_m * frac
++            await asyncio.sleep(0.06)
++        return True
++
++    async def goto_location(self, lat, lon, alt, yaw_deg=0.0):
++        await asyncio.sleep(0.25)                                  # the leg takes time, so LEG is sampled
++        return await super().goto_location(lat, lon, alt, yaw_deg)
++
++    async def return_to_spawn(self):
++        self.calls.append(("return_to_spawn",))
++        HopFake.recovery_order.append(self.uav_id)
++        await asyncio.sleep(0.15)                                  # transit at its layer
++        self.state.local_x_m, self.state.local_y_m = self.vehicle.spawn_enu[0], self.vehicle.spawn_enu[1]
++        self.state.flight_mode = "LAND"
++        for alt in (10.0, 3.0, 0.2):
++            self.state.relative_altitude_m = alt
++            await asyncio.sleep(0.06)
++        self.state.armed, self.state.in_air, self.state.relative_altitude_m = False, False, 0.0
++        return True
++
++
++@pytest.fixture
++def logfake(monkeypatch, fleet_fake):
++    HopFake.frozen_sysids, HopFake.recovery_order = set(), []
++    SafeFake.ages, SafeFake.rts_delay_s, SafeFake.rts_hang, SafeFake.loops = {}, {}, set(), []
++    monkeypatch.setattr(orch_mod, "AsyncArduPilotBackend", LogFake)
++    return LogFake
++
++
++def run_hop(tmp_path, **kw):
++    orch = hop_orch(tmp_path, fast(**kw))
++    asyncio.run(orch.run(max_duration_s=600.0))
++    return orch
++
++
++def test_hop_writes_one_independent_log_per_vehicle_covering_every_phase(logfake, tmp_path):
++    orch = run_hop(tmp_path)
++    log = orch.telemetry_log
++    assert log is not None and log.stopped_utc is not None and log.errors == 0
++    for name, sysid, pad_y in ((V0, 1, -15.0), (V1, 2, -9.0)):
++        rows = list(csv.DictReader(open(log.paths[name])))
++        assert rows and all(r["vehicle"] == name and r["expected_sysid"] == str(sysid) and r["bound_sysid"] == str(sysid)
++                            for r in rows)
++        assert {float(r["enu_y_m"]) for r in rows} == {pad_y}     # its own lane only: never the other vehicle's data
++        phases = [r["vehicle_phase"] for r in rows]
++        for wanted in ("CLIMB", "HOLD", "LEG", "DWELL", "RETURN", "LANDING", "LANDED_DISARMED"):
++            assert wanted in phases, (name, wanted, sorted(set(phases)))
++        order = [p for i, p in enumerate(phases) if i == 0 or p != phases[i - 1]]
++        assert order.index("CLIMB") < order.index("HOLD") < order.index("LEG") < order.index("DWELL") \
++            < order.index("RETURN") < order.index("LANDING")
++    events = list(csv.DictReader(open(log.events_path)))
++    assert {e["vehicle"] for e in events} == {V0, V1}
++    assert any(e["from_phase"] == "HOLD" and e["to_phase"] == "LEG" for e in events if e["vehicle"] == V0)
++
++
++def test_hop_summary_has_per_phase_altitude_stats_with_acceptance_verdicts(logfake, tmp_path):
++    orch = run_hop(tmp_path)
++    diag = orch._fleet_diagnostics()
++    assert diag["telemetry_log"]["rows"][V0] > 0 and diag["telemetry_log"]["invalid_rows"] == {V0: 0, V1: 0}
++    for name, layer in ((V0, 20.0), (V1, 25.0)):
++        stats = diag["altitude_by_phase"][name]
++        assert stats["layer_m"] == layer
++        for phase in ("HOLD", "LEG", "DWELL"):
++            p = stats["phases"][phase]
++            assert p["valid_samples"] >= 2 and p["p95_abs_error_m"] == 0.0 and p["verdict"] == "TRUE", (name, phase, p)
++        assert stats["phases"]["CLIMB"]["verdict"] == "INFORMATION_ONLY"
++        assert stats["altitude_hold_verdict"] == "TRUE"
++
++
++def test_stale_link_rows_are_marked_and_excluded_from_statistics(logfake, tmp_path):
++    SafeFake.ages = {1: {"position": 9.0, "heartbeat": 0.1, "gps": 0.1}}   # vehicle 0's position never fresh
++    orch = run_hop(tmp_path)
++    rows = list(csv.DictReader(open(orch.telemetry_log.paths[V0])))
++    assert rows and all("STALE_POSITION" in r["validity"] for r in rows)
++    v0 = orch.altitude_by_phase[V0]
++    assert v0["altitude_hold_verdict"] == "UNKNOWN"                  # UNKNOWN is never a pass
++    assert all(v0["phases"][p]["valid_samples"] == 0 for p in ("HOLD", "LEG", "DWELL"))
++    assert orch.altitude_by_phase[V1]["altitude_hold_verdict"] in ("TRUE", "UNKNOWN")   # not polluted by vehicle 0
++
++
++def test_single_uav_mission_starts_no_fleet_log(tmp_path):
++    from uavx.config import load_mission_config
++    from uavx.swarm_orchestrator import SwarmOrchestrator
++    cfg = load_mission_config("config/default_mission.yaml")
++    cfg.logging.output_dir = str(tmp_path / "m")
++    orch = SwarmOrchestrator(config=cfg, sim_mode="realtime", is_smoke_test=True, custom_log_dir=str(tmp_path / "r"))
++    orch._start_fleet_telemetry_log()
++    assert orch.telemetry_log is None
++
++
++# =============================================================================== per-phase statistics
++
++def rows_for(phase, alts, sysid=1, start=0.0, step=0.5, validity="VALID", bound=None):
++    return [{"vehicle_phase": phase, "expected_sysid": str(sysid), "bound_sysid": str(bound or sysid),
++             "rel_alt_m": str(a), "mono_s": str(start + i * step), "validity": validity} for i, a in enumerate(alts)]
++
++
++def test_phase_stats_values():
++    rows = rows_for("HOLD", [20.0, 20.4, 19.8, 21.2]) + rows_for("LEG", [20.1] * 10, start=10) \
++        + rows_for("DWELL", [20.0, 20.2], start=20)
++    s = ev.phase_altitude_stats(rows, 20.0, 1)
++    hold = s["phases"]["HOLD"]
++    assert (hold["valid_samples"], hold["min_alt_m"], hold["max_alt_m"]) == (4, 19.8, 21.2)
++    assert hold["mean_alt_m"] == 20.35 and hold["mean_abs_error_m"] == 0.45
++    assert hold["p95_abs_error_m"] == 1.2 and hold["max_deviation_m"] == 1.2 and hold["verdict"] == "FALSE"
++    assert s["phases"]["LEG"]["verdict"] == "TRUE" and s["altitude_hold_verdict"] == "FALSE"
++
++
++def test_phase_stats_unknown_when_insufficient_or_gappy_or_foreign():
++    one = ev.phase_altitude_stats(rows_for("HOLD", [20.0]) + rows_for("LEG", [20.0, 20.0]) + rows_for("DWELL", [20.0, 20.0]), 20.0, 1)
++    assert one["phases"]["HOLD"]["verdict"] == "UNKNOWN" and one["altitude_hold_verdict"] == "UNKNOWN"
++    gap = ev.phase_altitude_stats(rows_for("HOLD", [20.0, 20.0, 20.0], step=6.0) + rows_for("LEG", [20, 20])
++                                  + rows_for("DWELL", [20, 20]), 20.0, 1)
++    assert gap["phases"]["HOLD"]["verdict"] == "UNKNOWN" and "gap" in gap["phases"]["HOLD"]["reason"]
++    stale = ev.phase_altitude_stats(rows_for("HOLD", [20.0] * 5, validity="STALE_POSITION"), 20.0, 1)
++    assert stale["phases"]["HOLD"]["valid_samples"] == 0 and stale["phases"]["HOLD"]["missing_or_stale_samples"] == 5
++    foreign = ev.phase_altitude_stats(rows_for("HOLD", [25.0] * 5, sysid=1, bound=2), 20.0, 1)
++    assert foreign["identity_rejected_rows"] == 5 and foreign["phases"]["HOLD"]["valid_samples"] == 0
++    nothing = ev.phase_altitude_stats([], 20.0, 1)
++    assert nothing["altitude_hold_verdict"] == "UNKNOWN"
++
++
++# =============================================================================== two-source position check
++
++ZONE = (-365.0, -260.0, -250.0, 250.0)
++SYSIDS = {V0: 1, V1: 2}
++
++
++def mrow(sysid, x, y, wall, pos_age=0.2, fix=3, speed=0.0, bound=None):
++    return {"wall_epoch_s": str(wall), "position_age_s": str(pos_age), "enu_x_m": str(x), "enu_y_m": str(y),
++            "gps_fix": str(fix), "gps_age_s": "0.3", "bound_sysid": str(bound or sysid), "identity_ok": "1" if (bound or sysid) == sysid else "0",
++            "ground_speed_mps": str(speed), "validity": "VALID"}
++
++
++def probe(sysid, x, y, age=0.4, fix=3, speed=0.0):
++    return {"sysid": sysid, "x": x, "y": y, "age_s": age, "gps_fix": fix, "speed_mps": speed}
++
++
++def check(now=1000.0, m0=None, m1=None, p0="d", p1="d", approved=False, zone=ZONE):
++    m0 = mrow(1, -316.0, -15.0, now - 0.5) if m0 is None else m0
++    m1 = mrow(2, -316.0, -3.0, now - 0.5) if m1 is None else m1
++    p0 = probe(1, -316.3, -15.2) if p0 == "d" else p0
++    p1 = probe(2, -316.1, -3.1) if p1 == "d" else p1
++    return ev.two_source_position_check(V0, V1, SYSIDS, {V0: m0, V1: m1}, {V0: p0, V1: p1}, now, zone,
++                                        freshness_threshold_approved=approved)
++
++
++def test_two_sources_all_true_but_threshold_unapproved_stays_blocked():
++    r = check()
++    assert r["all_checks_true"] is True and r["decision"] == "BLOCKED"
++    assert any("PROVISIONAL" in x for x in r["blocking_reasons"])
++
++
++def test_two_sources_permitted_only_when_every_check_true_and_threshold_approved():
++    r = check(approved=True)
++    assert r["decision"] == "PERMITTED" and r["separation"]["worst_pairing"]["effective_m"] >= 4.2
++
++
++@pytest.mark.parametrize("kw,failing", [
++    (dict(m0=mrow(1, -316.0, -15.0, 990.0)), f"{V0}.mission_fresh"),                 # mission row 10 s old
++    (dict(p0=probe(1, -316.0, -15.0, age=7.0)), f"{V0}.probe_fresh"),
++    (dict(p0=None), f"{V0}.probe_fresh"),
++    (dict(p0=probe(1, -310.0, -15.0)), f"{V0}.sources_agree"),                         # 6 m disagreement
++    (dict(p0=probe(2, -316.3, -15.2)), f"{V0}.probe_identity"),
++    (dict(m0=mrow(1, -316.0, -15.0, 999.5, bound=2)), f"{V0}.mission_identity"),
++    (dict(m0=mrow(1, -316.0, -15.0, 999.5, fix=2)), f"{V0}.mission_gps_fix"),
++    (dict(p1=probe(2, -316.1, -12.0), m1=mrow(2, -316.0, -12.0, 999.5)), "separation_effective_ge_required"),
++    (dict(m1=None, p1=None), "separation_effective_ge_required"),                     # other vehicle unknown
++    (dict(m0=mrow(1, -200.0, -15.0, 999.5), p0=probe(1, -200.0, -15.0)), "target.in_open_ground_zone"),
++    (dict(zone=None), "target.in_open_ground_zone"),
++])
++def test_two_source_check_blocks_on_any_missing_stale_or_failing_condition(kw, failing):
++    r = check(approved=True, **kw)
++    assert r["decision"] == "BLOCKED" and failing in r["blocking_reasons"], r["blocking_reasons"]
++
++
++def test_two_source_separation_subtracts_drift_from_old_observations():
++    # 8 m apart, but the other vehicle moves 3 m/s and its mission position is 2 s old -> effective < 4.2 m
++    r = check(approved=True, m1=mrow(2, -316.0, -7.0, 998.2, speed=3.0), p1=probe(2, -316.0, -7.0, speed=3.0))
++    assert r["checks"]["separation_effective_ge_required"] == "FALSE" and r["decision"] == "BLOCKED"
++
++
++# =============================================================================== tlogs
++
++def write_tlog(path, packets):
++    with open(path, "wb") as fh:
++        t = int(time.time() * 1e6)
++        for i, buf in enumerate(packets):
++            fh.write(struct.pack(">Q", t + i * 1000) + buf)
++
++
++def packet(src, comp, msg):
++    from pymavlink.dialects.v20 import ardupilotmega as m2
++    return msg.pack(m2.MAVLink(None, srcSystem=src, srcComponent=comp))
++
++
++def cmd(target):
++    from pymavlink.dialects.v20 import ardupilotmega as m2
++    return m2.MAVLink_command_long_message(target, 1, 400, 0, 1, 0, 0, 0, 0, 0, 0)
++
++
++def sp(target):
++    from pymavlink.dialects.v20 import ardupilotmega as m2
++    return m2.MAVLink_set_position_target_local_ned_message(0, target, 1, 1, 0, 1.0, 2.0, -3.0, 0, 0, 0, 0, 0, 0, 0, 0)
++
++
++def test_tlog_isolation_true_false_unknown(tmp_path):
++    good = tmp_path / "good.tlog"
++    write_tlog(good, [packet(255, 0, cmd(1)), packet(255, 0, sp(1)), packet(255, 230, cmd(0))])
++    r = ev.tlog_command_summary(str(good), 1, [2])
++    assert r["verdict"] == "TRUE" and r["mission_commands_to_own_sysid"] == 2 and r["broadcast_commands"] == 1
++    bad = tmp_path / "bad.tlog"
++    write_tlog(bad, [packet(255, 0, cmd(1)), packet(255, 0, sp(2))])
++    assert ev.tlog_command_summary(str(bad), 1, [2])["verdict"] == "FALSE"
++    only_mavproxy = tmp_path / "mp.tlog"
++    write_tlog(only_mavproxy, [packet(255, 230, cmd(1))])
++    assert ev.tlog_command_summary(str(only_mavproxy), 1, [2])["verdict"] == "UNKNOWN"   # no mission command seen
++    empty = tmp_path / "empty.tlog"
++    empty.write_bytes(b"")
++    assert ev.tlog_command_summary(str(empty), 1, [2])["verdict"] == "UNKNOWN"
++
++
++def test_tlog_location_and_discovery(tmp_path):
++    paths = ev.expected_tlog_paths("/tmp/uavsim/rescue", [V0, V1])
++    assert paths[V0] == f"/tmp/uavsim/rescue/{V0}/mav.tlog"
++    (tmp_path / V0).mkdir()
++    old, new = tmp_path / V0 / "old.tlog", tmp_path / V0 / "mav.tlog"
++    old.write_bytes(b"x")
++    os.utime(old, (1000, 1000))
++    new.write_bytes(b"x")
++    assert ev.find_tlogs([str(tmp_path)], newer_than_epoch=2000) == [str(new)]
++    assert ev.find_tlogs([str(tmp_path)]) == sorted([str(old), str(new)])

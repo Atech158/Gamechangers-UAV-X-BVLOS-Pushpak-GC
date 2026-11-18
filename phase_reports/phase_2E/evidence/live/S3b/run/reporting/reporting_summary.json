@@ -1,0 +1,211 @@
+{
+  "detection_to_gcs": {
+    "metric": "detection_to_gcs_receipt_with_verified_evidence",
+    "clock": "WORLD_SIM",
+    "deadline_s": 10.0,
+    "reports_created": 5,
+    "status_counts": {
+      "WITHIN_DEADLINE": 5,
+      "LATE": 0,
+      "PENDING": 0,
+      "EVIDENCE_MISSING": 0,
+      "INVALID_TIMELINE": 0
+    },
+    "latency_max_s": 0.3,
+    "latency_mean_s": 0.22,
+    "compliant": true,
+    "duplicate_reports": 0,
+    "duplicate_evidence": 0,
+    "duplicate_target_reports": 0,
+    "integrity_failures": 0,
+    "timings": [
+      {
+        "detection_id": "DET_M6_ardupilot_iris_gimbal_0_0000552",
+        "status": "WITHIN_DEADLINE",
+        "latency_s": 0.20000000000000284,
+        "deadline_s": 10.0,
+        "problems": []
+      },
+      {
+        "detection_id": "DET_M8_ardupilot_iris_gimbal_0_0000570",
+        "status": "WITHIN_DEADLINE",
+        "latency_s": 0.30000000000000426,
+        "deadline_s": 10.0,
+        "problems": []
+      },
+      {
+        "detection_id": "DET_M4_ardupilot_iris_gimbal_0_0000778",
+        "status": "WITHIN_DEADLINE",
+        "latency_s": 0.20000000000000284,
+        "deadline_s": 10.0,
+        "problems": []
+      },
+      {
+        "detection_id": "DET_M3_ardupilot_iris_gimbal_0_0001079",
+        "status": "WITHIN_DEADLINE",
+        "latency_s": 0.20000000000000284,
+        "deadline_s": 10.0,
+        "problems": []
+      },
+      {
+        "detection_id": "DET_M2_ardupilot_iris_gimbal_0_0001201",
+        "status": "WITHIN_DEADLINE",
+        "latency_s": 0.20000000000000284,
+        "deadline_s": 10.0,
+        "problems": []
+      }
+    ]
+  },
+  "camera": {
+    "frames_in": 1035,
+    "observations": 1035,
+    "frames_rejected": {},
+    "detections": 5,
+    "rejected_marker_ids": 0,
+    "unlocated_sightings": 0
+  },
+  "link": {
+    "model": "range-limited hop model; UAVSim has no radio",
+    "max_range_m": 100.0,
+    "bandwidth_bytes_per_s_assumed": 250000.0,
+    "hops": 10,
+    "max_hop_m": 67.14,
+    "range_violations": 0,
+    "hop_aborts": 0,
+    "lost_in_transit": 0,
+    "resends": 0,
+    "store_and_carry_ticks": 0,
+    "undelivered_at_source": 0,
+    "acknowledged": 5
+  },
+  "targets": {
+    "targets_discovered": 5,
+    "duplicate_observations": 0,
+    "appeared_in_surveyed_area": 3,
+    "targets": [
+      {
+        "marker_id": 6,
+        "detection_id": "DET_M6_ardupilot_iris_gimbal_0_0000552",
+        "source": "CAMERA",
+        "first_uav": "ardupilot_iris_gimbal_0",
+        "detected_at_s": 60.5,
+        "estimated_enu": [
+          -298.08,
+          6.09
+        ],
+        "confidence": 0.823,
+        "reporting_state": "GCS_CONFIRMED",
+        "observers": [
+          "ardupilot_iris_gimbal_0"
+        ],
+        "sightings": 719,
+        "last_seen_s": 139.0,
+        "position_conflicts": 0,
+        "position_steady": true,
+        "area_previously_surveyed": false,
+        "assigned_uav": null,
+        "revisit_due_s": null
+      },
+      {
+        "marker_id": 8,
+        "detection_id": "DET_M8_ardupilot_iris_gimbal_0_0000570",
+        "source": "CAMERA",
+        "first_uav": "ardupilot_iris_gimbal_0",
+        "detected_at_s": 62.3,
+        "estimated_enu": [
+          -286.27,
+          -5.98
+        ],
+        "confidence": 0.824,
+        "reporting_state": "GCS_CONFIRMED",
+        "observers": [
+          "ardupilot_iris_gimbal_0"
+        ],
+        "sightings": 461,
+        "last_seen_s": 136.9,
+        "position_conflicts": 0,
+        "position_steady": true,
+        "area_previously_surveyed": false,
+        "assigned_uav": null,
+        "revisit_due_s": null
+      },
+      {
+        "marker_id": 4,
+        "detection_id": "DET_M4_ardupilot_iris_gimbal_0_0000778",
+        "source": "CAMERA",
+        "first_uav": "ardupilot_iris_gimbal_0",
+        "detected_at_s": 83.1,
+        "estimated_enu": [
+          -298.86,
+          -18.09
+        ],
+        "confidence": 0.825,
+        "reporting_state": "GCS_CONFIRMED",
+        "observers": [
+          "ardupilot_iris_gimbal_0"
+        ],
+        "sightings": 544,
+        "last_seen_s": 140.4,
+        "position_conflicts": 0,
+        "position_steady": true,
+        "area_previously_surveyed": true,
+        "assigned_uav": null,
+        "revisit_due_s": null
+      },
+      {
+        "marker_id": 3,
+        "detection_id": "DET_M3_ardupilot_iris_gimbal_0_0001079",
+        "source": "CAMERA",
+        "first_uav": "ardupilot_iris_gimbal_0",
+        "detected_at_s": 113.2,
+        "estimated_enu": [
+          -314.46,
+          18.15
+        ],
+        "confidence": 0.826,
+        "reporting_state": "GCS_CONFIRMED",
+        "observers": [
+          "ardupilot_iris_gimbal_0"
+        ],
+        "sightings": 271,
+        "last_seen_s": 141.0,
+        "position_conflicts": 0,
+        "position_steady": true,
+        "area_previously_surveyed": true,
+        "assigned_uav": null,
+        "revisit_due_s": null
+      },
+      {
+        "marker_id": 2,
+        "detection_id": "DET_M2_ardupilot_iris_gimbal_0_0001201",
+        "source": "CAMERA",
+        "first_uav": "ardupilot_iris_gimbal_0",
+        "detected_at_s": 125.5,
+        "estimated_enu": [
+          -312.63,
+          6.08
+        ],
+        "confidence": 0.827,
+        "reporting_state": "GCS_CONFIRMED",
+        "observers": [
+          "ardupilot_iris_gimbal_0"
+        ],
+        "sightings": 131,
+        "last_seen_s": 141.0,
+        "position_conflicts": 0,
+        "position_steady": true,
+        "area_previously_surveyed": true,
+        "assigned_uav": null,
+        "revisit_due_s": null
+      }
+    ]
+  },
+  "coverage": {
+    "cell_m": 25.0,
+    "cells_total": 64,
+    "cells_seen": 10,
+    "fraction_seen": 0.1562,
+    "oldest_seen_age_s": 87.9
+  },
+  "clock_now_s": 141.0
+}

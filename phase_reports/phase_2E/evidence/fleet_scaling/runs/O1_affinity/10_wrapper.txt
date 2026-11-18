@@ -1,0 +1,3 @@
+mode=affinity start=2026-11-08T17:25:12Z
+gz_pid=9485 arducopter=9668
+end=2026-11-08T17:32:09Z elapsed_s=417

@@ -1,0 +1,415 @@
+Linux 6.8.0-1070-azure (pushpak-spot) 	11/08/26 	_x86_64_	(8 CPU)
+
+17:40:38      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:40:43     1000     67093    2.40    2.00    0.00    1.60    4.40     4  arducopter
+17:40:43     1000     67132    2.60    1.80    0.00    1.40    4.40     3  arducopter
+17:40:43     1000     67195    2.20    2.20    0.00    1.20    4.40     6  arducopter
+17:40:43     1000     67252    2.40    1.80    0.00    1.40    4.20     4  arducopter
+
+17:40:43      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:40:48     1000     67093    2.20    2.20    0.00    1.40    4.40     5  arducopter
+17:40:48     1000     67132    2.40    2.00    0.00    1.60    4.40     4  arducopter
+17:40:48     1000     67195    2.80    1.40    0.00    1.40    4.20     7  arducopter
+17:40:48     1000     67252    2.40    1.80    0.00    1.40    4.20     6  arducopter
+
+17:40:48      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:40:53     1000     67093    2.20    1.80    0.00    1.40    4.00     6  arducopter
+17:40:53     1000     67132    2.60    1.80    0.00    1.60    4.40     4  arducopter
+17:40:53     1000     67195    3.20    1.20    0.00    1.20    4.40     7  arducopter
+17:40:53     1000     67252    2.60    1.80    0.00    1.40    4.40     4  arducopter
+
+17:40:53      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:40:58     1000     67093    2.40    2.00    0.00    1.40    4.40     3  arducopter
+17:40:58     1000     67132    2.20    2.20    0.00    1.40    4.40     5  arducopter
+17:40:58     1000     67195    3.00    1.60    0.00    1.20    4.60     6  arducopter
+17:40:58     1000     67252    3.00    1.20    0.00    1.40    4.20     7  arducopter
+
+17:40:58      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:03     1000     67093    2.20    2.20    0.00    1.40    4.40     5  arducopter
+17:41:03     1000     67132    3.00    1.20    0.00    1.20    4.20     6  arducopter
+17:41:03     1000     67195    2.60    1.60    0.00    1.40    4.20     4  arducopter
+17:41:03     1000     67252    2.80    1.40    0.00    1.40    4.20     4  arducopter
+
+17:41:03      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:08     1000     67093    2.40    1.80    0.00    1.20    4.20     5  arducopter
+17:41:08     1000     67132    2.40    2.00    0.00    1.40    4.40     7  arducopter
+17:41:08     1000     67195    2.40    2.20    0.00    1.40    4.60     6  arducopter
+17:41:08     1000     67252    2.60    1.80    0.00    1.20    4.40     4  arducopter
+
+17:41:08      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:13     1000     67093    2.80    1.80    0.00    1.40    4.60     6  arducopter
+17:41:13     1000     67132    2.40    2.00    0.00    1.20    4.40     4  arducopter
+17:41:13     1000     67195    2.80    1.60    0.00    1.20    4.40     5  arducopter
+17:41:13     1000     67252    2.80    1.60    0.00    1.40    4.40     3  arducopter
+
+17:41:13      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:18     1000     67093    2.60    1.80    0.00    1.20    4.40     5  arducopter
+17:41:18     1000     67132    3.20    1.20    0.00    1.40    4.40     3  arducopter
+17:41:18     1000     67195    3.00    1.40    0.00    1.60    4.40     4  arducopter
+17:41:18     1000     67252    2.60    1.80    0.00    1.40    4.40     7  arducopter
+
+17:41:18      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:23     1000     67093    2.20    2.00    0.00    1.60    4.20     7  arducopter
+17:41:23     1000     67132    2.80    1.60    0.00    1.20    4.40     7  arducopter
+17:41:23     1000     67195    2.40    2.00    0.00    1.40    4.40     4  arducopter
+17:41:23     1000     67252    2.60    1.80    0.00    1.40    4.40     4  arducopter
+
+17:41:23      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:28     1000     67093    2.20    2.00    0.00    1.00    4.20     7  arducopter
+17:41:28     1000     67132    2.40    1.80    0.00    1.20    4.20     4  arducopter
+17:41:28     1000     67195    2.40    2.00    0.00    1.40    4.40     6  arducopter
+17:41:28     1000     67252    2.80    1.40    0.00    1.20    4.20     5  arducopter
+
+17:41:28      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:33     1000     67093    2.20    2.00    0.00    1.40    4.20     5  arducopter
+17:41:33     1000     67132    2.80    1.40    0.00    1.60    4.20     4  arducopter
+17:41:33     1000     67195    2.60    2.00    0.00    1.20    4.60     7  arducopter
+17:41:33     1000     67252    2.40    1.80    0.00    1.20    4.20     6  arducopter
+
+17:41:33      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:38     1000     67093    2.40    2.00    0.00    1.40    4.40     5  arducopter
+17:41:38     1000     67132    2.60    2.00    0.00    1.20    4.60     4  arducopter
+17:41:38     1000     67195    3.00    1.40    0.00    1.40    4.40     6  arducopter
+17:41:38     1000     67252    2.40    2.00    0.00    1.20    4.40     7  arducopter
+
+17:41:38      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:43     1000     67093    2.60    1.80    0.00    1.40    4.40     4  arducopter
+17:41:43     1000     67132    2.80    1.80    0.00    1.40    4.60     4  arducopter
+17:41:43     1000     67195    2.80    1.60    0.00    1.00    4.40     4  arducopter
+17:41:43     1000     67252    2.40    2.00    0.00    1.40    4.40     5  arducopter
+
+17:41:43      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:48     1000     67093    3.20    1.20    0.00    1.40    4.40     3  arducopter
+17:41:48     1000     67132    2.80    1.60    0.00    1.20    4.40     6  arducopter
+17:41:48     1000     67195    2.80    1.60    0.00    1.40    4.40     6  arducopter
+17:41:48     1000     67252    2.20    2.20    0.00    1.40    4.40     5  arducopter
+
+17:41:48      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:53     1000     67093    2.80    1.60    0.00    1.40    4.40     3  arducopter
+17:41:53     1000     67132    2.80    1.40    0.00    1.60    4.20     6  arducopter
+17:41:53     1000     67195    2.40    2.00    0.00    1.20    4.40     7  arducopter
+17:41:53     1000     67252    2.60    2.00    0.00    1.20    4.60     3  arducopter
+
+17:41:53      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:41:58     1000     67093    2.80    1.60    0.00    1.40    4.40     4  arducopter
+17:41:58     1000     67132    2.40    2.20    0.00    1.40    4.60     3  arducopter
+17:41:58     1000     67195    2.60    2.00    0.00    1.60    4.60     5  arducopter
+17:41:58     1000     67252    2.80    1.40    0.00    1.20    4.20     7  arducopter
+
+17:41:58      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:03     1000     67093    2.20    2.00    0.00    1.40    4.20     7  arducopter
+17:42:03     1000     67132    2.60    1.60    0.00    1.40    4.20     4  arducopter
+17:42:03     1000     67195    3.00    1.60    0.00    1.40    4.60     4  arducopter
+17:42:03     1000     67252    2.60    1.80    0.00    1.40    4.40     5  arducopter
+
+17:42:03      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:08     1000     67093    2.40    2.00    0.00    1.20    4.40     5  arducopter
+17:42:08     1000     67132    2.40    2.00    0.00    1.40    4.40     3  arducopter
+17:42:08     1000     67195    2.40    2.20    0.00    1.20    4.60     3  arducopter
+17:42:08     1000     67252    2.80    1.40    0.00    1.40    4.20     7  arducopter
+
+17:42:08      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:13     1000     67093    2.60    1.80    0.00    1.60    4.40     4  arducopter
+17:42:13     1000     67132    2.20    2.20    0.00    1.40    4.40     5  arducopter
+17:42:13     1000     67195    2.80    1.60    0.00    1.20    4.40     3  arducopter
+17:42:13     1000     67252    2.60    1.80    0.00    1.40    4.40     4  arducopter
+
+17:42:13      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:18     1000     67093    2.60    1.60    0.00    1.20    4.20     3  arducopter
+17:42:18     1000     67132    2.40    2.00    0.00    1.60    4.40     7  arducopter
+17:42:18     1000     67195    2.60    1.60    0.00    1.20    4.20     7  arducopter
+17:42:18     1000     67252    2.80    1.60    0.00    1.20    4.40     7  arducopter
+
+17:42:18      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:23     1000     67093    3.20    1.20    0.00    1.40    4.40     4  arducopter
+17:42:23     1000     67132    2.60    1.80    0.00    1.40    4.40     3  arducopter
+17:42:23     1000     67195    2.40    2.20    0.00    1.20    4.60     5  arducopter
+17:42:23     1000     67252    2.40    2.00    0.00    1.40    4.40     4  arducopter
+
+17:42:23      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:28     1000     67093    2.40    2.00    0.00    1.20    4.40     6  arducopter
+17:42:28     1000     67132    3.00    1.40    0.00    1.60    4.40     3  arducopter
+17:42:28     1000     67195    3.00    1.40    0.00    1.40    4.40     6  arducopter
+17:42:28     1000     67252    2.80    1.60    0.00    1.20    4.40     3  arducopter
+
+17:42:28      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:33     1000     67093    2.40    2.00    0.00    1.40    4.40     4  arducopter
+17:42:33     1000     67132    2.60    1.80    0.00    1.00    4.40     6  arducopter
+17:42:33     1000     67195    3.20    1.40    0.00    1.40    4.60     7  arducopter
+17:42:33     1000     67252    2.40    2.00    0.00    1.20    4.40     6  arducopter
+
+17:42:33      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:38     1000     67093    2.40    2.20    0.00    1.20    4.60     5  arducopter
+17:42:38     1000     67132    2.40    2.20    0.00    1.20    4.60     7  arducopter
+17:42:38     1000     67195    2.80    1.60    0.00    1.20    4.40     3  arducopter
+17:42:38     1000     67252    3.20    1.40    0.00    1.40    4.60     5  arducopter
+
+17:42:38      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:43     1000     67093    2.20    2.00    0.00    1.40    4.20     4  arducopter
+17:42:43     1000     67132    2.60    1.80    0.00    1.40    4.40     5  arducopter
+17:42:43     1000     67195    2.20    2.00    0.00    1.60    4.20     6  arducopter
+17:42:43     1000     67252    2.60    1.80    0.00    1.60    4.40     3  arducopter
+
+17:42:43      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:48     1000     67093    3.40    2.40    0.00    2.60    5.80     6  arducopter
+17:42:48     1000     67132    4.00    1.80    0.00    2.60    5.80     7  arducopter
+17:42:48     1000     67195    4.00    2.00    0.00    2.80    6.00     5  arducopter
+17:42:48     1000     67252    3.80    2.00    0.00    2.60    5.80     6  arducopter
+
+17:42:48      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:53     1000     67093    4.40    2.20    0.00    3.40    6.60     6  arducopter
+17:42:53     1000     67132    4.00    2.80    0.00    3.40    6.80     7  arducopter
+17:42:53     1000     67195    4.00    2.40    0.00    3.40    6.40     5  arducopter
+17:42:53     1000     67252    4.00    2.40    0.00    3.80    6.40     3  arducopter
+
+17:42:53      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:42:58     1000     67093    4.40    2.20    0.00    3.40    6.60     7  arducopter
+17:42:58     1000     67132    4.00    2.40    0.00    3.40    6.40     5  arducopter
+17:42:58     1000     67195    4.20    2.60    0.00    3.60    6.80     5  arducopter
+17:42:58     1000     67252    4.00    2.40    0.00    3.80    6.40     3  arducopter
+
+17:42:58      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:03     1000     67093    4.00    2.60    0.00    3.20    6.60     3  arducopter
+17:43:03     1000     67132    3.20    3.20    0.00    3.60    6.40     5  arducopter
+17:43:03     1000     67195    4.40    2.20    0.00    3.60    6.60     7  arducopter
+17:43:03     1000     67252    3.80    2.60    0.00    3.80    6.40     4  arducopter
+
+17:43:03      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:08     1000     67093    3.60    2.60    0.00    3.60    6.20     5  arducopter
+17:43:08     1000     67132    3.80    3.00    0.00    3.20    6.80     4  arducopter
+17:43:08     1000     67195    4.20    2.40    0.00    3.60    6.60     4  arducopter
+17:43:08     1000     67252    4.00    2.60    0.00    3.80    6.60     5  arducopter
+
+17:43:08      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:13     1000     67093    3.80    2.60    0.00    3.20    6.40     3  arducopter
+17:43:13     1000     67132    4.20    2.20    0.00    3.60    6.40     5  arducopter
+17:43:13     1000     67195    4.20    2.20    0.00    3.60    6.40     6  arducopter
+17:43:13     1000     67252    3.80    2.80    0.00    3.40    6.60     7  arducopter
+
+17:43:13      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:18     1000     67093    4.20    2.40    0.00    3.40    6.60     4  arducopter
+17:43:18     1000     67132    4.00    2.60    0.00    3.60    6.60     6  arducopter
+17:43:18     1000     67195    3.80    2.80    0.00    3.60    6.60     5  arducopter
+17:43:18     1000     67252    3.40    2.80    0.00    3.60    6.20     7  arducopter
+
+17:43:18      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:23     1000     67093    3.80    2.80    0.00    3.80    6.60     7  arducopter
+17:43:23     1000     67132    4.00    2.40    0.00    3.60    6.40     4  arducopter
+17:43:23     1000     67195    4.00    2.60    0.00    3.60    6.60     5  arducopter
+17:43:23     1000     67252    4.00    2.40    0.00    4.20    6.40     4  arducopter
+
+17:43:23      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:28     1000     67093    4.00    2.40    0.00    3.80    6.40     5  arducopter
+17:43:28     1000     67132    4.40    2.20    0.00    4.40    6.60     4  arducopter
+17:43:28     1000     67195    3.80    2.80    0.00    4.00    6.60     7  arducopter
+17:43:28     1000     67252    3.60    3.00    0.00    3.60    6.60     7  arducopter
+
+17:43:28      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:33     1000     67093    3.80    2.40    0.00    3.40    6.20     6  arducopter
+17:43:33     1000     67132    3.60    3.00    0.00    4.00    6.60     5  arducopter
+17:43:33     1000     67195    4.00    2.60    0.00    3.40    6.60     3  arducopter
+17:43:33     1000     67252    3.60    2.80    0.00    3.80    6.40     7  arducopter
+
+17:43:33      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:38     1000     67093    4.00    2.40    0.00    3.60    6.40     7  arducopter
+17:43:38     1000     67132    4.00    2.40    0.00    4.00    6.40     6  arducopter
+17:43:38     1000     67195    4.00    2.60    0.00    4.00    6.60     4  arducopter
+17:43:38     1000     67252    3.80    2.40    0.00    4.20    6.20     7  arducopter
+
+17:43:38      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:43     1000     67093    4.00    2.60    0.00    3.80    6.60     6  arducopter
+17:43:43     1000     67132    3.00    3.60    0.00    3.80    6.60     3  arducopter
+17:43:43     1000     67195    4.20    2.20    0.00    3.40    6.40     6  arducopter
+17:43:43     1000     67252    4.00    2.60    0.00    3.60    6.60     6  arducopter
+
+17:43:43      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:48     1000     67093    4.00    2.40    0.00    3.60    6.40     5  arducopter
+17:43:48     1000     67132    4.00    2.60    0.00    3.60    6.60     6  arducopter
+17:43:48     1000     67195    3.80    2.80    0.00    3.80    6.60     6  arducopter
+17:43:48     1000     67252    3.80    2.80    0.00    3.40    6.60     5  arducopter
+
+17:43:48      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:53     1000     67093    4.20    2.40    0.00    3.40    6.60     3  arducopter
+17:43:53     1000     67132    3.80    2.80    0.00    4.00    6.60     5  arducopter
+17:43:53     1000     67195    4.00    2.80    0.00    3.60    6.80     3  arducopter
+17:43:53     1000     67252    3.80    2.40    0.00    3.60    6.20     7  arducopter
+
+17:43:53      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:43:58     1000     67093    3.40    3.00    0.00    3.40    6.40     6  arducopter
+17:43:58     1000     67132    4.20    2.20    0.00    3.80    6.40     3  arducopter
+17:43:58     1000     67195    3.80    2.80    0.00    3.80    6.60     3  arducopter
+17:43:58     1000     67252    3.60    3.00    0.00    3.60    6.60     5  arducopter
+
+17:43:58      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:03     1000     67093    4.60    2.00    0.00    3.80    6.60     5  arducopter
+17:44:03     1000     67132    3.80    2.60    0.00    3.80    6.40     7  arducopter
+17:44:03     1000     67195    4.00    2.60    0.00    3.40    6.60     4  arducopter
+17:44:03     1000     67252    4.00    2.40    0.00    3.60    6.40     3  arducopter
+
+17:44:03      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:08     1000     67093    3.80    2.40    0.00    3.60    6.20     3  arducopter
+17:44:08     1000     67132    3.60    3.20    0.00    3.40    6.80     3  arducopter
+17:44:08     1000     67195    4.20    2.40    0.00    3.20    6.60     3  arducopter
+17:44:08     1000     67252    3.80    2.80    0.00    3.60    6.60     6  arducopter
+
+17:44:08      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:13     1000     67093    3.80    3.00    0.00    3.60    6.80     6  arducopter
+17:44:13     1000     67132    4.00    2.40    0.00    3.40    6.40     6  arducopter
+17:44:13     1000     67195    3.80    2.80    0.00    3.60    6.60     5  arducopter
+17:44:13     1000     67252    4.00    2.40    0.00    3.20    6.40     3  arducopter
+
+17:44:13      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:18     1000     67093    3.80    2.60    0.00    3.60    6.40     6  arducopter
+17:44:18     1000     67132    3.40    3.20    0.00    3.80    6.60     5  arducopter
+17:44:18     1000     67195    4.20    2.40    0.00    3.40    6.60     4  arducopter
+17:44:18     1000     67252    4.00    2.60    0.00    3.40    6.60     6  arducopter
+
+17:44:18      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:23     1000     67093    3.60    2.80    0.00    3.80    6.40     3  arducopter
+17:44:23     1000     67132    4.40    2.00    0.00    3.60    6.40     7  arducopter
+17:44:23     1000     67195    4.00    2.40    0.00    3.60    6.40     7  arducopter
+17:44:23     1000     67252    3.60    2.80    0.00    3.40    6.40     4  arducopter
+
+17:44:23      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:28     1000     67093    3.80    2.60    0.00    3.40    6.40     7  arducopter
+17:44:28     1000     67132    3.80    2.80    0.00    4.00    6.60     7  arducopter
+17:44:28     1000     67195    4.00    2.80    0.00    3.40    6.80     3  arducopter
+17:44:28     1000     67252    4.40    1.80    0.00    3.60    6.20     4  arducopter
+
+17:44:28      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:33     1000     67093    4.00    2.40    0.00    3.80    6.40     6  arducopter
+17:44:33     1000     67132    3.80    2.60    0.00    3.80    6.40     6  arducopter
+17:44:33     1000     67195    3.60    2.80    0.00    3.60    6.40     7  arducopter
+17:44:33     1000     67252    3.80    2.60    0.00    3.40    6.40     4  arducopter
+
+17:44:33      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:38     1000     67093    4.20    2.20    0.00    3.60    6.40     4  arducopter
+17:44:38     1000     67132    4.00    2.40    0.00    3.40    6.40     6  arducopter
+17:44:38     1000     67195    4.00    2.40    0.00    3.20    6.40     7  arducopter
+17:44:38     1000     67252    4.00    2.40    0.00    4.20    6.40     3  arducopter
+
+17:44:38      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:43     1000     67093    4.00    2.40    0.00    3.80    6.40     6  arducopter
+17:44:43     1000     67132    3.20    3.40    0.00    3.60    6.60     5  arducopter
+17:44:43     1000     67195    4.40    2.20    0.00    3.60    6.60     7  arducopter
+17:44:43     1000     67252    3.60    2.80    0.00    3.60    6.40     6  arducopter
+
+17:44:43      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:48     1000     67093    4.00    2.40    0.00    3.60    6.40     6  arducopter
+17:44:48     1000     67132    3.40    3.00    0.00    3.60    6.40     7  arducopter
+17:44:48     1000     67195    4.20    2.40    0.00    3.80    6.60     3  arducopter
+17:44:48     1000     67252    4.00    2.60    0.00    3.60    6.60     3  arducopter
+
+17:44:48      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:53     1000     67093    4.00    2.20    0.00    3.80    6.20     6  arducopter
+17:44:53     1000     67132    4.00    2.60    0.00    3.40    6.60     7  arducopter
+17:44:53     1000     67195    3.80    2.60    0.00    3.60    6.40     6  arducopter
+17:44:53     1000     67252    3.80    2.40    0.00    3.80    6.20     6  arducopter
+
+17:44:53      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:44:58     1000     67093    3.60    2.80    0.00    3.60    6.40     7  arducopter
+17:44:58     1000     67132    3.80    2.60    0.00    3.60    6.40     5  arducopter
+17:44:58     1000     67195    4.20    2.20    0.00    4.00    6.40     4  arducopter
+17:44:58     1000     67252    3.40    3.00    0.00    3.80    6.40     3  arducopter
+
+17:44:58      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:03     1000     67093    3.80    2.60    0.00    3.40    6.40     6  arducopter
+17:45:03     1000     67132    3.40    3.00    0.00    3.60    6.40     5  arducopter
+17:45:03     1000     67195    3.60    3.00    0.00    3.80    6.60     6  arducopter
+17:45:03     1000     67252    3.60    2.60    0.00    3.60    6.20     7  arducopter
+
+17:45:03      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:08     1000     67093    4.00    2.60    0.00    3.60    6.60     3  arducopter
+17:45:08     1000     67132    3.60    2.80    0.00    3.40    6.40     7  arducopter
+17:45:08     1000     67195    4.20    2.40    0.00    4.00    6.60     5  arducopter
+17:45:08     1000     67252    3.60    2.80    0.00    3.60    6.40     7  arducopter
+
+17:45:08      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:13     1000     67093    3.80    2.40    0.00    3.60    6.20     5  arducopter
+17:45:13     1000     67132    4.00    2.60    0.00    3.40    6.60     6  arducopter
+17:45:13     1000     67195    4.00    2.40    0.00    3.40    6.40     6  arducopter
+17:45:13     1000     67252    3.80    3.00    0.00    4.00    6.80     6  arducopter
+
+17:45:13      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:18     1000     67093    3.60    3.00    0.00    3.60    6.60     6  arducopter
+17:45:18     1000     67132    4.00    2.40    0.00    3.40    6.40     7  arducopter
+17:45:18     1000     67195    4.00    2.60    0.00    3.80    6.60     7  arducopter
+17:45:18     1000     67252    4.00    2.40    0.00    3.80    6.40     5  arducopter
+
+17:45:18      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:23     1000     67093    4.00    2.40    0.00    3.40    6.40     4  arducopter
+17:45:23     1000     67132    4.00    2.40    0.00    3.40    6.40     6  arducopter
+17:45:23     1000     67195    4.40    2.20    0.00    3.60    6.60     3  arducopter
+17:45:23     1000     67252    3.80    2.60    0.00    4.00    6.40     6  arducopter
+
+17:45:23      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:28     1000     67093    3.80    2.60    0.00    3.40    6.40     3  arducopter
+17:45:28     1000     67132    3.80    3.00    0.00    3.20    6.80     4  arducopter
+17:45:28     1000     67195    3.80    2.80    0.00    3.60    6.60     5  arducopter
+17:45:28     1000     67252    4.20    2.20    0.00    3.60    6.40     5  arducopter
+
+17:45:28      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:33     1000     67093    3.60    3.00    0.00    3.20    6.60     7  arducopter
+17:45:33     1000     67132    4.00    2.40    0.00    3.20    6.40     4  arducopter
+17:45:33     1000     67195    3.80    2.80    0.00    3.40    6.60     7  arducopter
+17:45:33     1000     67252    3.60    2.80    0.00    3.00    6.40     3  arducopter
+
+17:45:33      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:38     1000     67093    3.80    2.60    0.00    3.40    6.40     4  arducopter
+17:45:38     1000     67132    3.80    2.60    0.00    3.60    6.40     7  arducopter
+17:45:38     1000     67195    4.00    2.60    0.00    3.60    6.60     7  arducopter
+17:45:38     1000     67252    4.20    2.20    0.00    3.60    6.40     5  arducopter
+
+17:45:38      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:43     1000     67093    4.00    2.40    0.00    3.60    6.40     6  arducopter
+17:45:43     1000     67132    3.80    2.60    0.00    3.40    6.40     6  arducopter
+17:45:43     1000     67195    3.80    2.60    0.00    3.60    6.40     5  arducopter
+17:45:43     1000     67252    3.60    2.80    0.00    3.60    6.40     6  arducopter
+
+17:45:43      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:48     1000     67093    4.00    2.40    0.00    3.40    6.40     5  arducopter
+17:45:48     1000     67132    4.20    2.60    0.00    3.40    6.80     4  arducopter
+17:45:48     1000     67195    3.60    3.00    0.00    3.60    6.60     5  arducopter
+17:45:48     1000     67252    4.40    2.00    0.00    3.60    6.40     7  arducopter
+
+17:45:48      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:53     1000     67093    3.60    2.60    0.00    3.60    6.20     7  arducopter
+17:45:53     1000     67132    3.60    2.60    0.00    3.80    6.20     5  arducopter
+17:45:53     1000     67195    4.20    2.40    0.00    4.00    6.60     7  arducopter
+17:45:53     1000     67252    3.40    2.80    0.00    3.60    6.20     4  arducopter
+
+17:45:53      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:45:58     1000     67093    4.00    2.60    0.00    3.60    6.60     5  arducopter
+17:45:58     1000     67132    4.20    2.40    0.00    3.60    6.60     5  arducopter
+17:45:58     1000     67195    3.80    2.60    0.00    3.60    6.40     6  arducopter
+17:45:58     1000     67252    3.80    2.80    0.00    3.20    6.60     5  arducopter
+
+17:45:58      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:46:03     1000     67093    3.80    2.40    0.00    4.00    6.20     5  arducopter
+17:46:03     1000     67132    3.60    2.60    0.00    3.80    6.20     4  arducopter
+17:46:03     1000     67195    4.20    2.20    0.00    4.20    6.40     5  arducopter
+17:46:03     1000     67252    3.80    2.40    0.00    3.60    6.20     7  arducopter
+
+17:46:03      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:46:08     1000     67093    4.20    2.40    0.00    3.40    6.60     3  arducopter
+17:46:08     1000     67132    4.20    2.20    0.00    3.80    6.40     6  arducopter
+17:46:08     1000     67195    4.00    2.40    0.00    3.60    6.40     7  arducopter
+17:46:08     1000     67252    4.00    2.40    0.00    4.00    6.40     5  arducopter
+
+17:46:08      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:46:13     1000     67093    2.60    1.80    0.00    1.60    4.40     4  arducopter
+17:46:13     1000     67132    2.60    2.00    0.00    1.80    4.60     6  arducopter
+17:46:13     1000     67195    2.80    1.80    0.00    1.80    4.60     7  arducopter
+17:46:13     1000     67252    2.60    2.00    0.00    1.80    4.60     4  arducopter
+
+17:46:13      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:46:18     1000     67093    2.60    2.00    0.00    1.60    4.60     6  arducopter
+17:46:18     1000     67132    2.60    2.00    0.00    1.60    4.60     5  arducopter
+17:46:18     1000     67195    2.80    1.80    0.00    1.60    4.60     6  arducopter
+17:46:18     1000     67252    2.80    1.60    0.00    1.40    4.40     4  arducopter
+
+17:46:18      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+17:46:23     1000     67093    2.60    1.80    0.00    1.60    4.40     7  arducopter
+17:46:23     1000     67132    2.20    2.00    0.00    1.40    4.20     5  arducopter
+17:46:23     1000     67195    3.00    1.20    0.00    1.20    4.20     3  arducopter
+17:46:23     1000     67252    2.60    1.80    0.00    1.40    4.40     4  arducopter

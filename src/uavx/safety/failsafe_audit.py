@@ -1,0 +1,110 @@
+"""
+Read-only audit of what the autopilot's own failsafes will do on this vehicle (Phase 2D-FIX).
+
+The companion cannot act once its link is gone, so what happens next depends on these parameters.
+Facts from the installed ArduCopter 4.7.1 source, full references in
+phase_reports/phase_2D_FIX/PHASE_2D_FIX_IMPLEMENTATION_REPORT.md:
+
+* FS_DR_ENABLE only acts when the AHRS reports DEAD_RECKONING. AP_AHRS_SIM (AHRS_EKF_TYPE=10)
+  never sets that flag, and takes position from the simulator, not from GPS.
+* FS_GCS_ENABLE watches HEARTBEATs from MAV_GCS_SYSID only. If MAV_GCS_SYSID_HI is greater, it watches that
+  whole range of sysids, which could include MAVProxy (255).
+* RTL flies to the autopilot's home, which is why the audit compares home with the spawn pad.
+
+Nothing here writes a parameter or changes behaviour: findings are logged and reported.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
+
+AUDIT_PARAMS = ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_GCS_ENABLE", "MAV_GCS_SYSID", "MAV_GCS_SYSID_HI", "FS_OPTIONS",
+                "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "FENCE_ENABLE", "ARMING_SKIPCHK")
+
+SIM_AHRS = 10
+DR_RTL_ACTIONS = {2, 3, 6}          # FailsafeAction: RTL, SMARTRTL (falls back to RTL), AUTO_DO_LAND_START or RTL
+GCS_RTL_ACTIONS = {1, 2, 3, 6}      # FS_GCS_ENABLE has its own numbering (Parameters.cpp)
+GCS_LAND_ACTIONS = {4, 5, 7}        # SmartRTL or Land, Land, Brake or Land
+BATT_RTL_ACTIONS = {2, 3, 6}
+HOME_AT_SPAWN_TOLERANCE_M = 5.0
+
+
+@dataclass
+class FailsafeAudit:
+    params: Dict[str, Optional[float]] = field(default_factory=dict)
+    home_enu: Optional[Tuple[float, float, float]] = None
+    home_from_spawn_m: Optional[float] = None
+    dead_reckoning: str = "UNKNOWN"
+    link_loss: str = "UNKNOWN"
+    battery: str = "UNKNOWN"
+    home: str = "UNKNOWN"
+    critical_findings: List[str] = field(default_factory=list)
+
+    def as_dict(self) -> Dict[str, object]:
+        return {"params": self.params, "home_enu": self.home_enu, "home_from_spawn_m": self.home_from_spawn_m,
+                "dead_reckoning": self.dead_reckoning, "link_loss": self.link_loss, "battery": self.battery,
+                "home": self.home, "critical_findings": self.critical_findings}
+
+
+def _dead_reckoning(params: Mapping[str, Optional[float]], home: str) -> str:
+    action, ahrs = params.get("FS_DR_ENABLE"), params.get("AHRS_EKF_TYPE")
+    if action is None or ahrs is None:
+        return "UNKNOWN"
+    if int(action) not in DR_RTL_ACTIONS:
+        return "NO_RTL_ACTION"
+    if int(ahrs) == SIM_AHRS:
+        return "UNREACHABLE_SIM_AHRS"
+    return {"AT_SPAWN": "RTL_TO_SPAWN", "AWAY_FROM_SPAWN": "RTL_UNSAFE"}.get(home, "RTL_HOME_UNKNOWN")
+
+
+def _link_loss(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> str:
+    action, watched = params.get("FS_GCS_ENABLE"), params.get("MAV_GCS_SYSID")
+    if action is None:
+        return "UNKNOWN"
+    action = int(action)
+    if action == 0:
+        return "NO_AUTOPILOT_FALLBACK"
+    if action in GCS_RTL_ACTIONS:
+        return "RTL_ON_GCS_LOSS"
+    high = params.get("MAV_GCS_SYSID_HI")
+    if (companion_sysid is None or watched is None or int(watched) != int(companion_sysid)
+            or (high is not None and int(high) > int(watched))):
+        return "LAND_BUT_COMPANION_NOT_WATCHED"
+    return "LAND_ON_COMPANION_LOSS"
+
+
+def _battery(params: Mapping[str, Optional[float]]) -> str:
+    low, critical = params.get("BATT_FS_LOW_ACT"), params.get("BATT_FS_CRT_ACT")
+    if low is None or critical is None:
+        return "UNKNOWN"
+    if int(low) in BATT_RTL_ACTIONS or int(critical) in BATT_RTL_ACTIONS:
+        return "RTL_ON_BATTERY_FAILSAFE"
+    return "NO_AUTOPILOT_FALLBACK" if int(low) == 0 and int(critical) == 0 else "LAND_ON_BATTERY_FAILSAFE"
+
+
+def audit_failsafes(params: Mapping[str, Optional[float]], home_enu: Optional[Sequence[float]] = None,
+                    spawn_enu: Optional[Sequence[float]] = None, companion_sysid: Optional[int] = None) -> FailsafeAudit:
+    audit = FailsafeAudit(params=dict(params))
+    if home_enu is not None and spawn_enu is not None:
+        audit.home_enu = (float(home_enu[0]), float(home_enu[1]), float(home_enu[2]))
+        audit.home_from_spawn_m = round(math.hypot(home_enu[0] - spawn_enu[0], home_enu[1] - spawn_enu[1]), 2)
+        audit.home = "AT_SPAWN" if audit.home_from_spawn_m <= HOME_AT_SPAWN_TOLERANCE_M else "AWAY_FROM_SPAWN"
+    audit.dead_reckoning = _dead_reckoning(params, audit.home)
+    audit.link_loss = _link_loss(params, companion_sysid)
+    audit.battery = _battery(params)
+
+    if audit.dead_reckoning == "RTL_UNSAFE":
+        audit.critical_findings.append(
+            f"a dead-reckoning failsafe would fly RTL to home {audit.home_from_spawn_m} m from the spawn pad")
+    if audit.dead_reckoning == "RTL_HOME_UNKNOWN":
+        audit.critical_findings.append("a dead-reckoning failsafe would fly RTL, and home is not known")
+    if audit.link_loss == "RTL_ON_GCS_LOSS" and audit.home != "AT_SPAWN":
+        audit.critical_findings.append("GCS loss commands RTL, and home is not confirmed at the spawn pad")
+    if audit.link_loss == "LAND_BUT_COMPANION_NOT_WATCHED":
+        audit.critical_findings.append("FS_GCS_ENABLE is set but MAV_GCS_SYSID is not the companion: "
+                                       "another station's heartbeat would hide a dead companion")
+    if audit.battery == "RTL_ON_BATTERY_FAILSAFE" and audit.home != "AT_SPAWN":
+        audit.critical_findings.append("battery failsafe commands RTL, and home is not confirmed at the spawn pad")
+    return audit

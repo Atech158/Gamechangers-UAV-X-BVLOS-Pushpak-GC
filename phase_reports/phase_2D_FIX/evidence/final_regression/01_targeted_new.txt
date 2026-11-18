@@ -1,0 +1,4 @@
+$ pytest src/uavx/tests/test_phase2d_fix_failsafe.py src/uavx/tests/test_phase2d_fix_competition.py
+........................................................................ [ 73%]
+.....................................................                    [100%]
+197 passed in 30.75s

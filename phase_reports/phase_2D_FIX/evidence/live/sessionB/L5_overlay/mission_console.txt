@@ -1,0 +1,122 @@
+17:31:11 [INFO] (SwarmMission) ==========================================================
+17:31:11 [INFO] (SwarmMission)    UAV-X Swarm Mission Runner (Stage 2: DTN Architecture)  
+17:31:11 [INFO] (SwarmMission) ==========================================================
+17:31:11 [INFO] (SwarmMission) Config file: /home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/configs/overlay.yaml
+17:31:11 [INFO] (SwarmMission) Simulation Mode: SITL
+17:31:11 [INFO] (SwarmMission) Max Duration: 300.0 s | Cruise Altitude: 15.0 m | Fleet Size: ALL
+17:31:11 [INFO] (SwarmMission) Voice Annunciator: DISABLED
+17:31:11 [INFO] (SwarmMission) Video Recording: DISABLED
+17:31:11 [INFO] (SwarmMission) Mode: SMOKE TEST (Logs routed to logs/smoke_tests/)
+17:31:11 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: vehicle=ardupilot_iris_gimbal_0 sysid=1 endpoint=udp:127.0.0.1:14650 spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+17:31:11 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/sessionB/L5_overlay/run
+17:31:11 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=1)...
+17:31:11 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+17:31:12 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=STABILIZE, armed=False
+17:31:12 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+17:31:12 [INFO] (uavx.planner.mission_planner) [Planner] Assigned VAL_WP_1 (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+17:31:12 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'VAL_WP_1'}
+17:31:12 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+17:31:12 [INFO] (uavx.swarm_orchestrator) Commanding takeoff across fleet with sliced altitude deconfliction...
+17:31:14 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Speed limit configured: SET_VERIFIED (WP_SPD 10.0 -> 4.800000190734863 (runtime only)); commanded 4.80 m/s, limit 5.00 m/s
+17:31:22 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Failsafe audit: dead reckoning NO_RTL_ACTION, link loss LAND_ON_COMPANION_LOSS, battery NO_AUTOPILOT_FALLBACK; {'AHRS_EKF_TYPE': 10.0, 'FS_DR_ENABLE': 1.0, 'FS_EKF_ACTION': 1.0, 'FS_GCS_ENABLE': 5.0, 'MAV_GCS_SYSID': 250.0, 'MAV_GCS_SYSID_HI': 0.0, 'FS_OPTIONS': 16.0, 'FS_THR_ENABLE': 1.0, 'BATT_FS_LOW_ACT': 0.0, 'BATT_FS_CRT_ACT': 0.0, 'FENCE_ENABLE': 0.0, 'ARMING_SKIPCHK': 0.0}
+17:31:22 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Setting flight mode to GUIDED (id 4)...
+17:31:22 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Mode confirmed: GUIDED
+17:31:22 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+17:31:23 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:23 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:24 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:24 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:26 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:26 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:28 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:28 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:30 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:30 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:32 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:32 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:34 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:34 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:35 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 origin set
+17:31:35 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU1 origin set
+17:31:36 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:36 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:38 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:38 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:40 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:40 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:42 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:42 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:44 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:44 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:46 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:46 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:49 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:49 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:51 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:51 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:52 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:54 [WARNING] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+17:31:54 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: Gyros inconsistent
+17:31:56 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM accepted
+17:31:56 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Terrain: clamping offset -99 to -30
+17:31:56 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arming motors
+17:31:56 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Motors successfully ARMED
+17:31:56 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Initiating takeoff to target relative altitude 20.0 m (current alt: 0.19 m)...
+17:31:57 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+17:32:06 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (20.0 m)...
+17:32:07 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+17:32:16 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (20.0 m)...
+17:32:17 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+17:32:33 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 in-flight yaw alignment complete
+17:32:34 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU1 MAG0 in-flight yaw alignment complete
+17:33:14 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Takeoff complete. Alt: 18.26 m (Gain: 18.07 m)
+17:33:14 [INFO] (uavx.swarm_orchestrator) All fleet drones successfully airborne at assigned cruising altitudes.
+17:33:14 [INFO] (uavx.swarm_orchestrator) === UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: 300.0s, Wall-Clock Timeout: 1000.0s, RTH Deadline: 240.0s) ===
+17:33:14 [INFO] (uavx.swarm_orchestrator) [T+00.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=18.3m buf=0 bat=99%
+17:33:14 [INFO] (uavx.swarm_orchestrator) [T+00.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:33:27 [INFO] (uavx.swarm_orchestrator) [T+02.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.4m buf=0 bat=99%
+17:33:27 [INFO] (uavx.swarm_orchestrator) [T+02.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:33:40 [INFO] (uavx.swarm_orchestrator) [T+04.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.3m buf=0 bat=99%
+17:33:40 [INFO] (uavx.swarm_orchestrator) [T+04.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:33:56 [WARNING] (uavx.safety.failsafe_policy) [ardupilot_iris_gimbal_0] FAILSAFE LINK_DEGRADED: no position for 10.1s wall; continuing
+17:33:57 [INFO] (uavx.swarm_orchestrator) [T+06.5s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.1m buf=0 bat=99%
+17:33:57 [INFO] (uavx.swarm_orchestrator) [T+06.5s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:34:06 [INFO] (uavx.swarm_orchestrator) [T+08.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.1m buf=0 bat=99%
+17:34:06 [INFO] (uavx.swarm_orchestrator) [T+08.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:39:50 [CRITICAL] (uavx.swarm_orchestrator) === Simulation time has not advanced for 343s of wall time. Ending the mission. Check `uavsim verify --live`. OPERATOR ATTENTION ===
+17:39:50 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] GCS Failsafe
+17:39:50 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+17:39:50 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] return_to_launch -> explicit return-to-spawn to (-356.0, -15.0, 0.195) (native RTL disabled)
+17:39:50 [ERROR] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] return-to-spawn finished: OPERATOR_OVERRIDE (vehicle in LAND; return-to-spawn not started)
+17:39:51 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] MAVLink connection closed.
+17:39:51 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+17:39:51 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to logs/mission_metrics.json
+17:39:51 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/sessionB/L5_overlay/run/flight_summary.json
+17:39:51 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/sessionB/L5_overlay/run/scenario.json
+17:39:51 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/sessionB/L5_overlay/run/verified_metrics_report.json
+17:39:51 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+17:39:51 [INFO] (SwarmMission) 
+==========================================================
+17:39:51 [INFO] (SwarmMission)                STAGE 2 EVALUATION RESULTS                 
+17:39:51 [INFO] (SwarmMission) Mission Completion Rate:      0.0% (0/2 POIs)
+17:39:51 [INFO] (SwarmMission) Termination Reason:           SIM_CLOCK_STALLED
+17:39:51 [INFO] (SwarmMission) Wall-Clock Elapsed Time:      397.88 s
+17:39:51 [INFO] (SwarmMission) Mission Duration:             8.25 s (autopilot_time_boot_ms)
+17:39:51 [INFO] (SwarmMission) Real-Time Factor:             mean 0.0208, min 0.0, max 0.6621; stalls 2
+17:39:51 [INFO] (SwarmMission) Priority-Weighted Score:      0.00 / 100.0
+17:39:51 [INFO] (SwarmMission) Packet Delivery Ratio (PDR):  N/A (no packets generated)
+17:39:51 [INFO] (SwarmMission) Average Hop Latency:          0.00 ms
+17:39:51 [INFO] (SwarmMission) DTN End-to-End ACKs Cleared:  0 packets
+17:39:51 [INFO] (SwarmMission) Heartbeat Failures Detected:  0 events
+17:39:51 [INFO] (SwarmMission) Relay Role Reallocations:     0
+17:39:51 [INFO] (SwarmMission) Data Mule Climbs / Recovs:    0 / 0
+17:39:51 [INFO] (SwarmMission) Data Mule Physical Deliveries:0
+17:39:51 [INFO] (SwarmMission) Comms Downtime:               0.00 s
+17:39:51 [INFO] (SwarmMission) Safety Compliance:            COMPLIANT
+17:39:51 [INFO] (SwarmMission) Safety Violations:            0 (Geofence: 0, Collisions: 0, Speed samples: 0, Speed episodes: 0)
+17:39:51 [INFO] (SwarmMission) Horizontal Speed:             max 4.95 m/s, limit 5.00 + tolerance 0.10 m/s, commanded 4.8 m/s, governor ACTIVE
+17:39:51 [INFO] (SwarmMission) Vertical Speed:               max 2.57 m/s (3D max 4.95 m/s)
+17:39:51 [INFO] (SwarmMission) Return-to-Spawn Outcome:      OPERATOR_OVERRIDE; failsafe events: ['LINK_DEGRADED']
+17:39:51 [INFO] (SwarmMission) Summary JSON Log:             logs/mission_metrics.json
+17:39:51 [INFO] (SwarmMission) ==========================================================

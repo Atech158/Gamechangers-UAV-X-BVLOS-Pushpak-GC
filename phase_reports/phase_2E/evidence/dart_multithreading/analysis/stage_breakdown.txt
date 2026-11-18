@@ -1,0 +1,27 @@
+## P8 ground
+  35.4%  LCP / constraint solve (per island)
+  23.5%  other DART (dynamics, kinematics)
+  11.9%  allocator (libc)
+  10.3%  gz-sim ECS / systems / plugins
+   8.8%  collision detection (ODE broadphase/narrowphase)
+   5.5%  contact constraint build
+   2.3%  kernel
+   0.6%  other
+## P1 ground
+  26.4%  collision detection (ODE broadphase/narrowphase)
+  24.8%  LCP / constraint solve (per island)
+  19.4%  other DART (dynamics, kinematics)
+  13.7%  allocator (libc)
+   5.8%  gz-sim ECS / systems / plugins
+   4.4%  contact constraint build
+   2.9%  kernel
+   0.9%  other
+## P1 air
+  45.7%  collision detection (ODE broadphase/narrowphase)
+  16.6%  allocator (libc)
+  14.1%  gz-sim ECS / systems / plugins
+  13.2%  other DART (dynamics, kinematics)
+   4.7%  kernel
+   1.6%  other
+   1.4%  contact constraint build
+   0.9%  LCP / constraint solve (per island)

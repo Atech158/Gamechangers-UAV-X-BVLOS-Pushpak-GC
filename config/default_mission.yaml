@@ -5,131 +5,253 @@
 
 mission:
   name: "Disaster_Zone_Alpha_Survey"
-  allotted_time_s: 1800           # 30 minutes mission budget
+  allotted_time_s: 2700.0         # 45 minutes operational ceiling (Rule 1)
+  rth_deadline_s: 2520.0          # 42 minutes coordinated RTH trigger
   time_step_s: 0.1                # 10 Hz simulation tick rate
 
-# Ground Control Station (Outside disaster perimeter)
+# Ground Control Station (Outside disaster perimeter at X = -75.0m, Y = 500.0m)
 gcs:
   id: "GCS_0"
-  latitude_deg: 47.397742
-  longitude_deg: 8.545594
-  altitude_m: 488.0
-  local_x_m: 0.0
-  local_y_m: 0.0
-  local_z_m: 0.0
-  comm_range_m: 350.0             # Direct wireless reach of GCS antenna
+  latitude_deg: 47.402241
+  longitude_deg: 8.544600
+  altitude_m: 489.5
+  local_x_m: -75.0
+  local_y_m: 500.0
+  local_z_m: 1.5
+  comm_range_m: 100.0             # Direct wireless reach of GCS antenna (Rule 3: 100m ceiling)
 
 # Safety and Operational Envelopes
 safety:
-  min_separation_m: 10.0          # Collision avoidance minimum distance
+  min_separation_m: 20.0          # Collision avoidance minimum distance (Rule 5: 20.0m barrier)
+  max_flight_speed_mps: 5.0       # Regulatory maximum flight speed constraint (Rule 6: 5.0 m/s)
+  max_poi_reporting_latency_s: 10.0 # Maximum allowed POI survey delivery latency (Rule 6: 10.0 s)
   geofence:
-    min_lat: 47.394000
-    max_lat: 47.402000
-    min_lon: 8.540000
-    max_lon: 8.555000
-    min_alt_m: 5.0
-    max_alt_m: 120.0              # Regulatory ceiling above ground
+    min_x: -100.0                 # Accommodates 75m GCS standoff with 25m buffer (Rule 7)
+    max_x: 1020.0
+    min_y: -20.0
+    max_y: 1020.0
+    min_alt_m: 0.0
+    max_alt_m: 100.0              # Regulatory ceiling above ground (Rule 5: 100.0m max height)
+    min_lat: 47.390000
+    max_lat: 47.410000
+    min_lon: 8.535000
+    max_lon: 8.570000
   battery:
+    uav_max_flight_time_s: 1200.0 # 20.0 minutes endurance ceiling (Rule 2)
     warning_percent: 25.0         # Reconfiguration trigger / alert threshold
-    critical_rth_percent: 15.0    # Mandatory Return-To-Home trigger
-    discharge_rate_per_min: 2.5   # Estimated consumption under load (%/min)
+    critical_rth_percent: 20.0    # Reserve threshold required to return to base across arena
+    discharge_rate_per_min: 5.0   # Nominal burn rate (%/min, 100% in 1200s)
 
 # Network and ns-3 Comms Layer Defaults
 comms:
-  default_nominal_range_m: 250.0  # Line-of-sight range per UAV node
+  default_nominal_range_m: 100.0  # Line-of-sight range per UAV node (Rule 3: 100m ceiling)
+  max_range_m: 100.0              # Hard RF range-gating ceiling
   packet_size_bytes: 1024
   failure_consecutive_ticks: 5   # N ticks of lost packets to declare link/node failure
   recovery_timeout_s: 15.0
 
-# Points of Interest (Disaster survey zones)
+# Points of Interest (10 Dynamic POIs well-distributed within 1000m x 1000m operational arena)
 points_of_interest:
+  # --- Initial Spawns (Available at T=0s) ---
   - id: "POI_1"
-    name: "Collapsed_Bridge_North"
-    latitude_deg: 47.398500
-    longitude_deg: 8.548000
-    altitude_m: 508.0             # 20m AGL
+    name: "Urban_Crossroad"
+    local_x_m: 150.0
+    local_y_m: 200.0
+    latitude_deg: 47.399541
+    longitude_deg: 8.547582
+    altitude_m: 503.0             # 15.0m relative altitude (488 + 15)
+    relative_altitude_m: 15.0
     priority: 8                   # Scale 1-10 (10 = highest)
-    dwell_time_s: 20.0
-    payload_packets: 50
+    dwell_time_s: 3.0
+    payload_packets: 35
+    spawn_time_s: 0.0
     assigned_uav: null
 
   - id: "POI_2"
-    name: "Hospital_Access_Road"
-    latitude_deg: 47.400200
-    longitude_deg: 8.551000
-    altitude_m: 508.0
-    priority: 10
-    dwell_time_s: 30.0
-    payload_packets: 80
+    name: "Collapsed_Structure"
+    local_x_m: 350.0
+    local_y_m: 450.0
+    latitude_deg: 47.401790
+    longitude_deg: 8.550233
+    altitude_m: 508.0             # 20.0m relative altitude
+    relative_altitude_m: 20.0
+    priority: 9
+    dwell_time_s: 3.0
+    payload_packets: 40
+    spawn_time_s: 0.0
     assigned_uav: null
 
   - id: "POI_3"
-    name: "Residential_Zone_South"
-    latitude_deg: 47.395800
-    longitude_deg: 8.549500
-    altitude_m: 508.0
+    name: "Street_Obstruction"
+    local_x_m: 550.0
+    local_y_m: 250.0
+    latitude_deg: 47.399991
+    longitude_deg: 8.552883
+    altitude_m: 503.0             # 15.0m relative altitude
+    relative_altitude_m: 15.0
     priority: 6
-    dwell_time_s: 25.0
-    payload_packets: 40
+    dwell_time_s: 3.0
+    payload_packets: 25
+    spawn_time_s: 0.0
     assigned_uav: null
 
   - id: "POI_4"
-    name: "Power_Substation"
-    latitude_deg: 47.399800
-    longitude_deg: 8.543000
-    altitude_m: 508.0
+    name: "Perimeter_Checkpoint"
+    local_x_m: 200.0
+    local_y_m: 750.0
+    latitude_deg: 47.404488
+    longitude_deg: 8.548245
+    altitude_m: 506.0             # 18.0m relative altitude
+    relative_altitude_m: 18.0
     priority: 7
-    dwell_time_s: 20.0
-    payload_packets: 45
+    dwell_time_s: 3.0
+    payload_packets: 30
+    spawn_time_s: 0.0
     assigned_uav: null
 
   - id: "POI_5"
-    name: "River_Embankment_Check"
-    latitude_deg: 47.396500
-    longitude_deg: 8.553500
-    altitude_m: 508.0
-    priority: 5
-    dwell_time_s: 15.0
+    name: "River_Corridor"
+    local_x_m: 700.0
+    local_y_m: 600.0
+    latitude_deg: 47.403139
+    longitude_deg: 8.554871
+    altitude_m: 508.0             # 20.0m relative altitude
+    relative_altitude_m: 20.0
+    priority: 6
+    dwell_time_s: 3.0
     payload_packets: 30
+    spawn_time_s: 0.0
     assigned_uav: null
 
-# UAV Fleet Definition (Configured for 5 UAVs; unique MAVLink UDP and gRPC ports)
+  - id: "POI_6"
+    name: "Plaza_Gathering_Point"
+    local_x_m: 450.0
+    local_y_m: 800.0
+    latitude_deg: 47.404938
+    longitude_deg: 8.551558
+    altitude_m: 506.0             # 18.0m relative altitude
+    relative_altitude_m: 18.0
+    priority: 7
+    dwell_time_s: 3.0
+    payload_packets: 30
+    spawn_time_s: 0.0
+    assigned_uav: null
+
+  # --- Dynamic Emergent Spawns (Spawned mid-mission during flight) ---
+  - id: "POI_7"
+    name: "Emergency_Evacuation_Site"
+    local_x_m: 600.0
+    local_y_m: 850.0
+    latitude_deg: 47.405387
+    longitude_deg: 8.553546
+    altitude_m: 508.0             # 20.0m relative altitude
+    relative_altitude_m: 20.0
+    priority: 10
+    dwell_time_s: 3.0
+    payload_packets: 50
+    spawn_time_s: 25.0            # Spawn at T=25s
+    assigned_uav: null
+
+  - id: "POI_8"
+    name: "Secondary_Hazard"
+    local_x_m: 850.0
+    local_y_m: 400.0
+    latitude_deg: 47.401340
+    longitude_deg: 8.556859
+    altitude_m: 510.0             # 22.0m relative altitude
+    relative_altitude_m: 22.0
+    priority: 8
+    dwell_time_s: 3.0
+    payload_packets: 35
+    spawn_time_s: 30.0            # Spawn at T=30s
+    assigned_uav: null
+
+  - id: "POI_9"
+    name: "Medical_Relief_Request"
+    local_x_m: 300.0
+    local_y_m: 150.0
+    latitude_deg: 47.399092
+    longitude_deg: 8.549570
+    altitude_m: 504.0             # 16.0m relative altitude
+    relative_altitude_m: 16.0
+    priority: 9
+    dwell_time_s: 3.0
+    payload_packets: 40
+    spawn_time_s: 50.0            # Spawn at T=50s
+    assigned_uav: null
+
+  - id: "POI_10"
+    name: "Infrastructure_Assessment"
+    local_x_m: 800.0
+    local_y_m: 750.0
+    latitude_deg: 47.404488
+    longitude_deg: 8.556196
+    altitude_m: 508.0             # 20.0m relative altitude
+    relative_altitude_m: 20.0
+    priority: 7
+    dwell_time_s: 3.0
+    payload_packets: 30
+    spawn_time_s: 55.0            # Spawn at T=55s
+    assigned_uav: null
+
+# UAV Fleet Definition (Configured for 8 UAVs staged at operational center X = -75m with 20m separation along Y from 410m to 550m)
 fleet:
   - id: "UAV_1"
     mavlink_sysid: 1
     mavlink_udp_port: 14540
     mavlink_address: "udpin://0.0.0.0:14540"
-    grpc_port: 50040
+    grpc_port: 50051
     initial_role: "surveyor"
-    home_position: { x: 0.0, y: 0.0, z: 0.0 }
+    home_position: { x: -75.0, y: 410.0, z: 0.0 }
   - id: "UAV_2"
     mavlink_sysid: 2
     mavlink_udp_port: 14541
     mavlink_address: "udpin://0.0.0.0:14541"
-    grpc_port: 50041
+    grpc_port: 50052
     initial_role: "relay"
-    home_position: { x: 12.0, y: 0.0, z: 0.0 }
+    home_position: { x: -75.0, y: 430.0, z: 0.0 }
   - id: "UAV_3"
     mavlink_sysid: 3
     mavlink_udp_port: 14542
     mavlink_address: "udpin://0.0.0.0:14542"
-    grpc_port: 50042
+    grpc_port: 50053
     initial_role: "surveyor"
-    home_position: { x: 24.0, y: 0.0, z: 0.0 }
+    home_position: { x: -75.0, y: 450.0, z: 0.0 }
   - id: "UAV_4"
     mavlink_sysid: 4
     mavlink_udp_port: 14543
     mavlink_address: "udpin://0.0.0.0:14543"
-    grpc_port: 50043
-    initial_role: "relay"
-    home_position: { x: 0.0, y: 12.0, z: 0.0 }
+    grpc_port: 50054
+    initial_role: "surveyor"
+    home_position: { x: -75.0, y: 470.0, z: 0.0 }
   - id: "UAV_5"
     mavlink_sysid: 5
     mavlink_udp_port: 14544
     mavlink_address: "udpin://0.0.0.0:14544"
-    grpc_port: 50044
-    initial_role: "reserve"
-    home_position: { x: 12.0, y: 12.0, z: 0.0 }
+    grpc_port: 50055
+    initial_role: "surveyor"
+    home_position: { x: -75.0, y: 490.0, z: 0.0 }
+  - id: "UAV_6"
+    mavlink_sysid: 6
+    mavlink_udp_port: 14545
+    mavlink_address: "udpin://0.0.0.0:14545"
+    grpc_port: 50056
+    initial_role: "relay"
+    home_position: { x: -75.0, y: 510.0, z: 0.0 }
+  - id: "UAV_7"
+    mavlink_sysid: 7
+    mavlink_udp_port: 14546
+    mavlink_address: "udpin://0.0.0.0:14546"
+    grpc_port: 50057
+    initial_role: "surveyor"
+    home_position: { x: -75.0, y: 530.0, z: 0.0 }
+  - id: "UAV_8"
+    mavlink_sysid: 8
+    mavlink_udp_port: 14547
+    mavlink_address: "udpin://0.0.0.0:14547"
+    grpc_port: 50058
+    initial_role: "relay"
+    home_position: { x: -75.0, y: 550.0, z: 0.0 }
 
 # Telemetry & Structured Logging Settings
 logging:

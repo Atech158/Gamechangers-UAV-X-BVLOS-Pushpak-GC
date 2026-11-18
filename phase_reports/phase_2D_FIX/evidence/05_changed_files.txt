@@ -1,0 +1,20 @@
+Only in src/uavx: competition.py
+Files src/uavx/config.py and src/uavx/config.py differ
+Files src/uavx/flight/ardupilot_async_backend.py and src/uavx/flight/ardupilot_async_backend.py differ
+Files src/uavx/flight/ardupilot_interface.py and src/uavx/flight/ardupilot_interface.py differ
+Files src/uavx/flight/guarded_rts.py and src/uavx/flight/guarded_rts.py differ
+Files src/uavx/relay/relay_manager.py and src/uavx/relay/relay_manager.py differ
+Only in src/uavx: reporting_contract.py
+Files src/uavx/safety/battery_safety_monitor.py and src/uavx/safety/battery_safety_monitor.py differ
+Only in src/uavx/safety: failsafe_audit.py
+Files src/uavx/safety/failsafe_policy.py and src/uavx/safety/failsafe_policy.py differ
+Files src/uavx/swarm_orchestrator.py and src/uavx/swarm_orchestrator.py differ
+Files src/uavx/telemetry/metrics_logger.py and src/uavx/telemetry/metrics_logger.py differ
+Files src/uavx/telemetry/metrics_verifier.py and src/uavx/telemetry/metrics_verifier.py differ
+Only in src/uavx/telemetry: pdr.py
+Only in src/uavx/tests: test_phase2d_fix_competition.py
+Only in src/uavx/tests: test_phase2d_fix_failsafe.py
+Files scripts/run_matrix_eval.py and scripts/run_matrix_eval.py differ
+Files scripts/run_swarm_mission.py and scripts/run_swarm_mission.py differ
+Only in config: competition_constraints.yaml
+Only in config: uavsim_link_failsafe_overlay.parm

@@ -1,0 +1,27 @@
+$ grep -rnF -- "<fragment>" src/uavx scripts/run_swarm_mission.py | grep -v /tests/   (per fragment used in runbook §9/§10/§13)
+Speed limit configured                                       src/uavx/flight/ardupilot_async_backend.py:363 
+takeoff refused                                              src/uavx/flight/ardupilot_async_backend.py:360 
+Launch complete:                                             src/uavx/swarm_orchestrator.py:663 
+NOT released                                                 src/uavx/swarm_orchestrator.py:658 
+STOP REQUESTED:                                              src/uavx/swarm_orchestrator.py:1756 
+Mission stopped before takeoff                               src/uavx/swarm_orchestrator.py:1993 
+no further launch wave is started                            src/uavx/swarm_orchestrator.py:624 
+Wall-clock deadline reached during                           src/uavx/swarm_orchestrator.py:1765 
+Executing graceful swarm shutdown...                         src/uavx/swarm_orchestrator.py:2547 
+return_to_launch -> explicit return-to-spawn                 src/uavx/flight/ardupilot_async_backend.py:472 
+Failsafe LAND at                                             src/uavx/flight/ardupilot_async_backend.py:436 
+FORCED DESCENT                                               src/uavx/flight/ardupilot_async_backend.py:452 
+] RTS                                                        src/uavx/flight/guarded_rts.py:164 
+return-to-spawn finished:                                    src/uavx/flight/ardupilot_async_backend.py:498 
+Staggered recovery finished:                                 src/uavx/swarm_orchestrator.py:714 
+Recovery confirmed: every vehicle landed and disarmed.       src/uavx/swarm_orchestrator.py:1946 
+RECOVERY NOT CONFIRMED                                       src/uavx/swarm_orchestrator.py:1941 
+Exit 3                                                       scripts/run_swarm_mission.py:350 
+Summary JSON Log:                                            src/uavx/telemetry/metrics_logger.py:450 scripts/run_swarm_mission.py:329 
+Initialization failed                                        src/uavx/swarm_orchestrator.py:1987 
+Fleet preflight FAILED; nothing takes off                    src/uavx/swarm_orchestrator.py:619 
+Takeoff refused: the fleet connection check has not passed   src/uavx/swarm_orchestrator.py:750 
+Fleet preflight passed                                       src/uavx/swarm_orchestrator.py:621 
+Short hop rejected                                           src/uavx/swarm_orchestrator.py:1689 
+received (#                                                  src/uavx/swarm_orchestrator.py:1789 
+=== Mission loop stopped                                     src/uavx/swarm_orchestrator.py:2355 

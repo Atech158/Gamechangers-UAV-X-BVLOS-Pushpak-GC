@@ -1,0 +1,133 @@
+{
+  "requested": 8,
+  "heartbeat": 8,
+  "initialized": 8,
+  "armed_and_took_off": 8,
+  "reached_altitude": 8,
+  "airborne_through_hover": 8,
+  "landed_disarmed": 8,
+  "stop_reason": null,
+  "hover_sim_s_target": 60.0,
+  "alt_m": 10.0,
+  "per_vehicle": {
+    "0": {
+      "sysid": 1,
+      "fix": true,
+      "arm_tries": 23,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    },
+    "1": {
+      "sysid": 2,
+      "fix": true,
+      "arm_tries": 23,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    },
+    "2": {
+      "sysid": 3,
+      "fix": true,
+      "arm_tries": 23,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    },
+    "3": {
+      "sysid": 4,
+      "fix": true,
+      "arm_tries": 25,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    },
+    "4": {
+      "sysid": 5,
+      "fix": true,
+      "arm_tries": 24,
+      "took_off": true,
+      "max_alt": 10.04,
+      "completed": true,
+      "notable_texts": []
+    },
+    "5": {
+      "sysid": 6,
+      "fix": true,
+      "arm_tries": 26,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    },
+    "6": {
+      "sysid": 7,
+      "fix": true,
+      "arm_tries": 25,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    },
+    "7": {
+      "sysid": 8,
+      "fix": true,
+      "arm_tries": 27,
+      "took_off": true,
+      "max_alt": 10.05,
+      "completed": true,
+      "notable_texts": []
+    }
+  },
+  "idle_rtf": {
+    "wall_s": 60.0,
+    "mean": 0.1006,
+    "min": 0.1006,
+    "max": 0.1008,
+    "per_vehicle": [
+      0.1006,
+      0.1007,
+      0.1006,
+      0.1007,
+      0.1006,
+      0.1006,
+      0.1006,
+      0.1008
+    ],
+    "v0_window30": [
+      0.1006,
+      0.1004
+    ]
+  },
+  "airborne_rtf": {
+    "wall_s": 242.2,
+    "mean": 0.2471,
+    "min": 0.2471,
+    "max": 0.2472,
+    "per_vehicle": [
+      0.2472,
+      0.2472,
+      0.2472,
+      0.2471,
+      0.2471,
+      0.2472,
+      0.2471,
+      0.2471
+    ],
+    "v0_window30": [
+      0.2475,
+      0.2465,
+      0.248,
+      0.2474,
+      0.2481,
+      0.2493,
+      0.2461,
+      0.2481
+    ]
+  },
+  "result": "COMPLETED"
+}

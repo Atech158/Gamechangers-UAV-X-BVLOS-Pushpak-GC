@@ -1,0 +1,2 @@
+[T+010.2s] [ARRIVED] ardupilot_iris_gimbal_0 reached VAL_WP_1 -> Starting 3.0s stationary dwell hold
+[T+022.2s] [COMPLETE] VAL_WP_1 survey complete -> 5 packets queued for mesh delivery

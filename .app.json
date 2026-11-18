@@ -1,0 +1,7 @@
+{
+  "name": "uavx-workspace-watcher",
+  "version": "1.0.0",
+  "description": "Inspect UAVX workspace architecture, orchestrator source code, and live git deltas.",
+  "entrypoint": "main.py",
+  "mcp": ".mcp.json"
+}

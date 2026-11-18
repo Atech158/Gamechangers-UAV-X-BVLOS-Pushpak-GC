@@ -1,0 +1,50 @@
+{
+  "requested": 1,
+  "heartbeat": 1,
+  "initialized": 1,
+  "armed_and_took_off": 1,
+  "reached_altitude": 1,
+  "airborne_through_hover": 1,
+  "landed_disarmed": 1,
+  "stop_reason": null,
+  "hover_sim_s_target": 60.0,
+  "alt_m": 10.0,
+  "per_vehicle": {
+    "0": {
+      "sysid": 1,
+      "fix": true,
+      "arm_tries": 1,
+      "took_off": true,
+      "max_alt": 10.04,
+      "completed": true,
+      "notable_texts": []
+    }
+  },
+  "idle_rtf": {
+    "wall_s": 60.0,
+    "mean": 0.4977,
+    "min": 0.4977,
+    "max": 0.4977,
+    "per_vehicle": [
+      0.4977
+    ],
+    "v0_window30": [
+      0.5003,
+      0.4969
+    ]
+  },
+  "airborne_rtf": {
+    "wall_s": 77.2,
+    "mean": 0.7767,
+    "min": 0.7767,
+    "max": 0.7767,
+    "per_vehicle": [
+      0.7767
+    ],
+    "v0_window30": [
+      0.7862,
+      0.7662
+    ]
+  },
+  "result": "COMPLETED"
+}

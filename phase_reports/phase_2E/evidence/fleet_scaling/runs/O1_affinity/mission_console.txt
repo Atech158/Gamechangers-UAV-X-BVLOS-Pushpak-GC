@@ -1,0 +1,127 @@
+17:28:48 [INFO] (SwarmMission) ==========================================================
+17:28:48 [INFO] (SwarmMission)    UAV-X Swarm Mission Runner (Stage 2: DTN Architecture)  
+17:28:48 [INFO] (SwarmMission) ==========================================================
+17:28:48 [INFO] (SwarmMission) Config file: /home/azureuser/gpu_worker/bench/assets/nominal.yaml
+17:28:48 [INFO] (SwarmMission) Simulation Mode: SITL
+17:28:48 [INFO] (SwarmMission) Max Duration: 300.0 s | Cruise Altitude: 15.0 m | Fleet Size: ALL
+17:28:48 [INFO] (SwarmMission) Voice Annunciator: DISABLED
+17:28:48 [INFO] (SwarmMission) Video Recording: DISABLED
+17:28:48 [INFO] (SwarmMission) Mode: SMOKE TEST (Logs routed to logs/smoke_tests/)
+17:28:48 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: vehicle=ardupilot_iris_gimbal_0 sysid=1 endpoint=udp:127.0.0.1:14650 spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+17:28:48 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /home/azureuser/gpu_worker/bench/fleet/O1_affinity/run
+17:28:48 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=1)...
+17:28:48 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+17:28:49 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=STABILIZE, armed=False
+17:28:49 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+17:28:49 [INFO] (uavx.planner.mission_planner) [Planner] Assigned VAL_WP_1 (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+17:28:49 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'VAL_WP_1'}
+17:28:49 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+17:28:49 [INFO] (uavx.swarm_orchestrator) Commanding takeoff across fleet with sliced altitude deconfliction...
+17:28:50 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Speed limit configured: SET_VERIFIED (WP_SPD 10.0 -> 4.800000190734863 (runtime only)); commanded 4.80 m/s, limit 5.00 m/s
+17:28:52 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Failsafe audit: dead reckoning UNREACHABLE_SIM_AHRS, link loss NO_AUTOPILOT_FALLBACK, battery NO_AUTOPILOT_FALLBACK; {'AHRS_EKF_TYPE': 10.0, 'FS_DR_ENABLE': 2.0, 'FS_EKF_ACTION': 1.0, 'FS_GCS_ENABLE': 0.0, 'MAV_GCS_SYSID': 255.0, 'MAV_GCS_SYSID_HI': 0.0, 'FS_OPTIONS': 16.0, 'FS_THR_ENABLE': 1.0, 'BATT_FS_LOW_ACT': 0.0, 'BATT_FS_CRT_ACT': 0.0, 'FENCE_ENABLE': 0.0, 'ARMING_SKIPCHK': 0.0}
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Setting flight mode to GUIDED (id 4)...
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Mode confirmed: GUIDED
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM accepted
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Terrain: clamping offset -99 to -30
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arming motors
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Motors successfully ARMED
+17:28:52 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Initiating takeoff to target relative altitude 20.0 m (current alt: 0.19 m)...
+17:28:53 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+17:29:02 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 in-flight yaw alignment complete
+17:29:02 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU1 MAG0 in-flight yaw alignment complete
+17:29:09 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Takeoff complete. Alt: 18.08 m (Gain: 17.89 m)
+17:29:09 [INFO] (uavx.swarm_orchestrator) All fleet drones successfully airborne at assigned cruising altitudes.
+17:29:09 [INFO] (uavx.swarm_orchestrator) Wall-clock watchdog: 6600s (FROM_SIM_DURATION); simulation stall abort after 120s of wall time
+17:29:09 [INFO] (uavx.swarm_orchestrator) === UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: 300.0s, Wall-Clock Timeout: 6600.0s, RTH Deadline: 240.0s) ===
+17:29:09 [INFO] (uavx.swarm_orchestrator) [T+00.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=18.1m buf=0 bat=99%
+17:29:09 [INFO] (uavx.swarm_orchestrator) [T+00.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:12 [INFO] (uavx.swarm_orchestrator) [T+02.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.4m buf=0 bat=99%
+17:29:12 [INFO] (uavx.swarm_orchestrator) [T+02.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:14 [INFO] (uavx.swarm_orchestrator) [T+04.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.3m buf=0 bat=99%
+17:29:14 [INFO] (uavx.swarm_orchestrator) [T+04.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:16 [INFO] (uavx.swarm_orchestrator) [T+06.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.2m buf=0 bat=99%
+17:29:16 [INFO] (uavx.swarm_orchestrator) [T+06.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:19 [INFO] (uavx.swarm_orchestrator) [T+08.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.1m buf=0 bat=99%
+17:29:19 [INFO] (uavx.swarm_orchestrator) [T+08.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:21 [INFO] (uavx.swarm_orchestrator) [T+10.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=99%
+17:29:21 [INFO] (uavx.swarm_orchestrator) [T+10.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:22 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 reached VAL_WP_1 (dist_3d=0.43m). Starting 3.0s stationary dwell hold...
+[T+010.3s] [ARRIVED] ardupilot_iris_gimbal_0 reached VAL_WP_1 -> Starting 3.0s stationary dwell hold
+17:29:24 [INFO] (uavx.swarm_orchestrator) [T+12.2s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+17:29:24 [INFO] (uavx.swarm_orchestrator) [T+12.2s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+17:29:26 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 completed 3.0s dwell at VAL_WP_1. Generating 5 packets in local DTN store-and-forward buffer.
+17:29:26 [INFO] (uavx.relay.relay_manager) [Relay] Generated 5 packets for VAL_WP_1 by ardupilot_iris_gimbal_0 (Current buffer: 5 pkts)
+17:29:26 [INFO] (uavx.planner.mission_planner) [Planner] POI VAL_WP_1 survey COMPLETE (5 packets delivered).
+[T+013.5s] [COMPLETE] VAL_WP_1 survey complete -> 5 packets queued for mesh delivery
+17:29:26 [INFO] (uavx.planner.mission_planner) [Planner] Next task assigned: VAL_WP_2 (Priority 4) to surveyor ardupilot_iris_gimbal_0
+17:29:26 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 dynamically assigned next target VAL_WP_2.
+17:29:26 [INFO] (uavx.relay.relay_manager) [Relay] Delivered 5 packets this tick (1-hop: 5, 2-hop: 0, 3-hop: 0, Buffer remaining: 0)
+17:29:26 [INFO] (uavx.swarm_orchestrator) [T+14.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+17:29:26 [INFO] (uavx.swarm_orchestrator) [T+14.0s] PROGRESS: POIs=1/2 (50.0%) | Delivered=5 | DTN Buffered=0
+17:29:29 [INFO] (uavx.swarm_orchestrator) [T+16.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+17:29:29 [INFO] (uavx.swarm_orchestrator) [T+16.0s] PROGRESS: POIs=1/2 (50.0%) | Delivered=5 | DTN Buffered=0
+17:29:31 [INFO] (uavx.swarm_orchestrator) [T+18.2s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+17:29:31 [INFO] (uavx.swarm_orchestrator) [T+18.2s] PROGRESS: POIs=1/2 (50.0%) | Delivered=5 | DTN Buffered=0
+17:29:34 [INFO] (uavx.swarm_orchestrator) [T+20.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+17:29:34 [INFO] (uavx.swarm_orchestrator) [T+20.0s] PROGRESS: POIs=1/2 (50.0%) | Delivered=5 | DTN Buffered=0
+17:29:36 [INFO] (uavx.swarm_orchestrator) [T+22.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+17:29:36 [INFO] (uavx.swarm_orchestrator) [T+22.0s] PROGRESS: POIs=1/2 (50.0%) | Delivered=5 | DTN Buffered=0
+17:29:37 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 reached VAL_WP_2 (dist_3d=0.42m). Starting 3.0s stationary dwell hold...
+[T+022.7s] [ARRIVED] ardupilot_iris_gimbal_0 reached VAL_WP_2 -> Starting 3.0s stationary dwell hold
+17:29:39 [INFO] (uavx.swarm_orchestrator) [T+24.2s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+17:29:39 [INFO] (uavx.swarm_orchestrator) [T+24.2s] PROGRESS: POIs=1/2 (50.0%) | Delivered=5 | DTN Buffered=0
+17:29:41 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 completed 3.0s dwell at VAL_WP_2. Generating 5 packets in local DTN store-and-forward buffer.
+17:29:41 [INFO] (uavx.relay.relay_manager) [Relay] Generated 5 packets for VAL_WP_2 by ardupilot_iris_gimbal_0 (Current buffer: 5 pkts)
+17:29:41 [INFO] (uavx.planner.mission_planner) [Planner] POI VAL_WP_2 survey COMPLETE (5 packets delivered).
+[T+025.8s] [COMPLETE] VAL_WP_2 survey complete -> 5 packets queued for mesh delivery
+17:29:41 [INFO] (uavx.swarm_orchestrator) === ALL POIs SURVEYED! Flushing DTN buffers ===
+17:29:41 [INFO] (uavx.relay.relay_manager) [Relay] Delivered 5 packets this tick (1-hop: 10, 2-hop: 0, 3-hop: 0, Buffer remaining: 0)
+17:29:41 [INFO] (uavx.swarm_orchestrator) [T+26.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+17:29:41 [INFO] (uavx.swarm_orchestrator) [T+26.0s] PROGRESS: POIs=2/2 (100.0%) | Delivered=10 | DTN Buffered=0
+17:29:44 [INFO] (uavx.swarm_orchestrator) [T+28.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+17:29:44 [INFO] (uavx.swarm_orchestrator) [T+28.0s] PROGRESS: POIs=2/2 (100.0%) | Delivered=10 | DTN Buffered=0
+[T+030.0s] [FINISH] All 2 POIs completed | PDR 1.000 (10/10 packets) | Safety violations so far: 0 (speed samples: 0)
+17:29:46 [INFO] (uavx.swarm_orchestrator) === Mission complete. No packets left in buffers; PDR 1.000 (10/10 packets) ===
+17:29:46 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+17:29:46 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] return_to_launch -> explicit return-to-spawn to (-356.0, -15.0, 0.195) (native RTL disabled)
+17:29:46 [INFO] (uavx.flight.guarded_rts) [ardupilot_iris_gimbal_0] RTS transit: target ENU (-356.0, -15.0, 20.0), budget 59s autopilot time
+17:30:06 [INFO] (uavx.flight.guarded_rts) [ardupilot_iris_gimbal_0] RTS transit: arrived (horizontal 1.56 m, vertical 0.03 m)
+17:30:06 [INFO] (uavx.flight.guarded_rts) [ardupilot_iris_gimbal_0] RTS land: commanding LAND at (-354.6, -14.3, 20.0)
+17:30:06 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Setting flight mode to LAND (id 9)...
+17:30:06 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Mode confirmed: LAND
+17:30:58 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Disarming motors
+17:30:59 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] return-to-spawn finished: LANDED_AT_SPAWN (landed 0.05 m from spawn)
+17:31:00 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] MAVLink connection closed.
+17:31:00 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+17:31:00 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to logs/mission_metrics.json
+17:31:00 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /home/azureuser/gpu_worker/bench/fleet/O1_affinity/run/flight_summary.json
+17:31:00 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /home/azureuser/gpu_worker/bench/fleet/O1_affinity/run/scenario.json
+17:31:00 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /home/azureuser/gpu_worker/bench/fleet/O1_affinity/run/verified_metrics_report.json
+17:31:00 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+17:31:00 [INFO] (SwarmMission) 
+==========================================================
+17:31:00 [INFO] (SwarmMission)                STAGE 2 EVALUATION RESULTS                 
+17:31:00 [INFO] (SwarmMission) Mission Completion Rate:      100.0% (2/2 POIs)
+17:31:00 [INFO] (SwarmMission) Termination Reason:           ALL_POIS_COMPLETED
+17:31:00 [INFO] (SwarmMission) Wall-Clock Elapsed Time:      110.99 s
+17:31:00 [INFO] (SwarmMission) Mission Duration:             30.00 s (autopilot_time_boot_ms)
+17:31:00 [INFO] (SwarmMission) Real-Time Factor:             mean 0.8104, min 0.7431, max 0.8269; stalls 0
+17:31:00 [INFO] (SwarmMission) Wall Watchdog:                6600.0 (FROM_SIM_DURATION); simulator pauses 0
+17:31:00 [INFO] (SwarmMission) Detection-to-GCS Latency:     NOT MEASURED (camera pipeline off)
+17:31:00 [INFO] (SwarmMission) Priority-Weighted Score:      100.00 / 100.0
+17:31:00 [INFO] (SwarmMission) Packet Delivery Ratio (PDR):  1.000 (10/10 packets)
+17:31:00 [INFO] (SwarmMission) Average Hop Latency:          2.19 ms
+17:31:00 [INFO] (SwarmMission) DTN End-to-End ACKs Cleared:  0 packets
+17:31:00 [INFO] (SwarmMission) Heartbeat Failures Detected:  0 events
+17:31:00 [INFO] (SwarmMission) Relay Role Reallocations:     0
+17:31:00 [INFO] (SwarmMission) Data Mule Climbs / Recovs:    0 / 0
+17:31:00 [INFO] (SwarmMission) Data Mule Physical Deliveries:0
+17:31:00 [INFO] (SwarmMission) Comms Downtime:               0.00 s
+17:31:00 [INFO] (SwarmMission) Safety Compliance:            COMPLIANT
+17:31:00 [INFO] (SwarmMission) Safety Violations:            0 (Geofence: 0, Collisions: 0, Speed samples: 0, Speed episodes: 0)
+17:31:00 [INFO] (SwarmMission) Horizontal Speed:             max 4.94 m/s, limit 5.00 + tolerance 0.10 m/s, commanded 4.8 m/s, governor ACTIVE
+17:31:00 [INFO] (SwarmMission) Vertical Speed:               max 2.57 m/s (3D max 4.94 m/s)
+17:31:00 [INFO] (SwarmMission) Return-to-Spawn Outcome:      LANDED_AT_SPAWN; failsafe events: []
+17:31:00 [INFO] (SwarmMission) Summary JSON Log:             logs/mission_metrics.json
+17:31:00 [INFO] (SwarmMission) ==========================================================

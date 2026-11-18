@@ -5,3 +5,45 @@ __pycache__/
 .DS_Store
 logs/*.json
 uavx-env/
+
+# --- UAV-X GitHub baseline (2026-11-18): secrets, environments, caches, large binaries ---
+# Secrets and credentials (never commit)
+.env
+.env.*
+*.env
+credentials*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+id_ecdsa*
+.netrc
+.git-credentials
+# Python environments and caches
+.venv*/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+# Local tool state
+.claude/
+# Runtime logs at the repository root (generated; files already tracked stay tracked)
+/logs/
+# Evidence logs inside phase reports ARE kept (they back the reports)
+!phase_reports/**/*.log
+# Large binaries and media (kept outside Git)
+*.zip
+*.tar.gz
+*.tgz
+*.mp4
+*.webm
+*.mkv
+*.mcap
+# Profiler captures (binary perf data)
+**/prof/*.data
+# Model weights and exported models (not project source)
+*.pt
+*.pth
+*.onnx
+*.engine
+*.weights

@@ -1,0 +1,52 @@
+## worker host
+pushpak-spot
+Ubuntu 22.04.5 LTS
+6.8.0-1070-azure
+CPU(s):                                  8
+Model name:                              AMD EPYC 7V12 64-Core Processor
+Mem:              54           0          31           0          23          53
+Tesla T4, 580.178.04, 16384 MiB, 90.04.96.00.9F
+Docker version 29.9.3, build 5457199
+NVIDIA Container Toolkit CLI version 1.20.1
+libnvidia-gl-580-server:amd64 580.178.04-0ubuntu0.22.04.1
+nvidia-driver-570-server 570.211.01-0ubuntu1.22.04.1
+nvidia-driver-580-server 580.178.04-0ubuntu0.22.04.1
+Python 3.14.10
+["theamanansari/meity-uav-challenge@sha256:fffd75d1b83d5d8f554bc6a6597360ce28b2c62a2a47eae97ae6db0aa8e0b22b"] sha256:fffd75d1b83d5d8f554bc6a6597360ce28b2c62a2a47eae97ae6db0aa8e0b22b
+## in container
+8.15.0
+gz-sim8-cli 8.15.0-1~jammy
+libdart-core+collisions+odelcpsolver6.13:amd64 6.13.2+ds1-1~osrf2~jammy
+libgz-sim8:amd64 8.15.0-1~jammy
+libgz-sim8-dev:amd64 8.15.0-1~jammy
+libgz-sim8-plugins:amd64 8.15.0-1~jammy
+python3-gz-sim8 8.15.0-1~jammy
+APMrover2-stable
+ROS humble
+## leftover processes
+    PID STAT COMMAND
+      1 Ss   sleep
+    546 Zs   tmux: server <defunct>
+    547 Zs   bash <defunct>
+    563 Zs   ruby <defunct>
+    612 Zs   python3 <defunct>
+    629 Zs   python3 <defunct>
+    673 Zs   python3 <defunct>
+    690 Z    bash <defunct>
+    694 Zs   screen <defunct>
+    745 Zs   ros2 <defunct>
+    755 Z    parameter_bridg <defunct>
+    868 Z    mavproxy.py <defunct>
+   4222 Z    gz-transport-to <defunct>
+   4357 Zs   tmux: server <defunct>
+   4374 Zs   ruby <defunct>
+   4428 Zs   python3 <defunct>
+   4489 Z    bash <defunct>
+   4493 Zs   screen <defunct>
+   4528 Zs   ros2 <defunct>
+   4546 Z    parameter_bridg <defunct>
+   8534 Z    gz-transport-to <defunct>
+   8600 Ss   bash
+pid, used_gpu_memory [MiB]
+0 MiB, 7 %
+/dev/root       124G   23G  102G  19% /

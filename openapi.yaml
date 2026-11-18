@@ -1,0 +1,50 @@
+openapi: 3.0.1
+info:
+  title: UAVX Workspace Watcher
+  description: Plugin that allows ChatGPT to inspect the UAVX swarm workspace summary, architecture, baseline code, and live git deltas.
+  version: "v1"
+servers:
+  - url: http://localhost:8000
+paths:
+  /get_workspace_summary:
+    get:
+      operationId: get_workspace_summary
+      summary: Get workspace directory tree, project architecture overview, and core orchestrator source code
+      description: Runs tree on the uavx_project directory ignoring __pycache__ and venv, reads core orchestrator files, and returns a comprehensive architectural and code summary.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceSummaryResponse"
+  /get_workspace_delta:
+    get:
+      operationId: get_workspace_delta
+      summary: Get active git diff delta from workspace
+      description: Runs git diff HEAD on the uavx_project directory. Returns 'No changes detected' if clean, or the exact git delta.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceDeltaResponse"
+components:
+  schemas:
+    WorkspaceSummaryResponse:
+      type: object
+      properties:
+        summary:
+          type: string
+          description: Complete architecture overview, directory tree structure, core orchestrator baseline code, and initial ingest system note.
+      required:
+        - summary
+    WorkspaceDeltaResponse:
+      type: object
+      properties:
+        delta:
+          type: string
+          description: The exact git diff delta or 'No changes detected'.
+      required:
+        - delta

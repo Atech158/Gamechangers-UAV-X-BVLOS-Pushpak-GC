@@ -1,0 +1,60 @@
+    24.67%  libode.so.8.0.2                                        [.] dxHashSpace::collide(void*, void (*)(void*, dxGeom*, dxGeom*))
+     3.52%  libdart.so.6.13.2                                      [.] dart::collision::CollisionObject::getTransform() const
+     3.33%  libode.so.8.0.2                                        [.] dxCylinder::computeAABB()
+     3.12%  libdart.so.6.13.2                                      [.] dart::dynamics::Frame::getWorldTransform() const
+     3.05%  libc.so.6                                              [.] malloc
+     2.99%  libgz-physics7-dartsim-plugin.so.7.8.0                 [.] gz::physics::dartsim::BitmaskContactFilter::ignoresCollision(dart::collision::CollisionObject const*, dart::collision::CollisionObject const*) const
+     2.93%  libc.so.6                                              [.] _int_malloc
+     2.56%  libode.so.8.0.2                                        [.] dxSafeNormalize4(double*)
+     2.29%  libc.so.6                                              [.] _int_free
+     2.23%  libode.so.8.0.2                                        [.] dxGeom::computePosr()
+     2.22%  libc.so.6                                              [.] malloc_consolidate
+     1.60%  libc.so.6                                              [.] unlink_chunk.constprop.0
+     1.55%  libdart-collision-ode.so.6.13.2                        [.] dart::collision::OdeCollisionObject::updateEngineData()
+     1.26%  libc.so.6                                              [.] __memset_avx2_unaligned_erms
+     1.12%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::getSkeleton() const
+     1.03%  libdart.so.6.13.2                                      [.] dart::dynamics::SkeletonRefCountingBase::incrementReferenceCount() const
+     1.00%  libdart.so.6.13.2                                      [.] dart::dynamics::SkeletonRefCountingBase::decrementReferenceCount() const
+     0.95%  libdart.so.6.13.2                                      [.] 0x0000000000174f1a
+     0.94%  libdart.so.6.13.2                                      [.] dart::dynamics::Node::getBodyNodePtr() const
+     0.88%  libc.so.6                                              [.] __memcmp_avx2_movbe
+     0.85%  libode.so.8.0.2                                        [.] dRfromQ
+     0.77%  libc.so.6                                              [.] cfree@GLIBC_2.2.5
+     0.66%  libdart.so.6.13.2                                      [.] dart::collision::CollisionObject::getShapeFrame() const
+     0.60%  libode.so.8.0.2                                        [.] dGeomMoved
+     0.51%  [kernel.kallsyms]                                      [k] 0x0000535c0001b003
+     0.50%  libgz-sim8.so.8.15.0                                   [.] gz::sim::v8::detail::BaseView::ResetNewEntityState()
+     0.49%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dc893
+     0.48%  libdart.so.6.13.2                                      [.] non-virtual thunk to dart::dynamics::ShapeNode::asShapeNode() const
+     0.41%  libdart.so.6.13.2                                      [.] dart::collision::BodyNodeCollisionFilter::ignoresCollision(dart::collision::CollisionObject const*, dart::collision::CollisionObject const*) const
+     0.37%  libode.so.8.0.2                                        [.] dBodySetQuaternion
+     0.37%  libc.so.6                                              [.] __memmove_avx_unaligned_erms
+     0.30%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dc8c5
+     0.30%  [kernel.kallsyms]                                      [k] native_read_msr
+     0.27%  libc.so.6                                              [.] pthread_mutex_lock@@GLIBC_2.2.5
+     0.27%  libstdc++.so.6.0.30                                    [.] operator new(unsigned long)
+     0.23%  libode.so.8.0.2                                        [.] dBodySetPosition
+     0.21%  libzmq.so.5.2.4                                        [.] 0x00000000000646fa
+     0.21%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dd787
+     0.21%  libode.so.8.0.2                                        [.] dxHashSpace::cleanGeoms()
+     0.21%  libdart.so.6.13.2                                      [.] dart::collision::CollisionGroup::updateEngineData()
+     0.21%  libgz-sim8.so.8.15.0                                   [.] gz::sim::v8::EntityComponentManager::FindView(std::vector<unsigned long, std::allocator<unsigned long> > const&) const
+     0.21%  libode.so.8.0.2                                        [.] dxGeom::AABBTest(dxGeom*, double*)
+     0.21%  libgz-sim8.so.8.15.0                                   [.] gz::sim::v8::EntityComponentManager::ComponentImplementation(unsigned long, unsigned long) const
+     0.19%  libgz-physics7-dartsim-plugin.so.7.8.0                 [.] gz::physics::dartsim::KinematicsFeatures::SelectFrame(gz::physics::FrameID const&) const
+     0.19%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dd7ff
+     0.19%  [kernel.kallsyms]                                      [k] asm_sysvec_apic_timer_interrupt
+     0.19%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dcf85
+     0.19%  libstdc++.so.6.0.30                                    [.] std::_Rb_tree_increment(std::_Rb_tree_node_base const*)
+     0.18%  libdart.so.6.13.2                                      [.] dart::dynamics::Frame::dirtyAcceleration()
+     0.18%  libgz-plugin2.so.2.0.4                                 [.] gz::plugin::Plugin::PrivateQueryInterface(std::__cxx11::basic_string<char, std::char_traits<char>, std::allocator<char> > const&) const
+     0.17%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000db0e6
+     0.17%  libc.so.6                                              [.] scalbnf32x
+     0.16%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::getArticulatedInertia() const
+     0.16%  libgz-sim8-physics-system.so.8.15.0                    [.] gz::sim::v8::systems::PhysicsPrivate::UpdateSim(gz::sim::v8::EntityComponentManager&, std::map<unsigned long, gz::physics::FrameData<double, 3ul>, std::less<unsigned long>, std::allocator<std::pair<unsigned long const, gz::physics::FrameData<double, 3ul> > > >&)
+     0.15%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::updateVelocityChangeFD()
+     0.15%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dc8a5
+     0.15%  libgz-sim8-lift-drag-system.so.8.15.0                  [.] gz::sim::v8::systems::LiftDragPrivate::Update(gz::sim::v8::EntityComponentManager&)
+     0.14%  libgz-sim8.so.8.15.0                                   [.] gz::sim::v8::detail::View::EntityComponentData(unsigned long) const
+     0.14%  [kernel.kallsyms]                                      [k] available_idle_cpu
+     0.14%  libgz-sim8.so.8.15.0                                   [.] 0x00000000000dd70c

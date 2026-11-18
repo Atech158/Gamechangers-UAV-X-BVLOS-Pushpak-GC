@@ -1,0 +1,25 @@
+    35.78%  libode.so.8.0.2                                      
+            |          
+            |--24.47%--dxHashSpace::collide(void*, void (*)(void*, dxGeom*, dxGeom*))
+            |          |          
+            |           --1.87%--0
+            |          
+            |--3.33%--dxCylinder::computeAABB()
+            |          0x150000000b
+            |          dxHashSpace::~dxHashSpace()
+            |          0x4810c08348000d9a
+            |          
+            |--2.56%--dxSafeNormalize4(double*)
+            |          0x5fb5a9e921b0
+            |          dxBody::~dxBody()
+            |          0x4810c08348000b49
+            |          
+            |--2.23%--dxGeom::computePosr()
+            |          0x150000000b
+            |          dxHashSpace::~dxHashSpace()
+            |          0x4810c08348000d9a
+            |          
+            |--0.85%--dRfromQ
+            |          0x5fb5a9e921b0
+            |          dxBody::~dxBody()
+            |          0x4810c08348000b49

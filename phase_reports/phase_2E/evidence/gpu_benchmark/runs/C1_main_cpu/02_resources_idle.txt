@@ -1,0 +1,56 @@
+# 2026-11-08T09:03:35Z over 20s; host: 16 vCPU, load 2.20 0.99 0.49
+top - 09:03:55 up 30 min,  0 users,  load average: 3.22, 1.28, 0.60
+Tasks:  19 total,   2 running,  16 sleeping,   0 stopped,   1 zombie
+%Cpu(s): 12.9 us,  3.3 sy,  0.0 ni, 83.5 id,  0.0 wa,  0.0 hi,  0.2 si,  0.0 st
+MiB Mem :  64240.8 total,  57785.5 free,   3607.7 used,   2847.6 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  59956.2 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+    531 meitych+  20   0 7096744   1.9g 160496 S 193.6   3.1   3:02.83 ruby
+    753 meitych+  20   0 1122976 107684  42044 S   6.4   0.2   0:07.61 mavproxy.py
+    758 meitych+  20   0  167260   8672   7368 S   4.4   0.0   0:03.66 arducopter
+    831 meitych+  20   0  585508  48976  34908 S   2.9   0.1   0:02.33 parameter_bridg
+    568 meitych+  20   0 1085056  68952  37832 S   2.0   0.1   0:03.75 python3
+    578 meitych+  20   0  353848  35420  17400 S   1.8   0.1   0:01.85 python3
+   1451 meitych+  20   0   76336  22876   5432 R   0.3   0.0   0:00.06 ruby
+      1 meitych+  20   0    5188   4300   3512 S   0.0   0.0   0:00.05 bash
+    514 meitych+  20   0    6120   3888   3000 S   0.0   0.0   0:00.00 tmux: server
+    515 meitych+  20   0    5188   4256   3460 S   0.0   0.0   0:00.00 bash
+    712 meitych+  20   0  719528  31236  13268 S   0.0   0.0   0:01.53 python3
+    752 meitych+  20   0       0      0      0 Z   0.0   0.0   0:00.00 bash
+    756 meitych+  20   0    4596   3388   2816 S   0.0   0.0   0:00.00 screen
+    757 meitych+  20   0    2900   1672   1568 S   0.0   0.0   0:00.00 ritw-2026110809
+    805 meitych+  20   0   35904  25040  11132 S   0.0   0.0   0:00.20 ros2
+# gz sim threads (busiest), same window
+top - 09:04:16 up 31 min,  0 users,  load average: 2.92, 1.34, 0.63
+Threads:  67 total,   1 running,  66 sleeping,   0 stopped,   0 zombie
+%Cpu(s): 12.8 us,  1.5 sy,  0.0 ni, 85.4 id,  0.0 wa,  0.0 hi,  0.2 si,  0.0 st
+MiB Mem :  64240.8 total,  57785.2 free,   3607.9 used,   2847.7 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  59956.0 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+    560 meitych+  20   0 7096744   1.9g 160496 R  93.0   3.1   1:40.77 ruby
+    531 meitych+  20   0 7096744   1.9g 160496 S  20.9   3.1   0:25.48 ruby
+    654 meitych+  20   0 7096744   1.9g 160496 S   4.8   3.1   0:05.65 llvmpipe-2
+    652 meitych+  20   0 7096744   1.9g 160496 S   4.5   3.1   0:05.28 llvmpipe-0
+    655 meitych+  20   0 7096744   1.9g 160496 S   4.4   3.1   0:05.60 llvmpipe-3
+    658 meitych+  20   0 7096744   1.9g 160496 S   4.4   3.1   0:05.47 llvmpipe-6
+    653 meitych+  20   0 7096744   1.9g 160496 S   4.3   3.1   0:05.39 llvmpipe-1
+    656 meitych+  20   0 7096744   1.9g 160496 S   4.2   3.1   0:05.55 llvmpipe-4
+    661 meitych+  20   0 7096744   1.9g 160496 S   4.2   3.1   0:04.98 llvmpipe-9
+    659 meitych+  20   0 7096744   1.9g 160496 S   4.1   3.1   0:05.48 llvmpipe-7
+    660 meitych+  20   0 7096744   1.9g 160496 S   4.1   3.1   0:05.23 llvmpipe-8
+    662 meitych+  20   0 7096744   1.9g 160496 S   4.0   3.1   0:04.73 llvmpipe-10
+    657 meitych+  20   0 7096744   1.9g 160496 S   3.9   3.1   0:05.42 llvmpipe-5
+    663 meitych+  20   0 7096744   1.9g 160496 S   3.9   3.1   0:04.62 llvmpipe-11
+    664 meitych+  20   0 7096744   1.9g 160496 S   3.8   3.1   0:04.40 llvmpipe-12
+# OpenGL renderer
+DISPLAY=
+LIBGL_ALWAYS_SOFTWARE=1
+card1
+1622 bash -lc cat /proc/$(pgrep -f 'gz sim' | head -1)/environ 2>/dev/null | tr 
+1637 bash -lc cat /proc/$(pgrep -f 'gz sim' | head -1)/environ 2>/dev/null | tr 
+# host
+               total        used        free      shared  buff/cache   available
+Mem:           64240        4248       57821          47        2847       59991
+/home/azureuser/uavx-project/phase_reports/phase_2E/evidence/gpu_benchmark/assets/resource_sample.sh: line 13: nvidia-smi: command not found

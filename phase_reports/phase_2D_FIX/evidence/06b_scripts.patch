@@ -1,0 +1,34 @@
+Binary files /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/scripts/__pycache__/execute_phase2_flight_and_capture.cpython-314.pyc and scripts/__pycache__/execute_phase2_flight_and_capture.cpython-314.pyc differ
+diff -ruN /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/scripts/run_matrix_eval.py scripts/run_matrix_eval.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/scripts/run_matrix_eval.py	2026-09-25 17:26:47.000000000 +0000
++++ scripts/run_matrix_eval.py	2026-11-04 18:10:52.297297809 +0000
+@@ -184,7 +184,8 @@
+             if metrics:
+                 row["Completion_Rate_Pct"] = round(metrics.get("mission_completion_rate_pct", 0.0), 1)
+                 row["Score"] = round(metrics.get("priority_weighted_score", 0.0), 2)
+-                row["PDR"] = round(metrics.get("packet_delivery_ratio", 1.0), 3)
++                pdr = metrics.get("packet_delivery_ratio")
++                row["PDR"] = "N/A" if pdr is None else round(pdr, 3)
+                 row["Latency_ms"] = round(metrics.get("average_latency_ms", 0.0), 1)
+                 row["Downtime_s"] = round(metrics.get("comms_downtime_s", 0.0), 2)
+                 row["Reallocations"] = int(metrics.get("relay_reallocations", 0))
+diff -ruN /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/scripts/run_swarm_mission.py scripts/run_swarm_mission.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/scripts/run_swarm_mission.py	2026-11-04 09:03:06.000000000 +0000
++++ scripts/run_swarm_mission.py	2026-11-04 18:11:07.973298321 +0000
+@@ -20,6 +20,7 @@
+ 
+ from uavx.config import load_mission_config, MISSION_MAX_DURATION_S
+ from uavx.swarm_orchestrator import SwarmOrchestrator
++from uavx.telemetry.pdr import format_pdr
+ 
+ 
+ logs_dir = project_root / "logs"
+@@ -280,7 +281,7 @@
+         logger.info("Real-Time Factor:             mean %s, min %s, max %s; stalls %s", getattr(summary, "rtf_mean", None),
+                     getattr(summary, "rtf_min", None), getattr(summary, "rtf_max", None), getattr(summary, "sim_stall_events", 0))
+         logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+-        logger.info("Packet Delivery Ratio (PDR):  %.3f (%d/%d packets)", summary.packet_delivery_ratio, summary.total_packets_delivered, summary.total_packets_generated)
++        logger.info("Packet Delivery Ratio (PDR):  %s", format_pdr(summary.total_packets_delivered, summary.total_packets_generated))
+         logger.info("Average Hop Latency:          %.2f ms", summary.average_latency_ms)
+         logger.info("DTN End-to-End ACKs Cleared:  %d packets", orchestrator.origin_cache_cleared_count)
+         logger.info("Heartbeat Failures Detected:  %d events", orchestrator.node_failure_events_count)

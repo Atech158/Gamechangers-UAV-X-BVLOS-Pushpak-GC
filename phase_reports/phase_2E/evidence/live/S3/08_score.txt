@@ -1,0 +1,31 @@
+clock at end of run: 171.0 s simulated
+camera: {"frames_in": 1349, "observations": 1349, "frames_rejected": {}, "detections": 3, "rejected_marker_ids": 0, "unlocated_sightings": 0}
+link: {"model": "range-limited hop model; UAVSim has no radio", "max_range_m": 100.0, "bandwidth_bytes_per_s_assumed": 250000.0, "hops": 6, "max_hop_m": 48.66, "range_violations": 0, "hop_aborts": 0, "lost_in_transit": 0, "resends": 0, "store_and_carry_ticks": 0, "undelivered_at_source": 0, "acknowledged": 3}
+coverage: {"cell_m": 25.0, "cells_total": 64, "cells_seen": 8, "fraction_seen": 0.125, "oldest_seen_age_s": 46.5}
+detection_to_gcs: {'metric': 'detection_to_gcs_receipt_with_verified_evidence', 'clock': 'WORLD_SIM', 'deadline_s': 10.0, 'reports_created': 3, 'status_counts': {'WITHIN_DEADLINE': 3, 'LATE': 0, 'PENDING': 0, 'EVIDENCE_MISSING': 0, 'INVALID_TIMELINE': 0}, 'latency_max_s': 0.25, 'latency_mean_s': 0.217, 'compliant': True, 'duplicate_reports': 0, 'duplicate_evidence': 0, 'duplicate_target_reports': 0, 'integrity_failures': 0}
+
+marker appear_s detected_s after_appear_s err_first_m err_refined_m conf side_px off_nadir area_surveyed status latency_s
+     0   1800.0          -  NOT DETECTED (correct: did not exist yet)
+     1   1483.6          -  NOT DETECTED (correct: did not exist yet)
+     2    125.2          -  NOT DETECTED (MISSED: it existed)
+     3    113.0     113.40           0.40        0.18          2.38 0.825    23.7       0.0          True WITHIN_DEADLINE 0.25
+     4     82.2      82.50           0.30        0.22          0.16 0.826    23.8       0.0         False WITHIN_DEADLINE 0.20000000000000284
+     5    942.0          -  NOT DETECTED (correct: did not exist yet)
+     6      0.0     120.30         120.30        8.25         11.93 0.825    23.7       8.3          True WITHIN_DEADLINE 0.20000000000000284
+     7    747.8          -  NOT DETECTED (correct: did not exist yet)
+     8      0.0          -  NOT DETECTED (MISSED: it existed)
+     9   1146.4          -  NOT DETECTED (correct: did not exist yet)
+
+marker ids outside the scenario: []
+refined position error: max 11.93 m, mean 4.82 m, n=3
+sample pose: [-320.0, 0.0, 19.99] yaw 67.4 pixel [575.7, 109.4]
+
+spawner console vs prediction from the seed:
+  t=82  site_7
+  t=82  site_7_plate
+  t=113  site_5
+  t=113  site_5_plate
+  t=125  site_1
+  t=125  site_1_plate
+
+telemetry gaps over 1 simulated second on the second MAVLink output: []

@@ -1,0 +1,683 @@
+--- a/src/uavx/flight/ardupilot_interface.py
++++ b/src/uavx/flight/ardupilot_interface.py
+@@ -39,6 +39,7 @@
+ PARAM_REPLY_WALL_S = 15.0          # one parameter read/write round trip (the autopilot answers in sim time)
+ PARAM_ATTEMPTS = 2
+ COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
++AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
+ SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
+ TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
+ 
+@@ -92,8 +93,11 @@
+         self._telemetry = UAVTelemetryState(uav_id=uav_id)
+         self._connected = False
+         self._target_system = sysid
+-        self._target_component = 1
++        self._target_component = AUTOPILOT_COMPONENT_ID
+         self._last_heartbeat_time = 0.0
++        self.foreign_heartbeats: List[Tuple[int, int]] = []  # (sysid, compid) heartbeats ignored at connect
++        self.foreign_messages = 0                             # messages from other sysids dropped by poll_telemetry
++        self.connect_error: Optional[str] = None
+         # Cooperative abort for blocking loops (set from another thread by the async backend).
+         # Never set by legacy scripts, so their behaviour is unchanged.
+         self._abort_event = threading.Event()
+@@ -323,13 +327,30 @@
+                 self._conn = mavutil.mavlink_connection(self._conn_str)
+             else:
+                 self._conn = mavutil.mavlink_connection(self._conn_str, source_system=self._companion_sysid)
+-            msg = self._conn.wait_heartbeat(timeout=timeout_s)
++            # Multi-UAV (Phase 2F): bind only to THIS vehicle's autopilot. The first heartbeat used to be adopted
++            # whatever its sysid, so a stray heartbeat (another vehicle, MAVProxy, a GCS) could become the target
++            # of every later command. Other heartbeats are counted and ignored; none from the expected sysid
++            # within the timeout fails closed.
++            deadline = time.time() + timeout_s
++            msg = None
++            while time.time() < deadline:
++                hb = self._conn.wait_heartbeat(timeout=max(0.05, deadline - time.time()))
++                if not hb:
++                    break
++                if hb.get_srcSystem() == self.sysid and hb.get_srcComponent() == AUTOPILOT_COMPONENT_ID:
++                    msg = hb
++                    break
++                self.foreign_heartbeats.append((hb.get_srcSystem(), hb.get_srcComponent()))
+             if not msg:
+-                logger.error("[%s] Connection timeout after %.1fs", self.uav_id, timeout_s)
++                seen = sorted(set(self.foreign_heartbeats))
++                self.connect_error = ("SYSID_MISMATCH" if seen else "TIMEOUT")
++                logger.error("[%s] No autopilot heartbeat from sysid %d within %.1fs%s", self.uav_id, self.sysid,
++                             timeout_s, f"; ignored heartbeats from (sysid, comp) {seen}" if seen else "")
+                 return False
+ 
+             self._target_system = msg.get_srcSystem()
+             self._target_component = msg.get_srcComponent()
++            self._conn.target_system, self._conn.target_component = self._target_system, self._target_component
+             self._connected = True
+             self._last_heartbeat_time = time.time()
+             self._telemetry.connected = True
+@@ -367,6 +388,11 @@
+                 break
+ 
+             mtype = msg.get_type()
++            src = msg.get_srcSystem() if hasattr(msg, "get_srcSystem") else None
++            if isinstance(src, int) and src != self.sysid and mtype != "BAD_DATA":
++                # Never let another vehicle's (or a GCS's) messages update this vehicle's state.
++                self.foreign_messages += 1
++                continue
+             now = time.time()
+             boot_ms = getattr(msg, "time_boot_ms", None)
+             if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE"):
+--- a/src/uavx/flight/uavsim_binding.py
++++ b/src/uavx/flight/uavsim_binding.py
+@@ -21,7 +21,7 @@
+ import logging
+ import math
+ from pathlib import Path
+-from typing import Any, Dict, List, Optional, Tuple, Union
++from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+ 
+ from uavx.config import HomePosition, MissionConfig, UAVConfig
+ from uavx.coordinates import GCS_ORIGIN_ALT, local_xy_to_gps
+@@ -72,6 +72,74 @@
+     return chosen
+ 
+ 
++MAX_FLEET_VEHICLES = 6  # Phase 2F hard limit (2 -> 4 -> 6). 8 and 10 vehicles are a later, dedicated phase.
++
++
++def parse_vehicle_selection(selection: Optional[Union[str, int, Sequence[Union[str, int]]]]
++                            ) -> Optional[Union[int, List[str]]]:
++    """'3' or 3 -> count 3; 'a,b' or ['a', 'b'] -> explicit selectors; None/'' -> None (single-UAV mode)."""
++    if selection is None:
++        return None
++    if isinstance(selection, int):
++        return selection
++    if isinstance(selection, str):
++        text = selection.strip()
++        if not text:
++            return None
++        if text.isdigit() and "," not in text:
++            return int(text)
++        return [part.strip() for part in text.split(",") if part.strip()]
++    return [str(part).strip() for part in selection]
++
++
++def select_uavsim_vehicles(manifest: UAVSimManifest,
++                           selection: Union[int, str, Sequence[Union[str, int]]],
++                           max_vehicles: int = MAX_FLEET_VEHICLES) -> List[UAVSimVehicle]:
++    """
++    Pick SEVERAL vehicles for a multi-UAV mission.
++      * int N (or "N")      -> the N lowest manifest indices
++      * names / sysids list -> exactly those, in the given order
++    Rejects more than `max_vehicles`, unknown or repeated selectors, and any duplicate name, sysid or MAVLink
++    endpoint among the chosen vehicles: two vehicles sharing an id or a port would receive each other's commands.
++    """
++    parsed = parse_vehicle_selection(selection)
++    vehicles = sorted(manifest.vehicles, key=lambda v: v.index)
++    if not vehicles:
++        raise ValueError("UAVSim manifest contains no vehicles")
++    if parsed is None:
++        raise ValueError("No vehicle selection given for a multi-UAV binding")
++    if isinstance(parsed, int):
++        if parsed < 1:
++            raise ValueError(f"Vehicle count must be at least 1, got {parsed}")
++        if parsed > max_vehicles:
++            raise ValueError(f"{parsed} vehicles requested; this phase allows at most {max_vehicles}")
++        if parsed > len(vehicles):
++            raise ValueError(f"{parsed} vehicles requested but the manifest lists only {len(vehicles)}")
++        chosen = vehicles[:parsed]
++    else:
++        if len(parsed) > max_vehicles:
++            raise ValueError(f"{len(parsed)} vehicles requested; this phase allows at most {max_vehicles}")
++        if len(set(parsed)) != len(parsed):
++            raise ValueError(f"Vehicle selection repeats an entry: {parsed}")
++        chosen = [select_uavsim_vehicle(manifest, sel) for sel in parsed]
++    for v in chosen:
++        validate_uavsim_vehicle(v)
++    validate_fleet_identity(chosen)
++    return chosen
++
++
++def validate_fleet_identity(vehicles: Sequence[UAVSimVehicle]) -> None:
++    """Every vehicle must have its own name, sysid and MAVLink endpoint port."""
++    for label, key in (("name", lambda v: v.name), ("sysid", lambda v: int(v.sysid)),
++                       ("MAVLink endpoint", lambda v: _endpoint_port(v.mavlink_endpoint) or v.mavlink_endpoint)):
++        seen: Dict[Any, str] = {}
++        for v in vehicles:
++            k = key(v)
++            if k in seen:
++                raise ValueError(f"Duplicate {label} {k!r}: vehicles {seen[k]!r} and {v.name!r}")
++            seen[k] = v.name
++
++
+ def validate_uavsim_vehicle(vehicle: UAVSimVehicle) -> None:
+     """Reject manifest entries that would be unsafe to command."""
+     if not vehicle.mavlink_endpoint:
+@@ -101,30 +169,36 @@
+ def apply_uavsim_manifest_to_config(
+     config: MissionConfig,
+     manifest: UAVSimManifest,
+-    vehicle: UAVSimVehicle,
++    vehicle: Union[UAVSimVehicle, Sequence[UAVSimVehicle]],
+     initial_role: str = "surveyor",
+ ) -> MissionConfig:
+     """
+     Return a deep copy of `config` bound to one manifest vehicle:
+-      * fleet  -> exactly [vehicle] (id = manifest name, sysid, endpoint, home = spawn ENU)
++      * fleet  -> exactly the given vehicle(s) (id = manifest name, sysid, endpoint, home = spawn ENU)
+       * gcs    -> manifest gcs.pose_enu (if present), lat/lon in the orchestrator frame
+       * geofence x/y -> manifest ROI extent expanded to include GCS + spawn (+ margin)
+     POIs are left untouched; use validate_pois_in_geofence() to check them.
+     """
+     cfg = copy.deepcopy(config)
+-    sx, sy, sz = (float(c) for c in vehicle.spawn_enu[:3])
++    vehicles = [vehicle] if isinstance(vehicle, UAVSimVehicle) else list(vehicle)
++    if not vehicles:
++        raise ValueError("No vehicles to bind")
++    if len(vehicles) > 1:
++        validate_fleet_identity(vehicles)
+ 
+     cfg.fleet = [
+         UAVConfig(
+-            id=vehicle.name,
+-            mavlink_sysid=int(vehicle.sysid),
+-            mavlink_udp_port=_endpoint_port(vehicle.mavlink_endpoint),
+-            mavlink_address=vehicle.mavlink_endpoint,
++            id=v.name,
++            mavlink_sysid=int(v.sysid),
++            mavlink_udp_port=_endpoint_port(v.mavlink_endpoint),
++            mavlink_address=v.mavlink_endpoint,
+             grpc_port=0,  # unused by the ArduPilot backend
+             initial_role=initial_role,
+-            home_position=HomePosition(x=sx, y=sy, z=sz),
++            home_position=HomePosition(x=float(v.spawn_enu[0]), y=float(v.spawn_enu[1]), z=float(v.spawn_enu[2])),
+         )
++        for v in vehicles
+     ]
++    sx, sy, sz = (float(c) for c in vehicles[0].spawn_enu[:3])
+ 
+     gcs_xy = _gcs_enu(manifest)
+     if gcs_xy is not None:
+@@ -136,8 +210,8 @@
+     else:
+         logger.warning("Manifest has no gcs.pose_enu; keeping configured GCS position")
+ 
+-    xs: List[float] = [sx]
+-    ys: List[float] = [sy]
++    xs: List[float] = [float(v.spawn_enu[0]) for v in vehicles]
++    ys: List[float] = [float(v.spawn_enu[1]) for v in vehicles]
+     if gcs_xy is not None:
+         xs.append(gcs_xy[0])
+         ys.append(gcs_xy[1])
+@@ -156,9 +230,9 @@
+     gf.max_alt_m = min(gf.max_alt_m, cfg.flight_backend.max_altitude_m)
+ 
+     logger.info(
+-        "UAVSim binding: vehicle=%s sysid=%d endpoint=%s spawn_enu=(%.1f, %.1f, %.2f) gcs=%s "
++        "UAVSim binding: %d vehicle(s) %s first spawn_enu=(%.1f, %.1f, %.2f) gcs=%s "
+         "geofence x[%.0f, %.0f] y[%.0f, %.0f]",
+-        vehicle.name, vehicle.sysid, vehicle.mavlink_endpoint, sx, sy, sz, gcs_xy,
++        len(vehicles), [(v.name, int(v.sysid), v.mavlink_endpoint) for v in vehicles], sx, sy, sz, gcs_xy,
+         gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m,
+     )
+     return cfg
+--- a/src/uavx/timebase.py
++++ b/src/uavx/timebase.py
+@@ -18,7 +18,7 @@
+ import math
+ import time
+ from dataclasses import dataclass
+-from typing import Callable, Optional
++from typing import Callable, Dict, Optional
+ 
+ SimSource = Callable[[], Optional[float]]
+ 
+@@ -280,3 +280,37 @@
+     """The more conservative of a valid autopilot reading and the endurance model."""
+     valid = autopilot_pct is not None and autopilot_pct == autopilot_pct and 0.0 <= autopilot_pct <= 100.0
+     return min(autopilot_pct, model_pct) if valid else model_pct
++
++
++class FleetSimSource:
++    """
++    Phase 2F: simulation-time source for SEVERAL lock-stepped vehicles, robust to losing any one of them.
++
++    Each vehicle's `time_boot_ms` has its own boot offset, so switching the clock from one vehicle to another
++    would jump. Instead this keeps a fleet counter that advances by the largest per-vehicle increase since that
++    vehicle's previous sample. All vehicles share the world clock (lockstep), so a healthy fleet advances exactly
++    once per step, and one silent, isolated or rebooted vehicle (its time going backwards re-anchors it) neither
++    stops nor rewinds the mission clock. Returns None until any vehicle has reported.
++    """
++
++    def __init__(self, sources: Callable[[], Dict[str, Optional[float]]]):
++        self._sources = sources
++        self._last: Dict[str, float] = {}
++        self._elapsed: Optional[float] = None
++
++    def __call__(self) -> Optional[float]:
++        step = 0.0
++        for key, sample in self._sources().items():
++            if sample is None:
++                continue
++            sample = float(sample)
++            previous = self._last.get(key)
++            self._last[key] = sample
++            if previous is not None and sample > previous:
++                step = max(step, sample - previous)
++        if self._elapsed is None:
++            if not self._last:
++                return None
++            self._elapsed = 0.0
++        self._elapsed += step
++        return self._elapsed
+--- a/src/uavx/swarm_orchestrator.py
++++ b/src/uavx/swarm_orchestrator.py
+@@ -34,7 +34,9 @@
+ from uavx.flight.uavsim_binding import (
+     apply_uavsim_manifest_to_config,
+     load_uavsim_manifest,
++    parse_vehicle_selection,
+     select_uavsim_vehicle,
++    select_uavsim_vehicles,
+     validate_pois_in_geofence,
+ )
+ from uavx.perception.camera_pipeline import PoseSample
+@@ -61,7 +63,7 @@
+ from uavx.safety.battery_safety_monitor import BatterySafetyMonitor, BatterySafetyState
+ from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor, NATIVE_RTL_MODES
+ from uavx.timebase import (
+-    DEFAULT_FLOOR_RTF, LEGACY_WALL_WATCHDOG_S, MissionClock, SimProgressMonitor, WallBudget, projected_wall_remaining_s,
++    DEFAULT_FLOOR_RTF, LEGACY_WALL_WATCHDOG_S, FleetSimSource, MissionClock, SimProgressMonitor, WallBudget, projected_wall_remaining_s,
+     resolve_wall_budget,
+ )
+ from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
+@@ -123,6 +125,7 @@
+         flight_backend: Optional[str] = None,
+         uavsim_manifest: Optional[Any] = None,
+         uavsim_vehicle: Optional[str] = None,
++        uavsim_vehicles: Optional[Any] = None,
+     ):
+         # Flight backend selection (Phase 2B). Default stays the legacy MAVSDK/PX4 path.
+         self.flight_backend = normalize_flight_backend(
+@@ -130,19 +133,33 @@
+         )
+         self.uavsim_manifest = None
+         self.uavsim_vehicle = None
++        self.uavsim_vehicles: List[Any] = []
++        # Phase 2F: per-vehicle connection results and vehicles retired from the mission (isolated, not commanded).
++        self.fleet_connection_report: Dict[str, str] = {}
++        self.fleet_connection_verified = False
++        self.vehicle_outcomes: Dict[str, str] = {}
+         if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
+             fb_cfg = config.flight_backend
+             self.uavsim_manifest = load_uavsim_manifest(
+                 uavsim_manifest if uavsim_manifest is not None else fb_cfg.uavsim_manifest_path
+             )
+-            self.uavsim_vehicle = select_uavsim_vehicle(
+-                self.uavsim_manifest, uavsim_vehicle if uavsim_vehicle is not None else fb_cfg.uavsim_vehicle
+-            )
+-            config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicle)
++            multi_sel = parse_vehicle_selection(
++                uavsim_vehicles if uavsim_vehicles is not None else getattr(fb_cfg, "uavsim_vehicles", None))
++            if multi_sel is not None:
++                # Phase 2F multi-UAV binding: up to MAX_FLEET_VEHICLES, unique names, sysids and endpoints.
++                self.uavsim_vehicles = select_uavsim_vehicles(self.uavsim_manifest, multi_sel)
++                self.uavsim_vehicle = self.uavsim_vehicles[0]
++                config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicles)
++            else:
++                self.uavsim_vehicle = select_uavsim_vehicle(
++                    self.uavsim_manifest, uavsim_vehicle if uavsim_vehicle is not None else fb_cfg.uavsim_vehicle
++                )
++                self.uavsim_vehicles = [self.uavsim_vehicle]
++                config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicle)
+             config.flight_backend.backend = FLIGHT_BACKEND_ARDUPILOT
+             for warning in validate_pois_in_geofence(config):
+                 logger.warning("[UAVSim binding] %s", warning)
+-            num_uavs = None  # single-UAV binding: the fleet is exactly the selected manifest vehicle
++            num_uavs = None  # the fleet is exactly the selected manifest vehicle(s)
+ 
+         if num_uavs is not None and num_uavs > 0:
+             config.fleet = config.fleet[:num_uavs]
+@@ -410,36 +427,93 @@
+         return True
+ 
+     async def _initialize_ardupilot_backend(self) -> bool:
+-        """Connect the single manifest-bound UAVSim vehicle. Fails closed: no takeoff on failure."""
++        """
++        Connect every manifest-bound UAVSim vehicle and verify it BEFORE any takeoff (Phase 2F fleet check).
++
++        Each vehicle gets its own backend on its own endpoint, bound to its own sysid (a heartbeat from another
++        sysid is ignored, see ArduPilotFlightInterface.connect). All connections run concurrently; one vehicle's
++        failure never cancels or redirects another's. The check passes only if at least
++        `flight_backend.min_connected_vehicles` vehicles (default: all) connect with the right sysid:
++          * pass with a partial fleet -> the failed vehicles are isolated (closed, put in failed_nodes, never
++            commanded) and the others continue;
++          * fail -> every link is closed, nothing takes off (fails closed), FLIGHT_BACKEND_CONNECT_FAILED.
++        Single-UAV missions behave exactly as before: the one vehicle must connect.
++        """
+         fb_cfg = self.config.flight_backend
+-        uav_cfg = self.config.fleet[0]
+         # Only passed when configured: the default construction is unchanged.
+         heartbeat_kwargs = ({"companion_heartbeat_sysid": fb_cfg.companion_heartbeat_sysid}
+                             if fb_cfg.companion_heartbeat_sysid is not None else {})
+-        drone = AsyncArduPilotBackend(
+-            vehicle=self.uavsim_vehicle,
+-            uav_id=uav_cfg.id,
+-            return_alt_m=fb_cfg.return_alt_m,
+-            max_altitude_m=fb_cfg.max_altitude_m,
+-            max_speed_mps=self.config.safety.max_flight_speed_mps,
+-            safe_landing_zone=safe_zone_from_manifest(self.uavsim_manifest),
+-            speed_tolerance_mps=self.config.safety.speed_noise_tolerance_mps,
+-            speed_margin_mps=fb_cfg.speed_command_margin_mps,
+-            max_flight_time_s=self.uav_max_flight_time_s,
+-            **heartbeat_kwargs,
+-        )
+-        self.drones[uav_cfg.id] = drone
+-        self.failsafe_supervisors[uav_cfg.id] = FailsafeSupervisor(uav_id=uav_cfg.id)
+-        if not await drone.connect(timeout_s=fb_cfg.connect_timeout_s):
+-            logger.error("[%s] ArduPilot backend connection failed (%s); mission will not take off.",
+-                         uav_cfg.id, drone.last_error)
+-            await drone.disconnect()
+-            self.drones.pop(uav_cfg.id, None)
++        vehicles = {v.name: v for v in (self.uavsim_vehicles or [self.uavsim_vehicle])}
++        backends: Dict[str, Any] = {}
++        for uav_cfg in self.config.fleet:
++            vehicle = vehicles[uav_cfg.id]
++            backends[uav_cfg.id] = AsyncArduPilotBackend(
++                vehicle=vehicle,
++                uav_id=uav_cfg.id,
++                return_alt_m=fb_cfg.return_alt_m,
++                max_altitude_m=fb_cfg.max_altitude_m,
++                max_speed_mps=self.config.safety.max_flight_speed_mps,
++                safe_landing_zone=safe_zone_from_manifest(self.uavsim_manifest),
++                speed_tolerance_mps=self.config.safety.speed_noise_tolerance_mps,
++                speed_margin_mps=fb_cfg.speed_command_margin_mps,
++                max_flight_time_s=self.uav_max_flight_time_s,
++                **heartbeat_kwargs,
++            )
++        results = await asyncio.gather(*(b.connect(timeout_s=fb_cfg.connect_timeout_s) for b in backends.values()),
++                                       return_exceptions=True)
++        ok_ids: List[str] = []
++        for (u_id, drone), res in zip(backends.items(), results):
++            expected = int(vehicles[u_id].sysid)
++            observed = getattr(getattr(drone, "iface", None), "_target_system", expected)
++            if isinstance(res, BaseException):
++                self.fleet_connection_report[u_id] = f"FAILED: {type(res).__name__}: {res}"
++            elif res is not True:
++                self.fleet_connection_report[u_id] = f"FAILED: {getattr(drone, 'last_error', None) or 'no heartbeat'}"
++            elif observed != expected:
++                # Defence in depth: the backend already refuses this, a stand-in might not.
++                self.fleet_connection_report[u_id] = f"FAILED: SYSID_MISMATCH expected {expected}, observed {observed}"
++            else:
++                self.fleet_connection_report[u_id] = "OK"
++                ok_ids.append(u_id)
++                continue
++            logger.error("[%s] Fleet check: %s", u_id, self.fleet_connection_report[u_id])
++
++        required = len(backends)
++        if len(backends) > 1 and fb_cfg.min_connected_vehicles is not None:
++            required = max(1, min(int(fb_cfg.min_connected_vehicles), len(backends)))
++        if len(ok_ids) < required:
++            logger.error("Fleet connection check FAILED: %d/%d vehicles connected, %d required; nothing takes off. %s",
++                         len(ok_ids), len(backends), required, self.fleet_connection_report)
++            for drone in backends.values():
++                await drone.disconnect()
+             self._termination_reason = "FLIGHT_BACKEND_CONNECT_FAILED"
+             return False
+-        self.telemetry_map[uav_cfg.id] = drone.state
++
++        for u_id, drone in backends.items():
++            if u_id in ok_ids:
++                self.drones[u_id] = drone
++                self.failsafe_supervisors[u_id] = FailsafeSupervisor(uav_id=u_id)
++                self.telemetry_map[u_id] = drone.state
++            else:
++                await drone.disconnect()
++                self._isolate_vehicle(u_id, "CONNECT_FAILED")
++        self.fleet_connection_verified = True
++        logger.info("Fleet connection check passed: %d/%d vehicles (%s)", len(ok_ids), len(backends),
++                    self.fleet_connection_report)
+         return True
+ 
++    def _isolate_vehicle(self, u_id: str, reason: str) -> None:
++        """Retire one vehicle from the mission: never commanded again, excluded from planning and reporting."""
++        if u_id in self.vehicle_outcomes:
++            return
++        self.vehicle_outcomes[u_id] = reason
++        self.failed_nodes.add(u_id)
++        self._guidance_suspended.add(u_id)
++        logger.warning("[%s] Vehicle isolated from the mission: %s", u_id, reason)
++
++    def _active_vehicle_ids(self) -> List[str]:
++        return [u for u in self.drones if u not in self.vehicle_outcomes]
++
+     def _get_cruise_altitude(self, uav_id: str) -> float:
+         """Get deconflicted sliced cruising altitude per UAV to guarantee >22m vertical separation."""
+         alt_table = {
+@@ -462,11 +536,20 @@
+ 
+     async def takeoff_fleet(self, target_alt_m: float = 20.0) -> None:
+         """Command simultaneous or staged takeoff of all active swarm assets."""
++        real_vehicles = self.sim_mode == "sitl" and self.flight_backend == FLIGHT_BACKEND_ARDUPILOT
++        if real_vehicles and not self.fleet_connection_verified:
++            # Phase 2F takeoff gate: no takeoff command may reach any vehicle before the fleet check has passed.
++            self._termination_reason = "FLEET_NOT_VERIFIED"
++            logger.error("Takeoff refused: the fleet connection check has not passed (%s)",
++                         self.fleet_connection_report or "not run")
++            return
+         logger.info("Commanding takeoff across fleet with sliced altitude deconfliction...")
+         takeoff_tasks = []
+ 
+         for uav_cfg in self.config.fleet:
+             u_id = uav_cfg.id
++            if real_vehicles and (u_id in self.vehicle_outcomes or u_id not in self.drones):
++                continue  # isolated vehicle: no command and no simulated "airborne" telemetry
+             assigned_alt = self._get_cruise_altitude(u_id)
+             if self.sim_mode == "sitl" and u_id in self.drones:
+                 takeoff_tasks.append(self.drones[u_id].takeoff(assigned_alt))
+@@ -480,6 +563,20 @@
+ 
+         if takeoff_tasks:
+             results = await asyncio.gather(*takeoff_tasks, return_exceptions=True)
++            commanded = [u for u in self.drones if u not in self.vehicle_outcomes]
++            failed = [u for u, r in zip(commanded, results) if r is not True]
++            if self._uses_sim_clock() and failed and len(failed) < len(commanded) and len(commanded) > 1:
++                # Phase 2F: one vehicle's failed takeoff does not stop the others. It is told to land (it is over
++                # its own pad) and then isolated; the mission continues with the vehicles that are airborne.
++                for u_id in failed:
++                    logger.error("[%s] Takeoff failed (%s); landing and isolating this vehicle only",
++                                 u_id, getattr(self.drones[u_id], "last_error", None))
++                    try:
++                        await self.drones[u_id].land()
++                    except Exception as exc:  # noqa: BLE001
++                        logger.critical("[%s] Land after failed takeoff raised %s. OPERATOR ATTENTION.", u_id, exc)
++                    self._isolate_vehicle(u_id, "TAKEOFF_FAILED")
++                results = [True]
+             if self._uses_sim_clock() and not all(r is True for r in results):
+                 # MAVSDK's takeoff returns nothing, so this outcome check is ArduPilot-only.
+                 self._termination_reason = "TAKEOFF_FAILED"
+@@ -501,65 +598,92 @@
+     def _build_mission_clock(self) -> MissionClock:
+         if not self._uses_sim_clock():
+             return MissionClock(wall_source=time.perf_counter)
+-        lead = next(iter(self.drones.values()))
+         abort_s = getattr(getattr(self.config, "flight_backend", None), "sim_stall_abort_wall_s", 120.0)
++        if len(self.drones) > 1:
++            # Phase 2F: losing (or isolating) the first vehicle must not stall every other vehicle's mission clock.
++            source = FleetSimSource(lambda: {u: getattr(self.drones[u], "sim_time_s", None)
++                                             for u in self._active_vehicle_ids()})
++            return MissionClock(sim_source=source, stall_after_wall_s=min(10.0, abort_s))
++        lead = next(iter(self.drones.values()))
+         return MissionClock(sim_source=lambda: getattr(lead, "sim_time_s", None), stall_after_wall_s=min(10.0, abort_s))
+ 
+     async def _failsafe_tick(self, sim_elapsed_s: float) -> Optional[str]:
+-        """Evaluate the failsafe policy; execute its action. Returns a termination reason, if any."""
++        """
++        Evaluate the failsafe policy for every active vehicle and execute its action. Returns a termination reason.
++
++        Single vehicle: a vehicle's terminal event ends the mission, as before. Several vehicles (Phase 2F): a
++        terminal event retires ONLY that vehicle (isolated, never commanded again); the mission ends when no
++        active vehicle is left, with the last vehicle's reason.
++        """
+         wall = time.monotonic()
+-        for u_id, drone in self.drones.items():
++        multi = len(self.drones) > 1
++        for u_id, drone in list(self.drones.items()):
++            if u_id in self.vehicle_outcomes:
++                continue
+             supervisor = self.failsafe_supervisors.get(u_id)
+             if supervisor is None or not hasattr(drone, "rx_age_s"):
+                 continue
+-            t = drone.state
+-            target = getattr(drone, "mission_target_enu", None)
+-            dist = None if target is None else math.hypot(t.local_x_m - target[0], t.local_y_m - target[1])
+-            task = getattr(drone, "_rts_task", None)
+-            gps_fix = self._gps_fix(t)
+-            decision = supervisor.evaluate(FailsafeInputs(
+-                wall_s=wall, sim_s=sim_elapsed_s,
+-                airborne=t.relative_altitude_m > 0.5, armed=t.armed, mode=t.flight_mode,
+-                link_age_wall_s=drone.rx_age_s("position"),
+-                gps_fix=gps_fix,
+-                gps_age_wall_s=drone.rx_age_s("gps"),
+-                battery_pct=t.battery_percentage, battery_age_wall_s=drone.rx_age_s("battery"),
+-                rts_active=bool(drone.rts_requested), distance_to_target_m=dist,
+-                heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
+-                position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
+-            ))
+-            action = decision.action
+-            if action == FailsafeAction.CONTINUE:
+-                self._guidance_suspended.discard(u_id)
+-            else:
+-                self._guidance_suspended.add(u_id)
+-            if action == FailsafeAction.HOLD_POSITION:
+-                await drone.hold()
+-            elif action == FailsafeAction.RETURN_TO_SPAWN:
++            reason = await self._failsafe_tick_vehicle(u_id, drone, supervisor, sim_elapsed_s, wall)
++            if reason is None:
++                continue
++            if not multi:
++                return reason
++            self._isolate_vehicle(u_id, reason)
++            if not self._active_vehicle_ids():
++                return reason
++        return None
++
++    async def _failsafe_tick_vehicle(self, u_id: str, drone: Any, supervisor: Any, sim_elapsed_s: float,
++                                     wall: float) -> Optional[str]:
++        """One vehicle's failsafe evaluation (the body of the former single-vehicle loop)."""
++        t = drone.state
++        target = getattr(drone, "mission_target_enu", None)
++        dist = None if target is None else math.hypot(t.local_x_m - target[0], t.local_y_m - target[1])
++        task = getattr(drone, "_rts_task", None)
++        gps_fix = self._gps_fix(t)
++        decision = supervisor.evaluate(FailsafeInputs(
++            wall_s=wall, sim_s=sim_elapsed_s,
++            airborne=t.relative_altitude_m > 0.5, armed=t.armed, mode=t.flight_mode,
++            link_age_wall_s=drone.rx_age_s("position"),
++            gps_fix=gps_fix,
++            gps_age_wall_s=drone.rx_age_s("gps"),
++            battery_pct=t.battery_percentage, battery_age_wall_s=drone.rx_age_s("battery"),
++            rts_active=bool(drone.rts_requested), distance_to_target_m=dist,
++            heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
++            position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
++        ))
++        action = decision.action
++        if action == FailsafeAction.CONTINUE:
++            self._guidance_suspended.discard(u_id)
++        else:
++            self._guidance_suspended.add(u_id)
++        if action == FailsafeAction.HOLD_POSITION:
++            await drone.hold()
++        elif action == FailsafeAction.RETURN_TO_SPAWN:
++            await drone.return_to_launch()
++        elif action == FailsafeAction.LAND_IF_OPEN_GROUND:
++            await drone.land_if_open_ground()
++        elif action == FailsafeAction.FORCED_LAND:
++            await drone.forced_land()
++        elif action == FailsafeAction.OPERATOR_TAKEOVER:
++            # The autopilot chose this mode; calling it an operator action would misreport a failsafe.
++            return "AUTOPILOT_NATIVE_RTL" if t.flight_mode in NATIVE_RTL_MODES else "OPERATOR_TAKEOVER"
++        if drone.rts_requested and task is None and not t.armed:
++            return ("FAILSAFE_FORCED_LANDING" if getattr(drone, "forced_land_requested", False)
++                    else "FAILSAFE_LANDED_OPEN_GROUND")
++        # A finished guarded return ends the mission loop; a failed one must not be waited out.
++        if task is not None and task.done() and drone.rts_outcome is not None:
++            outcome = drone.rts_outcome.outcome
++            if outcome == RtsOutcome.LANDED_AT_SPAWN:
++                return "RETURN_TO_SPAWN_COMPLETE"
++            if outcome == RtsOutcome.TELEMETRY_LOST and getattr(drone, "rts_retry_available", False):
++                # Not an end state. The link policy suspends guidance, and the stall limit ends the mission
++                # if the link never returns.
+                 await drone.return_to_launch()
+-            elif action == FailsafeAction.LAND_IF_OPEN_GROUND:
+-                await drone.land_if_open_ground()
+-            elif action == FailsafeAction.FORCED_LAND:
+-                await drone.forced_land()
+-            elif action == FailsafeAction.OPERATOR_TAKEOVER:
+-                # The autopilot chose this mode; calling it an operator action would misreport a failsafe.
+-                return "AUTOPILOT_NATIVE_RTL" if t.flight_mode in NATIVE_RTL_MODES else "OPERATOR_TAKEOVER"
+-            if drone.rts_requested and task is None and not t.armed:
+-                return ("FAILSAFE_FORCED_LANDING" if getattr(drone, "forced_land_requested", False)
+-                        else "FAILSAFE_LANDED_OPEN_GROUND")
+-            # A finished guarded return ends the mission loop; a failed one must not be waited out.
+-            if task is not None and task.done() and drone.rts_outcome is not None:
+-                outcome = drone.rts_outcome.outcome
+-                if outcome == RtsOutcome.LANDED_AT_SPAWN:
+-                    return "RETURN_TO_SPAWN_COMPLETE"
+-                if outcome == RtsOutcome.TELEMETRY_LOST and getattr(drone, "rts_retry_available", False):
+-                    # Not an end state. The link policy suspends guidance, and the stall limit ends the mission
+-                    # if the link never returns.
+-                    await drone.return_to_launch()
+-                    continue
+-                logger.critical("[%s] Guarded return ended %s (%s). OPERATOR ATTENTION.",
+-                                u_id, outcome.value, drone.rts_outcome.detail)
+-                return f"RETURN_TO_SPAWN_{outcome.value}"
++                return None
++            logger.critical("[%s] Guarded return ended %s (%s). OPERATOR ATTENTION.",
++                            u_id, outcome.value, drone.rts_outcome.detail)
++            return f"RETURN_TO_SPAWN_{outcome.value}"
+         return None
+ 
+     @staticmethod
+--- a/src/uavx/config.py
++++ b/src/uavx/config.py
+@@ -274,6 +274,10 @@
+     backend: str = "mavsdk"
+     uavsim_manifest_path: str = "/tmp/uavsim/rescue/manifest.json"  # documented `uavsim up` output path
+     uavsim_vehicle: Optional[str] = None   # manifest vehicle name or sysid; None -> lowest manifest index
++    # Phase 2F multi-UAV: count ('4') or comma list of names/sysids; None -> single-UAV mode (uavsim_vehicle)
++    uavsim_vehicles: Optional[str] = None
++    # Fewest vehicles that must pass the connection check before ANY takeoff; None -> all selected vehicles
++    min_connected_vehicles: Optional[int] = None
+     connect_timeout_s: float = 30.0
+     return_alt_m: float = 20.0             # transit altitude for explicit return-to-spawn (trees reach 6.5 m)
+     max_altitude_m: float = 100.0          # hard ceiling applied to commanded setpoints
+@@ -520,6 +524,9 @@
+             backend=str(fb.get("backend", fb_cfg.backend)).lower(),
+             uavsim_manifest_path=str(fb.get("uavsim_manifest_path", fb_cfg.uavsim_manifest_path)),
+             uavsim_vehicle=str(vehicle_sel) if vehicle_sel is not None else None,
++            uavsim_vehicles=(str(fb["uavsim_vehicles"]) if fb.get("uavsim_vehicles") is not None else None),
++            min_connected_vehicles=(int(fb["min_connected_vehicles"])
++                                    if fb.get("min_connected_vehicles") is not None else None),
+             connect_timeout_s=float(fb.get("connect_timeout_s", fb_cfg.connect_timeout_s)),
+             return_alt_m=float(fb.get("return_alt_m", fb_cfg.return_alt_m)),
+             max_altitude_m=float(fb.get("max_altitude_m", fb_cfg.max_altitude_m)),
+--- a/scripts/run_swarm_mission.py
++++ b/scripts/run_swarm_mission.py
+@@ -86,6 +86,9 @@
+                         help="UAVSim manifest path (default: config flight_backend.uavsim_manifest_path)")
+     parser.add_argument("--uavsim-vehicle", type=str, default=None,
+                         help="Manifest vehicle name or sysid (default: lowest manifest index)")
++    parser.add_argument("--uavsim-vehicles", type=str, default=None,
++                        help="Phase 2F multi-UAV: a count (e.g. 2) or comma list of manifest names/sysids, at most 6. "
++                             "Overrides --uavsim-vehicle. Default: single-UAV mode")
+     parser.add_argument("--voice", action="store_true", default=False, help="Enable real-time GCS voice annunciator via web bridge")
+     parser.add_argument("--record-video", action="store_true", default=False, help="Record 1080p headless Gazebo video via Xvfb and Camera Director")
+     parser.add_argument("--video-output", type=str, default=None, help="Custom output MP4 path (default: docs/videos/...)")
+@@ -208,6 +211,7 @@
+         flight_backend=args.flight_backend,
+         uavsim_manifest=args.uavsim_manifest,
+         uavsim_vehicle=args.uavsim_vehicle,
++        uavsim_vehicles=args.uavsim_vehicles,
+     )
+ 
+     # Start Gazebo Camera Director if video recording is enabled

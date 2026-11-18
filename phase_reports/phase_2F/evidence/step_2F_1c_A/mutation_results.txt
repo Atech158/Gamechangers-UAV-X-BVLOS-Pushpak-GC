@@ -1,0 +1,7 @@
+M1_identity_check_off: 3 failed, 32 passed in 8.42s
+M2_substitute_missing_backend: 1 failed, 34 passed in 8.36s
+M3_ignore_threshold_approval: 1 failed, 34 passed in 8.36s
+M4_no_gap_check: 1 failed, 34 passed in 8.35s
+M5_hide_battery_minus_one: 1 failed, 34 passed in 8.38s
+M6_log_not_started: 3 failed, 32 passed in 8.38s
+M7_stale_rows_counted: 2 failed, 33 passed in 8.38s

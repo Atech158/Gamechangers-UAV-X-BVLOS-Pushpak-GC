@@ -1,0 +1,8 @@
+NAME                     TYPE                   BACKEND    SYSID  SPAWN X,Y     ENDPOINT
+ardupilot_iris_gimbal_0  ardupilot_iris_gimbal  ardupilot  1      -356.0,-15.0  udp:127.0.0.1:14650
+
+manifest   /tmp/uavsim/rescue/manifest.json
+run log    /workspace/uavsim/uavsim_runs/pushpak_fleet_bench_20261109T093426Z  (closed and packed by 'uavsim down')
+bridge     /tmp/uavsim/rescue/bridge.yaml
+consoles   tmux attach -t uavsim-rescue
+up rc=0 at 28s

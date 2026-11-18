@@ -1,0 +1,20 @@
+09:34:54 +    0.8s all 1 heartbeats; sysids [1]
+09:34:57 +    3.9s v0 STATUSTEXT EKF3 IMU0 initialised
+09:34:57 +    3.9s v0 STATUSTEXT EKF3 IMU1 initialised
+09:35:00 +    6.4s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:35:00 +    6.4s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:35:00 +    6.5s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:35:00 +    6.6s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:35:26 +   32.7s v0 STATUSTEXT EKF3 IMU0 origin set
+09:35:26 +   33.1s v0 STATUSTEXT EKF3 IMU1 origin set
+09:35:54 +   60.8s initialized 1/1
+09:35:54 +   61.0s v0 armed after 1 tries; takeoff sent
+09:36:03 +   69.7s v0 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+09:36:03 +   69.7s v0 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+09:36:06 +   72.2s v0 airborne 8.1 m
+09:36:12 +   79.0s v0 STATUSTEXT EKF3 IMU1 is using GPS
+09:36:12 +   79.0s v0 STATUSTEXT EKF3 IMU0 is using GPS
+09:37:15 +  141.5s hover window 69.3 s wall; in air now 1
+09:37:15 +  141.5s LAND all (hover complete)
+09:37:42 +  169.1s v0 landed and disarmed
+09:37:42 +  169.1s RESULT COMPLETED reason=None

@@ -1,0 +1,247 @@
+# ArduCopter V4.7.1 source excerpts (commit dbe792162d06), copied read-only from the stopped container
+
+--- ArduCopter/Parameters.cpp:890-902
+    // @Param: FS_DR_ENABLE
+    // @DisplayName: DeadReckon Failsafe Action
+    // @Description: Failsafe action taken immediately as deadreckoning starts. Deadreckoning starts when EKF loses position and velocity source and relies only on wind estimates
+    // @Values: 0:Disabled/NoAction,1:Land, 2:RTL, 3:SmartRTL or RTL, 4:SmartRTL or Land, 6:Auto DO_LAND_START/DO_RETURN_PATH_START or RTL
+    // @User: Standard
+    AP_GROUPINFO("FS_DR_ENABLE", 52, ParametersG2, failsafe_dr_enable, (uint8_t)Copter::FailsafeAction::RTL),
+
+    // @Param: FS_DR_TIMEOUT
+    // @DisplayName: DeadReckon Failsafe Timeout
+    // @Description: DeadReckoning is available for this many seconds after losing position and/or velocity source.  After this timeout elapses the EKF failsafe will trigger in modes requiring a position estimate
+    // @Range: 0 120
+    // @User: Standard
+    AP_GROUPINFO("FS_DR_TIMEOUT", 53, ParametersG2, failsafe_dr_timeout, 30),
+
+--- ArduCopter/events.cpp:327-388
+// dead reckoning alert and failsafe
+void Copter::failsafe_deadreckon_check()
+{
+    // update dead reckoning state
+    const char* dr_prefix_str = "Dead Reckoning";
+
+    // get EKF filter status
+    const bool ekf_dead_reckoning = AP::ahrs().has_status(AP_AHRS::Status::DEAD_RECKONING);
+
+    // alert user to start or stop of dead reckoning
+    const uint32_t now_ms = AP_HAL::millis();
+    if (dead_reckoning.active != ekf_dead_reckoning) {
+        dead_reckoning.active = ekf_dead_reckoning;
+        if (dead_reckoning.active) {
+            dead_reckoning.start_ms = now_ms;
+            gcs().send_text(MAV_SEVERITY_CRITICAL,"%s started", dr_prefix_str);
+        } else {
+            dead_reckoning.start_ms = 0;
+            dead_reckoning.timeout = false;
+            gcs().send_text(MAV_SEVERITY_CRITICAL,"%s stopped", dr_prefix_str);
+        }
+    }
+
+    // check for timeout
+    if (dead_reckoning.active && !dead_reckoning.timeout) {
+        const uint32_t dr_timeout_ms = uint32_t(constrain_float(g2.failsafe_dr_timeout * 1000.0f, 0.0f, UINT32_MAX));
+        if (now_ms - dead_reckoning.start_ms > dr_timeout_ms) {
+            dead_reckoning.timeout = true;
+            gcs().send_text(MAV_SEVERITY_CRITICAL,"%s timeout", dr_prefix_str);
+        }
+    }
+
+    // exit immediately if deadreckon failsafe is disabled
+    if (g2.failsafe_dr_enable <= 0) {
+        failsafe.deadreckon = false;
+        return;
+    }
+
+    // check for failsafe action
+    if (failsafe.deadreckon != ekf_dead_reckoning) {
+        failsafe.deadreckon = ekf_dead_reckoning;
+
+        // only take action in modes requiring position estimate
+        if (failsafe.deadreckon && copter.flightmode->requires_position()) {
+
+            // log error
+            LOGGER_WRITE_ERROR(LogErrorSubsystem::FAILSAFE_DEADRECKON, LogErrorCode::FAILSAFE_OCCURRED);
+
+            // immediately disarm while landed
+            if (should_disarm_on_failsafe()) {
+                arming.disarm(AP_Arming::Method::DEADRECKON_FAILSAFE);
+                return;
+            }
+
+            // take user specified action
+            do_failsafe_action((FailsafeAction)g2.failsafe_dr_enable.get(), ModeReason::DEADRECKON_FAILSAFE);
+        }
+    }
+}
+
+// set_mode_RTL_or_land_with_pause - sets mode to RTL if possible or LAND with 4 second delay before descent starts
+//  this is always called from a failsafe so we trigger notification to pilot
+
+--- ArduCopter/events.cpp:173-182
+            break;
+        case FS_GCS_ENABLED_ALWAYS_RTL:
+        case FS_GCS_ENABLED_CONTINUE_MISSION:
+            desired_action = FailsafeAction::RTL;
+            break;
+        case FS_GCS_ENABLED_ALWAYS_SMARTRTL_OR_RTL:
+            desired_action = FailsafeAction::SMARTRTL;
+            break;
+        case FS_GCS_ENABLED_ALWAYS_SMARTRTL_OR_LAND:
+            desired_action = FailsafeAction::SMARTRTL_LAND;
+
+--- libraries/AP_AHRS/AP_AHRS.cpp:327-333
+bool AP_AHRS::has_status(Status status) const {
+    nav_filter_status filter_status;
+    if (!get_filter_status(filter_status)) {
+        return false;
+    }
+    return (filter_status.value & uint32_t(status)) != 0;
+}
+
+--- libraries/AP_AHRS/AP_AHRS.cpp:2464-2487
+bool AP_AHRS::get_filter_status(nav_filter_status &status) const
+{
+    switch (configured_ekf_type()) {
+#if AP_AHRS_DCM_ENABLED
+    case EKFType::DCM:
+        return dcm.get_filter_status(status);
+#endif
+
+#if HAL_NAVEKF2_AVAILABLE
+    case EKFType::TWO:
+        EKF2.getFilterStatus(status);
+        return true;
+#endif
+
+#if HAL_NAVEKF3_AVAILABLE
+    case EKFType::THREE:
+        EKF3.getFilterStatus(status);
+        return true;
+#endif
+
+#if AP_AHRS_SIM_ENABLED
+    case EKFType::SIM:
+        return sim.get_filter_status(status);
+#endif
+
+--- libraries/AP_AHRS/AP_AHRS_SIM.cpp:7-20
+bool AP_AHRS_SIM::get_location(Location &loc) const
+{
+    if (_sitl == nullptr) {
+        return false;
+    }
+
+    const struct SITL::sitl_fdm &fdm = _sitl->state;
+    loc = {};
+    loc.lat = fdm.latitude * 1e7;
+    loc.lng = fdm.longitude * 1e7;
+    loc.alt = fdm.altitude*100;
+
+    return true;
+}
+
+--- libraries/AP_AHRS/AP_AHRS_SIM.cpp:117-131
+bool AP_AHRS_SIM::get_filter_status(nav_filter_status &status) const
+{
+    memset(&status, 0, sizeof(status));
+    status.flags.attitude = true;
+    status.flags.horiz_vel = true;
+    status.flags.vert_vel = true;
+    status.flags.horiz_pos_rel = true;
+    status.flags.horiz_pos_abs = true;
+    status.flags.vert_pos = true;
+    status.flags.pred_horiz_pos_rel = true;
+    status.flags.pred_horiz_pos_abs = true;
+    status.flags.using_gps = true;
+
+    return true;
+}
+
+--- ArduCopter/AP_Arming_Copter.cpp:724-741
+    if (!ahrs.home_is_set()) {
+        // Reset EKF altitude if home hasn't been set yet (we use EKF altitude as substitute for alt above home)
+        ahrs.resetHeightDatum();
+        LOGGER_WRITE_EVENT(LogEvent::EKF_ALT_RESET);
+
+        // we have reset height, so arming height is zero
+        copter.arming_altitude_m = 0;
+    } else if (!ahrs.home_is_locked()) {
+        // Reset home position if it has already been set before (but not locked)
+        if (!copter.set_home_to_current_location(false)) {
+            // ignore failure
+        }
+
+        // remember the height when we armed (ignore failures)
+        float pos_d_m = 0;
+        UNUSED_RESULT(AP::ahrs().get_relative_position_D_origin_float(pos_d_m));
+        copter.arming_altitude_m = -pos_d_m;
+    }
+
+--- libraries/AP_Rally/AP_Rally.cpp:180-196
+Location AP_Rally::calc_best_rally_or_home_location(const Location &current_loc, float rtl_home_alt_amsl_cm) const
+{
+    // if no valid rally point, return home position:
+    Location return_loc { AP::ahrs().get_home() };
+    return_loc.set_alt_cm(rtl_home_alt_amsl_cm, Location::AltFrame::ABSOLUTE);
+
+    RallyLocation ral_loc;
+    if (find_nearest_rally_point(current_loc, ral_loc)) {
+        Location loc = rally_location_to_location(ral_loc);
+        // use the rally point if it's closer then home, or we aren't generally considering home as acceptable
+        if (!_rally_incl_home  || (current_loc.get_distance(loc) < current_loc.get_distance(return_loc))) {
+            return_loc = rally_location_to_location(ral_loc);
+        }
+    }
+
+    return return_loc;
+}
+
+--- libraries/GCS_MAVLink/GCS_Common.cpp:4338-4345
+void GCS_MAVLINK::handle_heartbeat(const mavlink_message_t &msg)
+{
+    // if the heartbeat is from our GCS then we don't failsafe for
+    // now...
+    if (gcs().sysid_is_gcs(msg.sysid)) {
+        sysid_mygcs_seen(AP_HAL::millis());
+    }
+}
+
+--- libraries/GCS_MAVLink/GCS_Common.cpp:7178-7200
+bool GCS_MAVLINK::accept_packet(const mavlink_status_t &status,
+                                const mavlink_message_t &msg) const
+{
+    if (msg.sysid == mavlink_system.sysid) {
+        // accept packets from our own components
+        // (e.g. mavlink-connected companion computers)
+        return true;
+    }
+
+    if (gcs().sysid_is_gcs(msg.sysid)) {
+        return true;
+    }
+
+    if (msg.msgid == MAVLINK_MSG_ID_RADIO ||
+        msg.msgid == MAVLINK_MSG_ID_RADIO_STATUS) {
+        return true;
+    }
+
+    if (!gcs().option_is_enabled(GCS::Option::GCS_SYSID_ENFORCE)) {
+        return true;
+    }
+
+    return false;
+
+--- libraries/SITL/SIM_JSON.cpp:405-415
+
+    if (received_bitmask & TIME_SYNC) {
+        if (use_time_sync != !state.no_time_sync) {
+            use_time_sync = !state.no_time_sync;
+            printf("Forcing use_time_sync=%d\n", int(use_time_sync));
+            if (!use_time_sync) {
+                // if not using time sync then default EKF type to 10, as
+                // otherwise EKF is likely to diverge
+                AP_Param::set_default_by_name("AHRS_EKF_TYPE", 10);
+            }
+        }

@@ -1,0 +1,2 @@
+806951 logs/orchestrator_execution.log
+d5d547e320769294a66cd3081fb9c1f12107bf68eea29e6d5a6dbdf94d9f645a  logs/mission_metrics.json

@@ -1,0 +1,13 @@
+
+=== UAVSim manifest binding ===
+world            : rescue (schema v4)
+vehicles listed  : ardupilot_iris_gimbal_0(sysid 1)
+selected vehicle : ardupilot_iris_gimbal_0
+sysid            : 1
+mavlink endpoint : udp:127.0.0.1:14650
+spawn ENU        : (-356.00, -15.00, 0.195)
+camera topic     : /ardupilot_iris_gimbal_0/gimbal_cam/image_raw
+gcs pose ENU     : [-365, 0, 0, 0, 0, 0]
+
+RESULT: discover OK (no network I/O performed)
+rc=0

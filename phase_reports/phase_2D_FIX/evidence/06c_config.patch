@@ -1,0 +1,36 @@
+diff -ruN /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/config/competition_constraints.yaml config/competition_constraints.yaml
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/config/competition_constraints.yaml	1970-01-01 00:00:00.000000000 +0000
++++ config/competition_constraints.yaml	2026-11-05 17:18:33.289850174 +0000
+@@ -0,0 +1,15 @@
++# UAV-X Stage 2: team-selected parameters, validated against the official limits in src/uavx/competition.py.
++# Official limits are not configurable here. This file does not change flight behaviour: flights still take their
++# values from the mission configuration, and this file is checked against that configuration.
++fleet_size: 1                     # team-defined. Single-UAV validation until multi-UAV is authorized
++endurance_s: 1200.0               # may be shorter than the 20 min ceiling, never longer
++radio_range_m: 100.0              # may be shorter than the 100 m maximum, never longer
++reporting_deadline_s: 10.0        # team budget; may be tighter than the official 10 s, never looser
++active_speed_profile: verified_5mps
++speed_profiles:
++  # A profile must be validated in live flight before a mission may use it.
++  # Live evidence: phase_reports/phase_2D and phase_2D_FIX (peak 4.98 m/s against the 5.0 m/s limit).
++  verified_5mps: {limit_mps: 5.0, validated: true}
++  # Official recommendation. Not flown: gains, waypoint accuracy and return budgets are unproven at this speed.
++  recommended_10mps: {limit_mps: 10.0, validated: false}
++sensors: [gps, camera]
+diff -ruN /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/config/uavsim_link_failsafe_overlay.parm config/uavsim_link_failsafe_overlay.parm
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/config/uavsim_link_failsafe_overlay.parm	1970-01-01 00:00:00.000000000 +0000
++++ config/uavsim_link_failsafe_overlay.parm	2026-11-04 18:11:07.958110216 +0000
+@@ -0,0 +1,13 @@
++# UAV-X Phase 2D-FIX: optional overlay, loaded AFTER the official gazebo-iris-gimbal.parm.
++# NOT active unless a scenario lists it in backend_config.param_files (UAVSim docs/CUSTOM_DRONES.md, Level 2):
++#   param_files: [config/gazebo-iris-gimbal.parm, <path>/uavsim_link_failsafe_overlay.parm]
++# Requires flight_backend.companion_heartbeat_sysid: 250 in the mission configuration.
++# Trade-off: after link loss the vehicle LANDS IN PLACE, possibly in the forest, instead of hovering forever.
++# Team acceptance for the final run is pending. See phase_reports/phase_2D_FIX/.
++
++# FS_GCS watches heartbeats from this sysid only. The default 255 is MAVProxy, which would hide a dead companion.
++MAV_GCS_SYSID    250
++# 5 = Land. Never RTL. Timeout is counted in simulated seconds (default 5).
++FS_GCS_ENABLE    5
++# Land instead of RTL if a dead-reckoning failsafe can ever fire. It cannot while AHRS_EKF_TYPE=10.
++FS_DR_ENABLE     1

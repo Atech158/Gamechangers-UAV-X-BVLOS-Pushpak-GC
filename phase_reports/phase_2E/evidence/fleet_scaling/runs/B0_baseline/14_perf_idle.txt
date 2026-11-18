@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '3061':
+
+          27550.90 msec task-clock                       #    1.377 CPUs utilized             
+            320554      context-switches                 #   11.635 K/sec                     
+            123002      cpu-migrations                   #    4.465 K/sec                     
+
+      20.002068602 seconds time elapsed
+

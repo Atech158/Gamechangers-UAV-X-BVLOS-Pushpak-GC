@@ -1,0 +1,42 @@
+{
+  "camera_meta": {
+    "topic": "/ardupilot_iris_gimbal_0/gimbal_cam/image_raw",
+    "width": 640,
+    "height": 480,
+    "encoding": "rgb8",
+    "step": 1920,
+    "frame_id": "pitch_link",
+    "size": 921600
+  },
+  "frames": 268,
+  "endpoints": {
+    "udpin:127.0.0.1:14750": {
+      "gps_samples": 107,
+      "wall_s": 176.43,
+      "gps_span_s": 30.64,
+      "rtf": 0.1737,
+      "gps_msgs_per_wall_s": 0.61,
+      "gps_time_step_s": {
+        "min": 0.2,
+        "max": 11.24
+      },
+      "boot_samples": 107
+    }
+  },
+  "frame_stats": {
+    "wall_s": 179.71,
+    "frames_per_wall_s": 1.491,
+    "stamp_span_s": 27.0,
+    "frames_per_stamp_s": 9.926,
+    "stamp_first": 3.9,
+    "stamp_last": 30.9,
+    "seq_gap": 0,
+    "stamp_non_monotonic": 0
+  },
+  "gps_minus_stamp_s": {
+    "min": -11.2,
+    "max": -0.06,
+    "first": -4.3,
+    "last": -0.26
+  }
+}

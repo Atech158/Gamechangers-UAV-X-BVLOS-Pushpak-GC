@@ -1,0 +1,26 @@
+PROPRIETARY EVALUATION LICENSE
+PUSHPAK GRAND CHALLENGE 2026
+
+Copyright (c) 2026 Pachika Anshuk Reddy
+All Rights Reserved.
+
+1. GRANT OF LICENSE
+Subject to the terms and conditions of this Agreement, the Author (Pachika Anshuk Reddy) hereby grants the PUSHPAK Grand Challenge 2026 Evaluation Committee, its judges, and authorized technical staff (collectively, the "Evaluators") a temporary, non-exclusive, non-transferable, royalty-free license to use the accompanying software and documentation (the "Software") strictly for the purpose of evaluation, assessment, and scoring within the context of the PUSHPAK Grand Challenge 2026.
+
+2. PERMITTED USES
+The Evaluators are expressly permitted to:
+a. Execute, run, and benchmark the Software in simulation or hardware environments.
+b. Edit, alter, or modify the source code solely for the purposes of debugging, testing, or resolving compilation/execution errors during the evaluation process.
+c. Make internal copies of the Software as necessary to facilitate the evaluation process among authorized committee members.
+
+3. PROHIBITED USES
+The Evaluators shall not:
+a. Use the Software, or any modifications made thereto, for any commercial, production, or non-competition related purpose.
+b. Redistribute, publish, sub-license, or broadcast the Software or its source code to the public or any unauthorized third parties.
+c. Incorporate the Software, its algorithms, or its underlying architecture into other projects outside the scope of this competition without explicit written consent from the Author.
+
+4. OWNERSHIP AND INTELLECTUAL PROPERTY
+This is a license for evaluation, not a transfer of title. The Author retains all ownership, copyright, intellectual property rights, and title in and to the Software, including any derivatives or modifications made by the Evaluators during the assessment period.
+
+5. LIMITATION OF LIABILITY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

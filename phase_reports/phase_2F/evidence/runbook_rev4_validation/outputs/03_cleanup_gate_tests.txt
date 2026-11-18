@@ -1,0 +1,30 @@
+$ bash cleanup_gate_tests.sh
+PASS  normal: every condition confirmed -> PERMITTED  (exit 0) CLEANUP_PERMITTED [normal] 2026-11-12T18:01:28Z
+PASS  normal: exit 3 -> refused  (exit 1) CLEANUP_REFUSED [normal]: mission exit is not 0: exit=3 at x
+PASS  normal: exit status missing -> refused  (exit 1) CLEANUP_REFUSED [normal]: no mission_exit.txt: exit status unknown
+PASS  normal: RECOVERY NOT CONFIRMED in console -> refused  (exit 1) CLEANUP_REFUSED [normal]: console reports RECOVERY NOT CONFIRMED
+PASS  normal: summary recovery_status BLOCKED -> refused  (exit 1) CLEANUP_REFUSED [normal]: summary JSON does not confirm recovery (see message above)
+PASS  normal: probe UNKNOWN -> refused  (exit 1) CLEANUP_REFUSED [normal]: independent probe did not confirm both vehicles landed and disarmed (exit 1; verdict
+PASS  normal: unresolved BLOCKED record -> refused  (exit 1) CLEANUP_REFUSED [normal]: unresolved safety condition(s) recorded in $RUN/BLOCKED
+PASS  normal: mission process still running -> refused  (exit 1) CLEANUP_REFUSED [normal]: mission process still running
+PASS  normal: recorder still running -> refused  (exit 1) CLEANUP_REFUSED [normal]: telemetry recorder still running (it owns the extra_out ports); stop it first (§12)
+PASS  normal: probe exit 0 but a vehicle UNKNOWN (contradiction) -> refused  (exit 1) CLEANUP_REFUSED [normal]: probe report is not TRUE for both vehicles
+PASS  normal: summary JSON missing -> refused  (exit 1) CLEANUP_REFUSED [normal]: summary JSON does not confirm recovery (see message above)
+PASS  normal: no Recovery confirmed line -> refused  (exit 1) CLEANUP_REFUSED [normal]: no 'Recovery confirmed' line
+PASS  normal: summary lists an airborne vehicle -> refused  (exit 1) CLEANUP_REFUSED [normal]: summary JSON does not confirm recovery (see message above)
+PASS  normal: ports owned by another process (probe exit 2) -> refused  (exit 1) CLEANUP_REFUSED [normal]: independent probe did not confirm both vehicles landed and disarmed (exit 2; verdict
+PASS  normal: manifest missing -> refused  (exit 1) CLEANUP_REFUSED [normal]: no manifest: the vehicles cannot be checked independently
+PASS  never-armed: mission never started, probe TRUE -> PERMITTED  (exit 0) CLEANUP_PERMITTED [never-armed] 2026-11-12T18:01:29Z
+PASS  never-armed: console shows takeoff entered -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: a takeoff sequence was entered (Speed limit configured)
+PASS  never-armed: preflight failed, no takeoff, probe TRUE -> PERMITTED  (exit 0) CLEANUP_PERMITTED [never-armed] 2026-11-12T18:01:29Z
+PASS  never-armed: no recognised pre-takeoff stop line -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: no recognised pre-takeoff stop line: no positive evidence that takeoff was neve
+PASS  never-armed: operator log has a manual action -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: operator log records a manual vehicle action: not a never-armed run
+PASS  never-armed: no manifest -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: no manifest: the vehicles cannot be checked independently
+PASS  never-armed: probe UNKNOWN -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: independent probe did not confirm both vehicles landed and disarmed (exit 1; ve
+PASS  never-armed: started but no exit file -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: mission was started but has no mission_exit.txt
+PASS  never-armed: takeoff refused line (takeoff entered) -> refused  (exit 1) CLEANUP_REFUSED [never-armed]: a takeoff sequence was entered (takeoff refused): use the normal path
+PASS  unknown path argument -> refused  (exit 1) CLEANUP_REFUSED [cleanup]: unknown path (use normal or never-armed)
+PASS  RUN unset -> refused (exit 1)
+
+26 passed, 0 failed
+rc=0

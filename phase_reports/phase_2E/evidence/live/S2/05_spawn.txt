@@ -1,0 +1,2 @@
+  ardupilot_iris_gimbal_2  sysid 3  udp:127.0.0.1:14670
+manifest   /tmp/uavsim/rescue/manifest.json

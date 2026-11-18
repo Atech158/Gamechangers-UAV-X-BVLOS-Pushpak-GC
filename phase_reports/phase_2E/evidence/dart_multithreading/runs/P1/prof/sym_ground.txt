@@ -1,0 +1,60 @@
+    13.86%  libode.so.8.0.2                                        [.] dxHashSpace::collide(void*, void (*)(void*, dxGeom*, dxGeom*))
+     3.88%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::_dSolveL1(double const*, double*, int, int)
+     3.15%  libdart.so.6.13.2                                      [.] dart::constraint::BoxedLcpConstraintSolver::solveConstrainedGroup(dart::constraint::ConstrainedGroup&)
+     2.96%  libc.so.6                                              [.] _int_free
+     2.93%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::_dSolveL1T(double const*, double*, int, int)
+     2.76%  libdart.so.6.13.2                                      [.] dart::constraint::ConstrainedGroup::getConstraint(unsigned long)
+     2.59%  libc.so.6                                              [.] malloc
+     2.16%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::getArticulatedInertia() const
+     2.04%  libdart.so.6.13.2                                      [.] 0x0000000000174f1a
+     1.94%  libdart.so.6.13.2                                      [.] dart::collision::CollisionObject::getTransform() const
+     1.85%  libgz-physics7-dartsim-plugin.so.7.8.0                 [.] gz::physics::dartsim::BitmaskContactFilter::ignoresCollision(dart::collision::CollisionObject const*, dart::collision::CollisionObject const*) const
+     1.83%  libc.so.6                                              [.] __memset_avx2_unaligned_erms
+     1.64%  libode.so.8.0.2                                        [.] dxCylinder::computeAABB()
+     1.64%  libdart.so.6.13.2                                      [.] dart::constraint::ContactConstraint::getVelocityChange(double*, bool)
+     1.62%  libc.so.6                                              [.] _int_malloc
+     1.62%  libdart.so.6.13.2                                      [.] dart::dynamics::Frame::getWorldTransform() const
+     1.54%  libode.so.8.0.2                                        [.] dxSafeNormalize4(double*)
+     1.35%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::getSkeleton() const
+     1.13%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::updateVelocityChangeFD()
+     1.12%  libc.so.6                                              [.] malloc_consolidate
+     1.08%  libc.so.6                                              [.] cfree@GLIBC_2.2.5
+     1.08%  libode.so.8.0.2                                        [.] dxGeom::computePosr()
+     1.07%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::dSolveLCP(int, double*, double*, double*, double*, int, double*, double*, int*, bool)
+     1.06%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::isReactive() const
+     1.01%  libdart-collision-ode.so.6.13.2                        [.] dart::collision::OdeCollisionObject::updateEngineData()
+     0.99%  libc.so.6                                              [.] unlink_chunk.constprop.0
+     0.95%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::getSkeleton()
+     0.95%  libdart.so.6.13.2                                      [.] dart::constraint::BoxedLcpConstraintSolver::isSymmetric(unsigned long, double*)
+     0.89%  libdart.so.6.13.2                                      [.] dart::dynamics::SkeletonRefCountingBase::decrementReferenceCount() const
+     0.71%  libdart.so.6.13.2                                      [.] 0x00000000001ade60
+     0.71%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::_dDot(double const*, double const*, int)
+     0.70%  libdart.so.6.13.2                                      [.] dart::dynamics::Node::getBodyNodePtr() const
+     0.65%  libdart.so.6.13.2                                      [.] dart::dynamics::SkeletonRefCountingBase::incrementReferenceCount() const
+     0.63%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::dLCP::solve1(double*, int, int, int)
+     0.61%  libc.so.6                                              [.] __memcmp_avx2_movbe
+     0.56%  libode.so.8.0.2                                        [.] dRfromQ
+     0.52%  libdart.so.6.13.2                                      [.] dart::math::dAdInvT(Eigen::Transform<double, 3, 1, 0> const&, Eigen::Matrix<double, 6, 1, 0, 6, 1> const&)
+     0.48%  libdart.so.6.13.2                                      [.] dart::math::AdInvT(Eigen::Transform<double, 3, 1, 0> const&, Eigen::Matrix<double, 6, 1, 0, 6, 1> const&)
+     0.45%  libdart.so.6.13.2                                      [.] 0x00000000003c77fc
+     0.36%  libdart.so.6.13.2                                      [.] dart::collision::CollisionObject::getShapeFrame() const
+     0.35%  libode.so.8.0.2                                        [.] dGeomMoved
+     0.32%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::clearConstraintImpulse()
+     0.31%  libgz-sim8.so.8.15.0                                   [.] gz::sim::v8::detail::BaseView::ResetNewEntityState()
+     0.30%  [kernel.kallsyms]                                      [k] 0x0000535c0001b003
+     0.30%  libdart.so.6.13.2                                      [.] dart::constraint::ContactConstraint::ContactConstraint(dart::collision::Contact&, double, dart::constraint::ContactSurfaceParams const&)
+     0.29%  libdart.so.6.13.2                                      [.] 0x00000000003791d9
+     0.28%  libdart.so.6.13.2                                      [.] 0x00000000001adec9
+     0.27%  libdart.so.6.13.2                                      [.] dart::dynamics::BodyNode::updateBiasImpulse()
+     0.26%  libdart.so.6.13.2                                      [.] dart::constraint::ContactConstraint::getTangentBasisMatrixODE(Eigen::Matrix<double, 3, 1, 0, 3, 1> const&)
+     0.26%  libdart.so.6.13.2                                      [.] non-virtual thunk to dart::dynamics::ShapeNode::asShapeNode() const
+     0.25%  libdart.so.6.13.2                                      [.] 0x00000000003791fa
+     0.25%  libdart.so.6.13.2                                      [.] dart::collision::BodyNodeCollisionFilter::ignoresCollision(dart::collision::CollisionObject const*, dart::collision::CollisionObject const*) const
+     0.24%  libode.so.8.0.2                                        [.] dBodySetQuaternion
+     0.23%  libdart.so.6.13.2                                      [.] dart::dynamics::Joint::getRelativeTransform() const
+     0.23%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::dLCP::pC_plusequals_s_times_qC(double*, double, double*)
+     0.22%  [kernel.kallsyms]                                      [k] native_read_msr
+     0.22%  libdart.so.6.13.2                                      [.] dart::dynamics::Skeleton::updateVelocityChange()
+     0.22%  libdart-external-odelcpsolver.so.6.13.2                [.] dart::external::ode::dLCP::transfer_i_to_C(int)
+     0.21%  libc.so.6                                              [.] __memmove_avx_unaligned_erms
+     0.20%  libdart.so.6.13.2                                      [.] 0x00000000001adee5

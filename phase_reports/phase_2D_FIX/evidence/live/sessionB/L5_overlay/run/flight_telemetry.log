@@ -1,0 +1,50 @@
+================================================================================
+ UAV-X FLIGHT TELEMETRY & EVENT RECORDER - run
+ Mode: SMOKE_TEST
+ Timezone: Indian Standard Time (IST, UTC+05:30)
+ Started: 05-Nov-2026 11:01:11 PM IST (2026-11-05T23:01:11.752555+05:30)
+================================================================================
+
+[0122.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=39.0m)
+
+--- [T+000.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397607, 8.540878) alt_rel= 18.3m alt_amsl=506.3m bat= 99%
+------------------------------------------------------------
+
+--- [T+002.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397619, 8.540919) alt_rel= 20.4m alt_amsl=508.4m bat= 99%
+------------------------------------------------------------
+[0126.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=26.2m)
+
+--- [T+004.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397651, 8.541035) alt_rel= 20.3m alt_amsl=508.3m bat= 99%
+------------------------------------------------------------
+
+--- [T+006.5s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397693, 8.541180) alt_rel= 20.1m alt_amsl=508.1m bat= 99%
+------------------------------------------------------------
+[0130.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=7.1m)
+
+--- [T+008.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397717, 8.541268) alt_rel= 20.1m alt_amsl=508.1m bat= 99%
+------------------------------------------------------------
+
+================================================================================
+ FLIGHT RUN SUMMARY & EVALUATION METRICS
+ Finished:               05-Nov-2026 11:09:51 PM IST
+================================================================================
+ Total Duration:         8.2 s
+ Completed PoIs:         0 / 2
+ Completion Rate:        0.0 %
+ Priority Weighted Score:0.00 / 100.0
+ Operational Area:       250000 m2 (GCS Standoff: 75.0m)
+ Min Separation:         20.00 m
+ Max Height Observed:    20.36 m
+ Max Speed Observed:     4.95 m/s (Limit: 5.0m/s)
+ Max POI Report Latency: 0.00 s (Limit: 10.0s)
+ Geofence Violations:    0 (No Breach: True)
+ Safety Violations:      0
+ Action Dispatches:      3
+ PoI Lifecycle Events:   0
+ Saved Summary:          /home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/sessionB/L5_overlay/run/flight_summary.json
+================================================================================

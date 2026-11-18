@@ -1,0 +1,36 @@
+{
+  "run": "C1_main_cpu",
+  "idle": {
+    "wall_s": 185.5,
+    "sim_s": 28.5,
+    "rtf": 0.1537,
+    "samples": 115,
+    "window30_min": 0.1523,
+    "window30_max": 0.1558,
+    "window30_median": 0.1538
+  },
+  "airborne": {
+    "wall_s": 577.5,
+    "sim_s": 100.25,
+    "rtf": 0.1736,
+    "samples": 402,
+    "window30_min": 0.1488,
+    "window30_max": 0.2026,
+    "window30_median": 0.1675
+  },
+  "airborne_window": {
+    "armed_mono": 1982.2078959941864,
+    "landed_mono": 2560.2078959941864
+  },
+  "stack_flight_summary": {
+    "rtf_mean": 0.15,
+    "rtf_min": 0.083,
+    "rtf_max": 0.166,
+    "wall_clock_duration_s": 503.087
+  },
+  "gz_stats": {
+    "n": 77,
+    "mean": 0.0983,
+    "median": 0.002
+  }
+}

@@ -1,0 +1,11 @@
+heartbeat sysid=1 mode=STABILIZE armed=False
+ "ARMING_SKIPCHK": 0.0,
+ "INS_ENABLE_MASK": 127.0,
+ "WP_SPD": 10.0,
+diagnosis: AccelDiagnosis(accel_count=2, ok=True, problems=[], consistency_wait_autopilot_s=10.0)
+wall+  15.4s boot=11.752 STATUSTEXT GPS 1: probing for u-blox at 230400 baud
+wall+  15.4s boot=11.752 STATUSTEXT GPS 1: detected u-blox
+wall+  84.5s boot=22.252 STATUSTEXT EKF3 IMU0 origin set
+wall+  84.5s boot=22.252 STATUSTEXT EKF3 IMU1 origin set
+wall+ 113.7s boot=26.752 PREARM health bit TRUE
+RESULT prearm_healthy=True boot=26.752

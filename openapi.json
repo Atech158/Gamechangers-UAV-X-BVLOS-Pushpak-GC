@@ -1,0 +1,75 @@
+{
+  "openapi": "3.0.1",
+  "info": {
+    "title": "UAVX Workspace Watcher Plugin",
+    "description": "API for ChatGPT to inspect UAVX workspace summary, core orchestrator files, and live git deltas.",
+    "version": "v1.0.0"
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8000"
+    }
+  ],
+  "paths": {
+    "/get_workspace_summary": {
+      "get": {
+        "operationId": "get_workspace_summary",
+        "summary": "Get workspace directory tree, project architecture overview, and core orchestrator source code",
+        "description": "Runs tree on uavx_project ignoring __pycache__ and venv, reads core orchestrator files, and returns a comprehensive architectural and code summary.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "summary": {
+                      "type": "string",
+                      "description": "Complete architecture overview, tree structure, baseline code, and initial ingest system note."
+                    }
+                  }
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/get_workspace_delta": {
+      "get": {
+        "operationId": "get_workspace_delta",
+        "summary": "Get active git diff delta from workspace",
+        "description": "Runs git diff HEAD on the uavx_project directory. Returns 'No changes detected' if clean, or the exact git delta.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "delta": {
+                      "type": "string",
+                      "description": "The exact git diff delta or 'No changes detected'."
+                    }
+                  }
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

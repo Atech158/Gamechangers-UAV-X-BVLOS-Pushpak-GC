@@ -1,0 +1,14 @@
+# backup: /home/azureuser/uavx-phase2e-backup-20261106T184702Z
+# pre-sync workspace HEAD: 7013527d49cfebfef3d079afbe723c499e88920d
+# pre-sync official HEAD: ed8037ac4a73e7f720822e310c28837b3a25dee7
+900959efea6ae7969b662cd47812cf8b0e5aa3518d418acbd10926d39361a377  start_container.sh
+2ce0d3493453ea3c21072ede30a66b54fe14eae9e691b4e057a6d84b5d0c028e  uavsim/config/gazebo-iris-gimbal.parm
+5504d86bb257ddb3ea5adf6251be1cacfdc72b4f6c2606eb01952dc17ac8ea8c  uavsim/scenarios/forest_rescue.yaml
+f684f79c14a52898f7c8874e28f28ddade0ccc79776656de353f208fa0a8a6ae  uavsim/scenarios/forest_rescue_headless.yaml
+97bf155d34839a2835bb3de7de9fffd76ae86830e6c68d516ac90e63304b30e1  uavsim/uavsim/world.py
+43f8a0e181c2dcd5d8072c9e4c4ddc03081578299ffb2e15d939034f65571983  uavsim/uavsim/manifest.py
+3dab7248301d8fa3ea796c8d056f76688ff4e6ce287a00d54dc5549b40fda386  uavsim/uavsim/orchestrator.py
+3a0ae7933210cdb4457f53d580c13431929c893cd811b40261de2a2b886a064c  uavsim/uavsim/scenario.py
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  /home/azureuser/UAV-X-BVLOS-references/uavsim/config/gazebo-iris-gimbal.parm
+33
+11

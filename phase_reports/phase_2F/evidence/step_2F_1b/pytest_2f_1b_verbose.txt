@@ -1,0 +1,11 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.1.1, pluggy-1.6.0
+rootdir: /home/azureuser/uavx-project
+configfile: pyproject.toml
+plugins: ament_lint-0.20.6, ament_xmllint-0.20.6, ament_copyright-0.20.6, ament_mypy-0.20.6, ament_pep257-0.20.6, ament_flake8-0.20.6, anyio-4.15.1, platformdirs-4.12.3
+collected 68 items
+
+src/uavx/tests/test_phase2f_1b_fleet_safety.py ......................... [ 36%]
+...........................................                              [100%]
+
+============================== 68 passed in 2.89s ==============================
