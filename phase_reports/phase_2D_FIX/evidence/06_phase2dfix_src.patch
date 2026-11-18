@@ -1,0 +1,2846 @@
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/competition.py src/uavx/competition.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/competition.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/competition.py	2026-11-05 17:18:33.292850180 +0000
+@@ -0,0 +1,163 @@
++"""
++Stage 2 competition constraints in one validated place (Phase 2D-FIX).
++
++Three kinds of value, kept apart on purpose:
++  OFFICIAL_LIMITS     hard limits from the 29 October 2026 clarifications. Constants: no configuration can relax them.
++  OFFICIAL_GUIDANCE   recommendations, not limits. In particular 10 m/s is a recommended speed, not a permission.
++  CompetitionProfile  what the team selected, from config/competition_constraints.yaml, validated against the limits.
++
++Requirements status: the clarification text reached this project through the team's brief. The original document
++was not available locally when this was written.
++
++Nothing here commands a vehicle. check_mission_config() reports disagreements with a mission configuration.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any, Dict, List, Mapping, Optional, Tuple
++
++import yaml
++
++
++@dataclass(frozen=True)
++class OfficialLimits:
++    survey_area_m: Tuple[float, float] = (500.0, 500.0)
++    max_endurance_s: float = 1200.0
++    max_radio_range_m: float = 100.0
++    reporting_deadline_s: float = 10.0
++    required_sensors: Tuple[str, ...] = ("gps", "camera")
++
++
++@dataclass(frozen=True)
++class OfficialGuidance:
++    recommended_speed_mps: float = 10.0
++
++
++OFFICIAL_LIMITS = OfficialLimits()
++OFFICIAL_GUIDANCE = OfficialGuidance()
++DEFAULT_PROFILE_PATH = Path(__file__).resolve().parents[2] / "config" / "competition_constraints.yaml"
++_PROFILE_KEYS = {"fleet_size", "endurance_s", "radio_range_m", "reporting_deadline_s", "active_speed_profile",
++                 "speed_profiles", "sensors"}
++
++
++class CompetitionConfigError(ValueError):
++    """Every problem found, not just the first."""
++
++    def __init__(self, problems: List[str]):
++        self.problems = list(problems)
++        super().__init__("; ".join(problems))
++
++
++@dataclass(frozen=True)
++class SpeedProfile:
++    name: str
++    limit_mps: float
++    validated: bool
++
++
++@dataclass(frozen=True)
++class CompetitionProfile:
++    fleet_size: int
++    endurance_s: float
++    radio_range_m: float
++    reporting_deadline_s: float
++    speed: SpeedProfile
++    sensors: Tuple[str, ...]
++    speed_profiles: Dict[str, SpeedProfile] = field(default_factory=dict)
++
++
++def _positive(raw: Mapping[str, Any], key: str, ceiling: float, problems: List[str]) -> float:
++    value = raw.get(key)
++    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0.0:
++        problems.append(f"{key} must be a positive finite number, got {value!r}")
++        return float("nan")
++    if value > ceiling:
++        problems.append(f"{key} {value} exceeds the official limit {ceiling}")
++    return float(value)
++
++
++def _speed_profiles(raw: Any, problems: List[str]) -> Dict[str, SpeedProfile]:
++    if not isinstance(raw, Mapping) or not raw:
++        problems.append("speed_profiles must be a non-empty mapping")
++        return {}
++    profiles: Dict[str, SpeedProfile] = {}
++    for name, entry in raw.items():
++        entry = entry if isinstance(entry, Mapping) else {}
++        limit = _positive(entry, "limit_mps", math.inf, problems)
++        if not isinstance(entry.get("validated"), bool):
++            problems.append(f"speed profile {name}: validated must be true or false")
++        profiles[str(name)] = SpeedProfile(str(name), limit, entry.get("validated") is True)
++    return profiles
++
++
++def build_profile(raw: Mapping[str, Any]) -> CompetitionProfile:
++    """Validate team parameters. Raises CompetitionConfigError listing every problem."""
++    if not isinstance(raw, Mapping):
++        raise CompetitionConfigError(["configuration must be a mapping"])
++    problems: List[str] = [f"unknown key {k}" for k in sorted(set(raw) - _PROFILE_KEYS)]
++    limits = OFFICIAL_LIMITS
++
++    fleet = raw.get("fleet_size")
++    if isinstance(fleet, bool) or not isinstance(fleet, int) or fleet < 1:
++        problems.append(f"fleet_size must be an integer of at least 1, got {fleet!r}")
++
++    endurance = _positive(raw, "endurance_s", limits.max_endurance_s, problems)
++    radio = _positive(raw, "radio_range_m", limits.max_radio_range_m, problems)
++    deadline = _positive(raw, "reporting_deadline_s", limits.reporting_deadline_s, problems)
++
++    profiles = _speed_profiles(raw.get("speed_profiles"), problems)
++    active = profiles.get(str(raw.get("active_speed_profile")))
++    if active is None:
++        problems.append(f"active_speed_profile {raw.get('active_speed_profile')!r} is not in speed_profiles")
++    elif not active.validated:
++        problems.append(f"active_speed_profile {active.name} has not been validated in flight")
++
++    sensors = raw.get("sensors")
++    if not isinstance(sensors, (list, tuple)):
++        problems.append(f"sensors must be a list, got {sensors!r}")
++        sensors = ()
++    missing = [s for s in limits.required_sensors if s not in sensors]
++    if missing:
++        problems.append(f"required sensors missing: {missing}")
++
++    if problems:
++        raise CompetitionConfigError(problems)
++    return CompetitionProfile(fleet, endurance, radio, deadline, active, tuple(sensors), profiles)
++
++
++def load_profile(path: Optional[str | Path] = None) -> CompetitionProfile:
++    with open(path or DEFAULT_PROFILE_PATH, encoding="utf-8") as f:
++        return build_profile(yaml.safe_load(f))
++
++
++def check_mission_config(profile: CompetitionProfile, mission: Any) -> List[str]:
++    """Disagreements between a mission configuration and the profile. Empty means consistent. Commands nothing."""
++    safety, comms = mission.safety, mission.comms
++    problems: List[str] = []
++    speed = safety.max_flight_speed_mps
++    if speed > profile.speed.limit_mps:
++        problems.append(f"mission speed limit {speed} m/s exceeds validated profile "
++                        f"{profile.speed.name} ({profile.speed.limit_mps} m/s)")
++    endurance = safety.battery.uav_max_flight_time_s
++    if endurance > profile.endurance_s:
++        problems.append(f"mission endurance {endurance} s exceeds profile {profile.endurance_s} s")
++    for label, value in (("comms.max_range_m", comms.max_range_m), ("comms.default_nominal_range_m", comms.default_nominal_range_m)):
++        if value > profile.radio_range_m:
++            problems.append(f"{label} {value} m exceeds profile {profile.radio_range_m} m")
++    if safety.max_poi_reporting_latency_s > profile.reporting_deadline_s:
++        problems.append(f"reporting latency limit {safety.max_poi_reporting_latency_s} s exceeds "
++                        f"profile {profile.reporting_deadline_s} s")
++    return problems
++
++
++def check_manifest_area(manifest: Any) -> Optional[str]:
++    """The simulator's published survey area against the official one. Uses the public manifest only."""
++    size = (getattr(manifest, "roi", None) or {}).get("size_m")
++    if not (isinstance(size, (list, tuple)) and len(size) == 2):
++        return "manifest publishes no survey area"
++    if (float(size[0]), float(size[1])) != OFFICIAL_LIMITS.survey_area_m:
++        return f"manifest survey area {list(size)} differs from the official {list(OFFICIAL_LIMITS.survey_area_m)}"
++    return None
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/config.py src/uavx/config.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/config.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/config.py	2026-11-05 17:18:33.310363831 +0000
+@@ -11,21 +11,27 @@
+ from typing import List, Optional, Dict, Any, Tuple
+ import yaml
+ 
++from uavx.competition import OFFICIAL_LIMITS
++
+ 
+ MISSION_MAX_DURATION_S: float = 2700.0  # 45 minutes operational ceiling (Rule 1)
+ MISSION_RTH_DEADLINE_S: float = 2520.0  # 42 minutes coordinated RTH trigger
+ 
+-UAV_MAX_FLIGHT_TIME_S: float = 1200.0   # 20.0 minutes endurance ceiling (Rule 2)
++UAV_MAX_FLIGHT_TIME_S: float = OFFICIAL_LIMITS.max_endurance_s  # official 20 min ceiling; shorter is allowed
+ BATTERY_RTH_THRESHOLD_PCT: float = 20.0  # Reserve threshold to trigger return-to-base
+ 
+-MAX_COMM_RANGE_M: float = 100.0         # 100.0m hard RF range-gating ceiling (Rule 3)
++MAX_COMM_RANGE_M: float = OFFICIAL_LIMITS.max_radio_range_m  # official maximum radio range
+ 
+ MIN_SEPARATION_M: float = 20.0          # 20.0m mandatory inter-vehicle safety barrier (Rule 5)
+ MAX_OPERATIONAL_HEIGHT_M: float = 100.0 # 100.0m maximum operational altitude ceiling (Rule 5)
+ 
+-MAX_FLIGHT_SPEED_MPS: float = 5.0           # 5.0 m/s maximum flight speed ceiling (Rule 6)
+-MAX_POI_REPORTING_LATENCY_S: float = 10.0  # 10.0s maximum POI reporting latency ceiling (Rule 6)
++# Team-selected default, verified in flight. NOT a competition limit: the 29 Oct clarifications recommend 10 m/s
++# (see uavx.competition). Stays the default until a faster profile is validated.
++MAX_FLIGHT_SPEED_MPS: float = 5.0
++MAX_POI_REPORTING_LATENCY_S: float = OFFICIAL_LIMITS.reporting_deadline_s  # official detection-to-GCS deadline
+ 
++# Legacy Stage 1 PX4 arena, kept so that path is unchanged. The Stage 2 survey area is 500 m x 500 m:
++# see uavx.competition and the UAVSim manifest, which the ArduPilot path uses.
+ ARENA_WIDTH_M: float = 1000.0              # 1000.0m operational arena width (Rule 7)
+ ARENA_LENGTH_M: float = 1000.0             # 1000.0m operational arena length (Rule 7)
+ ARENA_ORIGIN: Tuple[float, float] = (0.0, 0.0)
+@@ -267,6 +273,9 @@
+     max_altitude_m: float = 100.0          # hard ceiling applied to commanded setpoints
+     speed_command_margin_mps: float = 0.2  # commanded speed = safety limit - margin (Phase 2D)
+     sim_stall_abort_wall_s: float = 120.0  # end the mission after this long with no simulation time
++    # Opt-in (Phase 2D-FIX): MAVLink sysid the companion uses, sending its own heartbeat. Only needed with
++    # config/uavsim_link_failsafe_overlay.parm, whose MAV_GCS_SYSID must match. None = legacy behaviour.
++    companion_heartbeat_sysid: Optional[int] = None
+ 
+ 
+ @dataclass
+@@ -503,6 +512,8 @@
+             max_altitude_m=float(fb.get("max_altitude_m", fb_cfg.max_altitude_m)),
+             speed_command_margin_mps=float(fb.get("speed_command_margin_mps", fb_cfg.speed_command_margin_mps)),
+             sim_stall_abort_wall_s=float(fb.get("sim_stall_abort_wall_s", fb_cfg.sim_stall_abort_wall_s)),
++            companion_heartbeat_sysid=(int(fb["companion_heartbeat_sysid"])
++                                       if fb.get("companion_heartbeat_sysid") is not None else None),
+         )
+ 
+     return MissionConfig(
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/flight/ardupilot_async_backend.py src/uavx/flight/ardupilot_async_backend.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/flight/ardupilot_async_backend.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/flight/ardupilot_async_backend.py	2026-11-04 18:10:52.293336486 +0000
+@@ -34,6 +34,7 @@
+ from uavx.flight.guarded_rts import RtsOutcome, RtsPolicy, RtsResult, SafeLandingZone
+ from uavx.flight.mavsdk_interface import UAVTelemetryState
+ from uavx.flight.uavsim_adapter import UAVSimVehicle
++from uavx.safety.failsafe_audit import AUDIT_PARAMS, FailsafeAudit, audit_failsafes
+ from uavx.safety.speed_compliance import SpeedComplianceTracker, SpeedReport
+ from uavx.timebase import SimEnduranceModel, effective_battery_pct
+ 
+@@ -53,6 +54,9 @@
+ UNKNOWN_RTF = 0.1                 # assumed real-time factor before one has been measured
+ RTF_WINDOW_S = 3.0
+ RTS_HARD_CAP_S = 3600.0           # outer wall-clock bound; the guarded procedure bounds each leg itself
++RTS_MAX_ATTEMPTS = 3              # a return that ended TELEMETRY_LOST commanded nothing, so it may restart
++LINK_FRESH_WALL_S = 5.0           # same freshness rule as RtsPolicy.telemetry_stale_s
++AUDIT_WALL_S = 60.0               # the audit is informational: it must not delay a flight for long
+ 
+ 
+ class AsyncArduPilotBackend:
+@@ -74,6 +78,7 @@
+         speed_tolerance_mps: float = 0.0,
+         speed_margin_mps: float = 0.0,
+         max_flight_time_s: float = 1200.0,
++        companion_heartbeat_sysid: Optional[int] = None,
+     ):
+         self.vehicle = vehicle
+         self.uav_id = uav_id or vehicle.name
+@@ -113,7 +118,16 @@
+         self.rts_result: Optional[bool] = None
+         self.rts_outcome: Optional[RtsResult] = None
+         self.safe_landing_zone = safe_landing_zone
+-        self.rts_policy = rts_policy or RtsPolicy()
++        # Energy-aware by default; a policy passed in explicitly is used exactly as given.
++        self.rts_policy = rts_policy or RtsPolicy(endurance_s=float(max_flight_time_s),
++                                                  cruise_speed_mps=self.speed_command_mps)
++        self._rts_attempts = 0
++        self.forced_land_requested = False
++        self.companion_heartbeat_sysid = companion_heartbeat_sysid
++        if companion_heartbeat_sysid is not None:
++            self.iface.enable_companion_heartbeat(companion_heartbeat_sysid)
++        self.failsafe_audit: Optional[FailsafeAudit] = None
++        self._audit_params: dict = {}
+         self.rtf_estimate: Optional[float] = None
+         self._rtf_anchor: Optional[Tuple[float, float]] = None   # (monotonic wall, autopilot time)
+ 
+@@ -164,6 +178,39 @@
+         fn = getattr(self.iface, "rx_age_s", None)
+         return fn(kind) if fn else None
+ 
++    @property
++    def link_fresh(self) -> bool:
++        age = self.rx_age_s("position")
++        return age is not None and age <= LINK_FRESH_WALL_S
++
++    @property
++    def rts_retry_available(self) -> bool:
++        return self._rts_attempts < RTS_MAX_ATTEMPTS
++
++    def update_failsafe_audit(self) -> Optional[FailsafeAudit]:
++        """Re-evaluate from the parameters already read and the latest home report. Logs each finding once."""
++        if not self._audit_params:
++            return self.failsafe_audit
++        previous = set(self.failsafe_audit.critical_findings) if self.failsafe_audit else set()
++        self.failsafe_audit = audit_failsafes(self._audit_params, getattr(self.iface, "home_enu", None),
++                                              self.spawn_enu, self.companion_heartbeat_sysid)
++        for finding in self.failsafe_audit.critical_findings:
++            if finding not in previous:
++                logger.critical("[%s] FAILSAFE AUDIT: %s", self.uav_id, finding)
++        return self.failsafe_audit
++
++    async def _run_failsafe_audit(self) -> None:
++        if not hasattr(self.iface, "read_params"):
++            return
++        params = await self._command("failsafe_audit", self.iface.read_params, AUDIT_PARAMS, deadline_s=AUDIT_WALL_S)
++        if isinstance(params, dict):
++            self._audit_params = params
++            audit = self.update_failsafe_audit()
++            logger.info("[%s] Failsafe audit: dead reckoning %s, link loss %s, battery %s; %s", self.uav_id,
++                        audit.dead_reckoning, audit.link_loss, audit.battery, params)
++        else:   # never block a flight on an informational read
++            logger.warning("[%s] Failsafe audit incomplete: %s", self.uav_id, self.last_error)
++
+     def speed_report(self) -> SpeedReport:
+         return self.speed_tracker.report()
+ 
+@@ -314,14 +361,19 @@
+                 return False
+             logger.info("[%s] Speed limit configured: %s (%s); commanded %.2f m/s, limit %.2f m/s",
+                         self.uav_id, config.status, config.detail, self.speed_command_mps, self.speed_limit_mps)
++        await self._run_failsafe_audit()
+         # The climb is bounded in autopilot time. The wall-clock figures below are only hard caps,
+         # computed at the slowest supported real-time factor, because RTF can change during the climb.
+         climb_cap_s = TAKEOFF_CLIMB_BUDGET_S / self.rts_policy.rtf_floor
+         arm_cap_s = max(45.0, self.wall_seconds_for(ARM_BUDGET_S))
+-        return bool(await self._command("takeoff", self.iface.takeoff, target,
+-                                        deadline_s=climb_cap_s + arm_cap_s + 25.0,
+-                                        timeout_s=climb_cap_s, force_arm=False, arm_timeout_s=arm_cap_s,
+-                                        sim_budget_s=TAKEOFF_CLIMB_BUDGET_S))
++        ok = bool(await self._command("takeoff", self.iface.takeoff, target,
++                                      deadline_s=climb_cap_s + arm_cap_s + 25.0,
++                                      timeout_s=climb_cap_s, force_arm=False, arm_timeout_s=arm_cap_s,
++                                      sim_budget_s=TAKEOFF_CLIMB_BUDGET_S))
++        if ok and hasattr(self.iface, "request_home_position"):
++            # Arming can move home, so only a reading from now on says where RTL would actually go.
++            await self._command("request_home", self.iface.request_home_position, deadline_s=5.0)
++        return ok
+ 
+     def _guidance_allowed(self, op: str) -> bool:
+         if self.rts_requested:
+@@ -376,12 +428,38 @@
+         logger.warning("[%s] Failsafe LAND at (%.1f, %.1f): confirmed open ground", self.uav_id, s.local_x_m, s.local_y_m)
+         return bool(await self._command("failsafe_land", self.iface.set_mode, "LAND", deadline_s=20.0, timeout_s=15.0))
+ 
++    async def forced_land(self) -> bool:
++        """
++        Critical battery and no transit possible: controlled descent wherever the vehicle is. This is the
++        one landing allowed on unconfirmed terrain, because the alternative is a fall when the battery
++        empties. An operator's mode is still never overridden, and native RTL is never used.
++        """
++        mode = self.iface.telemetry.flight_mode
++        if mode != "GUIDED":
++            logger.critical("[%s] Forced descent not commanded: vehicle in %s, not ours to change", self.uav_id, mode)
++            return False
++        self.rts_requested = True
++        self.forced_land_requested = True
++        s = self.iface.telemetry
++        logger.critical("[%s] FORCED DESCENT at (%.1f, %.1f); terrain not confirmed. OPERATOR ATTENTION",
++                        self.uav_id, s.local_x_m, s.local_y_m)
++        return bool(await self._command("forced_land", self.iface.set_mode, "LAND", deadline_s=20.0, timeout_s=15.0))
++
+     async def return_to_launch(self) -> bool:
+         """
+         UAVSim-safe "go home": start explicit return-to-spawn (manifest spawn pad) in the background
+         and return immediately, like MAVSDK's RTL command. Native ArduPilot RTL is never used.
+         """
++        # TELEMETRY_LOST means the procedure stopped commanding, not that the vehicle is safe: try again
++        # once the link is back. Every other outcome is final.
++        if (self._rts_task is not None and self._rts_task.done() and self.rts_outcome is not None
++                and self.rts_outcome.outcome == RtsOutcome.TELEMETRY_LOST
++                and self.rts_retry_available and self.link_fresh):
++            logger.warning("[%s] Link is back after %s; restarting return-to-spawn (attempt %d of %d)",
++                           self.uav_id, self.rts_outcome.detail, self._rts_attempts + 1, RTS_MAX_ATTEMPTS)
++            self._rts_task = None
+         if self._rts_task is None:
++            self._rts_attempts += 1
+             self.rts_requested = True
+             logger.info("[%s] return_to_launch -> explicit return-to-spawn to %s (native RTL disabled)",
+                         self.uav_id, self.spawn_enu)
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/flight/ardupilot_interface.py src/uavx/flight/ardupilot_interface.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/flight/ardupilot_interface.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/flight/ardupilot_interface.py	2026-11-04 18:10:52.293044101 +0000
+@@ -38,6 +38,7 @@
+ SPEED_REASSERT_WALL_S = 5.0        # re-send period; a GUIDED submode change silently resets the limit
+ PARAM_REPLY_WALL_S = 15.0          # one parameter read/write round trip (the autopilot answers in sim time)
+ PARAM_ATTEMPTS = 2
++COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
+ SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
+ TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
+ 
+@@ -114,6 +115,11 @@
+         self.param_values: Dict[str, float] = {}
+         self.status_texts: deque = deque(maxlen=50)
+         self.modelled_battery_pct: Optional[float] = None
++        # Phase 2D-FIX: inert until enable_companion_heartbeat() is called (legacy callers never do).
++        self._companion_sysid: Optional[int] = None
++        self._companion_hb_last = -math.inf
++        self.companion_heartbeats_sent = 0
++        self.home_enu: Optional[tuple] = None
+ 
+     @property
+     def is_connected(self) -> bool:
+@@ -173,6 +179,33 @@
+             SPEED_TYPE_GROUNDSPEED, self._speed_command_mps, -1, 0, 0, 0, 0,
+         )
+ 
++    # ------------------------------------------------------------------ Phase 2D-FIX autopilot failsafe support
++    def enable_companion_heartbeat(self, sysid: int) -> None:
++        """Identify as `sysid` and send a heartbeat, so FS_GCS can watch this process rather than MAVProxy."""
++        self._companion_sysid = int(sysid)
++
++    def _maybe_send_companion_heartbeat(self) -> None:
++        # Sent from the polling path, because pymavlink is not thread-safe: every long operation polls.
++        if self._companion_sysid is None:
++            return
++        now = time.monotonic()
++        if now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
++            self._companion_hb_last = now
++            self.companion_heartbeats_sent += 1
++            self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
++                                          mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
++
++    def request_home_position(self) -> None:
++        """Ask for HOME_POSITION. Read-only: the reply is stored as home_enu."""
++        if self._conn:
++            self._conn.mav.command_long_send(self._target_system, self._target_component,
++                                             mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
++                                             mavutil.mavlink.MAVLINK_MSG_ID_HOME_POSITION, 0, 0, 0, 0, 0, 0)
++
++    def read_params(self, names: Any) -> Dict[str, Optional[float]]:
++        """Read-only. A parameter that does not answer is None; the first miss per name costs PARAM_ATTEMPTS trips."""
++        return {name: self._read_param(name) for name in names}
++
+     def _read_param(self, name: str) -> Optional[float]:
+         self.param_values.pop(name, None)
+         for _ in range(PARAM_ATTEMPTS):
+@@ -279,7 +312,10 @@
+         """
+         logger.info("[%s] Connecting to %s (sysid %d)...", self.uav_id, self._conn_str, self.sysid)
+         try:
+-            self._conn = mavutil.mavlink_connection(self._conn_str)
++            if self._companion_sysid is None:
++                self._conn = mavutil.mavlink_connection(self._conn_str)
++            else:
++                self._conn = mavutil.mavlink_connection(self._conn_str, source_system=self._companion_sysid)
+             msg = self._conn.wait_heartbeat(timeout=timeout_s)
+             if not msg:
+                 logger.error("[%s] Connection timeout after %.1fs", self.uav_id, timeout_s)
+@@ -316,6 +352,7 @@
+         if not self._conn:
+             return self._telemetry
+ 
++        self._maybe_send_companion_heartbeat()
+         deadline = time.time() + timeout_s
+         while time.time() < deadline:
+             msg = self._conn.recv_match(blocking=False)
+@@ -384,6 +421,9 @@
+                 self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
+                 self._rx_monotonic["gps"] = time.monotonic()
+ 
++            elif mtype == "HOME_POSITION":
++                self.home_enu = (float(msg.y), float(msg.x), float(-msg.z))   # NED local -> ENU
++
+             elif mtype == "PARAM_VALUE":
+                 param_id = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode("utf-8", errors="ignore")
+                 self.param_values[param_id.rstrip("\x00")] = float(msg.param_value)
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/flight/guarded_rts.py src/uavx/flight/guarded_rts.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/flight/guarded_rts.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/flight/guarded_rts.py	2026-11-04 18:09:24.295705922 +0000
+@@ -17,7 +17,11 @@
+   holding in GUIDED for the operator;
+ * on lost telemetry only re-sends the current (non-landing) target, and gives up after a
+   bounded window without landing;
+-* never disarms in the air; a landing is confirmed by the autopilot reporting disarmed.
++* never disarms in the air; a landing is confirmed by the autopilot reporting disarmed;
++* with an endurance figure (RtsPolicy.endurance_s) it never starts or continues a leg the battery
++  cannot finish: it diverts to the nearest open ground it can reach, otherwise it descends in place.
++  A vehicle holding over unsafe terrain does the same at the critical threshold: a controlled
++  descent is the only outcome better than a fall when the battery empties.
+ 
+ Blocking: runs on the backend's MAVLink worker thread; every sleep goes through the adapter's
+ abortable _sleep(), so cancellation stops it within one tick.
+@@ -39,6 +43,7 @@
+     LANDED_AT_SPAWN = "LANDED_AT_SPAWN"
+     LANDED_OFF_PAD = "LANDED_OFF_PAD"                  # landed after arriving, outside pad tolerance
+     LANDED_SAFE_ZONE = "LANDED_SAFE_ZONE"              # fallback landing on confirmed open ground
++    LANDED_EMERGENCY = "LANDED_EMERGENCY"              # forced descent; terrain NOT confirmed safe
+     NOT_AIRBORNE = "NOT_AIRBORNE"
+     OPERATOR_OVERRIDE = "OPERATOR_OVERRIDE"            # mode/arming changed by someone else; we stopped
+     TELEMETRY_LOST = "TELEMETRY_LOST"
+@@ -100,6 +105,11 @@
+     resend_period_s: float = 1.0             # wall seconds between setpoint re-sends
+     tick_s: float = 0.2
+     rtf_floor: float = 0.05                  # wall cap per leg = budget / rtf_floor
++    # Energy checks are off unless endurance_s is set. The figures are a time-based estimate (timebase.py).
++    endurance_s: Optional[float] = None      # autopilot seconds for 100% of the battery
++    cruise_speed_mps: float = 4.8
++    critical_battery_pct: float = 10.0       # a vehicle holding over unsafe terrain must descend at this level
++    energy_reserve_pct: float = 2.0
+ 
+ 
+ @dataclass
+@@ -118,6 +128,7 @@
+     TIMEOUT = "TIMEOUT"
+     OVERRIDE = "OVERRIDE"
+     TELEMETRY_LOST = "TELEMETRY_LOST"
++    LOW_ENERGY = "LOW_ENERGY"
+ 
+ 
+ class GuardedReturnToSpawn:
+@@ -158,7 +169,7 @@
+         return float(ap) if ap is not None else self._wall()
+ 
+     def _fresh(self) -> bool:
+-        if not self.iface.position_received:
++        if not self.iface.position_received or not all(math.isfinite(c) for c in self._pos()):
+             return False
+         return (self._epoch() - self.t.last_position_update_s) <= self.p.telemetry_stale_s
+ 
+@@ -171,6 +182,19 @@
+         reported = self.t.battery_percentage
+         return reported if model is None else min(reported, model)
+ 
++    def energy_required_pct(self, goal_x: float, goal_y: float) -> float:
++        """Battery needed to fly from here to (goal_x, goal_y) at transit altitude and land, plus the reserve."""
++        x, y, z = self._pos()
++        seconds = (math.hypot(goal_x - x, goal_y - y) / self.p.cruise_speed_mps
++                   + max(0.0, self.return_alt_m - z) / self.p.climb_rate_floor_mps
++                   + max(z, self.return_alt_m) / self.p.land_speed_mps)
++        return 100.0 * seconds / self.p.endurance_s + self.p.energy_reserve_pct
++
++    def _energy_short(self, goal_x: float, goal_y: float) -> bool:
++        if self.p.endurance_s is None or self._battery_pct() > self.p.battery_floor_pct:
++            return False
++        return self._battery_pct() < self.energy_required_pct(goal_x, goal_y)
++
+     def _send(self, target: Tuple[float, float, float], force: bool = False) -> None:
+         now = self._wall()
+         if force or now - self._last_send >= self.p.resend_period_s:
+@@ -203,7 +227,8 @@
+         return None
+ 
+     # --------------------------------------------------------------------- legs
+-    def _fly_leg(self, name: str, target: Tuple[float, float, float], budget_s: float) -> _LegEnd:
++    def _fly_leg(self, name: str, target: Tuple[float, float, float], budget_s: float,
++                 energy_goal: Optional[Tuple[float, float]] = None) -> _LegEnd:
+         self._event(name, f"target ENU ({target[0]:.1f}, {target[1]:.1f}, {target[2]:.1f}), "
+                     f"budget {budget_s:.0f}s autopilot time")
+         sim0, wall0 = self._sim_now(), self._wall()
+@@ -227,6 +252,10 @@
+             if horiz <= self.p.pad_tolerance_m and vert <= self.p.alt_tolerance_m:
+                 self._event(name, f"arrived (horizontal {horiz:.2f} m, vertical {vert:.2f} m)")
+                 return _LegEnd.ARRIVED
++            if energy_goal is not None and self._energy_short(*energy_goal):
++                self._event(name, f"battery {self._battery_pct():.1f}% cannot finish this leg "
++                            f"(needs {self.energy_required_pct(*energy_goal):.1f}%)", logging.CRITICAL)
++                return _LegEnd.LOW_ENERGY
+             now = self._sim_now()
+             dist = math.hypot(horiz, vert)
+             if dist < best - self.p.progress_min_m:
+@@ -268,7 +297,7 @@
+             self.iface._sleep(self.p.tick_s)
+         return None
+ 
+-    def _land_and_confirm(self, at_pad: bool) -> RtsResult:
++    def _land_and_confirm(self, at_pad: bool, emergency: bool = False) -> RtsResult:
+         x, y, z = self._pos()
+         self._event("land", f"commanding LAND at ({x:.1f}, {y:.1f}, {z:.1f})")
+         if not self.iface.set_mode("LAND", timeout_s=8.0) and not self.iface.set_mode("LAND", timeout_s=8.0):
+@@ -286,6 +315,9 @@
+             x, y, z = self._pos()
+             if not self.t.armed:
+                 d = math.hypot(x - self.spawn[0], y - self.spawn[1])
++                if emergency:
++                    return RtsResult(RtsOutcome.LANDED_EMERGENCY, f"forced descent ended at ({x:.1f}, {y:.1f}), "
++                                     f"{d:.1f} m from spawn; terrain not confirmed")
+                 if not at_pad:
+                     return RtsResult(RtsOutcome.LANDED_SAFE_ZONE, f"landed on open ground {d:.1f} m from spawn")
+                 if d <= self.p.pad_tolerance_m:
+@@ -325,16 +357,26 @@
+         x, y, z = self._pos()
+         sx, sy, _ = self.spawn
+         alt = self.return_alt_m
++        if self._energy_short(sx, sy):
++            self._event("energy", f"battery {self._battery_pct():.1f}% cannot reach the pad "
++                        f"(needs {self.energy_required_pct(sx, sy):.1f}%); return not started", logging.CRITICAL)
++            return self._energy_fallback()
+         if z < alt - self.p.alt_tolerance_m:
+-            end = self._fly_leg("climb", (x, y, alt), (alt - z) / self.p.climb_rate_floor_mps + self.p.leg_margin_s)
++            end = self._fly_leg("climb", (x, y, alt), (alt - z) / self.p.climb_rate_floor_mps + self.p.leg_margin_s,
++                                energy_goal=(sx, sy))
++            if end == _LegEnd.LOW_ENERGY:
++                return self._energy_fallback()
+             if end in (_LegEnd.OVERRIDE, _LegEnd.TELEMETRY_LOST):
+                 return self._ended(end, "climb")
+             x, y, z = self._pos()
+         dist = math.hypot(x - sx, y - sy)
+         end = self._fly_leg("transit", (sx, sy, alt), dist / self.p.transit_speed_floor_mps
+-                            + abs(alt - z) / self.p.climb_rate_floor_mps + self.p.leg_margin_s)
++                            + abs(alt - z) / self.p.climb_rate_floor_mps + self.p.leg_margin_s,
++                            energy_goal=(sx, sy))
+         if end == _LegEnd.ARRIVED:
+             return self._land_and_confirm(at_pad=True)
++        if end == _LegEnd.LOW_ENERGY:
++            return self._energy_fallback()
+         if end in (_LegEnd.OVERRIDE, _LegEnd.TELEMETRY_LOST):
+             return self._ended(end, "transit")
+         return self._fallback(end)
+@@ -344,6 +386,53 @@
+             return RtsResult(RtsOutcome.OPERATOR_OVERRIDE, f"{leg}: {self.t.flight_mode}, armed={self.t.armed}")
+         return RtsResult(RtsOutcome.TELEMETRY_LOST, f"{leg}: telemetry did not recover; last target re-sent, no landing")
+ 
++    def _forced_descent(self, why: str) -> RtsResult:
++        x, y, z = self._pos()
++        self._event("forced_descent", f"{why}. Controlled descent at ({x:.1f}, {y:.1f}, {z:.1f}); "
++                    "terrain not confirmed. OPERATOR ATTENTION", logging.CRITICAL)
++        return self._land_and_confirm(at_pad=False, emergency=True)
++
++    def _energy_fallback(self) -> RtsResult:
++        """The pad is out of reach: nearest open ground if the battery can get there, otherwise descend here."""
++        x, y, z = self._pos()
++        zone = self.safe_zone
++        if zone is not None and zone.contains(x, y):
++            self._event("energy", f"position ({x:.1f}, {y:.1f}) is open ground: landing in place", logging.ERROR)
++            return self._land_and_confirm(at_pad=False)
++        if zone is not None:
++            ex, ey = zone.nearest_inside(x, y)
++            if not self._energy_short(ex, ey):
++                leg = self._fly_leg("energy_divert", (ex, ey, max(z, self.return_alt_m)),
++                                    math.hypot(ex - x, ey - y) / self.p.transit_speed_floor_mps + self.p.leg_margin_s,
++                                    energy_goal=(ex, ey))
++                if leg == _LegEnd.ARRIVED:
++                    return self._land_and_confirm(at_pad=False)
++                if leg in (_LegEnd.OVERRIDE, _LegEnd.TELEMETRY_LOST):
++                    return self._ended(leg, "energy_divert")
++        return self._forced_descent("no open ground within battery reach")
++
++    def _hold_until_critical(self, hold_at: Tuple[float, float, float]) -> Optional[RtsResult]:
++        """
++        The last hold over unsafe terrain, still watched: it ends in a controlled descent at the critical
++        battery level, so it cannot be indefinite. Only runs with an endurance figure, which falls in
++        autopilot time. Returns None only if the wall-clock cap expires (simulation not advancing).
++        """
++        wall0 = self._wall()
++        wall_cap = self.p.endurance_s / self.p.rtf_floor
++        while self._wall() - wall0 < wall_cap:
++            self._poll()
++            if not self._fresh() and not self._wait_for_telemetry(hold_at):
++                return RtsResult(RtsOutcome.TELEMETRY_LOST, "telemetry lost while holding over unsafe terrain")
++            why = self._overridden("GUIDED")
++            if why:
++                self._event("hold", f"operator took over: {why}", logging.WARNING)
++                return RtsResult(RtsOutcome.OPERATOR_OVERRIDE, why)
++            if self._battery_pct() <= self.p.critical_battery_pct:
++                return self._forced_descent(f"battery {self._battery_pct():.1f}% is critical while holding")
++            self._send(hold_at)
++            self.iface._sleep(self.p.tick_s)
++        return None
++
+     def _fallback(self, end: _LegEnd) -> RtsResult:
+         x, y, z = self._pos()
+         zone = self.safe_zone
+@@ -359,14 +448,21 @@
+         if zone is not None:
+             ex, ey = zone.nearest_inside(x, y)
+             leg = self._fly_leg("escape", (ex, ey, self.return_alt_m),
+-                                math.hypot(ex - x, ey - y) / self.p.transit_speed_floor_mps + self.p.leg_margin_s)
++                                math.hypot(ex - x, ey - y) / self.p.transit_speed_floor_mps + self.p.leg_margin_s,
++                                energy_goal=(ex, ey))
+             if leg == _LegEnd.ARRIVED:
+                 return self._land_and_confirm(at_pad=False)
++            if leg == _LegEnd.LOW_ENERGY:
++                return self._forced_descent("escape leg is beyond the battery")
+             if leg in (_LegEnd.OVERRIDE, _LegEnd.TELEMETRY_LOST):
+                 return self._ended(leg, "escape")
+             x, y, z = self._pos()
+             hold_at = (x, y, max(z, self.return_alt_m))
+         self._send(hold_at, force=True)
+         self._event("fallback", f"OPERATOR ACTION REQUIRED: holding in GUIDED at ({hold_at[0]:.1f}, {hold_at[1]:.1f}, "
+-                    f"{hold_at[2]:.1f}); no safe landing site reachable; no landing commanded", logging.CRITICAL)
++                    f"{hold_at[2]:.1f}); no safe landing site reachable", logging.CRITICAL)
++        if self.p.endurance_s is not None:
++            ended = self._hold_until_critical(hold_at)
++            if ended:
++                return ended
+         return RtsResult(RtsOutcome.HOLDING_UNSAFE_TERRAIN, f"holding at ({hold_at[0]:.1f}, {hold_at[1]:.1f})")
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/relay/relay_manager.py src/uavx/relay/relay_manager.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/relay/relay_manager.py	2026-10-10 10:14:01.000000000 +0000
++++ src/uavx/relay/relay_manager.py	2026-11-04 18:10:52.297615952 +0000
+@@ -164,17 +164,18 @@
+         return len(self.delivered_packets) + len(self.pending_packets)
+ 
+     @property
+-    def packet_delivery_ratio(self) -> float:
+-        """PDR = delivered / total. 0.0 to 1.0 (or 0.0 if no packets generated)."""
++    def packet_delivery_ratio(self) -> Optional[float]:
++        """PDR = delivered / total, 0.0 to 1.0. None if no packets were generated: there is no ratio."""
+         total = self.total_packets_generated
+         if total == 0:
+-            return 0.0
++            return None
+         return self.delivered_packets_count / total
+ 
+     @property
+-    def packet_loss_rate_percent(self) -> float:
+-        """Percentage of packets lost (100 - PDR*100)."""
+-        return 100.0 - (self.packet_delivery_ratio * 100.0)
++    def packet_loss_rate_percent(self) -> Optional[float]:
++        """Percentage of packets lost (100 - PDR*100). None if no packets were generated."""
++        pdr = self.packet_delivery_ratio
++        return None if pdr is None else 100.0 - (pdr * 100.0)
+ 
+     @property
+     def total_buffered_packets(self) -> int:
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/reporting_contract.py src/uavx/reporting_contract.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/reporting_contract.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/reporting_contract.py	2026-11-05 17:18:33.295850185 +0000
+@@ -0,0 +1,173 @@
++"""
++Detection-to-GCS reporting: event schemas and timing rules (Phase 2D-FIX). A contract, not a pipeline.
++The detector, evidence store and GCS link that will produce these events do not exist yet.
++
++The 10 s requirement runs from target detection to the GCS holding the report AND its evidence image. So:
++  * no receipt means PENDING, never compliant, whatever the local detection latency was;
++  * every time in a timeline must be on one declared clock, because comparing clocks gives meaningless durations;
++  * wall time is rejected: the simulation may run slower or faster than real time.
++
++Clock facts measured in Phase 2D-FIX: GPS_RAW_INT.time_usec, SYSTEM_TIME and time_boot_ms all advance at the
++simulation rate (evidence/04_time_reference_probe.txt). Whether GPS time agrees between vehicles is not yet measured.
++
++These schemas deliberately have no field for a site's position or appearance time from the simulator.
++Those are ground truth (UAVSim manual section 8), and an autonomous stack must not receive them.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import asdict, dataclass, field
++from enum import Enum
++from typing import Any, Dict, List, Optional, Tuple
++
++from uavx.competition import OFFICIAL_LIMITS
++
++
++class ClockSource(str, Enum):
++    GPS_TIME = "GPS_TIME"                  # GPS_RAW_INT.time_usec: the contract's reference for reporting
++    AUTOPILOT_BOOT = "AUTOPILOT_BOOT"      # time_boot_ms: valid only within one vehicle's own timeline
++    CAMERA_STAMP = "CAMERA_STAMP"          # image header stamp: must be mapped to the reference before use
++
++
++REFERENCE_CLOCK = ClockSource.GPS_TIME
++
++
++@dataclass(frozen=True)
++class SimStamp:
++    seconds: float
++    clock: ClockSource
++    node_id: str               # the node whose clock produced this stamp
++
++
++@dataclass(frozen=True)
++class CameraObservation:
++    observation_id: str
++    uav_id: str
++    camera_topic: str
++    observed_at: SimStamp      # image header stamp mapped onto the reference clock
++    image_sha256: str
++
++
++@dataclass(frozen=True)
++class TargetDetection:
++    detection_id: str
++    observation_id: str
++    uav_id: str
++    marker_id: int             # ArUco 4x4_50 id read from the image
++    detected_at: SimStamp      # when the detector decided; this starts the reporting clock
++    estimated_enu: Tuple[float, float]   # the vehicle's own estimate, from its image and telemetry
++    confidence: float
++
++
++@dataclass(frozen=True)
++class EvidenceReference:
++    evidence_id: str
++    detection_id: str
++    observation_id: str
++    sha256: str
++    uri: str
++    size_bytes: int
++
++
++@dataclass(frozen=True)
++class ReportPacketCreated:
++    packet_id: str
++    detection_id: str
++    evidence_id: Optional[str]     # None if the evidence travels separately; it must still arrive in time
++    created_at: SimStamp
++    source_uav: str
++
++
++@dataclass(frozen=True)
++class PacketHop:
++    packet_id: str
++    from_node: str
++    to_node: str
++    forwarded_at: SimStamp
++    range_m: float
++
++
++@dataclass(frozen=True)
++class GcsReceipt:
++    packet_id: str
++    detection_id: str
++    received_at: SimStamp
++    evidence_received: bool
++    evidence_sha256: Optional[str] = None
++
++
++@dataclass(frozen=True)
++class GcsAcknowledgement:
++    packet_id: str
++    detection_id: str
++    acked_at: SimStamp
++    received_by_uav_at: Optional[SimStamp] = None   # a late ACK does not make the report late; it is logged
++
++
++class ReportStatus(str, Enum):
++    WITHIN_DEADLINE = "WITHIN_DEADLINE"
++    LATE = "LATE"
++    PENDING = "PENDING"               # no qualifying GCS receipt yet: not a compliance claim
++    EVIDENCE_MISSING = "EVIDENCE_MISSING"
++    INVALID_TIMELINE = "INVALID_TIMELINE"
++
++
++@dataclass
++class ReportTiming:
++    detection_id: str
++    status: ReportStatus
++    latency_s: Optional[float] = None    # detection to the first receipt that had verified evidence
++    deadline_s: float = 0.0
++    problems: List[str] = field(default_factory=list)
++
++    def as_dict(self) -> Dict[str, Any]:
++        out = asdict(self)
++        out["status"] = self.status.value
++        return out
++
++
++def _clock_problems(stamps: List[Tuple[str, SimStamp]]) -> List[str]:
++    problems = []
++    for label, stamp in stamps:
++        if stamp.clock != REFERENCE_CLOCK:
++            problems.append(f"{label} is on {stamp.clock.value}, not the reference {REFERENCE_CLOCK.value}")
++        if not math.isfinite(stamp.seconds):
++            problems.append(f"{label} is not a finite time")
++    return problems
++
++
++def evaluate_report(detection: TargetDetection, receipts: List[GcsReceipt], evidence: Optional[EvidenceReference],
++                    deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s,
++                    now: Optional[SimStamp] = None) -> ReportTiming:
++    """
++    Latency runs from detected_at to the earliest receipt carrying verified evidence. `now` lets a report still
++    without a receipt become LATE once the deadline has passed. Receipts for other detections are ignored.
++    """
++    result = ReportTiming(detection.detection_id, ReportStatus.PENDING, deadline_s=deadline_s)
++    own = [r for r in receipts if r.detection_id == detection.detection_id]
++    stamps = [("detected_at", detection.detected_at)] + [(f"received_at[{r.packet_id}]", r.received_at) for r in own]
++    if now is not None:
++        stamps.append(("now", now))
++    result.problems = _clock_problems(stamps)
++    if evidence is not None and evidence.detection_id != detection.detection_id:
++        result.problems.append(f"evidence {evidence.evidence_id} belongs to detection {evidence.detection_id}")
++    for r in own:
++        if r.received_at.seconds < detection.detected_at.seconds:
++            result.problems.append(f"receipt {r.packet_id} predates its detection")
++    if result.problems:
++        result.status = ReportStatus.INVALID_TIMELINE
++        return result
++
++    t0 = detection.detected_at.seconds
++    expected = evidence.sha256 if evidence is not None else None
++    qualifying = [r for r in own if r.evidence_received and expected is not None and r.evidence_sha256 == expected]
++    if qualifying:
++        first = min(r.received_at.seconds for r in qualifying)
++        result.latency_s = first - t0
++        result.status = ReportStatus.WITHIN_DEADLINE if result.latency_s <= deadline_s else ReportStatus.LATE
++    elif now is not None and now.seconds - t0 > deadline_s:
++        result.status = ReportStatus.LATE
++    elif own:
++        result.status = ReportStatus.EVIDENCE_MISSING
++    return result
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/safety/battery_safety_monitor.py src/uavx/safety/battery_safety_monitor.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/safety/battery_safety_monitor.py	2026-10-09 09:57:19.000000000 +0000
++++ src/uavx/safety/battery_safety_monitor.py	2026-11-05 17:18:33.310724134 +0000
+@@ -204,6 +204,18 @@
+                 event_msg = f"Critical battery ({pct:.1f}% <= {self.config.critical_threshold_percent}%). Emergency response active."
+                 logger.critical("[BatteryMonitor] %s %s", uav_id, event_msg)
+                 return rec.state, event_msg
++            # Stay critical. Falling through to the RTH trigger below made the state alternate every tick (found
++            # live, Phase 2D-FIX flight L4), repeating the transition and inflating the event counters.
++            if rec.state == BatterySafetyState.CRITICAL_BATTERY:
++                if (rec.distance_to_home_m <= self.config.rth_completion_distance_m
++                        and (landed_state in ("ON_GROUND", "LANDED") or not in_air)):
++                    rec.state = BatterySafetyState.RTH_COMPLETED
++                    rec.rth_completion_time_s = now
++                    self.rth_completions_count += 1
++                    event_msg = f"RTH completed on critical battery (dist={rec.distance_to_home_m:.1f}m)."
++                    logger.info("[BatteryMonitor] %s %s", uav_id, event_msg)
++                    return rec.state, event_msg
++                return rec.state, None
+ 
+         # RTH In Progress: Check completion or timeout
+         if rec.state == BatterySafetyState.RTH_IN_PROGRESS:
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/safety/failsafe_audit.py src/uavx/safety/failsafe_audit.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/safety/failsafe_audit.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/safety/failsafe_audit.py	2026-11-05 17:25:23.207938923 +0000
+@@ -0,0 +1,110 @@
++"""
++Read-only audit of what the autopilot's own failsafes will do on this vehicle (Phase 2D-FIX).
++
++The companion cannot act once its link is gone, so what happens next depends on these parameters.
++Facts from the installed ArduCopter 4.7.1 source, full references in
++phase_reports/phase_2D_FIX/PHASE_2D_FIX_IMPLEMENTATION_REPORT.md:
++
++* FS_DR_ENABLE only acts when the AHRS reports DEAD_RECKONING. AP_AHRS_SIM (AHRS_EKF_TYPE=10)
++  never sets that flag, and takes position from the simulator, not from GPS.
++* FS_GCS_ENABLE watches HEARTBEATs from MAV_GCS_SYSID only. If MAV_GCS_SYSID_HI is greater, it watches that
++  whole range of sysids, which could include MAVProxy (255).
++* RTL flies to the autopilot's home, which is why the audit compares home with the spawn pad.
++
++Nothing here writes a parameter or changes behaviour: findings are logged and reported.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import dataclass, field
++from typing import Dict, List, Mapping, Optional, Sequence, Tuple
++
++AUDIT_PARAMS = ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_GCS_ENABLE", "MAV_GCS_SYSID", "MAV_GCS_SYSID_HI", "FS_OPTIONS",
++                "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "FENCE_ENABLE", "ARMING_SKIPCHK")
++
++SIM_AHRS = 10
++DR_RTL_ACTIONS = {2, 3, 6}          # FailsafeAction: RTL, SMARTRTL (falls back to RTL), AUTO_DO_LAND_START or RTL
++GCS_RTL_ACTIONS = {1, 2, 3, 6}      # FS_GCS_ENABLE has its own numbering (Parameters.cpp)
++GCS_LAND_ACTIONS = {4, 5, 7}        # SmartRTL or Land, Land, Brake or Land
++BATT_RTL_ACTIONS = {2, 3, 6}
++HOME_AT_SPAWN_TOLERANCE_M = 5.0
++
++
++@dataclass
++class FailsafeAudit:
++    params: Dict[str, Optional[float]] = field(default_factory=dict)
++    home_enu: Optional[Tuple[float, float, float]] = None
++    home_from_spawn_m: Optional[float] = None
++    dead_reckoning: str = "UNKNOWN"
++    link_loss: str = "UNKNOWN"
++    battery: str = "UNKNOWN"
++    home: str = "UNKNOWN"
++    critical_findings: List[str] = field(default_factory=list)
++
++    def as_dict(self) -> Dict[str, object]:
++        return {"params": self.params, "home_enu": self.home_enu, "home_from_spawn_m": self.home_from_spawn_m,
++                "dead_reckoning": self.dead_reckoning, "link_loss": self.link_loss, "battery": self.battery,
++                "home": self.home, "critical_findings": self.critical_findings}
++
++
++def _dead_reckoning(params: Mapping[str, Optional[float]], home: str) -> str:
++    action, ahrs = params.get("FS_DR_ENABLE"), params.get("AHRS_EKF_TYPE")
++    if action is None or ahrs is None:
++        return "UNKNOWN"
++    if int(action) not in DR_RTL_ACTIONS:
++        return "NO_RTL_ACTION"
++    if int(ahrs) == SIM_AHRS:
++        return "UNREACHABLE_SIM_AHRS"
++    return {"AT_SPAWN": "RTL_TO_SPAWN", "AWAY_FROM_SPAWN": "RTL_UNSAFE"}.get(home, "RTL_HOME_UNKNOWN")
++
++
++def _link_loss(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> str:
++    action, watched = params.get("FS_GCS_ENABLE"), params.get("MAV_GCS_SYSID")
++    if action is None:
++        return "UNKNOWN"
++    action = int(action)
++    if action == 0:
++        return "NO_AUTOPILOT_FALLBACK"
++    if action in GCS_RTL_ACTIONS:
++        return "RTL_ON_GCS_LOSS"
++    high = params.get("MAV_GCS_SYSID_HI")
++    if (companion_sysid is None or watched is None or int(watched) != int(companion_sysid)
++            or (high is not None and int(high) > int(watched))):
++        return "LAND_BUT_COMPANION_NOT_WATCHED"
++    return "LAND_ON_COMPANION_LOSS"
++
++
++def _battery(params: Mapping[str, Optional[float]]) -> str:
++    low, critical = params.get("BATT_FS_LOW_ACT"), params.get("BATT_FS_CRT_ACT")
++    if low is None or critical is None:
++        return "UNKNOWN"
++    if int(low) in BATT_RTL_ACTIONS or int(critical) in BATT_RTL_ACTIONS:
++        return "RTL_ON_BATTERY_FAILSAFE"
++    return "NO_AUTOPILOT_FALLBACK" if int(low) == 0 and int(critical) == 0 else "LAND_ON_BATTERY_FAILSAFE"
++
++
++def audit_failsafes(params: Mapping[str, Optional[float]], home_enu: Optional[Sequence[float]] = None,
++                    spawn_enu: Optional[Sequence[float]] = None, companion_sysid: Optional[int] = None) -> FailsafeAudit:
++    audit = FailsafeAudit(params=dict(params))
++    if home_enu is not None and spawn_enu is not None:
++        audit.home_enu = (float(home_enu[0]), float(home_enu[1]), float(home_enu[2]))
++        audit.home_from_spawn_m = round(math.hypot(home_enu[0] - spawn_enu[0], home_enu[1] - spawn_enu[1]), 2)
++        audit.home = "AT_SPAWN" if audit.home_from_spawn_m <= HOME_AT_SPAWN_TOLERANCE_M else "AWAY_FROM_SPAWN"
++    audit.dead_reckoning = _dead_reckoning(params, audit.home)
++    audit.link_loss = _link_loss(params, companion_sysid)
++    audit.battery = _battery(params)
++
++    if audit.dead_reckoning == "RTL_UNSAFE":
++        audit.critical_findings.append(
++            f"a dead-reckoning failsafe would fly RTL to home {audit.home_from_spawn_m} m from the spawn pad")
++    if audit.dead_reckoning == "RTL_HOME_UNKNOWN":
++        audit.critical_findings.append("a dead-reckoning failsafe would fly RTL, and home is not known")
++    if audit.link_loss == "RTL_ON_GCS_LOSS" and audit.home != "AT_SPAWN":
++        audit.critical_findings.append("GCS loss commands RTL, and home is not confirmed at the spawn pad")
++    if audit.link_loss == "LAND_BUT_COMPANION_NOT_WATCHED":
++        audit.critical_findings.append("FS_GCS_ENABLE is set but MAV_GCS_SYSID is not the companion: "
++                                       "another station's heartbeat would hide a dead companion")
++    if audit.battery == "RTL_ON_BATTERY_FAILSAFE" and audit.home != "AT_SPAWN":
++        audit.critical_findings.append("battery failsafe commands RTL, and home is not confirmed at the spawn pad")
++    return audit
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/safety/failsafe_policy.py src/uavx/safety/failsafe_policy.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/safety/failsafe_policy.py	2026-11-04 08:59:29.000000000 +0000
++++ src/uavx/safety/failsafe_policy.py	2026-11-04 18:09:24.295294996 +0000
+@@ -3,7 +3,7 @@
+ 
+ Pure decision logic: FailsafeSupervisor.evaluate() takes one telemetry snapshot and returns the
+ events that fired and the single action to take. It sends nothing itself. The full decision matrix,
+-including what the companion CANNOT do, is in phase_reports/phase_2D/PHASE_2D_IMPLEMENTATION_REPORT.md.
++including what the companion CANNOT do, is in phase_reports/phase_2D_FIX/PHASE_2D_FIX_IMPLEMENTATION_REPORT.md.
+ 
+ Rules it enforces:
+   * link health uses WALL time, so a stopped simulation or dead link is still noticed;
+@@ -11,7 +11,8 @@
+   * nothing is commanded while another authority owns the vehicle (operator or autopilot mode change);
+   * native RTL is never an action. If the autopilot enters RTL by itself it is only reported;
+   * every action is latched or rate-limited: no retry loops;
+-  * landing is only ever proposed on terrain the caller has confirmed as open ground.
++  * landing is only proposed on terrain the caller has confirmed as open ground, with one exception:
++    a critical battery that cannot transit gets a forced descent, because holding only ends in a fall.
+ """
+ 
+ from __future__ import annotations
+@@ -27,10 +28,14 @@
+ class FailsafeEvent(str, Enum):
+     LINK_DEGRADED = "LINK_DEGRADED"
+     LINK_LOST = "LINK_LOST"
++    HEARTBEAT_LOST = "HEARTBEAT_LOST"
++    POSITION_INVALID = "POSITION_INVALID"
+     LINK_RECOVERED = "LINK_RECOVERED"
+     TOTAL_ISOLATION = "TOTAL_ISOLATION"
+     ISOLATION_RECOVERED = "ISOLATION_RECOVERED"
+     BATTERY_TELEMETRY_STALE = "BATTERY_TELEMETRY_STALE"
++    BATTERY_STALE_RETURN = "BATTERY_STALE_RETURN"
++    CRITICAL_BATTERY_FORCED_LAND = "CRITICAL_BATTERY_FORCED_LAND"
+     GPS_LOST = "GPS_LOST"
+     GPS_RECOVERED = "GPS_RECOVERED"
+     GPS_HOLD_EXPIRED = "GPS_HOLD_EXPIRED"
+@@ -46,6 +51,7 @@
+     HOLD_POSITION = "HOLD_POSITION"            # one hold setpoint at the current position
+     RETURN_TO_SPAWN = "RETURN_TO_SPAWN"        # guarded return-to-spawn (never native RTL)
+     LAND_IF_OPEN_GROUND = "LAND_IF_OPEN_GROUND"  # LAND only if the last confirmed position is open ground
++    FORCED_LAND = "FORCED_LAND"                # critical battery, no transit possible: LAND wherever it is
+     OPERATOR_TAKEOVER = "OPERATOR_TAKEOVER"    # end the mission, command nothing further
+ 
+ 
+@@ -54,7 +60,9 @@
+     link_degraded_wall_s: float = 5.0          # log only (at RTF 0.05, 4 Hz sim = one message per 5 s)
+     link_lost_wall_s: float = 15.0             # transient: suspend, resume on recovery
+     link_isolated_wall_s: float = 60.0         # total isolation: return to spawn if it ever recovers
++    heartbeat_lost_wall_s: float = 60.0        # 1 Hz sim at the RTF 0.05 floor is one every 20 s; 3 missed (max seen 8.6 s)
+     battery_stale_wall_s: float = 30.0
++    battery_stale_return_wall_s: float = 120.0  # further wall time on the model alone before ending the mission
+     gps_stale_wall_s: float = 30.0
+     gps_min_fix: int = 3
+     gps_hold_sim_s: float = 30.0
+@@ -62,6 +70,9 @@
+     nav_window_sim_s: float = 60.0
+     nav_progress_m: float = 1.0
+     low_battery_pct: float = 20.0
++    critical_battery_pct: float = 10.0
++    forced_land_attempts: int = 3
++    forced_land_retry_wall_s: float = 30.0
+ 
+ 
+ @dataclass
+@@ -78,6 +89,8 @@
+     battery_age_wall_s: Optional[float]
+     rts_active: bool                           # our guarded return owns the vehicle
+     distance_to_target_m: Optional[float]      # None when no mission target is active
++    heartbeat_age_wall_s: Optional[float] = None   # mode and armed state come from HEARTBEAT
++    position_valid: bool = True                # False: position fields are not finite numbers
+ 
+ 
+ @dataclass
+@@ -110,6 +123,15 @@
+         self._nav_fired = False
+         self._battery_stale = False
+         self._return_requested = False
++        self._battery_stale_since: Optional[float] = None
++        self._forced_land_count = 0
++        self._forced_land_last_wall: Optional[float] = None
++        self._heartbeat_alerted = False
++        self._position_alerted = False
++
++    def gps_unconfirmed(self, gps_fix: int, gps_age_wall_s: Optional[float]) -> bool:
++        """No fix, or no recent GPS report. The battery path uses this too, so it cannot start a transit."""
++        return gps_age_wall_s is None or gps_age_wall_s > self.p.gps_stale_wall_s or gps_fix < self.p.gps_min_fix
+ 
+     @property
+     def operator_latched(self) -> bool:
+@@ -158,32 +180,79 @@
+                              f"mode {i.mode} was not set by the mission; commanding nothing further")
+             return FailsafeDecision(FailsafeAction.OPERATOR_TAKEOVER, events, i.mode)
+ 
+-        # 3. Battery telemetry validity (the endurance model keeps running; this is an alert).
+-        if i.battery_age_wall_s is None or i.battery_age_wall_s > self.p.battery_stale_wall_s:
+-            if not self._battery_stale:
+-                self._battery_stale = True
+-                self._record(events, i, FailsafeEvent.BATTERY_TELEMETRY_STALE,
+-                             f"no autopilot battery report (age {i.battery_age_wall_s}); using the endurance model")
+-        else:
+-            self._battery_stale = False
++        # 3. Critical battery with no usable position: no transit is possible and holding only ends in a fall.
++        action = self._evaluate_critical_no_transit(i, events)
++        if action is not None:
++            return FailsafeDecision(action, events, "critical battery")
+ 
+         # 4. GPS.
+         action = self._evaluate_gps(i, events)
+         if action is not None:
+             return FailsafeDecision(action, events, "gps")
+ 
+-        # 5. Navigation progress (simulation time, so a slow simulation is not a failure).
++        # 5. Battery telemetry validity. The endurance model keeps running, so this is first an alert;
++        #    the mission only ends once real energy has been unknown for a bounded time.
++        action = self._evaluate_battery_telemetry(i, events)
++        if action is not None:
++            return FailsafeDecision(action, events, "battery telemetry")
++
++        # 6. Navigation progress (simulation time, so a slow simulation is not a failure).
+         action = self._evaluate_nav(i, events)
+         if action is not None:
+             return FailsafeDecision(action, events, "navigation")
+ 
+         return FailsafeDecision(FailsafeAction.CONTINUE, events)
+ 
++    def _evaluate_critical_no_transit(self, i: FailsafeInputs, events: List[FailsafeEvent]) -> Optional[FailsafeAction]:
++        if i.battery_pct > self.p.critical_battery_pct or not self.gps_unconfirmed(i.gps_fix, i.gps_age_wall_s):
++            return None
++        if self._forced_land_count >= self.p.forced_land_attempts:
++            return FailsafeAction.SUSPEND_GUIDANCE
++        last = self._forced_land_last_wall
++        if last is not None and i.wall_s - last < self.p.forced_land_retry_wall_s:
++            return FailsafeAction.SUSPEND_GUIDANCE
++        self._forced_land_count += 1
++        self._forced_land_last_wall = i.wall_s
++        self._record(events, i, FailsafeEvent.CRITICAL_BATTERY_FORCED_LAND,
++                     f"battery {i.battery_pct:.0f}% with no confirmed position: forced descent "
++                     f"(attempt {self._forced_land_count})", logging.CRITICAL)
++        return FailsafeAction.FORCED_LAND
++
++    def _evaluate_battery_telemetry(self, i: FailsafeInputs, events: List[FailsafeEvent]) -> Optional[FailsafeAction]:
++        if i.battery_age_wall_s is not None and i.battery_age_wall_s <= self.p.battery_stale_wall_s:
++            self._battery_stale = False
++            self._battery_stale_since = None
++            return None
++        if not self._battery_stale:
++            self._battery_stale = True
++            self._battery_stale_since = i.wall_s
++            self._record(events, i, FailsafeEvent.BATTERY_TELEMETRY_STALE,
++                         f"no autopilot battery report (age {i.battery_age_wall_s}); using the endurance model")
++        elif i.wall_s - self._battery_stale_since >= self.p.battery_stale_return_wall_s and not self._return_requested:
++            self._record(events, i, FailsafeEvent.BATTERY_STALE_RETURN,
++                         f"battery unknown for {i.wall_s - self._battery_stale_since:.0f}s wall; guarded return",
++                         logging.ERROR)
++            return self._request_return()
++        return None
++
+     def _evaluate_link(self, i: FailsafeInputs, events: List[FailsafeEvent]) -> Optional[FailsafeAction]:
+         age = i.link_age_wall_s
+         p = self.p
+         if age is None:
+             return None     # no position received yet; the takeoff path owns this case
++        # Position still arriving does not make the vehicle's state current: mode and armed state come from
++        # HEARTBEAT, so an operator takeover could go unseen. Unusable position is no better than none.
++        heartbeat_stale = i.heartbeat_age_wall_s is not None and i.heartbeat_age_wall_s >= p.heartbeat_lost_wall_s
++        if heartbeat_stale and not self._heartbeat_alerted:
++            self._record(events, i, FailsafeEvent.HEARTBEAT_LOST,
++                         f"no heartbeat for {i.heartbeat_age_wall_s:.1f}s wall; mode unknown, commanding nothing",
++                         logging.ERROR)
++        self._heartbeat_alerted = heartbeat_stale
++        if not i.position_valid and not self._position_alerted:
++            self._record(events, i, FailsafeEvent.POSITION_INVALID, "position is not a finite number", logging.ERROR)
++        self._position_alerted = not i.position_valid
++        if heartbeat_stale or not i.position_valid:
++            age = max(age, p.link_lost_wall_s)
+         previous = self._link_state
+         if age >= p.link_isolated_wall_s:
+             self._link_state = "ISOLATED"
+@@ -205,7 +274,7 @@
+                 self._isolation_pending = True
+                 self._record(events, i, FailsafeEvent.TOTAL_ISOLATION,
+                              f"no position for {age:.1f}s wall. The companion cannot command the vehicle; it holds "
+-                             "its last target and FS_GCS_ENABLE=0 gives no autopilot fallback. "
++                             "its last target, and only an autopilot failsafe (if configured) can end that. "
+                              "OPERATOR ACTION REQUIRED", logging.CRITICAL)
+             elif state == "OK" and previous in ("LOST", "ISOLATED"):
+                 if self._isolation_pending:
+@@ -245,7 +314,7 @@
+             self._gps_land_requested = True
+             self._record(events, i, FailsafeEvent.GPS_LOST_LOW_BATTERY,
+                          f"battery {i.battery_pct:.0f}% without GPS: landing only if the last confirmed "
+-                         "position is open ground", logging.CRITICAL)
++                         f"position is open ground; forced descent at {p.critical_battery_pct:.0f}%", logging.CRITICAL)
+             return FailsafeAction.LAND_IF_OPEN_GROUND
+         if i.sim_s - self._gps_lost_since >= p.gps_hold_sim_s and not self._gps_hold_expired:
+             self._gps_hold_expired = True
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/swarm_orchestrator.py src/uavx/swarm_orchestrator.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/swarm_orchestrator.py	2026-11-04 09:07:59.000000000 +0000
++++ src/uavx/swarm_orchestrator.py	2026-11-05 17:18:33.311850215 +0000
+@@ -44,6 +44,7 @@
+ from uavx.bridge.physical_network_bridge import PhysicalNetworkBridge
+ from uavx.coordinates import gps_to_local_xy, local_xy_to_gps, calc_distance_3d
+ from uavx.telemetry.metrics_logger import MetricsLogger, SwarmMetricsSummary
++from uavx.telemetry.pdr import format_pdr
+ from uavx.telemetry.flight_run_logger import FlightRunLogger
+ from uavx.logging.flight_recorder import FlightRecorder
+ from uavx.telemetry.voice_announcer import VoiceAnnouncer
+@@ -53,9 +54,10 @@
+ from uavx.relay.role_reallocator import RoleReallocator
+ from uavx.mule import Phase3OrchestratorIntegration
+ from uavx.safety.battery_safety_monitor import BatterySafetyMonitor, BatterySafetyState
+-from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor
++from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor, NATIVE_RTL_MODES
+ from uavx.timebase import MissionClock
+ from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
++from uavx.competition import CompetitionConfigError, check_manifest_area, check_mission_config, load_profile
+ from uavx.telemetry.metrics_verifier import MetricsVerifier
+ from uavx.disturbance import DisturbanceManager, DisturbanceCommandParser, DisturbanceRequest, DisturbanceEventRecord
+ from uavx.search import (
+@@ -391,6 +393,9 @@
+         """Connect the single manifest-bound UAVSim vehicle. Fails closed: no takeoff on failure."""
+         fb_cfg = self.config.flight_backend
+         uav_cfg = self.config.fleet[0]
++        # Only passed when configured: the default construction is unchanged.
++        heartbeat_kwargs = ({"companion_heartbeat_sysid": fb_cfg.companion_heartbeat_sysid}
++                            if fb_cfg.companion_heartbeat_sysid is not None else {})
+         drone = AsyncArduPilotBackend(
+             vehicle=self.uavsim_vehicle,
+             uav_id=uav_cfg.id,
+@@ -401,6 +406,7 @@
+             speed_tolerance_mps=self.config.safety.speed_noise_tolerance_mps,
+             speed_margin_mps=fb_cfg.speed_command_margin_mps,
+             max_flight_time_s=self.uav_max_flight_time_s,
++            **heartbeat_kwargs,
+         )
+         self.drones[uav_cfg.id] = drone
+         self.failsafe_supervisors[uav_cfg.id] = FailsafeSupervisor(uav_id=uav_cfg.id)
+@@ -490,15 +496,17 @@
+             target = getattr(drone, "mission_target_enu", None)
+             dist = None if target is None else math.hypot(t.local_x_m - target[0], t.local_y_m - target[1])
+             task = getattr(drone, "_rts_task", None)
+-            fix_text = (t.gps_fix_type or "").replace("FIX_", "")
++            gps_fix = self._gps_fix(t)
+             decision = supervisor.evaluate(FailsafeInputs(
+                 wall_s=wall, sim_s=sim_elapsed_s,
+                 airborne=t.relative_altitude_m > 0.5, armed=t.armed, mode=t.flight_mode,
+                 link_age_wall_s=drone.rx_age_s("position"),
+-                gps_fix=int(fix_text) if fix_text.isdigit() else 0,
++                gps_fix=gps_fix,
+                 gps_age_wall_s=drone.rx_age_s("gps"),
+                 battery_pct=t.battery_percentage, battery_age_wall_s=drone.rx_age_s("battery"),
+                 rts_active=bool(drone.rts_requested), distance_to_target_m=dist,
++                heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
++                position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
+             ))
+             action = decision.action
+             if action == FailsafeAction.CONTINUE:
+@@ -511,20 +519,51 @@
+                 await drone.return_to_launch()
+             elif action == FailsafeAction.LAND_IF_OPEN_GROUND:
+                 await drone.land_if_open_ground()
++            elif action == FailsafeAction.FORCED_LAND:
++                await drone.forced_land()
+             elif action == FailsafeAction.OPERATOR_TAKEOVER:
+-                return "OPERATOR_TAKEOVER"
++                # The autopilot chose this mode; calling it an operator action would misreport a failsafe.
++                return "AUTOPILOT_NATIVE_RTL" if t.flight_mode in NATIVE_RTL_MODES else "OPERATOR_TAKEOVER"
+             if drone.rts_requested and task is None and not t.armed:
+-                return "FAILSAFE_LANDED_OPEN_GROUND"
++                return ("FAILSAFE_FORCED_LANDING" if getattr(drone, "forced_land_requested", False)
++                        else "FAILSAFE_LANDED_OPEN_GROUND")
+             # A finished guarded return ends the mission loop; a failed one must not be waited out.
+             if task is not None and task.done() and drone.rts_outcome is not None:
+                 outcome = drone.rts_outcome.outcome
+                 if outcome == RtsOutcome.LANDED_AT_SPAWN:
+                     return "RETURN_TO_SPAWN_COMPLETE"
++                if outcome == RtsOutcome.TELEMETRY_LOST and getattr(drone, "rts_retry_available", False):
++                    # Not an end state. The link policy suspends guidance, and the stall limit ends the mission
++                    # if the link never returns.
++                    await drone.return_to_launch()
++                    continue
+                 logger.critical("[%s] Guarded return ended %s (%s). OPERATOR ATTENTION.",
+                                 u_id, outcome.value, drone.rts_outcome.detail)
+                 return f"RETURN_TO_SPAWN_{outcome.value}"
+         return None
+ 
++    @staticmethod
++    def _gps_fix(telemetry: Any) -> int:
++        fix_text = (telemetry.gps_fix_type or "").replace("FIX_", "")
++        return int(fix_text) if fix_text.isdigit() else 0
++
++    def _battery_return_blocked_by_gps(self, u_id: str) -> bool:
++        """A battery return is a transit, so without a confirmed position it is left to the failsafe policy."""
++        supervisor = self.failsafe_supervisors.get(u_id)
++        drone = self.drones.get(u_id)
++        if supervisor is None or drone is None or not hasattr(drone, "rx_age_s"):
++            return False
++        return supervisor.gps_unconfirmed(self._gps_fix(drone.state), drone.rx_age_s("gps"))
++
++    async def _recover_vehicle(self, u_id: str, drone: Any) -> bool:
++        """End of mission. The companion is about to leave, so without a confirmed position a transit is not an
++        option, and nobody would be left to bound a hold: land. A return already under way keeps running."""
++        if getattr(drone, "_rts_task", None) is None and self._battery_return_blocked_by_gps(u_id):
++            if drone.state.flight_mode == "GUIDED" and not await drone.land_if_open_ground():
++                await drone.forced_land()
++            return False
++        return await drone.return_to_spawn()
++
+     async def _monitor_during_return(self, stop: asyncio.Event) -> None:
+         """The mission loop has ended, but the vehicle is still flying: keep evaluating the geofence."""
+         while not stop.is_set():
+@@ -1005,6 +1044,8 @@
+         for relay_id, (w_lat, w_lon, w_alt) in relay_wps.items():
+             if relay_id in self.failed_nodes or not self.command_arbiter.can_issue_mission_nav(relay_id):
+                 continue
++            if relay_id in self._guidance_suspended:
++                continue
+             self.flight_logger.record_action(
+                 uav_id=relay_id,
+                 role="relay",
+@@ -1165,7 +1206,7 @@
+ 
+                         self.flight_recorder.record_milestone(
+                             "COMPLETE",
+-                            f"{poi.id} survey complete -> {poi.payload_packets} packets transmitted via mesh (PDR: 100%)",
++                            f"{poi.id} survey complete -> {poi.payload_packets} packets queued for mesh delivery",
+                             time_s=getattr(self, "_current_elapsed_s", 0.0),
+                         )
+ 
+@@ -1373,6 +1414,8 @@
+                     # RTH_REQUESTED, and must still trigger the return (legacy behaviour left unchanged).
+                     wants_return = bat_state == BatterySafetyState.RTH_REQUESTED or (
+                         sim_clock and bat_state == BatterySafetyState.CRITICAL_BATTERY)
++                    if wants_return and sim_clock and self._battery_return_blocked_by_gps(u_id):
++                        wants_return = False
+                     if wants_return and u_id not in self.battery_critical_rth_uavs:
+                         # Request safety command priority from CommandArbiter
+                         granted = self.command_arbiter.request_command(
+@@ -1581,15 +1624,17 @@
+ 
+                     if remaining_buffers == 0 and flush_elapsed >= 4.0:
+                         self._termination_reason = "ALL_POIS_COMPLETED"
++                        pdr_text = format_pdr(self.relay_manager.delivered_packets_count,
++                                              self.relay_manager.total_packets_generated)
+                         # The return flight has not happened yet, so this states the count so far, not a verdict.
+                         self.flight_recorder.record_milestone(
+                             "FINISH",
+-                            f"All {p_metrics['total_pois']:.0f} POIs completed | 100% PDR achieved | "
++                            f"All {p_metrics['total_pois']:.0f} POIs completed | PDR {pdr_text} | "
+                             f"Safety violations so far: {self.safety.total_safety_violations} "
+                             f"(speed samples: {self.safety.speed_violation_count})",
+                             time_s=elapsed,
+                         )
+-                        logger.info("=== ALL PACKETS DELIVERED (100%% PDR)! Mission Complete. ===")
++                        logger.info("=== Mission complete. No packets left in buffers; PDR %s ===", pdr_text)
+                         break
+                     elif flush_elapsed >= 120.0:
+                         self._termination_reason = "COMMS_FLUSH_TIMEOUT"
+@@ -1613,6 +1658,19 @@
+             logger.info("Mission run cancelled.")
+         return await self.shutdown()
+ 
++    def _competition_config_findings(self) -> List[str]:
++        """Reported, never acted on: this check does not change flight behaviour."""
++        try:
++            findings = check_mission_config(load_profile(), self.config)
++        except (CompetitionConfigError, OSError) as exc:
++            findings = [f"competition profile unusable: {exc}"]
++        area = check_manifest_area(self.uavsim_manifest)
++        if area:
++            findings.append(area)
++        for finding in findings:
++            logger.warning("Competition configuration: %s", finding)
++        return findings
++
+     def _apply_phase2d_summary(self, summary: SwarmMetricsSummary) -> None:
+         """Clock, speed-governor and failsafe evidence for the final summary."""
+         clock = self.mission_clock.report()
+@@ -1631,6 +1689,12 @@
+         outcome = getattr(drone, "rts_outcome", None)
+         summary.rts_outcome = outcome.outcome.value if outcome else None
+         summary.failsafe_events = sorted({e for s in self.failsafe_supervisors.values() for e in s.events_seen})
++        summary.competition_config_findings = self._competition_config_findings()
++        size = (getattr(self.uavsim_manifest, "roi", None) or {}).get("size_m")
++        if isinstance(size, (list, tuple)) and len(size) == 2:
++            summary.operational_area_m2 = float(size[0]) * float(size[1])
++        audit = drone.update_failsafe_audit() if hasattr(drone, "update_failsafe_audit") else None
++        summary.failsafe_audit = audit.as_dict() if audit else None
+ 
+     async def shutdown(self) -> SwarmMetricsSummary:
+         """Graceful teardown, landing, and final evaluation metrics export."""
+@@ -1642,7 +1706,7 @@
+                 # UAVSim: recover to the manifest spawn pad (explicit return-to-spawn), never
+                 # land in place over the forest and never native RTL (home = forest centre).
+                 # Never start a return on a vehicle the operator has taken over.
+-                land_tasks = [drone.return_to_spawn() for u_id, drone in self.drones.items()
++                land_tasks = [self._recover_vehicle(u_id, drone) for u_id, drone in self.drones.items()
+                               if (drone.state.in_air or drone.rts_requested)
+                               and not (u_id in self.failsafe_supervisors
+                                        and self.failsafe_supervisors[u_id].operator_latched)]
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/telemetry/metrics_logger.py src/uavx/telemetry/metrics_logger.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/telemetry/metrics_logger.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/telemetry/metrics_logger.py	2026-11-05 17:18:33.310970644 +0000
+@@ -17,6 +17,7 @@
+ from uavx.reconfig.reconfig_handler import ReconfigurationHandler
+ from uavx.safety.safety_monitor import SafetyViolation, SafetyMonitor
+ from uavx.planner.mission_planner import MissionPlanner
++from uavx.telemetry.pdr import PDR_UNDEFINED, format_pdr, pdr_ratio, pdr_status
+ 
+ 
+ logger = logging.getLogger(__name__)
+@@ -37,7 +38,8 @@
+     # Communication Resilience (25%)
+     total_packets_generated: int = 0
+     total_packets_delivered: int = 0
+-    packet_delivery_ratio: float = 0.0
++    packet_delivery_ratio: Optional[float] = None   # None: no packets generated, so there is no ratio
++    packet_delivery_status: str = PDR_UNDEFINED
+     average_latency_ms: float = 0.0
+     comms_downtime_s: float = 0.0
+ 
+@@ -91,6 +93,8 @@
+     # Phase 2D: failsafe outcome
+     rts_outcome: Optional[str] = None
+     failsafe_events: List[str] = field(default_factory=list)
++    failsafe_audit: Optional[Dict[str, Any]] = None
++    competition_config_findings: List[str] = field(default_factory=list)
+     max_reporting_latency_limit_s: float = 10.0
+     max_reporting_latency_recorded_s: float = 0.0
+     reporting_latency_breach_count: int = 0
+@@ -226,7 +230,7 @@
+         # Comms metrics
+         gen_pkts = len(relay_mgr.pending_packets) + len(relay_mgr.delivered_packets)
+         del_pkts = len(relay_mgr.delivered_packets)
+-        pdr = (del_pkts / gen_pkts) if gen_pkts > 0 else 1.0
++        pdr = pdr_ratio(del_pkts, gen_pkts)
+ 
+         # Calculate latency
+         latencies = []
+@@ -326,6 +330,7 @@
+             total_packets_generated=gen_pkts,
+             total_packets_delivered=del_pkts,
+             packet_delivery_ratio=pdr,
++            packet_delivery_status=pdr_status(gen_pkts),
+             average_latency_ms=avg_latency,
+             comms_downtime_s=comms_downtime_s,
+             hop_1_packets_count=hop1,
+@@ -360,7 +365,9 @@
+             speed_over_limit_samples=int(getattr(safety, "speed_over_limit_samples", 0)),
+             speed_samples_evaluated=int(getattr(safety, "speed_samples_evaluated", 0)),
+             max_vertical_speed_recorded_mps=round(float(getattr(safety, "max_vertical_speed_recorded_mps", 0.0)), 2),
+-            safety_compliance=safety.compliance_status() if hasattr(safety, "compliance_status") else "UNVERIFIED",
++            # An emptied battery is a recorded safety violation even though the safety monitor does not count it.
++            safety_compliance=("VIOLATIONS_RECORDED" if not no_uav_zero_charge_violation
++                               else safety.compliance_status() if hasattr(safety, "compliance_status") else "UNVERIFIED"),
+             max_reporting_latency_limit_s=10.0,
+             max_reporting_latency_recorded_s=round(max_reporting_latency_recorded_s, 2),
+             max_reporting_latency_ms=round(max_reporting_latency_recorded_s * 1000.0, 2),
+@@ -403,8 +410,8 @@
+         logger.info("Mission Completion Rate:      %.1f%% (%d/%d PoIs)", comp_rate, summary.completed_pois, summary.total_pois)
+         logger.info("Dynamic POIs Spawned:         %d", summary.dynamic_pois_spawned_count)
+         logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+-        logger.info("Operational Area:             %.0f m² (1000m x 1000m, GCS Standoff: %.1fm)", summary.operational_area_m2, summary.gcs_standoff_distance_m)
+-        logger.info("Packet Delivery Ratio (PDR):  %.3f (%d/%d packets)", summary.packet_delivery_ratio, summary.total_packets_delivered, summary.total_packets_generated)
++        logger.info("Operational Area:             %.0f m² (GCS Standoff: %.1fm)", summary.operational_area_m2, summary.gcs_standoff_distance_m)
++        logger.info("Packet Delivery Ratio (PDR):  %s", format_pdr(summary.total_packets_delivered, summary.total_packets_generated))
+         logger.info("Average End-to-End Latency:   %.2f ms", summary.average_latency_ms)
+         logger.info("Hop Distribution:             1-hop: %d, 2-hop: %d, 3-hop: %d", summary.hop_1_packets, summary.hop_2_packets, summary.hop_3_packets)
+         logger.info("Peak Buffer Depth:            %d pkts (Origin cleared: %d)", summary.max_buffer_depth, summary.origin_cache_cleared_count)
+@@ -447,6 +454,7 @@
+             "total_packets_generated": summary.total_packets_generated,
+             "total_packets_delivered": summary.total_packets_delivered,
+             "packet_delivery_ratio": summary.packet_delivery_ratio,
++            "packet_delivery_status": summary.packet_delivery_status,
+             "average_latency_ms": summary.average_latency_ms,
+             "hop_1_packets": summary.hop_1_packets,
+             "hop_2_packets": summary.hop_2_packets,
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/telemetry/metrics_verifier.py src/uavx/telemetry/metrics_verifier.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/telemetry/metrics_verifier.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/telemetry/metrics_verifier.py	2026-11-05 17:18:33.311105756 +0000
+@@ -11,6 +11,8 @@
+ from pathlib import Path
+ from typing import Dict, List, Optional, Any, Tuple
+ 
++from uavx.telemetry.pdr import PDR_MEASURED, PDR_UNDEFINED, pdr_ratio, pdr_status
++
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -33,7 +35,8 @@
+     total_packets_generated: int = 0
+     total_packets_delivered: int = 0
+     packets_pending: int = 0
+-    packet_delivery_ratio: float = 1.0
++    packet_delivery_ratio: Optional[float] = None   # None: no packets generated, so there is no ratio
++    packet_delivery_status: str = PDR_UNDEFINED
+     average_latency_ms: float = 0.0
+     comms_downtime_s: float = 0.0
+     relay_reallocations_count: int = 0
+@@ -119,7 +122,14 @@
+ 
+         gen_pkts = int(data.get("total_packets_generated", 0))
+         del_pkts = int(data.get("total_packets_delivered", 0))
+-        pdr = float(data.get("packet_delivery_ratio", (del_pkts / gen_pkts if gen_pkts > 0 else 1.0)))
++        stored_pdr = data.get("packet_delivery_ratio")
++        if "total_packets_generated" in data:
++            # The counts are the evidence. This also corrects older summaries that stored 1.0 for 0/0.
++            pdr = pdr_ratio(del_pkts, gen_pkts)
++            pdr_state = pdr_status(gen_pkts)
++        else:
++            pdr = None if stored_pdr is None else float(stored_pdr)
++            pdr_state = PDR_UNDEFINED if pdr is None else PDR_MEASURED
+ 
+         comp_pois = int(data.get("completed_pois", 0))
+         tot_pois = int(data.get("total_pois", 10))
+@@ -189,7 +199,8 @@
+             total_packets_generated=gen_pkts,
+             total_packets_delivered=del_pkts,
+             packets_pending=max(0, gen_pkts - del_pkts),
+-            packet_delivery_ratio=round(pdr, 3),
++            packet_delivery_ratio=None if pdr is None else round(pdr, 3),
++            packet_delivery_status=pdr_state,
+             average_latency_ms=float(data.get("average_latency_ms", 0.0)),
+             comms_downtime_s=float(data.get("comms_downtime_s", 0.0)),
+             relay_reallocations_count=int(data.get("relay_reallocations", 0)),
+@@ -212,6 +223,7 @@
+             # A summary that records any violation can never verify as compliant.
+             safety_compliance=("VIOLATIONS_RECORDED" if int(data.get("total_safety_violations", 0)) > 0
+                                or int(data.get("speed_violation_count", 0)) > 0
++                               or data.get("no_uav_zero_charge_violation") is False
+                                else str(data.get("safety_compliance", "UNVERIFIED"))),
+             sim_mission_duration_s=float(data.get("sim_mission_duration_s", 0.0)),
+             mission_clock_source=str(data.get("mission_clock_source", "UNKNOWN")),
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/telemetry/pdr.py src/uavx/telemetry/pdr.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/telemetry/pdr.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/telemetry/pdr.py	2026-11-04 18:11:07.955110223 +0000
+@@ -0,0 +1,25 @@
++"""
++Packet delivery ratio with an honest empty case (Phase 2D-FIX). With no packets generated there is no
++ratio: it must not read as 100% delivered in a report, nor as 0% lost.
++"""
++
++from __future__ import annotations
++
++from typing import Optional
++
++PDR_MEASURED = "MEASURED"
++PDR_UNDEFINED = "UNDEFINED_NO_PACKETS"
++
++
++def pdr_ratio(delivered: int, generated: int) -> Optional[float]:
++    return delivered / generated if generated > 0 else None
++
++
++def pdr_status(generated: int) -> str:
++    return PDR_MEASURED if generated > 0 else PDR_UNDEFINED
++
++
++def format_pdr(delivered: int, generated: int) -> str:
++    if generated <= 0:
++        return "N/A (no packets generated)"
++    return f"{delivered / generated:.3f} ({delivered}/{generated} packets)"
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2d_fix_competition.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/tests/test_phase2d_fix_competition.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/tests/test_phase2d_fix_competition.py	2026-11-05 17:21:02.885125572 +0000
+@@ -0,0 +1,366 @@
++"""
++Phase 2D-FIX revision: competition constraints, reporting contract, battery monitor and safety summary.
++
++All MOCKED or pure logic. The reporting contract has no producer yet, so these tests define it and prove
++nothing about real detection or delivery times.
++"""
++
++from __future__ import annotations
++
++import copy
++import dataclasses
++import json
++import logging
++import math
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++import yaml
++
++from uavx import config as cfg_mod
++from uavx.competition import (
++    DEFAULT_PROFILE_PATH,
++    OFFICIAL_GUIDANCE,
++    OFFICIAL_LIMITS,
++    CompetitionConfigError,
++    build_profile,
++    check_manifest_area,
++    check_mission_config,
++    load_profile,
++)
++from uavx.config import load_mission_config
++from uavx.reporting_contract import (
++    REFERENCE_CLOCK,
++    CameraObservation,
++    ClockSource,
++    EvidenceReference,
++    GcsAcknowledgement,
++    GcsReceipt,
++    PacketHop,
++    ReportPacketCreated,
++    ReportStatus,
++    SimStamp,
++    TargetDetection,
++    evaluate_report,
++)
++from uavx.safety.battery_safety_monitor import BatteryMonitorConfig, BatterySafetyMonitor, BatterySafetyState
++from uavx.telemetry.metrics_verifier import MetricsVerifier
++from uavx.tests import test_phase2d_compliance as d
++
++VALIDATION = "config/uavsim_single_uav_validation.yaml"
++VALID = yaml.safe_load(DEFAULT_PROFILE_PATH.read_text(encoding="utf-8"))
++
++
++def raw(**changes):
++    out = copy.deepcopy(VALID)
++    out.update(changes)
++    return out
++
++
++# =============================================================================
++# Official limits and the team's default
++# =============================================================================
++
++def test_official_values_match_the_clarifications():
++    assert OFFICIAL_LIMITS.survey_area_m == (500.0, 500.0)
++    assert OFFICIAL_LIMITS.max_endurance_s == 1200.0
++    assert OFFICIAL_LIMITS.max_radio_range_m == 100.0
++    assert OFFICIAL_LIMITS.reporting_deadline_s == 10.0
++    assert set(OFFICIAL_LIMITS.required_sensors) == {"gps", "camera"}
++    assert OFFICIAL_GUIDANCE.recommended_speed_mps == 10.0
++
++
++def test_official_limits_cannot_be_changed_at_runtime():
++    with pytest.raises(dataclasses.FrozenInstanceError):
++        OFFICIAL_LIMITS.max_radio_range_m = 500.0
++
++
++def test_shipped_profile_keeps_the_verified_5mps_default():
++    profile = load_profile()
++    assert profile.speed.name == "verified_5mps" and profile.speed.limit_mps == 5.0 and profile.speed.validated
++    assert profile.fleet_size == 1 and profile.endurance_s == 1200.0 and profile.radio_range_m == 100.0
++
++
++def test_ten_mps_is_listed_as_recommended_but_not_usable_until_validated():
++    profile = load_profile()
++    assert profile.speed_profiles["recommended_10mps"].limit_mps == OFFICIAL_GUIDANCE.recommended_speed_mps
++    assert profile.speed_profiles["recommended_10mps"].validated is False
++    with pytest.raises(CompetitionConfigError, match="not been validated"):
++        build_profile(raw(active_speed_profile="recommended_10mps"))
++
++
++def test_legacy_constants_now_come_from_the_central_limits():
++    assert cfg_mod.UAV_MAX_FLIGHT_TIME_S == OFFICIAL_LIMITS.max_endurance_s
++    assert cfg_mod.MAX_COMM_RANGE_M == OFFICIAL_LIMITS.max_radio_range_m
++    assert cfg_mod.MAX_POI_REPORTING_LATENCY_S == OFFICIAL_LIMITS.reporting_deadline_s
++
++
++def test_introducing_the_configuration_did_not_change_the_flight_configuration():
++    mission = load_mission_config(VALIDATION)
++    assert mission.safety.max_flight_speed_mps == 5.0
++    assert mission.flight_backend.speed_command_margin_mps == pytest.approx(0.2)
++    assert mission.flight_backend.companion_heartbeat_sysid is None
++    assert mission.safety.battery.uav_max_flight_time_s == 1200.0
++
++
++# =============================================================================
++# Invalid configurations and boundaries
++# =============================================================================
++
++@pytest.mark.parametrize("key,value", [("endurance_s", 1200.0), ("endurance_s", 1.0), ("radio_range_m", 100.0),
++                                       ("radio_range_m", 0.5), ("reporting_deadline_s", 10.0),
++                                       ("reporting_deadline_s", 2.0), ("fleet_size", 1), ("fleet_size", 24)])
++def test_values_at_or_inside_the_limits_are_accepted(key, value):
++    assert getattr(build_profile(raw(**{key: value})), key) == value
++
++
++@pytest.mark.parametrize("key,value,text", [
++    ("endurance_s", 1200.01, "exceeds the official"), ("endurance_s", 0.0, "positive"), ("endurance_s", -1.0, "positive"),
++    ("endurance_s", math.nan, "positive"), ("endurance_s", math.inf, "positive"), ("endurance_s", "1200", "positive"),
++    ("endurance_s", True, "positive"), ("radio_range_m", 100.01, "exceeds the official"), ("radio_range_m", 0, "positive"),
++    ("reporting_deadline_s", 10.01, "exceeds the official"), ("reporting_deadline_s", None, "positive"),
++    ("fleet_size", 0, "at least 1"), ("fleet_size", -3, "at least 1"), ("fleet_size", 2.5, "at least 1"),
++    ("fleet_size", True, "at least 1"), ("sensors", ["gps"], "required sensors"), ("sensors", ["camera"], "required sensors"),
++    ("sensors", [], "required sensors"), ("sensors", "gps camera", "must be a list"),
++    ("active_speed_profile", "nope", "not in speed_profiles"), ("speed_profiles", {}, "non-empty"),
++    ("speed_profiles", {"verified_5mps": {"limit_mps": -5.0, "validated": True}}, "positive"),
++    ("speed_profiles", {"verified_5mps": {"limit_mps": 5.0}}, "validated must be"),
++    ("max_range", 500, "unknown key"),
++])
++def test_invalid_configuration_is_rejected(key, value, text):
++    with pytest.raises(CompetitionConfigError, match=text):
++        build_profile(raw(**{key: value}))
++
++
++def test_all_problems_are_reported_together():
++    with pytest.raises(CompetitionConfigError) as err:
++        build_profile(raw(endurance_s=5000.0, radio_range_m=500.0, fleet_size=0))
++    assert len(err.value.problems) == 3
++
++
++def test_non_mapping_configuration_is_rejected():
++    with pytest.raises(CompetitionConfigError):
++        build_profile(["not", "a", "mapping"])
++
++
++def test_shipped_mission_config_agrees_with_the_profile():
++    assert check_mission_config(load_profile(), load_mission_config(VALIDATION)) == []
++
++
++def test_shorter_endurance_is_allowed():
++    mission = load_mission_config(VALIDATION)
++    mission.safety.battery.uav_max_flight_time_s = 40.0
++    assert check_mission_config(load_profile(), mission) == []
++
++
++@pytest.mark.parametrize("change,text", [
++    (lambda m: setattr(m.safety, "max_flight_speed_mps", 10.0), "exceeds validated profile"),
++    (lambda m: setattr(m.safety.battery, "uav_max_flight_time_s", 1800.0), "endurance"),
++    (lambda m: setattr(m.comms, "max_range_m", 150.0), "max_range_m"),
++    (lambda m: setattr(m.comms, "default_nominal_range_m", 150.0), "default_nominal_range_m"),
++    (lambda m: setattr(m.safety, "max_poi_reporting_latency_s", 30.0), "reporting latency"),
++])
++def test_mission_config_disagreements_are_reported(change, text):
++    mission = load_mission_config(VALIDATION)
++    change(mission)
++    findings = check_mission_config(load_profile(), mission)
++    assert len(findings) == 1 and text in findings[0]
++
++
++@pytest.mark.parametrize("roi,ok", [({"size_m": [500.0, 500.0]}, True), ({"size_m": [1000, 1000]}, False), ({}, False)])
++def test_survey_area_is_checked_against_the_public_manifest(roi, ok):
++    assert (check_manifest_area(SimpleNamespace(roi=roi)) is None) == ok
++
++
++def test_live_manifest_matches_the_official_survey_area():
++    path = Path("phase_reports/phase_2D_FIX/evidence/live/sessionA/manifest.json")
++    if not path.exists():
++        pytest.skip("live evidence not present")
++    assert check_manifest_area(SimpleNamespace(roi=json.loads(path.read_text())["roi"])) is None
++
++
++# =============================================================================
++# Detection-to-GCS timing contract
++# =============================================================================
++
++def gps(seconds, node="uav_0"):
++    return SimStamp(float(seconds), ClockSource.GPS_TIME, node)
++
++
++DETECTION = TargetDetection("D1", "O1", "uav_0", 3, gps(100.0), (10.0, 20.0), 0.9)
++EVIDENCE = EvidenceReference("E1", "D1", "O1", "abc123", "evidence/E1.png", 2048)
++
++
++def receipt(at, evidence=True, sha="abc123", detection="D1", clock=ClockSource.GPS_TIME):
++    return GcsReceipt("P1", detection, SimStamp(float(at), clock, "GCS_0"), evidence, sha if evidence else None)
++
++
++@pytest.mark.parametrize("at,status,latency", [(100.0, ReportStatus.WITHIN_DEADLINE, 0.0),
++                                               (109.99, ReportStatus.WITHIN_DEADLINE, 9.99),
++                                               (110.0, ReportStatus.WITHIN_DEADLINE, 10.0),
++                                               (110.01, ReportStatus.LATE, 10.01)])
++def test_deadline_boundary(at, status, latency):
++    timing = evaluate_report(DETECTION, [receipt(at)], EVIDENCE)
++    assert timing.status == status and timing.latency_s == pytest.approx(latency)
++
++
++def test_local_detection_alone_never_claims_compliance():
++    timing = evaluate_report(DETECTION, [], EVIDENCE)
++    assert timing.status == ReportStatus.PENDING and timing.latency_s is None
++
++
++def test_a_report_with_no_receipt_becomes_late_when_the_deadline_passes():
++    assert evaluate_report(DETECTION, [], EVIDENCE, now=gps(105.0)).status == ReportStatus.PENDING
++    assert evaluate_report(DETECTION, [], EVIDENCE, now=gps(110.5)).status == ReportStatus.LATE
++
++
++def test_report_without_its_image_is_not_compliant():
++    assert evaluate_report(DETECTION, [receipt(105.0, evidence=False)], EVIDENCE).status == ReportStatus.EVIDENCE_MISSING
++    assert evaluate_report(DETECTION, [receipt(105.0, evidence=False)], EVIDENCE, now=gps(111.0)).status == ReportStatus.LATE
++
++
++def test_evidence_hash_must_match():
++    assert evaluate_report(DETECTION, [receipt(105.0, sha="different")], EVIDENCE).status == ReportStatus.EVIDENCE_MISSING
++    assert evaluate_report(DETECTION, [receipt(105.0)], None).status == ReportStatus.EVIDENCE_MISSING
++
++
++def test_latency_uses_the_first_receipt_that_had_the_evidence():
++    timing = evaluate_report(DETECTION, [receipt(102.0, evidence=False), receipt(108.0), receipt(120.0)], EVIDENCE)
++    assert timing.latency_s == pytest.approx(8.0) and timing.status == ReportStatus.WITHIN_DEADLINE
++
++
++def test_receipts_for_other_detections_do_not_count():
++    assert evaluate_report(DETECTION, [receipt(105.0, detection="D2")], EVIDENCE).status == ReportStatus.PENDING
++
++
++@pytest.mark.parametrize("clock", [ClockSource.AUTOPILOT_BOOT, ClockSource.CAMERA_STAMP])
++def test_mixed_clocks_are_rejected_not_subtracted(clock):
++    timing = evaluate_report(DETECTION, [receipt(105.0, clock=clock)], EVIDENCE)
++    assert timing.status == ReportStatus.INVALID_TIMELINE and timing.latency_s is None
++
++
++@pytest.mark.parametrize("bad", [
++    dict(receipts=[receipt(99.0)]),
++    dict(receipts=[receipt(float("nan"))]),
++    dict(receipts=[], evidence=EvidenceReference("E2", "OTHER", "O1", "x", "u", 1)),
++], ids=["before_detection", "not_finite", "wrong_evidence"])
++def test_invalid_timelines_are_rejected(bad):
++    args = dict(evidence=EVIDENCE)
++    args.update(bad)
++    assert evaluate_report(DETECTION, args["receipts"], args["evidence"]).status == ReportStatus.INVALID_TIMELINE
++
++
++def test_reference_clock_is_gps_time_and_result_serializes():
++    assert REFERENCE_CLOCK == ClockSource.GPS_TIME
++    assert json.loads(json.dumps(evaluate_report(DETECTION, [receipt(108.0)], EVIDENCE).as_dict()))["status"] == "WITHIN_DEADLINE"
++
++
++def test_schemas_carry_no_ground_truth_field():
++    forbidden = ("appear", "ground_truth", "world_pose", "true_", "site_")
++    for schema in (CameraObservation, TargetDetection, EvidenceReference, ReportPacketCreated, PacketHop, GcsReceipt,
++                   GcsAcknowledgement):
++        for f in dataclasses.fields(schema):
++            assert not any(word in f.name for word in forbidden), f"{schema.__name__}.{f.name}"
++
++
++# =============================================================================
++# Battery monitor flip-flop, found live in flight L4
++# =============================================================================
++
++def monitor():
++    m = BatterySafetyMonitor(config=BatteryMonitorConfig())
++    m.register_uav("u", home_pos=(0.0, 0.0, 0.0), now_s=0.0)
++    return m
++
++
++def tick(m, pct, t, pos=(100.0, 0.0, 20.0), in_air=True):
++    m.update_telemetry("u", pct, now_s=t)
++    return m.evaluate_uav("u", pos, in_air=in_air, landed_state="IN_AIR" if in_air else "ON_GROUND", now_s=t)
++
++
++def test_critical_state_is_stable_and_counted_once():
++    m = monitor()
++    states = [tick(m, 5.0, float(t))[0] for t in range(100)]
++    assert set(states) == {BatterySafetyState.CRITICAL_BATTERY}
++    assert m.critical_events_count == 1 and m.rth_requests_count == 0
++
++
++def test_return_under_way_going_critical_transitions_once():
++    m = monitor()
++    assert tick(m, 19.0, 0.0)[0] == BatterySafetyState.RTH_REQUESTED
++    m.mark_rth_in_progress("u")
++    for t in range(1, 60):
++        state, _ = tick(m, 9.0, float(t))
++    assert state == BatterySafetyState.CRITICAL_BATTERY
++    assert m.critical_events_count == 1 and m.rth_requests_count == 1
++
++
++def test_landing_at_home_on_critical_battery_completes_the_return():
++    m = monitor()
++    tick(m, 5.0, 0.0)
++    state, _ = tick(m, 4.0, 1.0, pos=(0.5, 0.0, 0.1), in_air=False)
++    assert state == BatterySafetyState.RTH_COMPLETED and m.rth_completions_count == 1
++    assert tick(m, 4.0, 2.0, pos=(0.5, 0.0, 0.1), in_air=False)[0] == BatterySafetyState.RTH_COMPLETED
++
++
++def test_landing_away_from_home_on_critical_battery_is_not_a_completed_return():
++    m = monitor()
++    tick(m, 5.0, 0.0)
++    assert tick(m, 4.0, 1.0, pos=(70.0, 0.0, 0.1), in_air=False)[0] == BatterySafetyState.CRITICAL_BATTERY
++    assert m.rth_completions_count == 0
++
++
++def test_normal_thresholds_still_progress():
++    m = monitor()
++    assert tick(m, 80.0, 0.0)[0] == BatterySafetyState.NORMAL
++    assert tick(m, 24.0, 1.0)[0] == BatterySafetyState.LOW_BATTERY_WARNING
++    assert tick(m, 19.0, 2.0)[0] == BatterySafetyState.RTH_REQUESTED
++
++
++# =============================================================================
++# Final summary agrees with what was recorded
++# =============================================================================
++
++def test_an_emptied_battery_cannot_read_as_compliant(tmp_path, monkeypatch):
++    d.SimBackend.instances, d.SimBackend.sim_rate, d.SimBackend.takeoff_ok = [], 20.0, True
++
++    def empty(b, sim):
++        if sim > 2.0:
++            b.battery_override = 0.0
++    d.SimBackend.script = empty
++    monkeypatch.setattr(d.orch_mod, "AsyncArduPilotBackend", d.SimBackend)
++    orch, summary, _ = d.run_sim_mission(tmp_path)
++    assert summary.no_uav_zero_charge_violation is False
++    assert summary.safety_compliance == "VIOLATIONS_RECORDED"
++    verified = json.loads((Path(orch.flight_logger.run_dir) / "verified_metrics_report.json").read_text(encoding="utf-8"))
++    assert verified["safety_compliance"] == "VIOLATIONS_RECORDED"
++
++
++def test_verifier_catches_a_zero_charge_summary_marked_compliant(tmp_path):
++    (tmp_path / "flight_summary.json").write_text(json.dumps(
++        {"safety_compliance": "COMPLIANT", "no_uav_zero_charge_violation": False}), encoding="utf-8")
++    assert MetricsVerifier(tmp_path).verify().safety_compliance == "VIOLATIONS_RECORDED"
++
++
++def test_clean_flight_stays_compliant_and_reports_stage2_area(tmp_path, monkeypatch, caplog):
++    d.SimBackend.instances, d.SimBackend.sim_rate, d.SimBackend.takeoff_ok, d.SimBackend.script = [], 20.0, True, None
++    monkeypatch.setattr(d.orch_mod, "AsyncArduPilotBackend", d.SimBackend)
++    with caplog.at_level(logging.INFO):
++        orch, summary, _ = d.run_sim_mission(tmp_path)
++    assert summary.safety_compliance == "COMPLIANT"
++    assert summary.operational_area_m2 == 250000.0
++    assert summary.competition_config_findings == []
++    assert "1000m x 1000m" not in caplog.text
++
++
++def test_invalid_competition_profile_is_reported_and_does_not_stop_a_flight(tmp_path, monkeypatch):
++    d.SimBackend.instances, d.SimBackend.sim_rate, d.SimBackend.takeoff_ok, d.SimBackend.script = [], 20.0, True, None
++    monkeypatch.setattr(d.orch_mod, "AsyncArduPilotBackend", d.SimBackend)
++
++    def broken(*a, **k):
++        raise CompetitionConfigError(["endurance_s too long"])
++    monkeypatch.setattr(d.orch_mod, "load_profile", broken)
++    orch, summary, _ = d.run_sim_mission(tmp_path)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED"
++    assert any("endurance_s too long" in f for f in summary.competition_config_findings)
+diff -ruN '--exclude=__pycache__' /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/tests/test_phase2d_fix_failsafe.py src/uavx/tests/test_phase2d_fix_failsafe.py
+--- /tmp/claude-1000/-home-azureuser-uavx-project/f28004cf-946c-42eb-86d3-db1fb37465e4/scratchpad/old/src/uavx/tests/test_phase2d_fix_failsafe.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/tests/test_phase2d_fix_failsafe.py	2026-11-05 17:25:23.208205772 +0000
+@@ -0,0 +1,890 @@
++"""
++Phase 2D-FIX: failsafe priority, energy-aware return, autopilot failsafe audit, parameter overlay, PDR.
++
++Everything here is MOCKED: scripted faults on fake autopilots and fake clocks. These tests prove decision
++logic and command arbitration. Live evidence is reported separately in phase_reports/phase_2D_FIX/.
++"""
++
++from __future__ import annotations
++
++import asyncio
++import hashlib
++import json
++import logging
++import math
++from pathlib import Path
++from types import SimpleNamespace
++
++import pytest
++from pymavlink import mavutil
++
++from uavx.flight.accel_preflight import diagnose_accel_calibration, load_parm_stack
++from uavx.flight.ardupilot_async_backend import RTS_MAX_ATTEMPTS, AsyncArduPilotBackend
++from uavx.flight.ardupilot_interface import ArduPilotFlightInterface
++from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
++from uavx.flight.guarded_rts import RtsOutcome, RtsPolicy, RtsResult
++from uavx.safety.failsafe_audit import AUDIT_PARAMS, audit_failsafes
++from uavx.safety.failsafe_policy import FailsafeAction, FailsafeEvent, FailsafeInputs, FailsafeSupervisor
++from uavx.telemetry.metrics_logger import MetricsLogger
++from uavx.telemetry.metrics_verifier import MetricsVerifier
++from uavx.telemetry.pdr import format_pdr, pdr_ratio, pdr_status
++from uavx.tests import test_phase2c_guarded_rts as c
++from uavx.tests import test_phase2d_compliance as d
++
++SPAWN = c.SPAWN
++ZONE = c.ZONE
++OFFICIAL_PARM = d.OFFICIAL_PARM
++OVERLAY_PARM = Path("config/uavsim_link_failsafe_overlay.parm")
++BOOT_PARM = Path("phase_reports/phase_2D/evidence/session2_mav_boot.parm")
++A, E = FailsafeAction, FailsafeEvent
++
++
++def inputs(**overrides):
++    base = dict(wall_s=0.0, sim_s=0.0, airborne=True, armed=True, mode="GUIDED", link_age_wall_s=0.5, gps_fix=6,
++                gps_age_wall_s=0.5, battery_pct=80.0, battery_age_wall_s=0.5, rts_active=False,
++                distance_to_target_m=None)
++    base.update(overrides)
++    return FailsafeInputs(**base)
++
++
++# =============================================================================
++# Task 1: the deterministic priority matrix, one row per required scenario
++# =============================================================================
++
++MATRIX = [
++    ("nominal", {}, A.CONTINUE, []),
++    ("1 temporary degradation", dict(link_age_wall_s=6.0), A.CONTINUE, [E.LINK_DEGRADED]),
++    ("1 transient loss", dict(link_age_wall_s=20.0), A.SUSPEND_GUIDANCE, [E.LINK_LOST]),
++    ("2 permanent loss", dict(link_age_wall_s=120.0), A.SUSPEND_GUIDANCE, [E.TOTAL_ISOLATION]),
++    ("6 link loss beats low battery", dict(link_age_wall_s=120.0, battery_pct=15.0), A.SUSPEND_GUIDANCE,
++     [E.TOTAL_ISOLATION]),
++    ("6 link loss beats critical battery", dict(link_age_wall_s=120.0, battery_pct=5.0), A.SUSPEND_GUIDANCE,
++     [E.TOTAL_ISOLATION]),
++    ("7 heartbeat stale", dict(heartbeat_age_wall_s=65.0), A.SUSPEND_GUIDANCE, [E.HEARTBEAT_LOST, E.LINK_LOST]),
++    ("7 position invalid", dict(position_valid=False), A.SUSPEND_GUIDANCE, [E.POSITION_INVALID, E.LINK_LOST]),
++    ("7 battery stale", dict(battery_age_wall_s=60.0), A.CONTINUE, [E.BATTERY_TELEMETRY_STALE]),
++    ("7 gps lost", dict(gps_fix=1), A.HOLD_POSITION, [E.GPS_LOST]),
++    ("gps + low battery", dict(gps_fix=1, battery_pct=15.0), A.LAND_IF_OPEN_GROUND,
++     [E.GPS_LOST, E.GPS_LOST_LOW_BATTERY]),
++    ("gps + critical battery", dict(gps_fix=1, battery_pct=9.0), A.FORCED_LAND, [E.CRITICAL_BATTERY_FORCED_LAND]),
++    ("8 operator", dict(mode="LOITER"), A.OPERATOR_TAKEOVER, [E.OPERATOR_TAKEOVER]),
++    ("8 operator beats critical battery", dict(mode="LAND", battery_pct=5.0), A.OPERATOR_TAKEOVER,
++     [E.OPERATOR_TAKEOVER]),
++    ("8 operator beats gps + critical", dict(mode="LOITER", gps_fix=0, battery_pct=5.0), A.OPERATOR_TAKEOVER,
++     [E.OPERATOR_TAKEOVER]),
++    ("guarded return owns the vehicle", dict(rts_active=True, battery_pct=5.0), A.CONTINUE, []),
++    ("not airborne", dict(armed=False, airborne=False, battery_pct=5.0, link_age_wall_s=500.0), A.CONTINUE, []),
++]
++
++
++@pytest.mark.parametrize("name,fault,action,events", MATRIX, ids=[row[0] for row in MATRIX])
++def test_failsafe_priority_matrix(name, fault, action, events):
++    decision = FailsafeSupervisor().evaluate(inputs(**fault))
++    assert decision.action == action
++    assert decision.events == events
++
++
++@pytest.mark.parametrize("name,fault,action,events", MATRIX, ids=[row[0] for row in MATRIX])
++def test_failsafe_policy_is_deterministic(name, fault, action, events):
++    first = FailsafeSupervisor().evaluate(inputs(**fault))
++    second = FailsafeSupervisor().evaluate(inputs(**fault))
++    assert (first.action, first.events, first.detail) == (second.action, second.events, second.detail)
++
++
++def test_native_rtl_is_not_an_action_the_policy_can_ever_choose():
++    assert "RTL" not in " ".join(a.value for a in FailsafeAction)
++
++
++# =============================================================================
++# Task 4: heartbeat, connection loss and recovery
++# =============================================================================
++
++def test_heartbeat_at_the_slowest_observed_spacing_is_not_a_fault():
++    # Maximum gap in both Phase 2D telemetry logs: 8.62 s of wall time at RTF about 0.155.
++    assert FailsafeSupervisor().evaluate(inputs(heartbeat_age_wall_s=8.62)).events == []
++
++
++def test_heartbeat_spacing_at_the_rtf_floor_is_not_a_fault():
++    assert FailsafeSupervisor().evaluate(inputs(heartbeat_age_wall_s=45.0)).action == A.CONTINUE
++
++
++def test_heartbeat_timeout_stops_commands_and_recovers_without_a_return():
++    s = FailsafeSupervisor()
++    assert s.evaluate(inputs(heartbeat_age_wall_s=61.0)).action == A.SUSPEND_GUIDANCE
++    assert E.HEARTBEAT_LOST not in s.evaluate(inputs(heartbeat_age_wall_s=70.0)).events    # alerted once
++    d = s.evaluate(inputs(heartbeat_age_wall_s=1.0))
++    assert E.LINK_RECOVERED in d.events and d.action == A.CONTINUE
++
++
++def test_complete_connection_loss_commands_nothing_until_it_recovers():
++    s = FailsafeSupervisor()
++    actions = [s.evaluate(inputs(link_age_wall_s=a, heartbeat_age_wall_s=a)).action for a in (20, 61, 200, 2000)]
++    assert actions == [A.SUSPEND_GUIDANCE] * 4
++    assert s.evaluate(inputs(link_age_wall_s=0.5, heartbeat_age_wall_s=0.5)).action == A.RETURN_TO_SPAWN
++
++
++def test_position_recovery_after_invalid_values_resumes():
++    s = FailsafeSupervisor()
++    s.evaluate(inputs(position_valid=False))
++    d = s.evaluate(inputs())
++    assert E.LINK_RECOVERED in d.events and d.action == A.CONTINUE
++
++
++# =============================================================================
++# Task 4: battery telemetry and critical battery
++# =============================================================================
++
++def test_stale_battery_ends_the_mission_after_a_bounded_time_exactly_once():
++    s = FailsafeSupervisor()
++    assert s.evaluate(inputs(wall_s=0.0, battery_age_wall_s=40.0)).action == A.CONTINUE
++    assert s.evaluate(inputs(wall_s=119.0, battery_age_wall_s=159.0)).action == A.CONTINUE
++    d = s.evaluate(inputs(wall_s=121.0, battery_age_wall_s=161.0))
++    assert E.BATTERY_STALE_RETURN in d.events and d.action == A.RETURN_TO_SPAWN
++    assert s.evaluate(inputs(wall_s=300.0, battery_age_wall_s=340.0)).action == A.CONTINUE
++
++
++def test_battery_telemetry_that_recovers_resets_the_window():
++    s = FailsafeSupervisor()
++    s.evaluate(inputs(wall_s=0.0, battery_age_wall_s=40.0))
++    s.evaluate(inputs(wall_s=100.0, battery_age_wall_s=1.0))
++    assert s.evaluate(inputs(wall_s=110.0, battery_age_wall_s=40.0)).action == A.CONTINUE
++    assert s.evaluate(inputs(wall_s=200.0, battery_age_wall_s=130.0)).action == A.CONTINUE
++
++
++def test_gps_loss_and_low_battery_escalates_instead_of_holding_indefinitely():
++    s = FailsafeSupervisor()
++    assert s.evaluate(inputs(gps_fix=0, battery_pct=19.0, wall_s=0.0)).action == A.LAND_IF_OPEN_GROUND
++    assert s.evaluate(inputs(gps_fix=0, battery_pct=15.0, wall_s=10.0)).action == A.HOLD_POSITION
++    assert s.evaluate(inputs(gps_fix=0, battery_pct=11.0, wall_s=20.0)).action == A.SUSPEND_GUIDANCE
++    assert s.evaluate(inputs(gps_fix=0, battery_pct=10.0, wall_s=30.0)).action == A.FORCED_LAND
++
++
++def test_forced_landing_retries_are_rate_limited_and_finite():
++    s = FailsafeSupervisor()
++    actions = [s.evaluate(inputs(gps_fix=0, battery_pct=5.0, wall_s=float(t))).action for t in range(0, 400, 10)]
++    assert actions.count(A.FORCED_LAND) == 3
++    assert actions[:4] == [A.FORCED_LAND, A.SUSPEND_GUIDANCE, A.SUSPEND_GUIDANCE, A.FORCED_LAND]
++
++
++# =============================================================================
++# Task 4: dead-reckoning / autopilot failsafe mode changes
++# =============================================================================
++
++@pytest.mark.parametrize("mode", ["RTL", "SMART_RTL"])
++def test_autopilot_rtl_entry_is_reported_and_never_fought(mode):
++    s = FailsafeSupervisor()
++    d = s.evaluate(inputs(mode=mode, battery_pct=5.0, gps_fix=0))
++    assert E.NATIVE_RTL_ACTIVE in d.events and d.action == A.OPERATOR_TAKEOVER
++
++
++def test_autopilot_land_from_ekf_failsafe_is_not_overridden():
++    # FS_EKF_ACTION=1: the vehicle goes to LAND by itself; the companion must not fight that.
++    assert FailsafeSupervisor().evaluate(inputs(mode="LAND", gps_fix=0)).action == A.OPERATOR_TAKEOVER
++
++
++# =============================================================================
++# Energy-aware guarded return (kinematic fake autopilot)
++# =============================================================================
++
++class DrainingAutopilot(c.KinematicAutopilot):
++    """Battery falls with autopilot time, as the backend's endurance model does."""
++
++    def __init__(self, enu, start_pct, endurance_s=1200.0, **kw):
++        super().__init__(enu=enu, **kw)
++        self.endurance_s, self.sim0, self.start_pct = endurance_s, self.sim, start_pct
++        self.modelled_battery_pct = start_pct
++
++    def _sleep(self, seconds):
++        super()._sleep(seconds)
++        self.modelled_battery_pct = max(0.0, self.start_pct - 100.0 * (self.sim - self.sim0) / self.endurance_s)
++
++
++def energy_policy(endurance_s=1200.0):
++    return RtsPolicy(endurance_s=endurance_s, cruise_speed_mps=4.8)
++
++
++def assert_no_rtl(ap):
++    assert not {"RTL", "SMART_RTL", "GUIDED"} & set(ap.mode_requests), ap.mode_requests
++
++
++def test_critical_battery_with_enough_energy_returns_to_the_pad():
++    ap = DrainingAutopilot((-300.0, 0.0, 20.0), start_pct=9.5)
++    res = ap.make(policy=energy_policy()).run()
++    assert res.outcome == RtsOutcome.LANDED_AT_SPAWN
++    assert ap.modelled_battery_pct > 0.0
++    assert_no_rtl(ap)
++
++
++def test_critical_battery_without_return_energy_diverts_to_reachable_open_ground():
++    # 800 s endurance: 9.5% is 76 s. The pad (156 m + 40 s to land) needs 11.1%, the zone edge (65 m) needs 8.7%.
++    ap = DrainingAutopilot((-200.0, 0.0, 20.0), start_pct=9.5, endurance_s=800.0)
++    rts = ap.make(policy=energy_policy(800.0))
++    res = rts.run()
++    assert res.outcome == RtsOutcome.LANDED_SAFE_ZONE, rts.events
++    assert ZONE.contains(ap.truth[0], ap.truth[1]) and not ap.armed
++    assert ap.modelled_battery_pct > 0.0
++    assert_no_rtl(ap)
++
++
++def test_critical_battery_with_no_reachable_ground_descends_rather_than_holds():
++    ap = DrainingAutopilot((100.0, 100.0, 20.0), start_pct=9.5)     # deep in the forest
++    rts = ap.make(policy=energy_policy())
++    res = rts.run()
++    assert res.outcome == RtsOutcome.LANDED_EMERGENCY and not res.ok
++    assert ap.mode_requests == ["LAND"] and not ap.armed
++    assert math.hypot(ap.truth[0] - 100.0, ap.truth[1] - 100.0) < 0.5, "no transit attempted"
++    assert any(p == "forced_descent" for p, _ in rts.events)
++
++
++def test_low_battery_on_open_ground_without_return_energy_lands_in_place():
++    ap = DrainingAutopilot((-300.0, 0.0, 20.0), start_pct=4.0)
++    res = ap.make(policy=energy_policy()).run()
++    assert res.outcome == RtsOutcome.LANDED_SAFE_ZONE and not ap.armed
++    assert ap.truth[0] == pytest.approx(-300.0, abs=0.5)
++
++
++def test_energy_running_out_mid_transit_stops_the_leg():
++    # Enough at the start, then a much faster drain than the estimate: the check runs during the leg.
++    ap = DrainingAutopilot((-100.0, 0.0, 20.0), start_pct=19.0, endurance_s=200.0)
++    rts = ap.make(policy=energy_policy(1200.0))
++    res = rts.run()
++    assert any("cannot finish" in m for _, m in rts.events), rts.events
++    assert res.outcome in (RtsOutcome.LANDED_EMERGENCY, RtsOutcome.LANDED_SAFE_ZONE)
++    assert_no_rtl(ap)
++
++
++def test_return_timeout_hold_over_forest_ends_in_descent_at_critical_battery():
++    ap = DrainingAutopilot((0.0, 0.0, 20.0), start_pct=30.0, endurance_s=1200.0)
++    ap.stuck_until_sim = 1e9     # navigation has failed: no leg makes progress
++    rts = ap.make(policy=energy_policy())
++    res = rts.run()
++    assert res.outcome == RtsOutcome.LANDED_EMERGENCY, rts.events
++    assert ap.modelled_battery_pct <= 10.0
++    phases = [p for p, _ in rts.events]
++    assert "hold" in phases and "escape" in phases and "forced_descent" in phases
++    assert_no_rtl(ap)
++
++
++def test_operator_during_the_final_hold_keeps_authority():
++    ap = DrainingAutopilot((0.0, 0.0, 20.0), start_pct=30.0)
++    ap.stuck_until_sim = 1e9
++    ap.events.append((ap.sim + 150.0, lambda a: setattr(a, "mode", "LOITER")))   # after the bounded legs, above critical
++    res = ap.make(policy=energy_policy()).run()
++    assert res.outcome == RtsOutcome.OPERATOR_OVERRIDE
++    assert "LAND" not in ap.mode_requests
++
++
++def test_legacy_policy_without_endurance_keeps_its_final_hold():
++    ap = c.KinematicAutopilot(enu=(0.0, 0.0, 20.0))
++    ap.stuck_until_sim = 1e9
++    assert ap.make().run().outcome == RtsOutcome.HOLDING_UNSAFE_TERRAIN
++    assert "LAND" not in ap.mode_requests
++
++
++def test_non_finite_position_is_never_navigated_on():
++    ap = c.KinematicAutopilot(enu=(-300.0, 0.0, 20.0))
++    ap.telemetry.local_x_m = float("nan")
++    ap.link_up = False
++    res = ap.make().run()
++    assert res.outcome == RtsOutcome.TELEMETRY_LOST
++    assert ap.setpoints == [] and ap.mode_requests == []
++
++
++# =============================================================================
++# Backend: forced landing, return retry, arbitration
++# =============================================================================
++
++class ScriptedInterface(d.LandFakeAdapter):
++    """Adapter stand-in for the async backend: scripted return outcomes and link age."""
++
++    def __init__(self, xy=(-300.0, 0.0), outcomes=()):
++        super().__init__(xy)
++        self.telemetry.flight_mode = "GUIDED"
++        self.outcomes = list(outcomes)
++        self.returns = 0
++        self.position_age = 0.1
++        self.setpoints = []
++        self.on_setpoint = None
++
++    def return_to_spawn_guarded(self, **kwargs):
++        self.returns += 1
++        return RtsResult(self.outcomes.pop(0))
++
++    def rx_age_s(self, kind):
++        return self.position_age
++
++    def send_position_target_enu(self, e, n, u, yaw_deg=None):
++        self.setpoints.append((e, n, u))
++        if self.on_setpoint:
++            self.on_setpoint()
++        return True
++
++
++def backend_for(iface, **kw):
++    return AsyncArduPilotBackend(d.make_vehicle(), interface=iface, safe_landing_zone=ZONE, **kw)
++
++
++def test_default_backend_return_is_energy_aware_and_explicit_policy_is_untouched():
++    backend = backend_for(ScriptedInterface(), max_flight_time_s=600.0, speed_margin_mps=0.2)
++    assert backend.rts_policy.endurance_s == 600.0 and backend.rts_policy.cruise_speed_mps == pytest.approx(4.8)
++    custom = RtsPolicy()
++    assert backend_for(ScriptedInterface(), rts_policy=custom).rts_policy is custom
++
++
++def test_forced_land_descends_and_latches_mission_guidance_off():
++    iface = ScriptedInterface(xy=(0.0, 0.0))     # over the forest, where land_if_open_ground refuses
++
++    async def go():
++        backend = backend_for(iface)
++        assert await backend.land_if_open_ground() is False
++        assert await backend.forced_land() is True
++        assert await backend.goto_location(1.0, 1.0, 20.0) is False
++        return backend
++    backend = asyncio.run(go())
++    assert iface.modes == ["LAND"] and backend.forced_land_requested and iface.setpoints == []
++
++
++def test_forced_land_never_overrides_another_authority():
++    iface = ScriptedInterface()
++    iface.telemetry.flight_mode = "LOITER"
++    backend = backend_for(iface)
++    assert asyncio.run(backend.forced_land()) is False
++    assert iface.modes == [] and not backend.rts_requested
++
++
++def test_return_restarts_after_telemetry_loss_once_the_link_is_back():
++    iface = ScriptedInterface(outcomes=[RtsOutcome.TELEMETRY_LOST, RtsOutcome.LANDED_AT_SPAWN])
++
++    async def go():
++        backend = backend_for(iface)
++        assert await backend.return_to_spawn() is False
++        assert backend.rts_outcome.outcome == RtsOutcome.TELEMETRY_LOST
++        assert await backend.return_to_spawn() is True
++        return backend
++    assert asyncio.run(go()).rts_outcome.outcome == RtsOutcome.LANDED_AT_SPAWN
++    assert iface.returns == 2
++
++
++def test_return_does_not_restart_while_the_link_is_still_down():
++    iface = ScriptedInterface(outcomes=[RtsOutcome.TELEMETRY_LOST, RtsOutcome.LANDED_AT_SPAWN])
++
++    async def go():
++        backend = backend_for(iface)
++        await backend.return_to_spawn()
++        iface.position_age = 30.0
++        assert await backend.return_to_spawn() is False
++    asyncio.run(go())
++    assert iface.returns == 1
++
++
++def test_return_restarts_are_bounded():
++    iface = ScriptedInterface(outcomes=[RtsOutcome.TELEMETRY_LOST] * 20)
++
++    async def go():
++        backend = backend_for(iface)
++        for _ in range(10):
++            await backend.return_to_spawn()
++    asyncio.run(go())
++    assert iface.returns == RTS_MAX_ATTEMPTS
++
++
++@pytest.mark.parametrize("outcome", [RtsOutcome.OPERATOR_OVERRIDE, RtsOutcome.LANDED_EMERGENCY,
++                                     RtsOutcome.HOLDING_UNSAFE_TERRAIN, RtsOutcome.LANDING_UNCONFIRMED])
++def test_other_return_outcomes_are_final(outcome):
++    iface = ScriptedInterface(outcomes=[outcome, RtsOutcome.LANDED_AT_SPAWN])
++
++    async def go():
++        backend = backend_for(iface)
++        await backend.return_to_spawn()
++        await backend.return_to_spawn()
++    asyncio.run(go())
++    assert iface.returns == 1
++
++
++def test_mission_waypoint_cannot_override_a_return_in_progress():
++    iface = ScriptedInterface(outcomes=[RtsOutcome.LANDED_AT_SPAWN])
++
++    async def go():
++        backend = backend_for(iface)
++        await backend.return_to_launch()
++        assert await backend.goto_location(1.0, 1.0, 20.0) is False
++        assert await backend.hold() is False
++    asyncio.run(go())
++    assert iface.setpoints == []
++
++
++def test_operator_takeover_during_an_in_flight_command_stops_the_next_one():
++    iface = ScriptedInterface()
++    iface.on_setpoint = lambda: setattr(iface.telemetry, "flight_mode", "LAND")
++
++    async def go():
++        backend = backend_for(iface)
++        assert await backend.goto_location(1.0, 1.0, 20.0) is True      # already on its way when the mode changed
++        assert await backend.goto_location(2.0, 2.0, 20.0) is False
++        assert await backend.hold() is False
++    asyncio.run(go())
++    assert len(iface.setpoints) == 1 and iface.modes == []
++
++
++def test_arbiter_locks_out_mission_navigation_during_an_emergency():
++    arbiter = CommandArbiter()
++    assert arbiter.request_command("u", CommandPriority.BATTERY_RTH, "RTL")
++    assert not arbiter.can_issue_mission_nav("u")
++    assert not arbiter.request_command("u", CommandPriority.MISSION_POI_NAV, "GOTO")
++    assert arbiter.request_command("u", CommandPriority.FAILSAFE_EMERGENCY, "LAND")
++
++
++# =============================================================================
++# Orchestrator end to end, on a fake autopilot with its own simulated clock
++# =============================================================================
++
++class FaultBackend(d.SimBackend):
++    """SimBackend plus the Phase 2D-FIX surface. Mirrors the real backend's latches; scripted outcomes."""
++    rts_script = None
++
++    def __init__(self, *a, **k):
++        super().__init__(*a, **k)
++        self.ages["heartbeat"] = 0.1
++        self.forced_land_requested = False
++        self.rts_retry_available = True
++        self.goto_sims = []
++
++    async def goto_location(self, lat, lon, alt, yaw_deg=0.0):
++        ok = await super().goto_location(lat, lon, alt, yaw_deg)
++        if ok:
++            self.goto_sims.append(self.sim_time_s - self.t0_sim)
++        return ok
++
++    async def land_if_open_ground(self):
++        self.commands.append("land_if_open_ground")
++        return False                        # over the forest: refused
++
++    async def forced_land(self):
++        self.commands.append("forced_land")
++        self.rts_requested = self.forced_land_requested = True
++        s = self.state
++        s.armed, s.in_air, s.flight_mode, s.relative_altitude_m = False, False, "LAND", 0.0
++        return True
++
++    async def _rts(self):
++        script = FaultBackend.rts_script
++        outcome = script.pop(0) if script else RtsOutcome.LANDED_AT_SPAWN
++        if outcome != RtsOutcome.TELEMETRY_LOST:
++            self.state.armed, self.state.in_air, self.state.relative_altitude_m = False, False, 0.0
++        self.rts_outcome = RtsResult(outcome, "scripted")
++        return self.rts_outcome.ok
++
++    async def return_to_launch(self):
++        if self._rts_task is not None and self._rts_task.done() and self.rts_outcome.outcome == RtsOutcome.TELEMETRY_LOST:
++            self._rts_task = None
++        return await super().return_to_launch()
++
++
++@pytest.fixture
++def fault_backend(monkeypatch):
++    d.SimBackend.instances, d.SimBackend.sim_rate, d.SimBackend.takeoff_ok, d.SimBackend.script = [], 20.0, True, None
++    FaultBackend.rts_script = None
++    monkeypatch.setattr(d.orch_mod, "AsyncArduPilotBackend", FaultBackend)
++    return d.SimBackend
++
++
++def test_low_battery_without_gps_starts_no_transit_and_never_holds_to_the_ceiling(tmp_path, fault_backend):
++    def faults(b, sim):
++        if sim > 1.0:
++            b.state.gps_fix_type = "FIX_0"
++        if sim > 2.0:
++            b.battery_override = 15.0
++        if sim > 5.0:
++            b.battery_override = 9.0
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    # Shutdown still calls return_to_spawn afterwards; the real procedure does nothing on a landed vehicle.
++    before_landing = backend.commands[:backend.commands.index("forced_land")]
++    assert "return_to_launch" not in before_landing, "a battery return must not transit without GPS"
++    assert "hold" in before_landing and "land_if_open_ground" in before_landing
++    assert summary.termination_reason == "FAILSAFE_FORCED_LANDING"
++    assert "CRITICAL_BATTERY_FORCED_LAND" in summary.failsafe_events
++
++
++def test_mission_ceiling_without_gps_lands_and_never_transits(tmp_path, fault_backend):
++    def faults(b, sim):
++        if sim > 1.0:
++            b.state.gps_fix_type = "FIX_0"
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path, max_duration=4.0)
++    assert summary.termination_reason == "MISSION_DURATION_CEILING_REACHED"
++    assert "land_if_open_ground" in backend.commands and "forced_land" in backend.commands
++    assert "return_to_launch" not in backend.commands and "return_to_spawn" not in backend.commands
++
++
++def test_mission_ceiling_with_a_return_already_flying_keeps_that_return(tmp_path, fault_backend):
++    def faults(b, sim):
++        if sim > 1.0:
++            b.state.gps_fix_type = "FIX_0"
++        if b._rts_task is None and sim > 0.5:
++            b.rts_requested = True
++            b._rts_task = asyncio.create_task(asyncio.sleep(0.05, result=True))
++            b.rts_outcome = RtsResult(RtsOutcome.LANDED_AT_SPAWN, "scripted")
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path, max_duration=4.0)
++    assert "forced_land" not in backend.commands
++
++
++def test_low_battery_with_gps_still_returns(tmp_path, fault_backend):
++    def faults(b, sim):
++        if sim > 2.0:
++            b.battery_override = 15.0
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert "return_to_launch" in backend.commands and "forced_land" not in backend.commands
++    assert summary.termination_reason == "RETURN_TO_SPAWN_COMPLETE"
++
++
++def test_transient_link_loss_recovers_and_the_mission_completes(tmp_path, fault_backend):
++    def faults(b, sim):
++        b.ages["position"] = 20.0 if 1.0 < sim < 3.0 else 0.1
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert {"LINK_LOST", "LINK_RECOVERED"} <= set(summary.failsafe_events)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED" and summary.completed_pois == 2
++    gaps = [g for g in backend.goto_sims if 1.5 < g < 2.9]
++    assert gaps == [], "no mission target may be sent while the link is lost"
++
++
++def test_heartbeat_loss_suspends_mission_targets_and_recovers(tmp_path, fault_backend):
++    def faults(b, sim):
++        b.ages["heartbeat"] = 70.0 if 1.0 < sim < 3.0 else 0.1
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert "HEARTBEAT_LOST" in summary.failsafe_events
++    assert summary.termination_reason == "ALL_POIS_COMPLETED"
++    assert [g for g in backend.goto_sims if 1.5 < g < 2.9] == []
++
++
++def test_total_isolation_that_recovers_ends_in_one_guarded_return(tmp_path, fault_backend):
++    def faults(b, sim):
++        b.ages["position"] = 90.0 if 1.0 < sim < 3.0 else 0.1
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert {"TOTAL_ISOLATION", "ISOLATION_RECOVERED"} <= set(summary.failsafe_events)
++    assert summary.termination_reason == "RETURN_TO_SPAWN_COMPLETE"
++
++
++def test_link_and_low_battery_together_returns_after_the_link_recovers(tmp_path, fault_backend):
++    fault_backend.sim_rate = 10.0
++    FaultBackend.rts_script = [RtsOutcome.TELEMETRY_LOST, RtsOutcome.LANDED_AT_SPAWN]
++
++    def faults(b, sim):
++        b.ages["position"] = 90.0 if 1.0 < sim < 4.0 else 0.1
++        if sim > 2.0:
++            b.battery_override = 15.0
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert backend.commands.count("return_to_launch") >= 2, backend.commands
++    assert summary.rts_outcome == "LANDED_AT_SPAWN"
++    assert summary.termination_reason == "RETURN_TO_SPAWN_COMPLETE"
++
++
++def test_autopilot_rtl_is_named_as_such_and_gets_no_return(tmp_path, fault_backend):
++    def faults(b, sim):
++        if sim > 2.0:
++            b.state.flight_mode = "RTL"
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert summary.termination_reason == "AUTOPILOT_NATIVE_RTL"
++    assert "NATIVE_RTL_ACTIVE" in summary.failsafe_events
++    assert "return_to_launch" not in backend.commands and "return_to_spawn" not in backend.commands
++
++
++@pytest.mark.parametrize("outcome", [RtsOutcome.HOLDING_UNSAFE_TERRAIN, RtsOutcome.LANDED_EMERGENCY,
++                                     RtsOutcome.LANDED_SAFE_ZONE])
++def test_failed_return_is_reported_as_what_happened(tmp_path, fault_backend, outcome):
++    FaultBackend.rts_script = [outcome]
++
++    def faults(b, sim):
++        if sim > 2.0:
++            b.battery_override = 15.0
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert summary.termination_reason == f"RETURN_TO_SPAWN_{outcome.value}"
++    assert summary.rts_outcome == outcome.value
++
++
++def test_relay_targets_respect_a_suspension(tmp_path, fault_backend, monkeypatch):
++    waypoint = {"v": None}
++    orig = d.orch_mod.SwarmOrchestrator.compute_relay_waypoints
++
++    def relay_waypoints(self):
++        uav = next(iter(self.drones))
++        lat, lon, _ = self.bridge.local_cartesian_to_gps(-300.0, 0.0, 20.0)
++        waypoint["v"] = uav
++        return {uav: (lat, lon, 20.0)}
++    monkeypatch.setattr(d.orch_mod.SwarmOrchestrator, "compute_relay_waypoints", relay_waypoints)
++
++    def faults(b, sim):
++        if sim > 1.0:
++            b.state.gps_fix_type = "FIX_0"
++    fault_backend.script = faults
++    orch, summary, backend = d.run_sim_mission(tmp_path, max_duration=4.0)
++    assert orig is not relay_waypoints and waypoint["v"]
++    assert "GPS_LOST" in summary.failsafe_events
++    assert [g for g in backend.goto_sims if g > 1.5] == []
++
++
++# =============================================================================
++# Task 2 and 3: autopilot failsafe audit, parameter overlay
++# =============================================================================
++
++OFFICIAL = dict(AHRS_EKF_TYPE=10, FS_DR_ENABLE=2, FS_GCS_ENABLE=0, MAV_GCS_SYSID=255, BATT_FS_LOW_ACT=0, BATT_FS_CRT_ACT=0)
++ORIGIN = (0.0, 0.0, 0.0)
++LIVE_HOME = (-355.99896, -14.99465, 0.19)    # HOME_POSITION in both Phase 2D telemetry logs
++
++
++@pytest.mark.parametrize("params,home,expected", [
++    (dict(OFFICIAL), LIVE_HOME, "UNREACHABLE_SIM_AHRS"),
++    (dict(OFFICIAL), ORIGIN, "UNREACHABLE_SIM_AHRS"),
++    (dict(OFFICIAL, AHRS_EKF_TYPE=3), LIVE_HOME, "RTL_TO_SPAWN"),
++    (dict(OFFICIAL, AHRS_EKF_TYPE=3), ORIGIN, "RTL_UNSAFE"),
++    (dict(OFFICIAL, AHRS_EKF_TYPE=3), None, "RTL_HOME_UNKNOWN"),
++    (dict(OFFICIAL, AHRS_EKF_TYPE=3, FS_DR_ENABLE=1), ORIGIN, "NO_RTL_ACTION"),
++    (dict(OFFICIAL, AHRS_EKF_TYPE=3, FS_DR_ENABLE=6), ORIGIN, "RTL_UNSAFE"),
++    ({}, LIVE_HOME, "UNKNOWN"),
++])
++def test_dead_reckoning_policy_from_the_real_activation_condition(params, home, expected):
++    assert audit_failsafes(params, home, SPAWN).dead_reckoning == expected
++
++
++def test_only_a_reachable_rtl_to_an_unsafe_home_is_critical():
++    assert audit_failsafes(OFFICIAL, ORIGIN, SPAWN).critical_findings == []
++    assert audit_failsafes(dict(OFFICIAL, AHRS_EKF_TYPE=3), LIVE_HOME, SPAWN).critical_findings == []
++    assert audit_failsafes(dict(OFFICIAL, AHRS_EKF_TYPE=3), ORIGIN, SPAWN).critical_findings
++
++
++@pytest.mark.parametrize("gcs,sysid,companion,expected,critical", [
++    (0, 255, None, "NO_AUTOPILOT_FALLBACK", False),
++    (5, 255, None, "LAND_BUT_COMPANION_NOT_WATCHED", True),
++    (5, 255, 250, "LAND_BUT_COMPANION_NOT_WATCHED", True),
++    (5, 250, 250, "LAND_ON_COMPANION_LOSS", False),
++    (1, 250, 250, "RTL_ON_GCS_LOSS", True),
++])
++def test_link_loss_audit_knows_which_heartbeat_the_autopilot_watches(gcs, sysid, companion, expected, critical):
++    audit = audit_failsafes(dict(OFFICIAL, FS_GCS_ENABLE=gcs, MAV_GCS_SYSID=sysid), None, SPAWN, companion)
++    assert audit.link_loss == expected and bool(audit.critical_findings) == critical
++
++
++def test_link_audit_rejects_a_sysid_range_that_would_include_mavproxy():
++    params = dict(OFFICIAL, FS_GCS_ENABLE=5, MAV_GCS_SYSID=250, MAV_GCS_SYSID_HI=255)
++    audit = audit_failsafes(params, None, SPAWN, 250)
++    assert audit.link_loss == "LAND_BUT_COMPANION_NOT_WATCHED" and audit.critical_findings
++    audit = audit_failsafes(dict(params, MAV_GCS_SYSID_HI=0), None, SPAWN, 250)
++    assert audit.link_loss == "LAND_ON_COMPANION_LOSS"
++
++
++def test_audit_on_the_live_official_parameters():
++    if not BOOT_PARM.exists():
++        pytest.skip("Phase 2D evidence not present")
++    params = load_parm_stack([BOOT_PARM])
++    audit = audit_failsafes({k: params.get(k) for k in AUDIT_PARAMS}, LIVE_HOME, SPAWN)
++    assert (audit.dead_reckoning, audit.link_loss, audit.battery, audit.home) == (
++        "UNREACHABLE_SIM_AHRS", "NO_AUTOPILOT_FALLBACK", "NO_AUTOPILOT_FALLBACK", "AT_SPAWN")
++
++
++def test_official_parameter_file_is_unchanged():
++    if not OFFICIAL_PARM.exists():
++        pytest.skip("official UAVSim checkout not present")
++    digest = hashlib.sha256(OFFICIAL_PARM.read_bytes()).hexdigest()
++    assert digest == "82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f"
++
++
++def test_overlay_changes_only_the_intended_parameters_and_keeps_arming_valid():
++    overlay = load_parm_stack([OVERLAY_PARM])
++    assert overlay == {"MAV_GCS_SYSID": 250.0, "FS_GCS_ENABLE": 5.0, "FS_DR_ENABLE": 1.0}
++    if BOOT_PARM.exists():
++        stacked = load_parm_stack([BOOT_PARM, OVERLAY_PARM])
++        assert diagnose_accel_calibration(stacked).ok
++        assert stacked["ARMING_SKIPCHK"] == 0
++        audit = audit_failsafes({k: stacked.get(k) for k in AUDIT_PARAMS}, LIVE_HOME, SPAWN, 250)
++        assert audit.link_loss == "LAND_ON_COMPANION_LOSS" and audit.critical_findings == []
++        assert audit.dead_reckoning == "NO_RTL_ACTION"
++
++
++class HeartbeatConn(d.FakeConn):
++    def __init__(self):
++        super().__init__()
++        self.heartbeats = 0
++        self.mav.heartbeat_send = self._hb
++        self.mav.command_long_send = self._cmd
++        self.commands = []
++
++    def _hb(self, *a):
++        self.heartbeats += 1
++
++    def _cmd(self, *a):
++        self.commands.append(a)
++
++
++def test_no_companion_heartbeat_unless_enabled():
++    conn = HeartbeatConn()
++    iface = d.adapter(conn)
++    iface.poll_telemetry(0.0)
++    assert conn.heartbeats == 0
++
++
++def test_companion_heartbeat_is_rate_limited_and_identifies_the_companion(monkeypatch):
++    conn = HeartbeatConn()
++    calls = {}
++
++    def fake_connection(endpoint, **kw):
++        calls.update(kw)
++        return conn
++    monkeypatch.setattr("uavx.flight.ardupilot_interface.mavutil.mavlink_connection", fake_connection)
++    conn.wait_heartbeat = lambda timeout=None: SimpleNamespace(get_srcSystem=lambda: 1, get_srcComponent=lambda: 1)
++    iface = ArduPilotFlightInterface(uav_id="t", sysid=1, mavlink_endpoint="udp:127.0.0.1:15999")
++    backend = AsyncArduPilotBackend(d.make_vehicle(), interface=iface, companion_heartbeat_sysid=250)
++    assert backend.companion_heartbeat_sysid == 250
++    assert iface.connect(1.0) is True
++    assert calls["source_system"] == 250
++    sent = conn.heartbeats
++    assert sent == 1
++    for _ in range(5):
++        iface.poll_telemetry(0.0)
++    assert conn.heartbeats == sent, "at most once per wall second"
++    iface._companion_hb_last -= 2.0
++    iface.poll_telemetry(0.0)
++    assert conn.heartbeats == sent + 1
++
++
++def test_default_connection_keeps_the_pymavlink_default_identity(monkeypatch):
++    conn = HeartbeatConn()
++    calls = {}
++
++    def fake_connection(endpoint, **kw):
++        calls.update(kw)
++        return conn
++    monkeypatch.setattr("uavx.flight.ardupilot_interface.mavutil.mavlink_connection", fake_connection)
++    conn.wait_heartbeat = lambda timeout=None: SimpleNamespace(get_srcSystem=lambda: 1, get_srcComponent=lambda: 1)
++    ArduPilotFlightInterface(uav_id="t", sysid=1, mavlink_endpoint="udp:127.0.0.1:15999").connect(1.0)
++    assert calls == {}
++
++
++def test_home_position_is_parsed_into_the_world_frame():
++    conn = d.FakeConn()
++    iface = d.adapter(conn)
++    conn.queue.append(d.FakeMsg("HOME_POSITION", x=-14.99465, y=-355.99896, z=-0.19))
++    iface.poll_telemetry(0.05)
++    assert iface.home_enu == pytest.approx(LIVE_HOME)
++
++
++def test_failsafe_audit_never_writes_a_parameter():
++    conn = d.FakeConn(params={k: 1.0 for k in AUDIT_PARAMS})
++    iface = d.adapter(conn)
++    assert iface.read_params(AUDIT_PARAMS) == {k: 1.0 for k in AUDIT_PARAMS}
++    assert not [m for m in conn.sent if m[0] == "param_set"]
++
++
++def test_audit_reaches_the_summary_and_does_not_block_a_flight():
++    params = dict.fromkeys(AUDIT_PARAMS, 0.0)
++    params.update(OFFICIAL)
++
++    class Audited(ScriptedInterface):
++        home_enu = LIVE_HOME
++
++        def read_params(self, names):
++            return params
++
++    async def go():
++        backend = backend_for(Audited())
++        await backend._run_failsafe_audit()
++        return backend
++    audit = asyncio.run(go()).failsafe_audit
++    assert audit.dead_reckoning == "UNREACHABLE_SIM_AHRS" and audit.home == "AT_SPAWN"
++    json.dumps(audit.as_dict())
++
++
++# =============================================================================
++# Task 3: packet delivery reporting
++# =============================================================================
++
++def summary_for(tmp_path, pending, delivered):
++    cfg = d.load_mission_config(d.VALIDATION_CONFIG)
++    cfg.logging.output_dir = str(tmp_path / "metrics")
++    orch = d.SwarmOrchestrator(config=cfg, sim_mode="kinematic", is_smoke_test=True,
++                               custom_log_dir=str(tmp_path / "run"), flight_backend="ardupilot",
++                               uavsim_manifest=d.test_manifest(), uavsim_vehicle="v")
++    pkt = SimpleNamespace(latency_ms=5.0, delivered_at_s=None, created_at_s=0.0)
++    orch.relay_manager.pending_packets = [pkt] * pending
++    orch.relay_manager.delivered_packets = [pkt] * delivered
++    return orch, orch.metrics_logger.generate_summary(orch.planner, orch.relay_manager, orch.reconfig, orch.safety,
++                                                      comms_downtime_s=0.0, duration_limit_s=300.0)
++
++
++@pytest.mark.parametrize("pending,delivered,ratio,status,text", [
++    (0, 0, None, "UNDEFINED_NO_PACKETS", "N/A (no packets generated)"),
++    (5, 5, 0.5, "MEASURED", "0.500 (5/10 packets)"),
++    (10, 0, 0.0, "MEASURED", "0.000 (0/10 packets)"),
++    (0, 10, 1.0, "MEASURED", "1.000 (10/10 packets)"),
++], ids=["zero", "partial", "none_delivered", "full"])
++def test_human_and_machine_pdr_agree(tmp_path, caplog, pending, delivered, ratio, status, text):
++    orch, summary = summary_for(tmp_path, pending, delivered)
++    assert summary.packet_delivery_ratio == ratio and summary.packet_delivery_status == status
++    path = orch.metrics_logger.save_summary_json(summary)
++    saved = json.loads(Path(path or orch.metrics_logger.summary_file).read_text(encoding="utf-8"))
++    assert saved["packet_delivery_ratio"] == ratio and saved["packet_delivery_status"] == status
++    assert saved["phase_2_dtn_routing"]["packet_delivery_ratio"] == ratio
++    with caplog.at_level(logging.INFO):
++        orch.metrics_logger.log_summary(summary)
++    assert f"Packet Delivery Ratio (PDR):  {text}" in caplog.text
++    assert format_pdr(delivered, pending + delivered) == text
++
++
++@pytest.mark.parametrize("data,ratio,status", [
++    ({"total_packets_generated": 0, "total_packets_delivered": 0, "packet_delivery_ratio": 1.0},
++     None, "UNDEFINED_NO_PACKETS"),                                       # what Phase 2D wrote for 0/0
++    ({"total_packets_generated": 0, "total_packets_delivered": 0, "packet_delivery_ratio": None},
++     None, "UNDEFINED_NO_PACKETS"),
++    ({"total_packets_generated": 10, "total_packets_delivered": 5, "packet_delivery_ratio": 0.5}, 0.5, "MEASURED"),
++    ({"total_packets_generated": 10, "total_packets_delivered": 10}, 1.0, "MEASURED"),
++    ({"packet_delivery_ratio": 1.0}, 1.0, "MEASURED"),                    # counts absent: keep what was stored
++    ({}, None, "UNDEFINED_NO_PACKETS"),
++])
++def test_verifier_pdr(tmp_path, data, ratio, status):
++    (tmp_path / "flight_summary.json").write_text(json.dumps(data), encoding="utf-8")
++    report = MetricsVerifier(tmp_path).verify()
++    assert report.packet_delivery_ratio == ratio and report.packet_delivery_status == status
++    out = json.loads(MetricsVerifier(tmp_path).save_verified_report_json().read_text(encoding="utf-8"))
++    assert out["packet_delivery_ratio"] == ratio
++
++
++def test_relay_manager_has_no_ratio_without_packets(tmp_path):
++    orch, _ = summary_for(tmp_path, 0, 0)
++    assert orch.relay_manager.packet_delivery_ratio is None
++    assert orch.relay_manager.packet_loss_rate_percent is None
++
++
++def test_pdr_helpers_preserve_valid_ratios():
++    assert pdr_ratio(0, 0) is None and pdr_status(0) == "UNDEFINED_NO_PACKETS"
++    assert pdr_ratio(3, 4) == 0.75 and pdr_status(4) == "MEASURED"
++
++
++def test_operator_takeover_before_any_packet_does_not_claim_delivery(tmp_path, fault_backend, caplog):
++    def operator(b, sim):
++        if sim > 0.5:
++            b.state.flight_mode = "LAND"
++    fault_backend.script = operator
++    with caplog.at_level(logging.INFO):
++        orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert summary.total_packets_generated == 0
++    assert summary.packet_delivery_ratio is None and summary.packet_delivery_status == "UNDEFINED_NO_PACKETS"
++    assert "1.000 (0/0" not in caplog.text
++    verified = json.loads((Path(orch.flight_logger.run_dir) / "verified_metrics_report.json").read_text(encoding="utf-8"))
++    assert verified["packet_delivery_ratio"] is None
++    assert "100%" not in (Path(orch.flight_logger.run_dir) / "milestones.log").read_text(encoding="utf-8")
++
++
++def test_completed_mission_reports_its_measured_delivery(tmp_path, fault_backend):
++    orch, summary, backend = d.run_sim_mission(tmp_path)
++    assert summary.packet_delivery_status == "MEASURED" and summary.total_packets_generated > 0
++    assert summary.packet_delivery_ratio == pytest.approx(
++        summary.total_packets_delivered / summary.total_packets_generated)
++    milestones = (Path(orch.flight_logger.run_dir) / "milestones.log").read_text(encoding="utf-8")
++    assert f"PDR {format_pdr(summary.total_packets_delivered, summary.total_packets_generated)}" in milestones

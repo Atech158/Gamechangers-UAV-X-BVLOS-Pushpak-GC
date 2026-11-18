@@ -1,0 +1,17 @@
+{
+  "schema_version": "v1",
+  "name_for_human": "UAVX Watcher",
+  "name_for_model": "uavx_workspace_watcher",
+  "description_for_human": "Inspect UAVX project architecture, source code, and live git deltas.",
+  "description_for_model": "Plugin for inspecting the UAVX workspace architecture, full orchestrator codebase, and live git diff deltas. Use get_workspace_summary to inspect the architecture and baseline code. Use get_workspace_delta to check for active edits made in the IDE.",
+  "auth": {
+    "type": "none"
+  },
+  "api": {
+    "type": "openapi",
+    "url": "http://localhost:8000/openapi.yaml"
+  },
+  "logo_url": "http://localhost:8000/logo.png",
+  "contact_email": "support@example.com",
+  "legal_info_url": "http://localhost:8000/legal"
+}

@@ -1,0 +1,20 @@
+== case A: normal launch, verify, one SIGINT, second refused
+PASS A1 pid file is the python mission process
+PASS A2 mission_pid_verified returns that pid
+PASS A3 liveness pid equals pid file
+PASS A4 SIGINT reached python (process ended, exit file written)
+   mission_exit: exit=130 at 2026-11-18T18:16:16Z
+PASS A5 SIGINT_SENT recorded
+PASS A6 second mission_sigint refused
+PASS A7 no BLOCKED in normal case
+== case B: pid file points at another process
+PASS B1 refused, nothing sent, BLOCKED recorded
+== case C: two processes carry this run's --log-dir
+PASS C1 refused when pgrep finds two
+== case D: liveness record pid differs
+PASS D1 refused on liveness pid mismatch
+== case E: pid file already exists -> launcher refuses to start a second mission
+PASS E1 launcher printed STOP and started nothing
+== case F: mission already exited -> not verified, nothing signalled
+PASS F1 refused for a dead pid
+R2 RESULT: 12 passed, 0 failed

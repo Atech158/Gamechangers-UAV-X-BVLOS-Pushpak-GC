@@ -1,0 +1,955 @@
+--- a/src/uavx/flight/fleet_safety.py
++++ b/src/uavx/flight/fleet_safety.py
+@@ -298,6 +298,60 @@
+ # Task 4: staggered landing
+ # =============================================================================
+ 
++class BatteryLevel(str, Enum):
++    """Phase 2F-1c-C: one vehicle's battery as evidence. UNKNOWN is never treated as healthy."""
++    NORMAL = "NORMAL"
++    LOW = "LOW"
++    CRITICAL = "CRITICAL"
++    UNKNOWN = "UNKNOWN"
++
++
++# Release priority: known-critical first, then unknown energy (never assumed healthy), then low, then normal.
++BATTERY_PRIORITY_TIER = {BatteryLevel.CRITICAL: 0, BatteryLevel.UNKNOWN: 1, BatteryLevel.LOW: 2, BatteryLevel.NORMAL: 3}
++URGENT_BATTERY = (BatteryLevel.CRITICAL, BatteryLevel.UNKNOWN)
++
++
++@dataclass(frozen=True)
++class BatteryAssessment:
++    level: BatteryLevel
++    pct: Optional[float]          # the value assessed (None when there is none); never reused without age/validity
++    age_s: Optional[float]        # wall seconds since this vehicle's own last battery message; None = never received
++    valid: bool
++    reason: str
++
++    def as_dict(self) -> Dict[str, Any]:
++        return {"level": self.level.value, "pct": self.pct, "age_s": self.age_s, "valid": self.valid,
++                "reason": self.reason}
++
++
++def assess_battery(pct: Any, raw: Any, age_s: Any, *, low_pct: float = 20.0, critical_pct: float = 10.0,
++                   stale_s: float = 30.0) -> BatteryAssessment:
++    """
++    One vehicle's OWN battery telemetry -> level. Fails closed: no message, a stale message, an autopilot "unknown"
++    (SYS_STATUS.battery_remaining == -1) or an impossible value are all UNKNOWN, never NORMAL.
++    """
++    def num(v: Any) -> Optional[float]:
++        if isinstance(v, bool) or not isinstance(v, (int, float)):
++            return None
++        return float(v)
++
++    age = num(age_s)
++    value = num(pct)
++    if num(raw) == -1:
++        return BatteryAssessment(BatteryLevel.UNKNOWN, value, age, False, "AUTOPILOT_UNKNOWN(-1)")
++    if age is None:
++        return BatteryAssessment(BatteryLevel.UNKNOWN, None, None, False, "NO_BATTERY_MESSAGE")
++    if not math.isfinite(age) or age < 0 or age > stale_s:
++        return BatteryAssessment(BatteryLevel.UNKNOWN, value, age, False, f"STALE(age {age} s > {stale_s} s)")
++    if value is None or not math.isfinite(value) or value < 0.0 or value > 100.0:
++        return BatteryAssessment(BatteryLevel.UNKNOWN, value, age, False, f"INVALID_VALUE({pct!r})")
++    if value <= critical_pct:
++        return BatteryAssessment(BatteryLevel.CRITICAL, value, age, True, f"<= {critical_pct}%")
++    if value <= low_pct:
++        return BatteryAssessment(BatteryLevel.LOW, value, age, True, f"<= {low_pct}%")
++    return BatteryAssessment(BatteryLevel.NORMAL, value, age, True, "OK")
++
++
+ class RecoveryState(str, Enum):
+     QUEUED = "QUEUED"
+     RECOVERING = "RECOVERING"       # returning at its own layer, then descending over its own pad
+@@ -328,6 +382,62 @@
+         self.cfg = cfg
+         self.recs: Dict[str, _Rec] = {v.name: _Rec(v, plan.altitude(v.name)) for v in fleet}
+         self.order = [r.identity.name for r in sorted(self.recs.values(), key=lambda r: (r.layer, r.identity.sysid))]
++        # Phase 2F-1c-C: every release decision and every situation that needs a human, with its reason.
++        self.decisions: List[Dict[str, Any]] = []
++        self.operator_interventions: Dict[str, List[str]] = {}
++        self._last_decision: Dict[str, str] = {}
++
++    # ------------------------------------------------------------------ Phase 2F-1c-C records
++    def _decide(self, name: str, kind: str, detail: str = "") -> None:
++        key = f"{kind}|{detail}"
++        if self._last_decision.get(name) == key:
++            return                       # repeated identical evaluation: recorded once
++        self._last_decision[name] = key
++        self.decisions.append({"uav": name, "decision": kind, "detail": detail})
++
++    def require_operator(self, name: str, reason: str) -> None:
++        """Record (once per reason) that a human must act. Never a command; recovery is not reported successful."""
++        reasons = self.operator_interventions.setdefault(name, [])
++        if reason not in reasons:
++            reasons.append(reason)
++
++    def active_descents(self, positions: Mapping[str, Tuple[float, float, float]]) -> List[str]:
++        """
++        Descents this scheduler has released and not yet closed (at most one). Emergency / failsafe landings are
++        outside the queue (existing design): they are protected by their zone, they do not block the queue, because
++        one that never completes would otherwise starve every other vehicle's recovery.
++        """
++        return [n for n, r in self.recs.items() if r.state == RecoveryState.RECOVERING]
++
++    def priority_change_safe(self, name: str, positions: Mapping[str, Tuple[float, float, float]],
++                             fresh: Optional[Mapping[str, bool]]) -> Tuple[bool, str]:
++        """
++        May `name` be released ahead of the default order? Only when every position is present and fresh and its whole
++        recovery path (vertical move to its layer at its position, transit at its layer to its pad, descent over its
++        pad) conflicts with no other non-landed vehicle's current position, and its pad is in no protected zone.
++        """
++        rec = self.recs[name]
++        if name not in positions or (fresh is not None and not fresh.get(name, False)):
++            return False, f"own position of {name!r} not fresh"
++        cx, cy, calt = positions[name]
++        lo, hi = min(calt, rec.layer), max(calt, rec.layer)
++        mine = [((cx, cy), (cx, cy), lo, hi), ((cx, cy), rec.identity.pad, rec.layer, rec.layer),
++                (rec.identity.pad, rec.identity.pad, 0.0, rec.layer)]
++        for other, o in self.recs.items():
++            if other == name or o.state == RecoveryState.LANDED:
++                continue
++            if other not in positions or (fresh is not None and not fresh.get(other, False)):
++                return False, f"position of {other!r} not fresh: separation cannot be verified"
++            x, y, alt = positions[other]
++            if alt <= 0.5:
++                continue
++            here = ((x, y), (x, y), alt, alt)
++            if any(paths_conflict(seg, here, self.cfg) for seg in mine):
++                return False, f"recovery path crosses {other!r} at ({x:.1f}, {y:.1f}, {alt:.1f} m)"
++        clear, why = self.column_clear(name, positions)
++        if not clear:
++            return False, why
++        return True, ""
+ 
+     def _zones(self, exclude: str) -> List[XY]:
+         return [r.zone for n, r in self.recs.items()
+@@ -349,17 +459,74 @@
+                 return False, f"{other!r} is inside the descent column"
+         return True, ""
+ 
+-    def next_release(self, positions: Mapping[str, Tuple[float, float, float]]) -> Optional[str]:
+-        active = sum(1 for r in self.recs.values() if r.state == RecoveryState.RECOVERING)
+-        if active >= self.cfg.max_concurrent_descents:
++    def next_release(self, positions: Mapping[str, Tuple[float, float, float]],
++                     batteries: Optional[Mapping[str, BatteryAssessment]] = None,
++                     links: Optional[Mapping[str, Tuple[bool, str]]] = None,
++                     fresh: Optional[Mapping[str, bool]] = None) -> Optional[str]:
++        """
++        Release at most ONE vehicle, and only when no other descent is active (never two simultaneous descents,
++        whatever max_concurrent_descents says). Default order: lowest layer first, then sysid. With battery evidence
++        (2F-1c-C), CRITICAL then UNKNOWN then LOW vehicles are considered first; releasing one ahead of a releasable
++        vehicle earlier in the default order is a PRIORITY CHANGE and needs priority_change_safe(). A vehicle whose link
++        or identity is not confirmed (links) is never released: it gets no command.
++        """
++        if self.active_descents(positions):
+             return None
+-        for name in self.order:
+-            if self.recs[name].state == RecoveryState.QUEUED and self.column_clear(name, positions)[0]:
+-                rec = self.recs[name]
+-                rec.state, rec.zone = RecoveryState.RECOVERING, rec.identity.pad
+-                return name
++        queued = [n for n in self.order if self.recs[n].state == RecoveryState.QUEUED]
++        if batteries is not None:
++            def tier(n: str) -> int:
++                b = batteries.get(n)
++                return BATTERY_PRIORITY_TIER[b.level if b is not None else BatteryLevel.UNKNOWN]
++            candidates = sorted(queued, key=lambda n: (tier(n), self.order.index(n)))
++        else:
++            candidates = list(queued)
++
++        def releasable(n: str) -> Tuple[bool, str]:
++            if links is not None and not links.get(n, (False, "no link evidence"))[0]:
++                return False, f"NOT_COMMANDABLE: {links.get(n, (False, 'no link evidence'))[1]}"
++            clear, why = self.column_clear(n, positions)
++            return (True, "") if clear else (False, f"COLUMN_NOT_CLEAR: {why}")
++
++        for name in candidates:
++            b = batteries.get(name) if batteries is not None else None
++            urgent = (batteries is not None and b is None) or (b is not None and b.level in URGENT_BATTERY)
++            ok, why = releasable(name)
++            if not ok:
++                self._decide(name, "NOT_RELEASED", why)
++                if urgent:
++                    self.require_operator(name, f"URGENT_BATTERY_NOT_RELEASABLE ({why})")
++                continue
++            bypassed = [n for n in queued if self.order.index(n) < self.order.index(name) and releasable(n)[0]]
++            if bypassed:
++                safe, why = self.priority_change_safe(name, positions, fresh)
++                if not safe:
++                    self._decide(name, "PRIORITY_CHANGE_REFUSED", why)
++                    self.require_operator(name, f"PRIORITY_CHANGE_REFUSED ({why})")
++                    continue
++                self._decide(name, "PRIORITY_CHANGE",
++                             f"ahead of {bypassed} (battery {b.level.value if b else 'UNKNOWN'}, {b.reason if b else ''})")
++            rec = self.recs[name]
++            rec.state, rec.zone = RecoveryState.RECOVERING, rec.identity.pad
++            self._decide(name, "RELEASED", f"battery {b.level.value} ({b.reason})" if b is not None else "")
++            return name
+         return None
+ 
++    def review_waiting(self, batteries: Mapping[str, BatteryAssessment],
++                       positions: Mapping[str, Tuple[float, float, float]]) -> None:
++        """
++        While a descent is active, a queued vehicle whose battery is urgent cannot be released (that would be a second
++        descent or a conflicting command). It keeps holding; the situation is recorded and a human is required.
++        """
++        active = self.active_descents(positions)
++        if not active:
++            return
++        for n in self.order:
++            b = batteries.get(n)
++            if self.recs[n].state == RecoveryState.QUEUED and (b is None or b.level in URGENT_BATTERY):
++                level = b.level.value if b is not None else "UNKNOWN"
++                self._decide(n, "URGENT_BATTERY_WAITING", f"{level}; active descent {active}")
++                self.require_operator(n, f"{level}_BATTERY_WAITING_FOR_ACTIVE_DESCENT")
++
+     def mark_landed(self, name: str, disarmed: bool) -> None:
+         rec = self.recs[name]
+         if not disarmed:
+@@ -391,7 +558,8 @@
+         return all(r.state != RecoveryState.QUEUED and r.state != RecoveryState.RECOVERING for r in self.recs.values())
+ 
+     def summary(self) -> Dict[str, Dict[str, Any]]:
+-        return {n: {"state": r.state.value, "layer_m": r.layer, "reason": r.reason} for n, r in self.recs.items()}
++        return {n: {"state": r.state.value, "layer_m": r.layer, "reason": r.reason,
++                    "operator_intervention": list(self.operator_interventions.get(n, []))} for n, r in self.recs.items()}
+ 
+ 
+ # =============================================================================
+--- a/src/uavx/swarm_orchestrator.py
++++ b/src/uavx/swarm_orchestrator.py
+@@ -17,7 +17,7 @@
+ import time
+ from dataclasses import dataclass, field
+ from pathlib import Path
+-from typing import Dict, List, Optional, Set, Tuple, Any
++from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+ 
+ from uavx.config import (
+     MissionConfig,
+@@ -43,8 +43,8 @@
+ from uavx.perception.camera_pipeline import PoseSample
+ from uavx.perception.camera_router import FleetCameraRouter
+ from uavx.flight.fleet_safety import (
+-    AltitudePlan, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, fleet_preflight, horizontal_release,
+-    identities_from_vehicles, plan_launch,
++    AltitudePlan, BatteryAssessment, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, assess_battery,
++    fleet_preflight, horizontal_release, identities_from_vehicles, plan_launch,
+ )
+ from uavx.perception.camera_source import FrameReceiver
+ from uavx.planner.mission_planner import MissionPlanner, PoITaskState
+@@ -69,7 +69,7 @@
+ from uavx.relay.role_reallocator import RoleReallocator
+ from uavx.mule import Phase3OrchestratorIntegration
+ from uavx.safety.battery_safety_monitor import BatterySafetyMonitor, BatterySafetyState
+-from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor, NATIVE_RTL_MODES
++from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafePolicy, FailsafeSupervisor, NATIVE_RTL_MODES
+ from uavx.timebase import (
+     DEFAULT_FLOOR_RTF, LEGACY_WALL_WATCHDOG_S, FleetSimSource, MissionClock, SimProgressMonitor, WallBudget, projected_wall_remaining_s,
+     resolve_wall_budget,
+@@ -207,6 +207,7 @@
+         self._hop_safety_task: Optional[asyncio.Task] = None
+         self.telemetry_log: Optional[FleetTelemetryLog] = None          # 2F-1c-A per-vehicle evidence log
+         self.climb_status: Dict[str, str] = {}                           # 2F-1c-B per-vehicle climb state
++        self.battery_evidence: Dict[str, Dict[str, Any]] = {}            # 2F-1c-C latest assessment per vehicle
+         self._takeoff_clock: Optional[MissionClock] = None              # 2F-1c-B supervisor sim time during TAKEOFF
+         self.altitude_by_phase: Dict[str, Any] = {}
+         self._hop_safety_stop: Optional[asyncio.Event] = None
+@@ -892,23 +893,31 @@
+                     logger.critical("[%s] Recovery hold NOT sent (%s); it stays queued and tracked.", u_id, why_not)
+                     continue
+                 await self.drones[u_id].hold()  # wait at the own layer until released
++        unreachable_since: Dict[str, float] = {}
+         while not sched.done:
+-            u_id = sched.next_release(self._fleet_positions())
++            positions = self._fleet_positions()
++            batteries = self._battery_assessments(vehicles)          # 2F-1c-C: None only for stand-in backends
++            links = {u: self._commandable(u) for u in vehicles}
++            u_id = sched.next_release(positions, batteries, links, self._positions_fresh(vehicles))
+             if u_id is None:
+-                for stuck in sched.stuck(self._fleet_positions()):
+-                    x, y, _ = self._fleet_positions()[stuck]
++                for stuck in sched.stuck(positions):
++                    x, y, _ = positions[stuck]
+                     sched.declare_emergency(stuck, (x, y), "PAD_BLOCKED")
+-                    logger.critical("[%s] Recovery pad blocked; emergency landing on open ground.", stuck)
+-                    await self.drones[stuck].land_if_open_ground()
++                    if links[stuck][0]:
++                        logger.critical("[%s] Recovery pad blocked; emergency landing on open ground.", stuck)
++                        await self.drones[stuck].land_if_open_ground()
++                    else:    # 2F-1c-C: a command that cannot be delivered is not sent
++                        sched.require_operator(stuck, f"PAD_BLOCKED_NOT_COMMANDABLE ({links[stuck][1]})")
++                        logger.critical("[%s] Recovery pad blocked and NO command possible (%s). OPERATOR ACTION.",
++                                        stuck, links[stuck][1])
++                self._retire_unreachable(sched, links, unreachable_since)
+                 if sched.done:
+                     break
+-                await asyncio.sleep(0.5)
++                await asyncio.sleep(self._tick_s())
+                 continue
++            unreachable_since.pop(u_id, None)
+             drone = self.drones[u_id]
+-            try:
+-                ok = await asyncio.wait_for(self._recover_vehicle(u_id, drone), cfg.recovery_timeout_wall_s)
+-            except asyncio.TimeoutError:
+-                ok = None
++            ok = await self._recover_vehicle_monitored(u_id, drone, sched, vehicles, cfg.recovery_timeout_wall_s)
+             st = drone.state
+             if ok and not st.armed and st.relative_altitude_m < 0.5:
+                 sched.mark_landed(u_id, disarmed=True)
+@@ -918,8 +927,100 @@
+                       f"RECOVERY_{getattr(outcome, 'value', 'FAILED')}")
+             sched.mark_blocked(u_id, reason, (st.local_x_m, st.local_y_m))
+             logger.critical("[%s] %s; its zone stays protected, the queue continues. OPERATOR ATTENTION.", u_id, reason)
++        self.safety_timeline["operator_interventions"] = {u: list(r) for u, r in sched.operator_interventions.items()}
++        self.safety_timeline["landing_decisions"] = list(sched.decisions)
++        if sched.operator_interventions:
++            logger.critical("Recovery needs OPERATOR INTERVENTION: %s", sched.operator_interventions)
+         logger.info("Staggered recovery finished: %s", sched.summary())
+ 
++    # ------------------------------------------------------------------ Phase 2F-1c-C: battery-aware landing
++    recovery_link_wait_s: Optional[float] = None    # None: the failsafe policy's link-lost window (15 s)
++
++    def _battery_assessments(self, vehicles: Sequence[str]) -> Optional[Dict[str, BatteryAssessment]]:
++        """Each vehicle's OWN battery, with age and validity. None when no backend exposes message ages (stand-ins)."""
++        if not any(self._telemetry_capable(self.drones[u]) for u in vehicles if u in self.drones):
++            return None
++        out: Dict[str, BatteryAssessment] = {}
++        for u in vehicles:
++            drone = self.drones.get(u)
++            sup = self.failsafe_supervisors.get(u)
++            pol = getattr(sup, "p", None) or FailsafePolicy()
++            if drone is None or not self._telemetry_capable(drone):
++                a = assess_battery(None, None, None)
++            else:
++                a = assess_battery(drone.state.battery_percentage,
++                                   getattr(getattr(drone, "iface", None), "battery_remaining_raw", None),
++                                   drone.rx_age_s("battery"), low_pct=pol.low_battery_pct,
++                                   critical_pct=pol.critical_battery_pct, stale_s=pol.battery_stale_wall_s)
++            out[u] = a
++            prev = self.battery_evidence.get(u)
++            rec = dict(a.as_dict(), epoch_s=round(time.time(), 3))
++            if prev is None or (prev["level"], prev["reason"]) != (rec["level"], rec["reason"]):
++                self.safety_timeline.setdefault("battery_events", []).append(dict(rec, uav=u))
++            self.battery_evidence[u] = rec
++        return out
++
++    def _positions_fresh(self, vehicles: Sequence[str]) -> Dict[str, bool]:
++        out = {}
++        for u in vehicles:
++            drone = self.drones.get(u)
++            if drone is None:
++                out[u] = False
++            elif self._telemetry_capable(drone):
++                age = drone.rx_age_s("position")
++                out[u] = age is not None and age <= LINK_FRESH_WALL_S
++            else:
++                out[u] = True        # stand-in without message ages: no evidence either way (test backends only)
++        return out
++
++    def _retire_unreachable(self, sched: LandingScheduler, links: Mapping[str, Tuple[bool, str]],
++                            since: Dict[str, float]) -> None:
++        """
++        A queued vehicle that cannot be commanded is never released. If nothing else can proceed and it stays
++        unreachable for the link-lost window, its last position is protected (BLOCKED) so the queue can finish; it
++        stays tracked by the recovery confirmation and a human is required.
++        """
++        now = time.monotonic()
++        for u, rec in sched.recs.items():
++            if rec.state != RecoveryState.QUEUED or links.get(u, (False, ""))[0]:
++                since.pop(u, None)
++                continue
++            since.setdefault(u, now)
++        if sched.active_descents(self._fleet_positions()):
++            return
++        window = self.recovery_link_wait_s if self.recovery_link_wait_s is not None else FailsafePolicy().link_lost_wall_s
++        for u, t0 in list(since.items()):
++            if now - t0 >= window:
++                st = self.drones[u].state
++                sched.mark_blocked(u, "NOT_COMMANDABLE", (st.local_x_m, st.local_y_m))
++                sched.require_operator(u, f"NOT_COMMANDABLE_FOR_{window:.0f}S ({links[u][1]})")
++                logger.critical("[%s] No command possible for %.0fs (%s): zone protected, NO command sent. "
++                                "OPERATOR ACTION.", u, window, links[u][1])
++                since.pop(u)
++
++    async def _recover_vehicle_monitored(self, u_id: str, drone: Any, sched: LandingScheduler,
++                                         vehicles: Sequence[str], timeout_s: float) -> Optional[bool]:
++        """
++        The released vehicle's recovery, with every waiting vehicle's battery reviewed each tick. Returns the recovery
++        result, or None on timeout (as asyncio.wait_for did). Nothing is commanded to any other vehicle here.
++        """
++        task = asyncio.create_task(self._recover_vehicle(u_id, drone), name=f"recover-{u_id}")
++        start = time.monotonic()
++        while not task.done():
++            batteries = self._battery_assessments(vehicles)
++            if batteries is not None:
++                sched.review_waiting(batteries, self._fleet_positions())
++                own = batteries.get(u_id)
++                if own is not None and own.level.value in ("CRITICAL", "UNKNOWN"):
++                    sched._decide(u_id, "BATTERY_DEGRADED_DURING_RECOVERY", f"{own.level.value} ({own.reason})")
++            remaining = timeout_s - (time.monotonic() - start)
++            if remaining <= 0:
++                task.cancel()
++                await asyncio.gather(task, return_exceptions=True)
++                return None
++            await asyncio.wait({task}, timeout=min(self._tick_s(), remaining))
++        return task.result()
++
+     @staticmethod
+     def _altitude_ceiling(config: Any) -> float:
+         return min(float(config.safety.geofence.max_alt_m), float(config.flight_backend.max_altitude_m))
+@@ -2148,6 +2249,13 @@
+             logger.critical("RECOVERY NOT CONFIRMED: %s still armed or airborne. BLOCKED: do NOT stop the simulator; "
+                             "operator action per runbook. Mission outcome before recovery: %s", left,
+                             self.short_hop_result.get("phase"))
++        elif tl.get("operator_interventions"):
++            # 2F-1c-C: everything is down, but a safety decision could not be made automatically: not a success.
++            tl["recovery_status"] = "LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED"
++            tl["termination_before_recovery"] = self._termination_reason
++            self._termination_reason = "RECOVERY_OPERATOR_INTERVENTION"
++            logger.critical("Every vehicle landed and disarmed, but OPERATOR INTERVENTION was required: %s",
++                            tl["operator_interventions"])
+         else:
+             tl["recovery_status"] = "CONFIRMED_LANDED_DISARMED"
+             logger.info("Recovery confirmed: every vehicle landed and disarmed.")
+--- a/scripts/run_swarm_mission.py
++++ b/scripts/run_swarm_mission.py
+@@ -349,6 +349,11 @@
+         if getattr(summary, "termination_reason", None) == "RECOVERY_UNCONFIRMED":
+             logger.critical("Exit 3: recovery NOT confirmed (a vehicle may be airborne). Do NOT stop the simulator.")
+             sys.exit(3)
++        if getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION":
++            # Phase 2F-1c-C: every vehicle is down and disarmed, but a recovery decision needed a human: not a success.
++            logger.critical("Exit 4: all vehicles landed and disarmed, but OPERATOR INTERVENTION was required "
++                            "(safety_timeline.operator_interventions).")
++            sys.exit(4)
+     except KeyboardInterrupt:
+         logger.warning("\n[Signal] KeyboardInterrupt received! Triggering graceful swarm teardown...")
+         if getattr(orchestrator, "altitude_plan", None) is not None and getattr(orchestrator, "_shutdown_started", False):
+--- a/src/uavx/tests/test_phase2f_1c0_safety.py
++++ b/src/uavx/tests/test_phase2f_1c0_safety.py
+@@ -219,7 +219,11 @@
+     run(orch)
+     assert orch._hop_recovery_required.get(V1) == "BATTERY_CRITICAL_BATTERY"
+     assert not calls_of(fakes(safe)[V1], "forced_land")              # a position is known: guarded return, no LAND
+-    assert_recovered_and_confirmed(orch, safe)
++    # 2F-1c-C (battery-aware landing): the critical vehicle now lands FIRST because that is verified safe; before
++    # 2F-1c-C this expected the default order [V0, V1]. Every other check of the helper is kept.
++    assert_recovered_and_confirmed(orch, safe, both=False)
++    assert HopFake.recovery_order == [V1, V0]                         # staggered, one each, critical battery first
++    assert any(d["uav"] == V1 and d["decision"] == "PRIORITY_CHANGE" for d in orch.safety_timeline["landing_decisions"])
+ 
+ 
+ def test_critical_battery_without_gps_forced_landing_on_that_vehicle_only(safe, tmp_path):
+@@ -240,6 +244,15 @@
+ def test_link_loss_suspends_one_vehicle_while_the_other_completes_its_leg(safe, tmp_path):
+     orch = hop_orch(tmp_path, fast())
+     at_phase(orch, "HOLD", lambda o: safe.ages.__setitem__(1, {"position": 20.0}))    # > 15 s: LINK_LOST
++    # 2F-1c-C: a TRANSIENT loss (the policy's "suspend, resume on recovery"): the link is back when recovery starts.
++    # Before 2F-1c-C the stale vehicle was sent a return anyway and this fake reported success; now a vehicle without a
++    # fresh link is never commanded (permanent loss: test_phase2f_1c_c_landing.py). All assertions below unchanged.
++    recover = orch._recover_fleet_staggered
++
++    async def link_back_then_recover(vehicles):
++        safe.ages.pop(1, None)
++        await recover(vehicles)
++    orch._recover_fleet_staggered = link_back_then_recover
+     run(orch)
+     f = fakes(safe)
+     legs = orch.short_hop_result["legs"]
+--- /dev/null
++++ b/src/uavx/tests/test_phase2f_1c_c_landing.py
+@@ -0,0 +1,492 @@
++"""
++Phase 2F-1c-C: battery-aware, safety-constrained landing scheduler. MOCKED ONLY: pure scheduler logic plus the
++orchestrator's staggered recovery driving fake backends. Nothing here says anything about a real or simulated aircraft.
++"""
++
++import asyncio
++import math
++import random
++from types import SimpleNamespace
++
++import pytest
++
++from uavx.flight.fleet_safety import (
++    AltitudePlan, BatteryLevel, FleetSafetyConfig, LandingScheduler, RecoveryState, assess_battery,
++)
++from uavx.tests.test_phase2f_1b_fleet_safety import CFG, airborne, ids
++from uavx.tests.test_phase2f_1b2_short_hop import HopFake
++from uavx.tests.test_phase2f_1c_b_climb import ClimbFake, cf, fleet, multi_orch  # noqa: F401
++from uavx.tests.test_phase2f_multi_uav import fleet_fake  # noqa: F401
++
++V = [f"ardupilot_iris_gimbal_{i}" for i in range(6)]
++SIZES = (2, 4, 6)
++
++
++def bat(pct, raw="same", age=1.0):
++    return assess_battery(pct, pct if raw == "same" else raw, age)
++
++
++def normal(fleet_ids):
++    return {v.name: bat(80.0) for v in fleet_ids}
++
++
++def ok_links(fleet_ids):
++    return {v.name: (True, "") for v in fleet_ids}
++
++
++def fresh_all(fleet_ids):
++    return {v.name: True for v in fleet_ids}
++
++
++def setup(n):
++    f = ids(n)
++    plan = AltitudePlan(CFG, f, 100.0)
++    return f, plan, LandingScheduler(f, plan, CFG), airborne(f, plan)
++
++
++# =============================================================================== 1. battery assessment
++@pytest.mark.parametrize("pct,raw,age,level,reason", [
++    (80.0, 80, 1.0, BatteryLevel.NORMAL, "OK"),
++    (20.0, 20, 1.0, BatteryLevel.LOW, "<= 20.0%"),
++    (10.0, 10, 1.0, BatteryLevel.CRITICAL, "<= 10.0%"),
++    (73.0, -1, 1.0, BatteryLevel.UNKNOWN, "AUTOPILOT_UNKNOWN(-1)"),        # old % is NOT reused as healthy
++    (100.0, None, None, BatteryLevel.UNKNOWN, "NO_BATTERY_MESSAGE"),       # default 100 % with no message ever
++    (90.0, 90, 30.5, BatteryLevel.UNKNOWN, "STALE"),
++    (90.0, 90, float("nan"), BatteryLevel.UNKNOWN, "STALE"),
++    (150.0, 150, 1.0, BatteryLevel.UNKNOWN, "INVALID_VALUE"),
++    (-5.0, 0, 1.0, BatteryLevel.UNKNOWN, "INVALID_VALUE"),
++    (float("nan"), 0, 1.0, BatteryLevel.UNKNOWN, "INVALID_VALUE"),
++    ("85", 85, 1.0, BatteryLevel.UNKNOWN, "INVALID_VALUE"),
++    (None, 85, 1.0, BatteryLevel.UNKNOWN, "INVALID_VALUE"),
++    (True, 85, 1.0, BatteryLevel.UNKNOWN, "INVALID_VALUE"),
++])
++def test_battery_assessment_fails_closed_and_keeps_age_and_validity(pct, raw, age, level, reason):
++    a = assess_battery(pct, raw, age)
++    assert a.level == level and a.reason.startswith(reason)
++    assert a.valid == (level != BatteryLevel.UNKNOWN)
++    d = a.as_dict()
++    assert set(d) == {"level", "pct", "age_s", "valid", "reason"}
++    if age is not None and not (isinstance(age, float) and math.isnan(age)):
++        assert d["age_s"] == age                         # the reading is never reported without its age
++
++
++# =============================================================================== 2. prioritisation (pure scheduler)
++@pytest.mark.parametrize("n", SIZES)
++def test_critical_vehicle_waiting_in_queue_gets_priority_when_safe(n):
++    f, plan, s, pos = setup(n)
++    crit = f[-1].name                                    # highest layer: last in the default order
++    b = normal(f)
++    b[crit] = bat(5.0)
++    assert s.next_release(pos, b, ok_links(f), fresh_all(f)) == crit
++    assert any(d["uav"] == crit and d["decision"] == "PRIORITY_CHANGE" for d in s.decisions)
++    assert s.next_release(pos, b, ok_links(f), fresh_all(f)) is None        # never a second descent
++    s.mark_landed(crit, disarmed=True)
++    order = []
++    while not s.done:
++        u = s.next_release(pos, b, ok_links(f), fresh_all(f))
++        order.append(u)
++        s.mark_landed(u, disarmed=True)
++    assert order == [v.name for v in f[:-1]]                              # then the default order
++    assert s.operator_interventions == {}
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_all_low_battery_keeps_the_default_order(n):
++    f, plan, s, pos = setup(n)
++    b = {v.name: bat(15.0) for v in f}
++    order = []
++    while not s.done:
++        u = s.next_release(pos, b, ok_links(f), fresh_all(f))
++        order.append(u)
++        s.mark_landed(u, disarmed=True)
++    assert order == [v.name for v in f]
++    assert not any(d["decision"] == "PRIORITY_CHANGE" for d in s.decisions)
++
++
++@pytest.mark.parametrize("n", SIZES)
++@pytest.mark.parametrize("bad", [bat(100.0, raw=None, age=None), bat(90.0, age=45.0), bat(150.0), bat(73.0, raw=-1)])
++def test_unknown_battery_is_never_treated_as_healthy(n, bad):
++    f, plan, s, pos = setup(n)
++    b = normal(f)
++    b[f[-1].name] = bad
++    assert bad.level == BatteryLevel.UNKNOWN
++    assert s.next_release(pos, b, ok_links(f), fresh_all(f)) == f[-1].name   # ahead of every NORMAL vehicle
++
++
++def test_known_critical_goes_before_unknown_and_unknown_before_low():
++    f, plan, s, pos = setup(4)
++    b = {f[0].name: bat(80.0), f[1].name: bat(15.0), f[2].name: bat(73.0, raw=-1), f[3].name: bat(5.0)}
++    order = []
++    while not s.done:
++        u = s.next_release(pos, b, ok_links(f), fresh_all(f))
++        order.append(u)
++        s.mark_landed(u, disarmed=True)
++    assert order == [f[3].name, f[2].name, f[1].name, f[0].name]
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_link_lost_vehicle_is_never_released_even_if_critical(n):
++    f, plan, s, pos = setup(n)
++    crit = f[-1].name
++    b = normal(f)
++    b[crit] = bat(5.0)
++    links = ok_links(f)
++    links[crit] = (False, "link not fresh (position age 20.0)")
++    first = s.next_release(pos, b, links, fresh_all(f))
++    assert first == f[0].name and s.recs[crit].state == RecoveryState.QUEUED
++    assert any("URGENT_BATTERY_NOT_RELEASABLE" in r for r in s.operator_interventions[crit])
++
++
++def test_identity_mismatch_is_never_released():
++    f, plan, s, pos = setup(2)
++    links = ok_links(f)
++    links[f[0].name] = (False, "identity: bound sysid 2 != 1")
++    assert s.next_release(pos, normal(f), links, fresh_all(f)) == f[1].name
++    assert s.recs[f[0].name].state == RecoveryState.QUEUED
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_landing_zone_occupied_blocks_the_critical_vehicle_and_requires_an_operator(n):
++    f, plan, s, pos = setup(n)
++    crit = f[-1].name
++    s.mark_blocked(f[-2].name, "RECOVERY_TIMEOUT", f[-1].pad)          # a stuck vehicle protects the critical's pad
++    b = normal(f)
++    b[crit] = bat(5.0)
++    u = s.next_release(pos, b, ok_links(f), fresh_all(f))
++    assert u != crit and s.recs[crit].state == RecoveryState.QUEUED
++    assert any("COLUMN_NOT_CLEAR" in r for r in s.operator_interventions[crit])
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_crossing_recovery_path_refuses_the_priority_change(n):
++    f, plan, s, pos = setup(n)
++    crit = f[-1].name
++    cpad = f[-1].pad
++    layer = plan.altitude(crit)
++    pos[crit] = (cpad[0] + 40.0, cpad[1], layer)                        # after its leg: transit needed
++    pos[f[0].name] = (cpad[0] + 20.0, cpad[1], layer - 1.0)            # part-way climb, ON the transit line
++    b = normal(f)
++    b[crit] = bat(5.0)
++    u = s.next_release(pos, b, ok_links(f), fresh_all(f))
++    assert u != crit
++    assert any(d["uav"] == crit and d["decision"] == "PRIORITY_CHANGE_REFUSED" and "crosses" in d["detail"]
++               for d in s.decisions)
++    assert any("PRIORITY_CHANGE_REFUSED" in r for r in s.operator_interventions[crit])
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_vehicle_inside_the_descent_column_blocks_the_critical_vehicle(n):
++    f, plan, s, pos = setup(n)
++    crit = f[-1].name
++    pos[f[0].name] = (f[-1].pad[0] + 1.0, f[-1].pad[1], 12.0)          # hovering under the critical's pad
++    b = normal(f)
++    b[crit] = bat(5.0)
++    s.next_release(pos, b, ok_links(f), fresh_all(f))
++    assert s.recs[crit].state == RecoveryState.QUEUED
++    assert crit in s.operator_interventions
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_stale_position_of_any_other_vehicle_refuses_the_priority_change(n):
++    f, plan, s, pos = setup(n)
++    crit = f[-1].name
++    b = normal(f)
++    b[crit] = bat(5.0)
++    fresh = fresh_all(f)
++    fresh[f[0].name] = False
++    u = s.next_release(pos, b, ok_links(f), fresh)
++    assert u != crit and s.recs[crit].state == RecoveryState.QUEUED
++    assert any("not fresh" in d["detail"] for d in s.decisions if d["decision"] == "PRIORITY_CHANGE_REFUSED")
++
++
++def test_stale_own_position_refuses_the_priority_change():
++    f, plan, s, pos = setup(2)
++    b = normal(f)
++    b[f[1].name] = bat(5.0)
++    fresh = fresh_all(f)
++    fresh[f[1].name] = False
++    assert s.next_release(pos, b, ok_links(f), fresh) == f[0].name
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_urgent_battery_waiting_behind_an_active_descent_requires_an_operator(n):
++    f, plan, s, pos = setup(n)
++    b = normal(f)
++    assert s.next_release(pos, b, ok_links(f), fresh_all(f)) == f[0].name
++    b[f[-1].name] = bat(5.0)                                           # degrades while the lowest is descending
++    assert s.next_release(pos, b, ok_links(f), fresh_all(f)) is None   # no second descent, no preemption
++    s.review_waiting(b, pos)
++    assert any("CRITICAL_BATTERY_WAITING_FOR_ACTIVE_DESCENT" in r for r in s.operator_interventions[f[-1].name])
++    s.mark_landed(f[0].name, disarmed=True)
++    assert s.next_release(pos, b, ok_links(f), fresh_all(f)) == f[-1].name
++
++
++def test_never_two_descents_even_if_configured():
++    cfg = FleetSafetyConfig(max_concurrent_descents=3)
++    f = ids(4)
++    plan = AltitudePlan(cfg, f, 100.0)
++    s = LandingScheduler(f, plan, cfg)
++    pos = airborne(f, plan)
++    assert s.next_release(pos, normal(f), ok_links(f), fresh_all(f)) == f[0].name
++    assert s.next_release(pos, normal(f), ok_links(f), fresh_all(f)) is None
++    assert s.next_release(pos) is None                                # legacy call path too
++
++
++def test_repeated_identical_evaluations_are_recorded_once():
++    f, plan, s, pos = setup(2)
++    links = {v.name: (False, "link not fresh") for v in f}               # nobody releasable: evaluated every call
++    for _ in range(50):
++        assert s.next_release(pos, normal(f), links, fresh_all(f)) is None
++    for v in f:
++        assert sum(1 for d in s.decisions if d["uav"] == v.name) == 1
++
++
++@pytest.mark.parametrize("n", SIZES)
++@pytest.mark.parametrize("seed", range(5))
++def test_randomised_invariants(n, seed):
++    """Random batteries, links, freshness and landings: one descent at most, never an unreachable release, never a
++    priority change without full fresh evidence."""
++    rng = random.Random(seed * 10 + n)
++    f, plan, s, pos = setup(n)
++    names = [v.name for v in f]
++    for _ in range(200):
++        b = {u: bat(rng.choice([80.0, 15.0, 5.0, 150.0]), raw=rng.choice(["same", -1]),
++                    age=rng.choice([1.0, 1.0, 45.0, None])) for u in names}
++        links = {u: (rng.random() > 0.2, "x") for u in names}
++        fresh = {u: rng.random() > 0.1 for u in names}
++        before = len(s.decisions)
++        u = s.next_release(pos, b, links, fresh)
++        recovering = [x for x in names if s.recs[x].state == RecoveryState.RECOVERING]
++        assert len(recovering) <= 1
++        if u is not None:
++            assert links[u][0]
++            if any(d["decision"] == "PRIORITY_CHANGE" and d["uav"] == u for d in s.decisions[before:]):
++                assert all(fresh.values()) or all(fresh[x] for x in names if s.recs[x].state != RecoveryState.LANDED)
++        if recovering and rng.random() < 0.4:
++            s.mark_landed(recovering[0], disarmed=True)
++        if s.done:
++            break
++
++
++# =============================================================================== 3. orchestrator recovery (fakes)
++class LandFake(ClimbFake):
++    """Recovery takes rts_delay[sysid] s; during_rts[sysid](fleet) runs once after that vehicle's recovery starts."""
++    rts_delay = {}
++    during_rts = {}
++    active = peak = 0
++
++    async def return_to_spawn(self):
++        sysid = int(self.vehicle.sysid)
++        LandFake.active += 1
++        LandFake.peak = max(LandFake.peak, LandFake.active)
++        try:
++            hook = LandFake.during_rts.pop(sysid, None)
++            if hook:
++                hook({x.uav_id: x for x in LandFake.instances})
++            await asyncio.sleep(LandFake.rts_delay.get(sysid, 0.0))
++            return await super().return_to_spawn()
++        finally:
++            LandFake.active -= 1
++
++
++@pytest.fixture
++def lf(monkeypatch, cf):
++    import uavx.swarm_orchestrator as orch_mod
++    LandFake.rts_delay, LandFake.during_rts, LandFake.active, LandFake.peak = {}, {}, 0, 0
++    monkeypatch.setattr(orch_mod, "AsyncArduPilotBackend", LandFake)
++    return LandFake
++
++
++def set_bat(fake, pct, raw="same"):
++    fake.state.battery_percentage = pct
++    fake.iface.battery_remaining_raw = int(pct) if raw == "same" else raw
++
++
++def recover(tmp_path, n, prepare=None, link_wait=0.6):
++    orch = multi_orch(tmp_path, n)
++    orch.recovery_link_wait_s = link_wait
++
++    async def go():
++        assert await orch.initialize() is True
++        for fk in LandFake.instances:
++            fk.state.armed, fk.state.in_air, fk.state.flight_mode = True, True, "GUIDED"
++            fk.state.relative_altitude_m = orch.altitude_plan.altitude(fk.uav_id)
++        if prepare:
++            prepare({x.uav_id: x for x in LandFake.instances}, orch)
++        orch._mission_phase = "RECOVERY"
++        await orch._recover_fleet_staggered(orch._active_vehicle_ids())
++        await orch._confirm_fleet_recovery(0.3)
++        await orch._stop_fleet_telemetry_log()
++    asyncio.run(go())
++    return orch
++
++
++def rts_calls(orch):
++    return {u: sum(1 for c in fk.calls if c[0] == "return_to_spawn") for u, fk in
++            ((x.uav_id, x) for x in LandFake.instances)}
++
++
++def decisions(orch, kind):
++    return [d for d in orch.safety_timeline.get("landing_decisions", []) if d["decision"] == kind]
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_orchestrator_critical_vehicle_lands_first_identity_and_isolation_intact(lf, tmp_path, n):
++    crit = V[n - 1]
++    orch = recover(tmp_path, n, lambda fl, o: set_bat(fl[crit], 5.0))
++    assert HopFake.recovery_order[0] == crit and sorted(HopFake.recovery_order) == sorted(V[:n])
++    assert LandFake.peak == 1                                            # never two simultaneous descents
++    assert all(c == 1 for c in rts_calls(orch).values())                 # each vehicle commanded once, on its own link
++    for fk in LandFake.instances:
++        assert fk.iface._target_system == int(fk.vehicle.sysid)
++    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
++    assert any(e["uav"] == crit and e["level"] == "CRITICAL" and e["age_s"] is not None
++               for e in orch.safety_timeline["battery_events"])
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_orchestrator_all_low_keeps_default_order(lf, tmp_path, n):
++    orch = recover(tmp_path, n, lambda fl, o: [set_bat(x, 15.0) for x in fl.values()])
++    assert HopFake.recovery_order == V[:n] and LandFake.peak == 1
++    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
++
++
++@pytest.mark.parametrize("n", SIZES)
++@pytest.mark.parametrize("kind", ["missing", "stale", "invalid", "minus_one"])
++def test_orchestrator_bad_battery_readings_are_unknown_and_recorded(lf, tmp_path, n, kind):
++    target = V[n - 1]
++
++    def prep(fl, o):
++        fk = fl[target]
++        if kind == "missing":
++            ClimbFake.ages[int(fk.vehicle.sysid)] = {"battery": None}
++        elif kind == "stale":
++            ClimbFake.ages[int(fk.vehicle.sysid)] = {"battery": 45.0}
++        elif kind == "invalid":
++            set_bat(fk, 150.0)
++        else:
++            set_bat(fk, 73.0, raw=-1)
++    orch = recover(tmp_path, n, prep)
++    ev = [e for e in orch.safety_timeline["battery_events"] if e["uav"] == target]
++    assert ev and ev[0]["level"] == "UNKNOWN" and ev[0]["valid"] is False
++    assert HopFake.recovery_order[0] == target                            # treated as urgent, never as healthy
++    assert LandFake.peak == 1
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_orchestrator_battery_degradation_while_another_descends(lf, tmp_path, n):
++    late = V[n - 1]
++    LandFake.rts_delay = {1: 1.2}
++    LandFake.during_rts = {1: lambda fl: set_bat(fl[late], 5.0)}
++    orch = recover(tmp_path, n)
++    assert HopFake.recovery_order[:2] == [V[0], late]                    # waits, never pre-empts, then goes next
++    assert LandFake.peak == 1
++    assert sum(1 for c in next(x for x in LandFake.instances if x.uav_id == late).calls
++               if c[0] == "return_to_spawn") == 1
++    tl = orch.safety_timeline
++    assert any("CRITICAL_BATTERY_WAITING" in r for r in tl["operator_interventions"][late])
++    assert tl["recovery_status"] == "LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED"   # not reported as a success
++    assert orch._termination_reason == "RECOVERY_OPERATOR_INTERVENTION"
++
++
++def test_orchestrator_battery_degradation_of_the_descending_vehicle_is_recorded_only(lf, tmp_path):
++    LandFake.rts_delay = {1: 1.0}
++    LandFake.during_rts = {1: lambda fl: set_bat(fl[V[0]], 4.0)}
++    orch = recover(tmp_path, 2)
++    assert decisions(orch, "BATTERY_DEGRADED_DURING_RECOVERY")[0]["uav"] == V[0]
++    assert HopFake.recovery_order == [V[0], V[1]] and LandFake.peak == 1
++    fk0 = next(x for x in LandFake.instances if x.uav_id == V[0])
++    assert [c[0] for c in fk0.calls].count("return_to_spawn") == 1         # no second, conflicting command
++
++
++@pytest.mark.parametrize("n", SIZES)
++def test_orchestrator_permanent_link_loss_sends_nothing_and_is_not_a_success(lf, tmp_path, n):
++    lost = V[n - 1]
++
++    def prep(fl, o):
++        ClimbFake.ages[int(fl[lost].vehicle.sysid)] = {"position": 40.0, "heartbeat": 40.0, "battery": 40.0}
++    orch = recover(tmp_path, n, prep)
++    fk = next(x for x in LandFake.instances if x.uav_id == lost)
++    assert not any(c[0] in ("return_to_spawn", "hold", "land", "land_if_open_ground") for c in fk.calls)
++    assert orch.landing_scheduler.recs[lost].state == RecoveryState.BLOCKED
++    assert orch.landing_scheduler.recs[lost].reason == "NOT_COMMANDABLE"
++    assert sorted(HopFake.recovery_order) == sorted(V[:n - 1])
++    assert orch._termination_reason == "RECOVERY_UNCONFIRMED"
++    assert any("NOT_COMMANDABLE" in r for r in orch.safety_timeline["operator_interventions"][lost])
++
++
++def test_orchestrator_battery_priority_changes_during_recovery(lf, tmp_path):
++    LandFake.during_rts = {1: lambda fl: set_bat(fl[V[2]], 6.0)}       # while V0 lands, V2 becomes critical
++    orch = recover(tmp_path, 4)
++    assert HopFake.recovery_order == [V[0], V[2], V[1], V[3]] and LandFake.peak == 1
++    assert decisions(orch, "PRIORITY_CHANGE")[0]["uav"] == V[2]
++
++
++def test_orchestrator_repeated_priority_changes_never_double_command(lf, tmp_path):
++    flip = {"i": 0}
++
++    def flapping(fl):
++        async def flap():
++            for i in range(12):
++                set_bat(fl[V[2]], 5.0 if i % 2 == 0 else 80.0)
++                set_bat(fl[V[3]], 80.0 if i % 2 == 0 else 5.0)
++                flip["i"] += 1
++                await asyncio.sleep(0.1)
++        asyncio.get_running_loop().create_task(flap())
++    LandFake.rts_delay = {1: 1.4}
++    LandFake.during_rts = {1: flapping}
++    orch = recover(tmp_path, 4)
++    assert flip["i"] == 12 and LandFake.peak == 1
++    assert all(c == 1 for c in rts_calls(orch).values())
++    assert sorted(HopFake.recovery_order) == sorted(V[:4]) and HopFake.recovery_order[0] == V[0]
++
++
++@pytest.mark.parametrize("n", (4, 6))
++def test_orchestrator_simultaneous_safety_events(lf, tmp_path, n):
++    """Two critical vehicles and one link-lost vehicle at the same moment."""
++    lost = V[1]
++
++    def prep(fl, o):
++        set_bat(fl[V[n - 1]], 5.0)
++        set_bat(fl[V[n - 2]], 7.0)
++        ClimbFake.ages[int(fl[lost].vehicle.sysid)] = {"position": 40.0, "heartbeat": 40.0}
++    orch = recover(tmp_path, n, prep)
++    # The lost vehicle's position is stale, so separation cannot be verified: the critical vehicles' priority change is
++    # REFUSED (fail closed), the default order runs, and a human is required for each critical vehicle.
++    assert HopFake.recovery_order[0] == V[0]
++    refused = decisions(orch, "PRIORITY_CHANGE_REFUSED")
++    assert refused and all("not fresh" in d["detail"] for d in refused)
++    ops = orch.safety_timeline["operator_interventions"]
++    assert any("PRIORITY_CHANGE_REFUSED" in r for r in ops[V[n - 2]])
++    assert V[n - 1] in ops
++    crit_pos = [HopFake.recovery_order.index(V[n - 2]), HopFake.recovery_order.index(V[n - 1])]
++    assert crit_pos[0] < crit_pos[1]                                   # both critical: default order between them
++    assert lost not in HopFake.recovery_order and LandFake.peak == 1
++    fk = next(x for x in LandFake.instances if x.uav_id == lost)
++    assert not any(c[0] == "return_to_spawn" for c in fk.calls)
++    assert orch._termination_reason == "RECOVERY_UNCONFIRMED"
++
++
++def test_orchestrator_nominal_recovery_unchanged(lf, tmp_path):
++    orch = recover(tmp_path, 2)
++    assert HopFake.recovery_order == [V[0], V[1]] and LandFake.peak == 1
++    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
++    assert orch.safety_timeline["operator_interventions"] == {}
++    assert not decisions(orch, "PRIORITY_CHANGE")
++
++
++def test_orchestrator_stuck_vehicle_without_a_link_gets_no_emergency_command(lf, tmp_path):
++    """V0 hovers over V1's pad and its return fails there (zone locked on V1's pad); V1 has no link. V1 can never be
++    released: it is declared stuck, but no landing command is sent over a dead link; a human is required."""
++    def prep(fl, o):
++        fl[V[0]].state.local_x_m, fl[V[0]].state.local_y_m = fl[V[1]].vehicle.spawn_enu[0], fl[V[1]].vehicle.spawn_enu[1]
++        ClimbFake.ages[2] = {"position": 40.0, "heartbeat": 40.0}
++    LandFake.during_rts = {1: lambda fl: ClimbFake.ages.__setitem__(1, {"position": 9.0})}   # V0's return: TELEMETRY_LOST
++    orch = recover(tmp_path, 2, prep)
++    s = orch.landing_scheduler
++    assert s.recs[V[0]].state == RecoveryState.BLOCKED
++    assert s.recs[V[1]].state == RecoveryState.EMERGENCY and s.recs[V[1]].reason == "PAD_BLOCKED"
++    fk1 = next(x for x in LandFake.instances if x.uav_id == V[1])
++    assert not any(c[0] in ("land_if_open_ground", "return_to_spawn", "land", "hold") for c in fk1.calls)
++    assert any("PAD_BLOCKED_NOT_COMMANDABLE" in r for r in orch.safety_timeline["operator_interventions"][V[1]])
++    assert orch._termination_reason == "RECOVERY_UNCONFIRMED"

@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '23547':
+
+          15773.37 msec task-clock                       #    1.577 CPUs utilized             
+            253831      context-switches                 #   16.092 K/sec                     
+             70807      cpu-migrations                   #    4.489 K/sec                     
+
+      10.002208176 seconds time elapsed
+

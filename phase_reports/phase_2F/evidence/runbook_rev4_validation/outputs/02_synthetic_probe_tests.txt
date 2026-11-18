@@ -1,0 +1,31 @@
+$ ~/uavx-env/bin/python -I synthetic_probe_tests.py
+PASS  both landed+disarmed fresh -> TRUE exit 0  rc=0
+PASS  missing EXTENDED_SYS_STATE -> UNKNOWN, exit 1  rc=1 v2=UNKNOWN
+PASS  missing HEARTBEAT -> disarmed UNKNOWN, exit 1  
+PASS  missing altitude -> below_0_5_m UNKNOWN, exit 1  
+PASS  armed vehicle -> FALSE, exit 1  
+PASS  landed_state UNDEFINED -> UNKNOWN  
+PASS  stale (> 5 s old) telemetry -> UNKNOWN, exit 1  ages={'HEARTBEAT': 6.247, 'EXTENDED_SYS_STATE': 6.247, 'GLOBAL_POSITION_INT': 6.247, 'GPS_RAW_INT': 6.247, 'SYS_STATUS': 6.247}
+PASS  battery_remaining -1 -> UNKNOWN (not critical)  
+PASS  battery_remaining 7 -> VALID 7  
+PASS  battery_remaining 120 -> UNKNOWN  
+PASS  battery missing -> UNKNOWN  
+PASS  foreign sysid on port 0 -> vehicle 0 UNKNOWN, counted as foreign  
+PASS  raw fields and received_utc kept for audit  
+PASS  port already owned by a pymavlink listener -> BLOCKED_PORT_IN_USE exit 2  rc=2
+PASS  while the probe owns the port, a pymavlink listener is refused  REFUSED
+PASS  gate: 12 m apart, fresh, in zone -> L1 probe PASS, L2 PASS, still land_permitted false, exit 1  {"distance_m": 11.99, "possible_drift_m": 0.0, "effective_m": 11.99, "required_m": 4.2, "observation_skew_s": 0.0}
+PASS  gate: 3.5 m apart -> L2 FAIL  
+PASS  gate: target GPS fix < 3 -> L1 probe FAIL  
+PASS  gate: target over the forest (x=-200) -> L1 probe FAIL  
+PASS  gate: probe marked untrusted in §7 -> L1 probe FAIL  
+PASS  gate: other vehicle's position unknown -> L2 FAIL  
+PASS  gate: 8 m apart but target moving 4 m/s with ~3 s old position -> drift subtracted -> L2 FAIL  {"distance_m": 8.0, "possible_drift_m": 12.98, "effective_m": -4.98, "required_m": 4.2, "observation_skew_s": 1.0}
+PASS  record: SIGTERM -> exit 0, end marker written, rows flushed  rows=243
+PASS  analyze: RTF ~0.6 for both, agreement < 1 %, RTF >= 0.20  {"rtf_relative_difference": 0.0, "agreement_lt_1pct": true, "airborne_rtf_min": 0.5999, "airborne_rtf_ge_0_20": true}
+PASS  analyze: vehicle 1 p95 0.4 m WITHIN; vehicle 2 half its samples 1.6 m off -> EXCEEDS; overall not TRUE, exit 1  p95 v1=0.4 v2=1.6 verdict=FALSE_OR_UNKNOWN
+PASS  analyze: no foreign rows counted on clean synthetic ports  {"1": 0, "2": 0}
+PASS  analyze: window marker missing -> UNKNOWN, exit 1  
+
+27 passed, 0 failed
+rc=0

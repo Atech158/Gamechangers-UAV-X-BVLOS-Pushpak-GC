@@ -1,0 +1,160 @@
+== runbook rev5 verification 2026-11-16T18:30:36Z (read-only checks)
+== 1. Step E checksums (SHA256SUMS_after_2F_1c_E, from repo root)
+src/uavx/swarm_orchestrator.py: OK
+src/uavx/flight/fleet_safety.py: OK
+src/uavx/flight/recovery_supervisor.py: OK
+scripts/check_mission_liveness.py: OK
+src/uavx/tests/test_phase2f_1c_e_recovery_supervisor.py: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/step_2F_1c_E.patch: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_baseline_before_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_full_after_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/mutation_results.txt: OK
+phase_reports/phase_2F/STEP_2F_1C_E_REPORT.md: OK
+rc=0
+== 2. backup_before_2F_1c_B
+GIT_STATE.txt: OK
+PAUSE_CHECKPOINT.md: OK
+SHA256SUMS: FAILED
+ardupilot_async_backend.py: OK
+ardupilot_interface.py: OK
+fleet_evidence.py: OK
+fleet_safety.py: OK
+fleet_telemetry_log.py: OK
+git_status_short.txt: OK
+swarm_orchestrator.py: OK
+test_phase2f_1c0_safety.py: OK
+sha256sum: WARNING: 1 computed checksum did NOT match
+rc=1
+== 2. backup_before_2F_1c_C
+PAUSE_CHECKPOINT.md: OK
+battery_safety_monitor.py: OK
+failsafe_policy.py: OK
+fleet_safety.py: OK
+git_status_short.txt: OK
+run_swarm_mission.py: OK
+swarm_orchestrator.py: OK
+test_phase2f_1c0_safety.py: OK
+rc=0
+== 2. backup_before_2F_1c_D
+ardupilot_async_backend.py: OK
+ardupilot_interface.py: OK
+failsafe_policy.py: OK
+fleet_safety.py: OK
+run_swarm_mission.py: OK
+swarm_orchestrator.py: OK
+timebase.py: OK
+PAUSE_CHECKPOINT.md: OK
+git_status_short.txt: OK
+rc=0
+== 2. backup_before_2F_1c_E
+command_delivery.py: OK
+fleet_safety.py: OK
+run_swarm_mission.py: OK
+swarm_orchestrator.py: OK
+PAUSE_CHECKPOINT.md: OK
+git_status_short.txt: OK
+rc=0
+== 3. Step D checksums
+src/uavx/swarm_orchestrator.py: FAILED
+src/uavx/flight/fleet_safety.py: FAILED
+src/uavx/safety/failsafe_policy.py: OK
+src/uavx/flight/ardupilot_interface.py: OK
+src/uavx/flight/command_delivery.py: OK
+src/uavx/tests/test_phase2f_1c_d_resilience.py: OK
+phase_reports/phase_2F/evidence/step_2F_1c_D/step_2F_1c_D.patch: OK
+phase_reports/phase_2F/evidence/step_2F_1c_D/pytest_full_after_D.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_D/mutation_results.txt: OK
+phase_reports/phase_2F/STEP_2F_1C_D_REPORT.md: OK
+sha256sum: WARNING: 2 computed checksums did NOT match
+rc=0
+== 4. official parm
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  phase_reports/phase_2D/evidence/gazebo-iris-gimbal.official.parm
+== 5. companion-loss overlay (must be untouched; not loaded anywhere by this runbook)
+-rw-rw-r-- 1 azureuser azureuser 922 2026-11-04 config/uavsim_link_failsafe_overlay.parm
+a2972bed9e1d955bb2e6fa880f4db209b5755df27f8642c4f5e8dcd96f634214  config/uavsim_link_failsafe_overlay.parm
+?? config/uavsim_link_failsafe_overlay.parm
+(empty line above = no git change)
+== 6. mutation summary step E
+ALL RESTORED (sha256 verified)
+== 7. recorded full-suite results
+step_2F_1c_B/pytest_full_after_B.txt: 833 passed, 1 xfailed in 243.60s (0:04:03)
+step_2F_1c_C/pytest_full_after_C_final.txt: 933 passed, 1 xfailed in 322.15s (0:05:22)
+step_2F_1c_D/pytest_full_after_D.txt: 1018 passed, 1 xfailed in 390.50s (0:06:30)
+step_2F_1c_E/pytest_full_after_E.txt: 1068 passed, 1 xfailed in 489.10s (0:08:09)
+== 8. backup B: does SHA256SUMS list itself?
+3:728f30813590a449c89ed0aa78bbab30b85b25d294d7e282c549fd26ce091ad6  SHA256SUMS
+== 9. D->E chain: step D 'after' shas of the two files changed again in step E must equal the pre-E backups
+swarm_orchestrator.py after_D=109ce71a2a49660eb3baaf1d0b7ac8df26c7b076b58f00eefc7a07984f6c3b3b backup_before_E=109ce71a2a49660eb3baaf1d0b7ac8df26c7b076b58f00eefc7a07984f6c3b3b MATCH
+fleet_safety.py after_D=626fb99b993d7f35cab4a6ceb9a47702013f99297ce824f83681b9d877d403b5 backup_before_E=626fb99b993d7f35cab4a6ceb9a47702013f99297ce824f83681b9d877d403b5 MATCH
+== 10. overlay sha recorded earlier in project evidence
+phase_reports/phase_2D_FIX/evidence/live/sessionB/failed_start_1/01_up.txt
+phase_reports/phase_2F/evidence/runbook_rev5_validation/01_verification.txt
+(no output above = overlay never committed; '??' = untracked file, pre-existing)
+== 11. embedded tools before rev5 edits (expected rev4: 893764dd… and 5c772201…)
+893764dd4d4e22c30eaa14adc632f304f1e7026133afe769a2b38af27c3aae92  vehicle_probe.py
+5c772201b3836896306debfd9551dce5b1a21d69e3ed60b8b8fefd6c2cdc604b  cleanup_gate.sh
+== 12. liveness checker imports under -I (read-only --help)
+usage: check_mission_liveness.py [-h] [--stale-after-s STALE_AFTER_S] path
+
+Phase 2F-1c-E: READ-ONLY check of a mission's liveness record (<run_dir>/mission_liveness.json).
+rc=0
+== 13. embedded tools AFTER rev5 edits
+893764dd4d4e22c30eaa14adc632f304f1e7026133afe769a2b38af27c3aae92  vehicle_probe.py
+5c772201b3836896306debfd9551dce5b1a21d69e3ed60b8b8fefd6c2cdc604b  cleanup_gate.sh
+== 14. remaining mentions of outdated claims (each must be a deliberate rev-5 reference)
+33:- Revision 4's "delayed by up to 240 s while a climb is in progress" described the code before step B and no longer applies.
+40:| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1068 passed, 1 xfailed** after step E (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+935:**Rev 5:** after step B, a climb no longer delays the deadline or a SIGINT (VERIFIED mock, UNVERIFIED live). The revision 4 classification `DEADLINE_PENDING_CLIMB` therefore no longer describes expected behaviour. A climb still in progress with no S1 at T0+12:30 is now **anomalous**.
+1007:- **During a climb (rev 5, step B):** it acts at the next 0.5 s tick. Every climbing vehicle is interrupted concurrently and held if commandable, then recovery follows. Revision 4's "up to 240 s" no longer applies.
+1405:| Embedded runbook tools | `vehicle_probe.py` `893764dd…`, `cleanup_gate.sh` `5c772201…`: identical to revision 4, before and after the revision 5 edits |
+== 15. section headings
+55:## Operator responsibilities (read before starting)
+84:## 0. Preconditions (stop if any fails)
+106:## 1. Run identity and evidence directories (one `$RUN` for the whole test)
+146:## 2. Stage the official assets and the two runbook tools
+682:## 3. Source synchronisation (NON-destructive)
+701:## 4. Container start and health
+714:## 5. Bring-up with 2 vehicles (T0 starts here)
+736:## 6. CPU affinity (Gazebo main thread on CPU 2)
+758:## 7. Identity and pre-takeoff probe (nothing is armed yet)
+803:## 8. Preflight (automatic in the mission; fails closed)
+817:## 9. Mission start and the telemetry recorder
+909:## 10. Deadline, stop and recovery: seven separate states
+956:## 11. Stops, emergencies and operator intervention
+1106:## 12. Monitoring, port handover and the landed-and-disarmed check
+1180:## 13. Cleanup: two fail-closed paths
+1224:## 14. Evidence copy-back (no `--delete`)
+1246:## 15. Acceptance criteria
+1293:## 16. BLOCKED and UNKNOWN conditions
+1324:## 17. Code behaviour by step, 2F-1c-B to E (rev 5)
+1369:## 18. Evidence classification and the step E verification (rev 5)
+1407:## 19. OPEN DECISIONS (unresolved; the user must answer before any live run)
+1425:## Appendix A. Future disarmed SITL validation (needs its own authorization; NOT part of 2F-1c; not run)
+1450:## Appendix B. Thresholds and their provenance (nothing new is invented)
+== 16. bash syntax of every [WORKER]/[MAIN VM] block
+syntax check done (22 blocks)
+== 17. console patterns used by runbook rev5 §9/§10: occurrences in non-test source
+1  Speed limit configured
+1  Launch complete
+1  NOT released
+1  STOP REQUESTED
+1  Mission stopped before takeoff
+1  no further launch wave
+1  Executing graceful swarm shutdown
+1  return_to_launch ->
+1  Failsafe LAND at
+1  FORCED DESCENT
+1  return-to-spawn finished
+1  Staggered recovery finished
+1  Recovery confirmed
+1  RECOVERY NOT CONFIRMED
+1  deadline reached during
+1  CLIMB INTERRUPTED
+2  NOT SENT
+1  DELIVERY UNKNOWN
+2  RECOVERY SUPERVISOR
+3  OPERATOR INTERVENTION
+9  OPERATOR ATTENTION
+11  OPERATOR ACTION
+1  Exit 4
+1  Exit 3

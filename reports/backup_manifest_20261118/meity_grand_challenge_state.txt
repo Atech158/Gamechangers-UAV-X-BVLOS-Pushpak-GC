@@ -1,0 +1,9 @@
+d42d39e756a55d6828a47d74d311b6ac91f96b39
+ M start_container.sh
+ M uavsim/config/gazebo-iris-gimbal.parm
+ M uavsim/scenarios/forest_rescue.yaml
+?? uavsim/scenarios/forest_rescue_headless.yaml
+27787a588128b4f787030ea242eaf3e28e519cd5341c96f6b9c051fd6745f371  start_container.sh
+2ce0d3493453ea3c21072ede30a66b54fe14eae9e691b4e057a6d84b5d0c028e  uavsim/config/gazebo-iris-gimbal.parm
+5504d86bb257ddb3ea5adf6251be1cacfdc72b4f6c2606eb01952dc17ac8ea8c  uavsim/scenarios/forest_rescue.yaml
+f684f79c14a52898f7c8874e28f28ddade0ccc79776656de353f208fa0a8a6ae  uavsim/scenarios/forest_rescue_headless.yaml

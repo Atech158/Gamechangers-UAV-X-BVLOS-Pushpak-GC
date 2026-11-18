@@ -1,0 +1,7 @@
+start 2026-11-08T17:25:12Z host pushpak-spot
+unix_minus_monotonic 1794157994.7850807
+up_done 2026-11-08T17:25:26Z
+idle_end 2026-11-08T17:28:47Z
+mission_start 2026-11-08T17:28:47Z
+mission_end 2026-11-08T17:31:00Z
+end 2026-11-08T17:32:09Z

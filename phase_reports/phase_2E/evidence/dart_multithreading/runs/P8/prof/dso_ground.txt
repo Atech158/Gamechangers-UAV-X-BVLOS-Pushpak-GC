@@ -1,0 +1,25 @@
+    52.83%  libdart.so.6.13.2                                    
+            |          
+            |--4.89%--dart::constraint::BoxedLcpConstraintSolver::solveConstrainedGroup(dart::constraint::ConstrainedGroup&)
+            |          
+            |--3.94%--dart::constraint::ConstrainedGroup::getConstraint(unsigned long)
+            |          
+            |--3.08%--dart::dynamics::BodyNode::getArticulatedInertia() const
+            |          |          
+            |           --1.65%--0x1800000013
+            |                     0x7c87e8719800
+            |                     0x841f0f
+            |          
+            |--2.28%--0x7c87e858ff1a
+            |          |          
+            |          |--1.25%--0x600000009
+            |          |          0x7c87e8719800
+            |          |          0x841f0f
+            |          |          
+            |           --0.80%--0x1800000013
+            |                     0x7c87e8719800
+            |                     0x841f0f
+            |          
+            |--1.92%--dart::constraint::ContactConstraint::getVelocityChange(double*, bool)
+            |          
+            |--1.88%--dart::dynamics::BodyNode::updateVelocityChangeFD()

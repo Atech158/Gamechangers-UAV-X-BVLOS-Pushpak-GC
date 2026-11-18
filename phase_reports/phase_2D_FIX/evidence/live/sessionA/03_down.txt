@@ -1,0 +1,4 @@
+2026-11-04T19:06:03Z
+usage: uavsim down [-h] [--keep-gazebo] scenario
+uavsim down: error: the following arguments are required: scenario
+rc=2

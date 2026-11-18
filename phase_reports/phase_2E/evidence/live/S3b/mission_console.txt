@@ -1,0 +1,153 @@
+18:12:32 [INFO] (SwarmMission) ==========================================================
+18:12:32 [INFO] (SwarmMission)    UAV-X Swarm Mission Runner (Stage 2: DTN Architecture)  
+18:12:32 [INFO] (SwarmMission) ==========================================================
+18:12:32 [INFO] (SwarmMission) Config file: /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/camera_to_gcs_mission.yaml
+18:12:32 [INFO] (SwarmMission) Simulation Mode: SITL
+18:12:32 [INFO] (SwarmMission) Max Duration: 300.0 s | Cruise Altitude: 15.0 m | Fleet Size: ALL
+18:12:32 [INFO] (SwarmMission) Voice Annunciator: DISABLED
+18:12:32 [INFO] (SwarmMission) Video Recording: DISABLED
+18:12:32 [INFO] (SwarmMission) Mode: SMOKE TEST (Logs routed to logs/smoke_tests/)
+18:12:32 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: vehicle=ardupilot_iris_gimbal_0 sysid=1 endpoint=udp:127.0.0.1:14650 spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+18:12:32 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/S3b/run
+18:12:32 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=1)...
+18:12:32 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+18:12:36 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=STABILIZE, armed=False
+18:12:36 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+18:12:36 [INFO] (uavx.planner.mission_planner) [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+18:12:36 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION'}
+18:12:36 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+18:12:36 [INFO] (uavx.perception.camera_source) Camera frame receiver listening on 127.0.0.1:15800
+18:12:36 [INFO] (uavx.swarm_orchestrator) Commanding takeoff across fleet with sliced altitude deconfliction...
+18:12:37 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Speed limit configured: SET_VERIFIED (WP_SPD 10.0 -> 4.800000190734863 (runtime only)); commanded 4.80 m/s, limit 5.00 m/s
+18:12:43 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Failsafe audit: dead reckoning UNREACHABLE_SIM_AHRS, link loss NO_AUTOPILOT_FALLBACK, battery NO_AUTOPILOT_FALLBACK; {'AHRS_EKF_TYPE': 10.0, 'FS_DR_ENABLE': 2.0, 'FS_EKF_ACTION': 1.0, 'FS_GCS_ENABLE': 0.0, 'MAV_GCS_SYSID': 255.0, 'MAV_GCS_SYSID_HI': 0.0, 'FS_OPTIONS': 16.0, 'FS_THR_ENABLE': 1.0, 'BATT_FS_LOW_ACT': 0.0, 'BATT_FS_CRT_ACT': 0.0, 'FENCE_ENABLE': 0.0, 'ARMING_SKIPCHK': 0.0}
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Setting flight mode to GUIDED (id 4)...
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Mode confirmed: GUIDED
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM accepted
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Terrain: clamping offset -99 to -30
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arming motors
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Motors successfully ARMED
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Initiating takeoff to target relative altitude 20.0 m (current alt: 0.19 m)...
+18:12:43 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+18:12:53 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (20.0 m)...
+18:12:53 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+18:13:07 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 is using GPS
+18:13:07 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU1 is using GPS
+18:13:09 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:13:09 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:13:37 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Takeoff complete. Alt: 18.38 m (Gain: 18.19 m)
+18:13:37 [INFO] (uavx.swarm_orchestrator) All fleet drones successfully airborne at assigned cruising altitudes.
+18:13:37 [INFO] (uavx.swarm_orchestrator) Wall-clock watchdog: 6600s (FROM_SIM_DURATION); simulation stall abort after 120s of wall time
+18:13:37 [INFO] (uavx.swarm_orchestrator) === UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: 300.0s, Wall-Clock Timeout: 6600.0s, RTH Deadline: 240.0s) ===
+18:13:37 [INFO] (uavx.swarm_orchestrator) [T+00.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=18.4m buf=0 bat=99%
+18:13:37 [INFO] (uavx.swarm_orchestrator) [T+00.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:13:46 [INFO] (uavx.swarm_orchestrator) [T+02.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.4m buf=0 bat=99%
+18:13:46 [INFO] (uavx.swarm_orchestrator) [T+02.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:13:55 [INFO] (uavx.swarm_orchestrator) [T+04.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.3m buf=0 bat=99%
+18:13:55 [INFO] (uavx.swarm_orchestrator) [T+04.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:04 [INFO] (uavx.swarm_orchestrator) [T+06.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.2m buf=0 bat=99%
+18:14:04 [INFO] (uavx.swarm_orchestrator) [T+06.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:13 [INFO] (uavx.swarm_orchestrator) [T+08.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.2m buf=0 bat=99%
+18:14:13 [INFO] (uavx.swarm_orchestrator) [T+08.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:21 [WARNING] (uavx.reporting.service) [Reporting] Marker 6 detected by ardupilot_iris_gimbal_0 at (-298.0, 6.2), confidence 0.82, sim t=60.50s
+18:14:22 [INFO] (uavx.swarm_orchestrator) [T+10.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.1m buf=0 bat=98%
+18:14:22 [INFO] (uavx.swarm_orchestrator) [T+10.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:29 [WARNING] (uavx.reporting.service) [Reporting] Marker 8 detected by ardupilot_iris_gimbal_0 at (-286.3, -6.0), confidence 0.82, sim t=62.30s
+18:14:31 [INFO] (uavx.swarm_orchestrator) [T+12.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+18:14:31 [INFO] (uavx.swarm_orchestrator) [T+12.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:40 [INFO] (uavx.swarm_orchestrator) [T+14.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+18:14:40 [INFO] (uavx.swarm_orchestrator) [T+14.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:42 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 reached HOVER_STATION (dist_3d=0.44m). Starting 3.0s stationary dwell hold...
+[T+014.2s] [ARRIVED] ardupilot_iris_gimbal_0 reached HOVER_STATION -> Starting 3.0s stationary dwell hold
+18:14:49 [INFO] (uavx.swarm_orchestrator) [T+16.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+18:14:49 [INFO] (uavx.swarm_orchestrator) [T+16.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:14:58 [INFO] (uavx.swarm_orchestrator) [T+18.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+18:14:58 [INFO] (uavx.swarm_orchestrator) [T+18.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:15:07 [INFO] (uavx.swarm_orchestrator) [T+20.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+18:15:07 [INFO] (uavx.swarm_orchestrator) [T+20.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:15:16 [INFO] (uavx.swarm_orchestrator) [T+22.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=98%
+18:15:16 [INFO] (uavx.swarm_orchestrator) [T+22.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:15:26 [INFO] (uavx.swarm_orchestrator) [T+24.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+18:15:26 [INFO] (uavx.swarm_orchestrator) [T+24.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:15:34 [INFO] (uavx.swarm_orchestrator) [T+26.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+18:15:34 [INFO] (uavx.swarm_orchestrator) [T+26.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:15:43 [INFO] (uavx.swarm_orchestrator) [T+28.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+18:15:43 [INFO] (uavx.swarm_orchestrator) [T+28.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:15:52 [INFO] (uavx.swarm_orchestrator) [T+30.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+18:15:52 [INFO] (uavx.swarm_orchestrator) [T+30.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:01 [INFO] (uavx.swarm_orchestrator) [T+32.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=97%
+18:16:01 [INFO] (uavx.swarm_orchestrator) [T+32.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:03 [WARNING] (uavx.reporting.service) [Reporting] Marker 4 detected by ardupilot_iris_gimbal_0 at (-298.9, -18.1), confidence 0.82, sim t=83.10s (area already surveyed: it appeared later)
+18:16:11 [INFO] (uavx.swarm_orchestrator) [T+34.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=96%
+18:16:11 [INFO] (uavx.swarm_orchestrator) [T+34.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:20 [INFO] (uavx.swarm_orchestrator) [T+36.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.0m buf=0 bat=96%
+18:16:20 [INFO] (uavx.swarm_orchestrator) [T+36.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:29 [INFO] (uavx.swarm_orchestrator) [T+38.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=96%
+18:16:29 [INFO] (uavx.swarm_orchestrator) [T+38.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:38 [INFO] (uavx.swarm_orchestrator) [T+40.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=96%
+18:16:38 [INFO] (uavx.swarm_orchestrator) [T+40.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:47 [INFO] (uavx.swarm_orchestrator) [T+42.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=96%
+18:16:47 [INFO] (uavx.swarm_orchestrator) [T+42.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:16:56 [INFO] (uavx.swarm_orchestrator) [T+44.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=96%
+18:16:56 [INFO] (uavx.swarm_orchestrator) [T+44.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:05 [INFO] (uavx.swarm_orchestrator) [T+46.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=96%
+18:17:05 [INFO] (uavx.swarm_orchestrator) [T+46.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:14 [INFO] (uavx.swarm_orchestrator) [T+48.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=95%
+18:17:14 [INFO] (uavx.swarm_orchestrator) [T+48.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:23 [INFO] (uavx.swarm_orchestrator) [T+50.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=95%
+18:17:23 [INFO] (uavx.swarm_orchestrator) [T+50.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:32 [INFO] (uavx.swarm_orchestrator) [T+52.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=95%
+18:17:32 [INFO] (uavx.swarm_orchestrator) [T+52.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:41 [INFO] (uavx.swarm_orchestrator) [T+54.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=95%
+18:17:41 [INFO] (uavx.swarm_orchestrator) [T+54.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:50 [INFO] (uavx.swarm_orchestrator) [T+56.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=95%
+18:17:50 [INFO] (uavx.swarm_orchestrator) [T+56.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:17:59 [INFO] (uavx.swarm_orchestrator) [T+58.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:17:59 [INFO] (uavx.swarm_orchestrator) [T+58.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:18:08 [INFO] (uavx.swarm_orchestrator) [T+60.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:18:08 [INFO] (uavx.swarm_orchestrator) [T+60.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:18:17 [INFO] (uavx.swarm_orchestrator) [T+62.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:18:17 [INFO] (uavx.swarm_orchestrator) [T+62.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:18:20 [WARNING] (uavx.reporting.service) [Reporting] Marker 3 detected by ardupilot_iris_gimbal_0 at (-314.5, 18.2), confidence 0.83, sim t=113.20s (area already surveyed: it appeared later)
+18:18:26 [INFO] (uavx.swarm_orchestrator) [T+64.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:18:26 [INFO] (uavx.swarm_orchestrator) [T+64.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:18:35 [INFO] (uavx.swarm_orchestrator) [T+66.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:18:35 [INFO] (uavx.swarm_orchestrator) [T+66.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:18:44 [INFO] (uavx.swarm_orchestrator) [T+68.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:18:44 [INFO] (uavx.swarm_orchestrator) [T+68.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:18:53 [INFO] (uavx.swarm_orchestrator) [T+70.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=94%
+18:18:53 [INFO] (uavx.swarm_orchestrator) [T+70.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:19:03 [INFO] (uavx.swarm_orchestrator) [T+72.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=93%
+18:19:03 [INFO] (uavx.swarm_orchestrator) [T+72.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:19:12 [INFO] (uavx.swarm_orchestrator) [T+74.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=93%
+18:19:12 [INFO] (uavx.swarm_orchestrator) [T+74.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:19:16 [WARNING] (uavx.reporting.service) [Reporting] Marker 2 detected by ardupilot_iris_gimbal_0 at (-312.7, 6.1), confidence 0.83, sim t=125.50s (area already surveyed: it appeared later)
+18:19:21 [INFO] (uavx.swarm_orchestrator) [T+76.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=93%
+18:19:21 [INFO] (uavx.swarm_orchestrator) [T+76.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:19:30 [INFO] (uavx.swarm_orchestrator) [T+78.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=93%
+18:19:30 [INFO] (uavx.swarm_orchestrator) [T+78.0s] PROGRESS: POIs=0/1 (0.0%) | Delivered=0 | DTN Buffered=0
+18:19:36 [INFO] (uavx.swarm_orchestrator) [Orchestrator] ardupilot_iris_gimbal_0 completed 3.0s dwell at HOVER_STATION. Generating 5 packets in local DTN store-and-forward buffer.
+18:19:36 [INFO] (uavx.relay.relay_manager) [Relay] Generated 5 packets for HOVER_STATION by ardupilot_iris_gimbal_0 (Current buffer: 5 pkts)
+18:19:36 [INFO] (uavx.planner.mission_planner) [Planner] POI HOVER_STATION survey COMPLETE (5 packets delivered).
+[T+079.2s] [COMPLETE] HOVER_STATION survey complete -> 5 packets queued for mesh delivery
+18:19:36 [INFO] (uavx.swarm_orchestrator) === ALL POIs SURVEYED! Flushing DTN buffers ===
+18:19:36 [INFO] (uavx.relay.relay_manager) [Relay] Delivered 5 packets this tick (1-hop: 5, 2-hop: 0, 3-hop: 0, Buffer remaining: 0)
+18:19:39 [INFO] (uavx.swarm_orchestrator) [T+80.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=93%
+18:19:39 [INFO] (uavx.swarm_orchestrator) [T+80.0s] PROGRESS: POIs=1/1 (100.0%) | Delivered=5 | DTN Buffered=0
+18:19:48 [INFO] (uavx.swarm_orchestrator) [T+82.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=19.9m buf=0 bat=92%
+18:19:48 [INFO] (uavx.swarm_orchestrator) [T+82.0s] PROGRESS: POIs=1/1 (100.0%) | Delivered=5 | DTN Buffered=0
+[T+083.2s] [FINISH] All 1 POIs completed | PDR 1.000 (5/5 packets) | Safety violations so far: 0 (speed samples: 0)
+18:19:54 [INFO] (uavx.swarm_orchestrator) === Mission complete. No packets left in buffers; PDR 1.000 (5/5 packets) ===
+18:19:54 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+18:19:54 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] return_to_launch -> explicit return-to-spawn to (-356.0, -15.0, 0.195) (native RTL disabled)
+18:19:54 [INFO] (uavx.flight.guarded_rts) [ardupilot_iris_gimbal_0] RTS transit: target ENU (-356.0, -15.0, 20.0), budget 53s autopilot time
+18:20:28 [WARNING] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] return_to_spawn cancelled (deadline 12000.0s); aborting worker loop
+18:20:28 [WARNING] (SwarmMission) 
+[Signal] KeyboardInterrupt received! Triggering graceful swarm teardown...
+18:20:28 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+18:20:29 [INFO] (uavx.swarm_orchestrator) Detection-to-GCS: 5 reports, {'WITHIN_DEADLINE': 5, 'LATE': 0, 'PENDING': 0, 'EVIDENCE_MISSING': 0, 'INVALID_TIMELINE': 0}, max 0.3 s against 10.0 s (hop model; bandwidth assumed)
+18:20:29 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to logs/mission_metrics.json
+18:20:29 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/S3b/run/flight_summary.json
+18:20:29 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/S3b/run/scenario.json
+18:20:29 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/S3b/run/verified_metrics_report.json
+18:20:29 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===

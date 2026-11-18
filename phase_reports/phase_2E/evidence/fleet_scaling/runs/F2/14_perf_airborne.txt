@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '36334':
+
+          17518.80 msec task-clock                       #    1.751 CPUs utilized             
+            308362      context-switches                 #   17.602 K/sec                     
+             92049      cpu-migrations                   #    5.254 K/sec                     
+
+      10.002402281 seconds time elapsed
+

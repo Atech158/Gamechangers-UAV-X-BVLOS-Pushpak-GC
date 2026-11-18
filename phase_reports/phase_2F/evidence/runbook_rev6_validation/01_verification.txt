@@ -1,0 +1,52 @@
+== bash -n of every runbook bash block (26)
+OK b01.sh
+OK b02.sh
+OK b03.sh
+OK b04.sh
+OK b05.sh
+OK b06.sh
+OK b07.sh
+OK b08.sh
+OK b09.sh
+OK b10.sh
+OK b11.sh
+OK b12.sh
+OK b13.sh
+OK b14.sh
+OK b15.sh
+OK b16.sh
+OK b17.sh
+OK b18.sh
+OK b19.sh
+OK b20.sh
+OK b21.sh
+OK b22.sh
+OK b23.sh
+OK b24.sh
+OK b25.sh
+OK b26.sh
+== embedded files
+893764dd4d4e22c30eaa14adc632f304f1e7026133afe769a2b38af27c3aae92  vehicle_probe.py
+5c772201b3836896306debfd9551dce5b1a21d69e3ed60b8b8fefd6c2cdc604b  cleanup_gate.sh
+6d901359322eea3c72b13daaa918610716a16348a98ea37b73fb593441fe963e  helpers.sh
+== step E sums
+src/uavx/swarm_orchestrator.py: OK
+src/uavx/flight/fleet_safety.py: OK
+src/uavx/flight/recovery_supervisor.py: OK
+scripts/check_mission_liveness.py: OK
+src/uavx/tests/test_phase2f_1c_e_recovery_supervisor.py: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/step_2F_1c_E.patch: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_baseline_before_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_full_after_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/mutation_results.txt: OK
+phase_reports/phase_2F/STEP_2F_1C_E_REPORT.md: OK
+== parm, overlay, staged container script
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  phase_reports/phase_2D/evidence/gazebo-iris-gimbal.official.parm
+a2972bed9e1d955bb2e6fa880f4db209b5755df27f8642c4f5e8dcd96f634214  config/uavsim_link_failsafe_overlay.parm
+138510c27d19bcff6adafd9b0ef9bd7013fb4087492f9fd69e996ad36fd7a585  phase_reports/phase_2E/evidence/gpu_benchmark/scripts/04_start_gpu_container.sh
+== backup
+RUNBOOK_2F_1C_LIVE_2UAV.md: OK
+RUNBOOK_2F_1C_REVISION_NOTES.md: OK
+PAUSE_CHECKPOINT.md: OK
+git_status_short.txt: OK
+== git tracked-file entries: 39  HEAD 5378402

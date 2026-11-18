@@ -1,0 +1,3 @@
+2026-11-05T17:31:11Z start L5_overlay config=/home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/configs/overlay.yaml fault=overlay
+mission pid 14851
+2026-11-05T17:39:51Z mission rc=0

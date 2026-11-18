@@ -1,0 +1,44 @@
+{
+  "name": "uavx-workspace-watcher",
+  "version": "1.0.0",
+  "description": "Inspect UAVX workspace architecture, orchestrator source code, and live git deltas.",
+  "author": {
+    "name": "UAV-X Team",
+    "email": "contact@uavx-project.internal",
+    "url": "https://github.com/Atech158/uavx-swarm"
+  },
+  "skills": [
+    "skills/uavx-workspace-watcher"
+  ],
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "UAV-X Workspace Intelligence",
+    "shortDescription": "Keeps ChatGPT informed about workspace changes.",
+    "longDescription": "Connects ChatGPT to the Antigravity workspace through MCP, providing project context, architecture, incremental workspace changes, feature status, and phase progress.",
+    "developerName": "UAV-X Team",
+    "category": "developer_tools",
+    "capabilities": [
+      "workspace_context",
+      "change_tracking",
+      "code_search",
+      "project_status"
+    ]
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "UAV-X Workspace Intelligence",
+        "shortDescription": "Keeps ChatGPT informed about workspace changes.",
+        "longDescription": "Connects ChatGPT to the Antigravity workspace through MCP, providing project context, architecture, incremental workspace changes, feature status, and phase progress.",
+        "developerName": "UAV-X Team",
+        "category": "developer_tools",
+        "capabilities": [
+          "workspace_context",
+          "change_tracking",
+          "code_search",
+          "project_status"
+        ]
+      }
+    }
+  }
+}

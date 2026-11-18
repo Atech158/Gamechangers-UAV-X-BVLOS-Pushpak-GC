@@ -1,0 +1,3730 @@
+diff -ruN '--exclude=__pycache__' src/uavx/competition.py src/uavx/competition.py
+--- src/uavx/competition.py	2026-11-05 17:18:33.000000000 +0000
++++ src/uavx/competition.py	2026-11-06 19:05:38.607500411 +0000
+@@ -6,8 +6,15 @@
+   OFFICIAL_GUIDANCE   recommendations, not limits. In particular 10 m/s is a recommended speed, not a permission.
+   CompetitionProfile  what the team selected, from config/competition_constraints.yaml, validated against the limits.
+ 
+-Requirements status: the clarification text reached this project through the team's brief. The original document
+-was not available locally when this was written.
++  EvaluationParams    what the organisers set for a run, from test/params.yaml in the official challenge repository.
++
++Requirements status: the clarification text reached this project through the team's brief, and the original document is
++still not available locally. The official repository's test/params.yaml (5 Nov 2026, commit d42d39e) is the only primary
++source for range: it ships R_COMM = 50 m and says evaluators will change these values, while the brief says 100 m. Until
++the organisers settle it, an evaluation file wins for the run it configures, and any disagreement is reported.
++
++The 5 m/s speed limit in config/competition_constraints.yaml is the team's validated development setting. It is not an
++official limit: the official figure is a recommended 10 m/s, which has not been validated in flight here.
+ 
+ Nothing here commands a vehicle. check_mission_config() reports disagreements with a mission configuration.
+ """
+@@ -69,6 +76,49 @@
+     speed_profiles: Dict[str, SpeedProfile] = field(default_factory=dict)
+ 
+ 
++@dataclass(frozen=True)
++class EvaluationParams:
++    """Values the organisers change between runs. Minimum separation, radio range, endurance."""
++    r_safe_m: float
++    r_comm_m: float
++    t_max_battery_s: float
++
++
++def load_evaluation_params(path: str | Path) -> EvaluationParams:
++    """Read the official test/params.yaml. Raises CompetitionConfigError listing every problem."""
++    with open(path, encoding="utf-8") as f:
++        raw = yaml.safe_load(f)
++    if not isinstance(raw, Mapping):
++        raise CompetitionConfigError(["evaluation parameters must be a mapping"])
++    problems: List[str] = []
++    r_safe = _positive(raw, "R_SAFE", math.inf, problems)
++    r_comm = _positive(raw, "R_COMM", math.inf, problems)
++    battery_min = _positive(raw, "T_MAX_BATTERY", math.inf, problems)
++    if problems:
++        raise CompetitionConfigError(problems)
++    return EvaluationParams(r_safe, r_comm, battery_min * 60.0)
++
++
++def apply_evaluation_params(params: EvaluationParams, mission: Any) -> List[str]:
++    """
++    Set a mission's separation, radio range and endurance from an evaluation file, and return anything worth reporting.
++    Called only if a run names such a file. Flight speed is not among the official parameters and stays as configured.
++    """
++    findings: List[str] = []
++    limits = OFFICIAL_LIMITS
++    if params.r_comm_m > limits.max_radio_range_m:
++        findings.append(f"R_COMM {params.r_comm_m} m exceeds the {limits.max_radio_range_m} m given in the team's brief; using R_COMM")
++    if params.t_max_battery_s > limits.max_endurance_s:
++        findings.append(f"T_MAX_BATTERY {params.t_max_battery_s} s exceeds the {limits.max_endurance_s} s given in the team's brief; "
++                        "using T_MAX_BATTERY")
++    mission.safety.min_separation_m = params.r_safe_m
++    mission.comms.max_range_m = params.r_comm_m
++    mission.comms.default_nominal_range_m = params.r_comm_m
++    mission.gcs.comm_range_m = params.r_comm_m
++    mission.safety.battery.uav_max_flight_time_s = params.t_max_battery_s
++    return findings
++
++
+ def _positive(raw: Mapping[str, Any], key: str, ceiling: float, problems: List[str]) -> float:
+     value = raw.get(key)
+     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value <= 0.0:
+diff -ruN '--exclude=__pycache__' src/uavx/config.py src/uavx/config.py
+--- src/uavx/config.py	2026-11-05 17:18:33.000000000 +0000
++++ src/uavx/config.py	2026-11-06 19:11:37.307430533 +0000
+@@ -247,6 +247,12 @@
+     hfov_deg: float = 60.0
+     vfov_deg: float = 45.0
+     enable_ai_guidance: bool = False
++    # Phase 2E: camera-to-GCS reporting. Off unless a mission enables it, so existing missions fly unchanged.
++    camera_pipeline_enabled: bool = False
++    camera_frame_port: int = 15800
++    confirm_frames: int = 2
++    report_bandwidth_bytes_per_s: float = 250_000.0   # an assumption: no official radio bandwidth is published
++    coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
+ 
+ 
+ @dataclass
+@@ -273,6 +279,8 @@
+     max_altitude_m: float = 100.0          # hard ceiling applied to commanded setpoints
+     speed_command_margin_mps: float = 0.2  # commanded speed = safety limit - margin (Phase 2D)
+     sim_stall_abort_wall_s: float = 120.0  # end the mission after this long with no simulation time
++    wall_watchdog_floor_rtf: float = 0.05  # slowest real-time factor the wall watchdog budgets for
++    wall_watchdog_hard_cap_s: Optional[float] = None  # optional upper bound on that budget, e.g. for a paid VM
+     # Opt-in (Phase 2D-FIX): MAVLink sysid the companion uses, sending its own heartbeat. Only needed with
+     # config/uavsim_link_failsafe_overlay.parm, whose MAV_GCS_SYSID must match. None = legacy behaviour.
+     companion_heartbeat_sysid: Optional[int] = None
+@@ -484,6 +492,11 @@
+             hfov_deg=float(perc.get("hfov_deg", 60.0)),
+             vfov_deg=float(perc.get("vfov_deg", 45.0)),
+             enable_ai_guidance=bool(perc.get("enable_ai_guidance", False)),
++            camera_pipeline_enabled=bool(perc.get("camera_pipeline_enabled", False)),
++            camera_frame_port=int(perc.get("camera_frame_port", 15800)),
++            confirm_frames=int(perc.get("confirm_frames", 2)),
++            report_bandwidth_bytes_per_s=float(perc.get("report_bandwidth_bytes_per_s", 250_000.0)),
++            coverage_extent=tuple(float(v) for v in perc["coverage_extent"]) if perc.get("coverage_extent") else None,
+         )
+ 
+     # Logical Mesh (Optional Phase 1)
+@@ -512,6 +525,9 @@
+             max_altitude_m=float(fb.get("max_altitude_m", fb_cfg.max_altitude_m)),
+             speed_command_margin_mps=float(fb.get("speed_command_margin_mps", fb_cfg.speed_command_margin_mps)),
+             sim_stall_abort_wall_s=float(fb.get("sim_stall_abort_wall_s", fb_cfg.sim_stall_abort_wall_s)),
++            wall_watchdog_floor_rtf=float(fb.get("wall_watchdog_floor_rtf", fb_cfg.wall_watchdog_floor_rtf)),
++            wall_watchdog_hard_cap_s=(float(fb["wall_watchdog_hard_cap_s"])
++                                      if fb.get("wall_watchdog_hard_cap_s") is not None else None),
+             companion_heartbeat_sysid=(int(fb["companion_heartbeat_sysid"])
+                                        if fb.get("companion_heartbeat_sysid") is not None else None),
+         )
+diff -ruN '--exclude=__pycache__' src/uavx/flight/ardupilot_async_backend.py src/uavx/flight/ardupilot_async_backend.py
+--- src/uavx/flight/ardupilot_async_backend.py	2026-11-04 18:10:52.000000000 +0000
++++ src/uavx/flight/ardupilot_async_backend.py	2026-11-06 19:02:54.926993264 +0000
+@@ -53,7 +53,8 @@
+ SPEED_CONFIG_WALL_S = 130.0       # worst case: 4 parameter round trips, each with one retry
+ UNKNOWN_RTF = 0.1                 # assumed real-time factor before one has been measured
+ RTF_WINDOW_S = 3.0
+-RTS_HARD_CAP_S = 3600.0           # outer wall-clock bound; the guarded procedure bounds each leg itself
++RTS_HARD_CAP_S = 3600.0           # minimum outer wall-clock bound; the guarded procedure bounds each leg itself
++RTS_SIM_BUDGET_S = 600.0          # simulated seconds a complete return may need, from the far corner of the forest
+ RTS_MAX_ATTEMPTS = 3              # a return that ended TELEMETRY_LOST commanded nothing, so it may restart
+ LINK_FRESH_WALL_S = 5.0           # same freshness rule as RtsPolicy.telemetry_stale_s
+ AUDIT_WALL_S = 60.0               # the audit is informational: it must not delay a flight for long
+@@ -375,6 +376,13 @@
+             await self._command("request_home", self.iface.request_home_position, deadline_s=5.0)
+         return ok
+ 
++    async def point_camera_nadir(self) -> bool:
++        """Point the camera straight down. Not a guidance command, so it is allowed in every mode."""
++        if not hasattr(self.iface, "point_camera_nadir"):
++            return False
++        await self._command("point_camera", self.iface.point_camera_nadir, deadline_s=10.0)
++        return True
++
+     def _guidance_allowed(self, op: str) -> bool:
+         if self.rts_requested:
+             logger.debug("[%s] %s ignored: return-to-spawn is latched", self.uav_id, op)
+@@ -475,7 +483,8 @@
+     async def _return_to_spawn_once(self) -> bool:
+         result = await self._command(
+             "return_to_spawn", self.iface.return_to_spawn_guarded,
+-            deadline_s=RTS_HARD_CAP_S,
++            # Sized for the slowest supported real-time factor. 3600 s remains the minimum.
++            deadline_s=max(RTS_HARD_CAP_S, RTS_SIM_BUDGET_S / self.rts_policy.rtf_floor),
+             spawn_enu=self.spawn_enu, return_alt_m=self.return_alt_m,
+             safe_zone=self.safe_landing_zone, policy=self.rts_policy,
+         )
+diff -ruN '--exclude=__pycache__' src/uavx/flight/ardupilot_interface.py src/uavx/flight/ardupilot_interface.py
+--- src/uavx/flight/ardupilot_interface.py	2026-11-04 18:10:52.000000000 +0000
++++ src/uavx/flight/ardupilot_interface.py	2026-11-06 19:02:54.927232242 +0000
+@@ -120,6 +120,7 @@
+         self._companion_hb_last = -math.inf
+         self.companion_heartbeats_sent = 0
+         self.home_enu: Optional[tuple] = None
++        self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
+ 
+     @property
+     def is_connected(self) -> bool:
+@@ -195,6 +196,12 @@
+             self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
+                                           mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+ 
++    def point_camera_nadir(self) -> None:
++        """Point the gimbal camera straight down (UAVSim manual section 5.2). It stays until commanded otherwise."""
++        self._conn.mav.command_long_send(self._target_system, self._target_component,
++                                         mavutil.mavlink.MAV_CMD_DO_MOUNT_CONTROL, 0,
++                                         -90, 0, 0, 0, 0, 0, mavutil.mavlink.MAV_MOUNT_MODE_MAVLINK_TARGETING)
++
+     def request_home_position(self) -> None:
+         """Ask for HOME_POSITION. Read-only: the reply is stored as home_enu."""
+         if self._conn:
+@@ -421,6 +428,9 @@
+                 self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
+                 self._rx_monotonic["gps"] = time.monotonic()
+ 
++            elif mtype == "GIMBAL_DEVICE_ATTITUDE_STATUS":
++                self.gimbal_q = tuple(float(c) for c in msg.q)
++
+             elif mtype == "HOME_POSITION":
+                 self.home_enu = (float(msg.y), float(msg.x), float(-msg.z))   # NED local -> ENU
+ 
+diff -ruN '--exclude=__pycache__' src/uavx/flight/mavsdk_interface.py src/uavx/flight/mavsdk_interface.py
+--- src/uavx/flight/mavsdk_interface.py	2026-10-23 11:40:25.000000000 +0000
++++ src/uavx/flight/mavsdk_interface.py	2026-11-06 19:05:43.267219133 +0000
+@@ -74,7 +74,7 @@
+ 
+ def clamp_velocity(vx: float, vy: float, max_speed: float = 5.0) -> Tuple[float, float]:
+     """
+-    Clamp horizontal velocity vector so that norm(vx, vy) <= max_speed (Rule 6: 5.0 m/s ceiling).
++    Clamp horizontal velocity vector so that norm(vx, vy) <= max_speed (team limit, default 5.0 m/s; not an official limit).
+     """
+     speed = math.hypot(vx, vy)
+     if speed > max_speed and speed > 0:
+diff -ruN '--exclude=__pycache__' src/uavx/flight/relay_controller.py src/uavx/flight/relay_controller.py
+--- src/uavx/flight/relay_controller.py	2026-09-25 17:25:13.000000000 +0000
++++ src/uavx/flight/relay_controller.py	2026-11-06 19:05:43.266525650 +0000
+@@ -278,7 +278,7 @@
+ 
+     @staticmethod
+     def clamp_velocity(vx: float, vy: float, max_speed: float = 5.0) -> Tuple[float, float]:
+-        """Clamp horizontal velocity vector so norm(vx, vy) <= max_speed (Rule 6: 5.0 m/s ceiling)."""
++        """Clamp horizontal velocity vector so norm(vx, vy) <= max_speed (team limit, default 5.0 m/s; not an official limit)."""
+         speed = math.hypot(vx, vy)
+         if speed > max_speed and speed > 0:
+             scale = max_speed / speed
+diff -ruN '--exclude=__pycache__' src/uavx/perception/aruco_detector.py src/uavx/perception/aruco_detector.py
+--- src/uavx/perception/aruco_detector.py	2026-10-21 09:34:13.000000000 +0000
++++ src/uavx/perception/aruco_detector.py	2026-11-06 19:02:06.823549047 +0000
+@@ -68,6 +68,7 @@
+         vfov_deg: float = 45.0,
+         min_marker_area_px: float = 25.0,
+         candidate_verification_enabled: bool = True,
++        tuned_for_small_markers: bool = False,
+     ):
+         self.valid_id_range = valid_id_range
+         self.hfov_deg = hfov_deg
+@@ -79,9 +80,13 @@
+         self.dictionary = cv2.aruco.getPredefinedDictionary(dictionary_id)
+         if hasattr(cv2.aruco, "ArucoDetector"):
+             self.detector_params = cv2.aruco.DetectorParameters()
++            if tuned_for_small_markers:
++                self._tune_for_small_markers(self.detector_params)
+             self._detector = cv2.aruco.ArucoDetector(self.dictionary, self.detector_params)
+         else:
+             self.detector_params = cv2.aruco.DetectorParameters_create()
++            if tuned_for_small_markers:
++                self._tune_for_small_markers(self.detector_params)
+             self._detector = None
+ 
+         # Confirmed unique markers: marker_id -> DetectedMarker
+@@ -93,6 +98,23 @@
+         # Event callbacks
+         self._on_marker_callbacks: List[Callable[[DetectedMarker], None]] = []
+ 
++    @staticmethod
++    def _tune_for_small_markers(params: Any) -> None:
++        """A 3 m plate spans about 18-41 px from search altitude (UAVSim manual section 6)."""
++        params.minMarkerPerimeterRate = 0.02
++        params.adaptiveThreshWinSizeMin = 3
++        params.adaptiveThreshWinSizeMax = 33
++        params.adaptiveThreshWinSizeStep = 6
++        params.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
++
++    def detect_markers(self, gray: np.ndarray) -> Tuple[Any, Any]:
++        """Raw detection: (corners, ids). No state, projection or id filtering; for callers that do their own."""
++        if self._detector is not None:
++            corners, ids, _ = self._detector.detectMarkers(gray)
++        else:
++            corners, ids, _ = cv2.aruco.detectMarkers(gray, self.dictionary, parameters=self.detector_params)
++        return corners, ids
++
+     def is_valid_id(self, marker_id: int) -> bool:
+         """Check if marker_id is within allowed search range [0, 9]."""
+         return self.valid_id_range[0] <= marker_id <= self.valid_id_range[1]
+diff -ruN '--exclude=__pycache__' src/uavx/perception/camera_pipeline.py src/uavx/perception/camera_pipeline.py
+--- src/uavx/perception/camera_pipeline.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/perception/camera_pipeline.py	2026-11-06 19:31:02.261445378 +0000
+@@ -0,0 +1,397 @@
++"""
++Camera observation pipeline (Phase 2E): one simulator image in, a validated CameraObservation out and, once a marker has
++been confirmed, a TargetDetection with image evidence.
++
++Fair play (UAVSim manual section 8). The inputs are only the drone's own camera image and its own autopilot telemetry.
++Target positions are estimated from those. Nothing here reads world, pose or scene topics, ground truth, the site
++schedule or the world file.
++
++Camera model (manual section 5.2): 640x480, 2.0 rad horizontal field of view, square pixels. Vertical field of view
++follows from the aspect ratio; a separately configured value would be inconsistent with the pinhole model.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import logging
++import math
++from dataclasses import dataclass, field
++from typing import Any, Callable, Dict, List, Optional, Tuple
++
++import cv2
++import numpy as np
++
++from uavx.reporting_contract import CameraObservation, ClockSource, SimStamp, TargetDetection
++
++logger = logging.getLogger(__name__)
++
++CAMERA_HFOV_RAD = 2.0             # manual section 5.2
++SUPPORTED_ENCODINGS = {"rgb8": 3, "bgr8": 3, "rgba8": 4, "bgra8": 4, "mono8": 1}
++NADIR_TOLERANCE_DEG = 15.0        # beyond this a position estimate is still produced, but marked and scored lower
++POSE_MAX_AGE_S = 1.0              # simulated seconds: an older pose cannot place a target
++MIN_LOCATE_HEIGHT_M = 3.0         # below this, on the pad or in the climb, the ground geometry cannot place a target
++
++
++class FrameRejected(ValueError):
++    """The frame could not be used. Carries a short reason code for the rejection counters."""
++
++    def __init__(self, reason: str, detail: str = ""):
++        super().__init__(f"{reason}: {detail}" if detail else reason)
++        self.reason = reason
++
++
++@dataclass(frozen=True)
++class RawCameraFrame:
++    uav_id: str
++    topic: str
++    seq: int
++    stamp_s: float                # image header stamp, in simulated seconds
++    width: int
++    height: int
++    encoding: str
++    step: int
++    data: bytes
++    frame_id: str = ""
++
++
++def decode_frame(raw: RawCameraFrame) -> np.ndarray:
++    """Validate the buffer and return a BGR (or single-channel) image. Raises FrameRejected."""
++    channels = SUPPORTED_ENCODINGS.get(raw.encoding)
++    if channels is None:
++        raise FrameRejected("UNSUPPORTED_ENCODING", raw.encoding)
++    if raw.width <= 0 or raw.height <= 0:
++        raise FrameRejected("BAD_DIMENSIONS", f"{raw.width}x{raw.height}")
++    if not math.isfinite(raw.stamp_s) or raw.stamp_s <= 0.0:
++        raise FrameRejected("BAD_STAMP", str(raw.stamp_s))
++    row = raw.width * channels
++    step = raw.step or row
++    if step < row or len(raw.data) < step * raw.height:
++        raise FrameRejected("TRUNCATED_BUFFER", f"{len(raw.data)} bytes for {raw.width}x{raw.height} step {step}")
++    buffer = np.frombuffer(raw.data, dtype=np.uint8, count=step * raw.height).reshape(raw.height, step)
++    image = buffer[:, :row].reshape(raw.height, raw.width, channels) if channels > 1 else buffer[:, :row]
++    if raw.encoding == "rgb8":
++        return cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
++    if raw.encoding == "rgba8":
++        return cv2.cvtColor(image, cv2.COLOR_RGBA2BGR)
++    if raw.encoding == "bgra8":
++        return cv2.cvtColor(image, cv2.COLOR_BGRA2BGR)
++    return image
++
++
++@dataclass(frozen=True)
++class PoseSample:
++    """Vehicle state from its own autopilot. ENU metres, yaw in compass degrees (0 north, clockwise)."""
++    autopilot_s: float
++    x: float
++    y: float
++    z: float                               # height above the ground
++    yaw_deg: float
++    gimbal_q: Optional[Tuple[float, float, float, float]] = None   # w,x,y,z, FRD. yaw relative to the vehicle
++
++
++class PoseHistory:
++    """Recent poses per vehicle, for placing a frame at the moment it was captured rather than when it arrived."""
++
++    def __init__(self, maxlen: int = 400):
++        self.maxlen = maxlen
++        self._samples: Dict[str, List[PoseSample]] = {}
++
++    def add(self, uav_id: str, sample: PoseSample) -> None:
++        samples = self._samples.setdefault(uav_id, [])
++        if samples and sample.autopilot_s <= samples[-1].autopilot_s:
++            if sample.autopilot_s < samples[-1].autopilot_s - 1.0:
++                samples.clear()     # autopilot restarted
++            else:
++                return
++        samples.append(sample)
++        if len(samples) > self.maxlen:
++            del samples[: len(samples) - self.maxlen]
++
++    def latest(self, uav_id: str) -> Optional[PoseSample]:
++        samples = self._samples.get(uav_id)
++        return samples[-1] if samples else None
++
++    def at(self, uav_id: str, autopilot_s: float) -> Optional[Tuple[PoseSample, float]]:
++        """The pose at a time, interpolated, and its distance in time from the nearest sample."""
++        samples = self._samples.get(uav_id)
++        if not samples:
++            return None
++        if autopilot_s <= samples[0].autopilot_s:
++            return samples[0], samples[0].autopilot_s - autopilot_s
++        if autopilot_s >= samples[-1].autopilot_s:
++            return samples[-1], autopilot_s - samples[-1].autopilot_s
++        lo, hi = 0, len(samples) - 1
++        while hi - lo > 1:
++            mid = (lo + hi) // 2
++            if samples[mid].autopilot_s <= autopilot_s:
++                lo = mid
++            else:
++                hi = mid
++        a, b = samples[lo], samples[hi]
++        t = (autopilot_s - a.autopilot_s) / (b.autopilot_s - a.autopilot_s)
++        d_yaw = ((b.yaw_deg - a.yaw_deg + 180.0) % 360.0) - 180.0
++        pose = PoseSample(autopilot_s, a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z),
++                          (a.yaw_deg + t * d_yaw) % 360.0, b.gimbal_q or a.gimbal_q)
++        return pose, min(autopilot_s - a.autopilot_s, b.autopilot_s - autopilot_s)
++
++
++class SimClockTracker:
++    """
++    The simulation's world clock as seen by the stack: the latest image stamp from any drone, advanced between frames
++    by that vehicle's autopilot clock. Image stamps share one clock across the fleet, autopilot clocks do not.
++
++    Each vehicle's autopilot-to-world offset is the median of recent samples, where a sample is taken only if that
++    autopilot clock has advanced since the last one. Telemetry can stop for many simulated seconds while frames keep
++    arriving (seen live), and a sample from that gap would describe the gap and not the offset.
++    """
++
++    OFFSET_WINDOW = 101
++
++    def __init__(self) -> None:
++        self.latest_stamp_s: Optional[float] = None
++        self._offsets: Dict[str, List[float]] = {}      # autopilot time minus image stamp
++        self._sampled_autopilot: Dict[str, float] = {}
++        self._autopilot: Dict[str, float] = {}
++        self._now: Optional[float] = None
++
++    def observe_frame(self, uav_id: str, stamp_s: float, autopilot_s: Optional[float]) -> None:
++        self.latest_stamp_s = stamp_s if self.latest_stamp_s is None else max(self.latest_stamp_s, stamp_s)
++        if autopilot_s is None or autopilot_s <= self._sampled_autopilot.get(uav_id, -math.inf):
++            return
++        self._sampled_autopilot[uav_id] = autopilot_s
++        samples = self._offsets.setdefault(uav_id, [])
++        samples.append(autopilot_s - stamp_s)
++        if len(samples) > self.OFFSET_WINDOW:
++            del samples[0]
++
++    def observe_autopilot(self, uav_id: str, autopilot_s: Optional[float]) -> None:
++        if autopilot_s is not None:
++            self._autopilot[uav_id] = autopilot_s
++
++    def offset_for(self, uav_id: str) -> Optional[float]:
++        samples = self._offsets.get(uav_id)
++        return float(np.median(samples)) if samples else None
++
++    def autopilot_time_for(self, uav_id: str, stamp_s: float) -> Optional[float]:
++        offset = self.offset_for(uav_id)
++        return None if offset is None else stamp_s + offset
++
++    def now(self) -> Optional[float]:
++        """Current world simulation time, or None until a frame has arrived. Never runs backwards."""
++        best = self.latest_stamp_s
++        for uav_id, autopilot in self._autopilot.items():
++            offset = self.offset_for(uav_id)
++            if offset is not None:
++                best = autopilot - offset if best is None else max(best, autopilot - offset)
++        if best is not None:
++            self._now = best if self._now is None else max(self._now, best)
++        return self._now
++
++
++def _quat_to_matrix(q: Tuple[float, float, float, float]) -> np.ndarray:
++    w, x, y, z = q
++    return np.array([
++        [1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
++        [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
++        [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)],
++    ])
++
++
++NADIR_Q = (math.sqrt(0.5), 0.0, -math.sqrt(0.5), 0.0)       # pitch -90 degrees, FRD
++
++
++def camera_off_nadir_deg(gimbal_q: Optional[Tuple[float, float, float, float]]) -> Optional[float]:
++    """Angle between the optical axis and straight down. None if the gimbal has not reported an attitude."""
++    if gimbal_q is None or any(not math.isfinite(c) for c in gimbal_q):
++        return None
++    axis = _quat_to_matrix(gimbal_q)[:, 0]        # camera forward; roll and pitch are earth-referenced, down is +z
++    return math.degrees(math.acos(max(-1.0, min(1.0, float(axis[2])))))
++
++
++def project_pixel_to_ground(u: float, v: float, width: int, height: int, pose: PoseSample,
++                            hfov_rad: float = CAMERA_HFOV_RAD, ground_z: float = 0.0) -> Tuple[float, float]:
++    """
++    Ground position of a pixel in world ENU, by a pinhole ray from the camera. Image top is the camera's up axis, which
++    is the vehicle's forward direction when pitched straight down; with no gimbal report the camera is taken as
++    commanded, at nadir.
++    """
++    fx = (width / 2.0) / math.tan(hfov_rad / 2.0)
++    yaw = math.radians(pose.yaw_deg)
++    earth_from_vehicle_yaw = np.array([[math.cos(yaw), -math.sin(yaw), 0.0],
++                                       [math.sin(yaw), math.cos(yaw), 0.0],
++                                       [0.0, 0.0, 1.0]])
++    q = pose.gimbal_q if pose.gimbal_q is not None and all(math.isfinite(c) for c in pose.gimbal_q) else NADIR_Q
++    # NED from camera axes: x along the optical axis, y to image right, z to image bottom.
++    rot = earth_from_vehicle_yaw @ _quat_to_matrix(q)
++    ray = rot @ np.array([1.0, (u - width / 2.0) / fx, (v - height / 2.0) / fx])
++    if ray[2] <= 1e-6:
++        raise ValueError("pixel ray does not meet the ground")
++    scale = max(pose.z - ground_z, 0.5) / float(ray[2])
++    north, east = float(ray[0]) * scale, float(ray[1]) * scale
++    return pose.x + east, pose.y + north
++
++
++def marker_side_px(corners: np.ndarray) -> float:
++    return float(np.mean([np.linalg.norm(corners[i] - corners[(i + 1) % 4]) for i in range(4)]))
++
++
++def detection_confidence(side_px: float, sightings: int, off_nadir_deg: Optional[float], pose_age_s: float) -> float:
++    """
++    A heuristic in [0, 1], not a calibrated probability. It grows with the marker's size in the image (manual section 6:
++    reliable near 25 px and above) and the number of sightings, and falls when the geometry behind the position
++    estimate is doubtful. ArUco's checksum already makes a decoded id strong evidence.
++    """
++    size = min(1.0, max(0.0, (side_px - 8.0) / 22.0))
++    repeat = 1.0 - 0.5 ** max(1, sightings)
++    score = 0.35 + 0.35 * size + 0.3 * repeat
++    if off_nadir_deg is not None and off_nadir_deg > NADIR_TOLERANCE_DEG:
++        score *= 0.7
++    if pose_age_s > 0.5:
++        score *= 0.8
++    return round(min(1.0, score), 3)
++
++
++@dataclass
++class _Sighting:
++    uav_id: str
++    first_stamp_s: float
++    last_stamp_s: float
++    count: int
++    xs: List[float] = field(default_factory=list)
++    ys: List[float] = field(default_factory=list)
++
++
++@dataclass
++class PipelineResult:
++    observation: Optional[CameraObservation] = None
++    detections: List[TargetDetection] = field(default_factory=list)
++    frame_bgr: Optional[np.ndarray] = None
++    rejected: Optional[str] = None
++    markers_seen: List[int] = field(default_factory=list)
++    footprint_pose: Optional[PoseSample] = None
++
++
++class CameraPipeline:
++    """
++    Frames to observations to detections. A marker becomes a detection after `confirm_frames` sightings on one vehicle
++    within `confirm_window_s` simulated seconds, and the same marker id is never detected twice: later sightings refine
++    the estimate through `on_sighting`. The reporting clock therefore starts at confirmation.
++    """
++
++    def __init__(self, detector: Any, poses: PoseHistory, clock: SimClockTracker,
++                 hfov_rad: float = CAMERA_HFOV_RAD, confirm_frames: int = 2, confirm_window_s: float = 3.0,
++                 on_sighting: Optional[Callable[[int, str, Tuple[float, float], float], None]] = None):
++        self.detector = detector
++        self.poses = poses
++        self.clock = clock
++        self.hfov_rad = hfov_rad
++        self.confirm_frames = max(1, int(confirm_frames))
++        self.confirm_window_s = float(confirm_window_s)
++        self.on_sighting = on_sighting
++        self.reference = ClockSource.WORLD_SIM
++        self._sightings: Dict[Tuple[str, int], _Sighting] = {}
++        self._detected: Dict[int, TargetDetection] = {}
++        self._last_stamp: Dict[str, float] = {}
++        self.frames_in = 0
++        self.frames_rejected: Dict[str, int] = {}
++        self.observations = 0
++        self.rejected_marker_ids = 0
++        self.unlocated_sightings = 0
++
++    def _reject(self, reason: str) -> PipelineResult:
++        self.frames_rejected[reason] = self.frames_rejected.get(reason, 0) + 1
++        return PipelineResult(rejected=reason)
++
++    def process(self, raw: RawCameraFrame) -> PipelineResult:
++        self.frames_in += 1
++        try:
++            image = decode_frame(raw)
++        except FrameRejected as exc:
++            logger.debug("Frame rejected from %s: %s", raw.uav_id, exc)
++            return self._reject(exc.reason)
++        previous = self._last_stamp.get(raw.uav_id)
++        if previous is not None and raw.stamp_s <= previous:
++            return self._reject("STALE_OR_REPEATED_STAMP")
++        self._last_stamp[raw.uav_id] = raw.stamp_s
++
++        latest = self.poses.latest(raw.uav_id)
++        self.clock.observe_frame(raw.uav_id, raw.stamp_s, latest.autopilot_s if latest else None)
++        stamp = SimStamp(raw.stamp_s, self.reference, raw.uav_id)
++        observation = CameraObservation(
++            observation_id=f"OBS_{raw.uav_id}_{raw.seq:07d}", uav_id=raw.uav_id, camera_topic=raw.topic,
++            observed_at=stamp, image_sha256=hashlib.sha256(raw.data).hexdigest(), frame_seq=raw.seq)
++        self.observations += 1
++
++        pose, pose_age = None, math.inf
++        mapped = self.clock.autopilot_time_for(raw.uav_id, raw.stamp_s)
++        found = self.poses.at(raw.uav_id, mapped) if mapped is not None else None
++        if found:
++            pose, pose_age = found
++        result = PipelineResult(observation=observation, frame_bgr=image,
++                                footprint_pose=pose if pose_age <= POSE_MAX_AGE_S else None)
++
++        gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
++        corners, ids = self.detector.detect_markers(gray)
++        if ids is None or len(ids) == 0:
++            return result
++        for corner, raw_id in zip(corners, np.asarray(ids).flatten()):
++            marker_id = int(raw_id)
++            if not self.detector.is_valid_id(marker_id):
++                self.rejected_marker_ids += 1
++                continue
++            result.markers_seen.append(marker_id)
++            detection = self._on_marker(marker_id, corner.reshape(4, 2), raw, observation, pose, pose_age)
++            if detection is not None:
++                result.detections.append(detection)
++        return result
++
++    def _on_marker(self, marker_id: int, corners: np.ndarray, raw: RawCameraFrame, observation: CameraObservation,
++                   pose: Optional[PoseSample], pose_age: float) -> Optional[TargetDetection]:
++        if pose is None or pose_age > POSE_MAX_AGE_S or pose.z < MIN_LOCATE_HEIGHT_M:
++            self.unlocated_sightings += 1      # an id with no usable position cannot be reported as a located target
++            return None
++        center = corners.mean(axis=0)
++        try:
++            x, y = project_pixel_to_ground(float(center[0]), float(center[1]), raw.width, raw.height, pose, self.hfov_rad)
++        except ValueError:
++            self.unlocated_sightings += 1
++            return None
++        if self.on_sighting is not None:
++            self.on_sighting(marker_id, raw.uav_id, (x, y), raw.stamp_s)
++        if marker_id in self._detected:
++            return None
++
++        key = (raw.uav_id, marker_id)
++        sighting = self._sightings.get(key)
++        if sighting is None or raw.stamp_s - sighting.first_stamp_s > self.confirm_window_s:
++            sighting = _Sighting(raw.uav_id, raw.stamp_s, raw.stamp_s, 0)
++            self._sightings[key] = sighting
++        sighting.count += 1
++        sighting.last_stamp_s = raw.stamp_s
++        sighting.xs.append(x)
++        sighting.ys.append(y)
++        if sighting.count < self.confirm_frames:
++            return None
++
++        side = marker_side_px(corners)
++        off_nadir = camera_off_nadir_deg(pose.gimbal_q)
++        decided_at = self.clock.now()
++        decided_at = raw.stamp_s if decided_at is None else max(decided_at, raw.stamp_s)
++        detection = TargetDetection(
++            detection_id=f"DET_M{marker_id}_{raw.uav_id}_{raw.seq:07d}", observation_id=observation.observation_id,
++            uav_id=raw.uav_id, marker_id=marker_id, detected_at=SimStamp(decided_at, self.reference, raw.uav_id),
++            estimated_enu=(round(float(np.mean(sighting.xs)), 2), round(float(np.mean(sighting.ys)), 2)),
++            confidence=detection_confidence(side, sighting.count, off_nadir, pose_age),
++            details={"frame_seq": raw.seq, "frame_stamp_s": raw.stamp_s, "marker_side_px": round(side, 1),
++                     "sightings": sighting.count, "first_sighting_stamp_s": sighting.first_stamp_s,
++                     "pixel_center": [round(float(center[0]), 1), round(float(center[1]), 1)],
++                     "uav_enu": [round(pose.x, 2), round(pose.y, 2), round(pose.z, 2)],
++                     "uav_yaw_deg": round(pose.yaw_deg, 1), "pose_age_s": round(pose_age, 3),
++                     "off_nadir_deg": None if off_nadir is None else round(off_nadir, 1)})
++        self._detected[marker_id] = detection
++        return detection
++
++    def stats(self) -> Dict[str, Any]:
++        return {"frames_in": self.frames_in, "observations": self.observations,
++                "frames_rejected": dict(self.frames_rejected), "detections": len(self._detected),
++                "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings}
+diff -ruN '--exclude=__pycache__' src/uavx/perception/camera_source.py src/uavx/perception/camera_source.py
+--- src/uavx/perception/camera_source.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/perception/camera_source.py	2026-11-06 19:00:00.850006060 +0000
+@@ -0,0 +1,127 @@
++"""
++Receives camera frames from scripts/uavsim_camera_bridge.py, which runs inside the UAVSim container. A background thread
++reads the socket and keeps only the newest frames per vehicle, so a slow mission loop cannot back up the simulator.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import socket
++import struct
++import threading
++from collections import deque
++from typing import Deque, Dict, List, Optional
++
++from uavx.perception.camera_pipeline import RawCameraFrame
++
++logger = logging.getLogger(__name__)
++
++MAX_HEADER_BYTES = 64 * 1024
++MAX_FRAME_BYTES = 32 * 1024 * 1024
++
++
++def encode_frame(frame: RawCameraFrame) -> bytes:
++    """The bridge's wire format. Lives here too, for tests and replay of recorded frames."""
++    header = json.dumps({"uav_id": frame.uav_id, "topic": frame.topic, "seq": frame.seq, "stamp_s": frame.stamp_s,
++                         "frame_id": frame.frame_id, "width": frame.width, "height": frame.height,
++                         "encoding": frame.encoding, "step": frame.step, "size": len(frame.data)}).encode()
++    return struct.pack(">I", len(header)) + header + frame.data
++
++
++class FrameReceiver:
++    def __init__(self, host: str = "127.0.0.1", port: int = 15800, queue_per_uav: int = 8):
++        self.host, self.port = host, int(port)
++        self.queue_per_uav = int(queue_per_uav)
++        self._queues: Dict[str, Deque[RawCameraFrame]] = {}
++        self._lock = threading.Lock()
++        self._stop = threading.Event()
++        self._server: Optional[socket.socket] = None
++        self._threads: List[threading.Thread] = []
++        self.frames_received = 0
++        self.frames_dropped = 0
++        self.protocol_errors = 0
++
++    def start(self) -> None:
++        self._server = socket.socket()
++        self._server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
++        self._server.bind((self.host, self.port))
++        self.port = self._server.getsockname()[1]
++        self._server.listen(32)
++        self._server.settimeout(0.5)
++        thread = threading.Thread(target=self._accept_loop, name="camera-accept", daemon=True)
++        thread.start()
++        self._threads.append(thread)
++        logger.info("Camera frame receiver listening on %s:%d", self.host, self.port)
++
++    def stop(self) -> None:
++        self._stop.set()
++        if self._server is not None:
++            self._server.close()
++        for thread in self._threads:
++            thread.join(timeout=2.0)
++
++    def drain(self) -> List[RawCameraFrame]:
++        """Every queued frame, oldest first per vehicle."""
++        with self._lock:
++            frames = [frame for queue in self._queues.values() for frame in queue]
++            for queue in self._queues.values():
++                queue.clear()
++        return frames
++
++    def _accept_loop(self) -> None:
++        while not self._stop.is_set():
++            try:
++                conn, _ = self._server.accept()
++            except socket.timeout:
++                continue
++            except OSError:
++                return
++            conn.settimeout(1.0)
++            thread = threading.Thread(target=self._read_loop, args=(conn,), name="camera-read", daemon=True)
++            thread.start()
++            self._threads.append(thread)
++
++    def _recv_exact(self, conn: socket.socket, size: int) -> bytes:
++        buffer = bytearray()
++        while len(buffer) < size:
++            if self._stop.is_set():
++                raise ConnectionError("stopping")
++            try:
++                chunk = conn.recv(min(1 << 20, size - len(buffer)))
++            except socket.timeout:
++                continue
++            if not chunk:
++                raise ConnectionError("peer closed")
++            buffer += chunk
++        return bytes(buffer)
++
++    def _read_loop(self, conn: socket.socket) -> None:
++        with conn:
++            while not self._stop.is_set():
++                try:
++                    header_len = struct.unpack(">I", self._recv_exact(conn, 4))[0]
++                    if header_len > MAX_HEADER_BYTES:
++                        raise ValueError(f"header of {header_len} bytes")
++                    header = json.loads(self._recv_exact(conn, header_len))
++                    size = int(header["size"])
++                    if size > MAX_FRAME_BYTES:
++                        raise ValueError(f"frame of {size} bytes")
++                    data = self._recv_exact(conn, size)
++                    frame = RawCameraFrame(str(header["uav_id"]), str(header["topic"]), int(header["seq"]),
++                                           float(header["stamp_s"]), int(header["width"]), int(header["height"]),
++                                           str(header["encoding"]), int(header["step"]), data,
++                                           str(header.get("frame_id", "")))
++                except ConnectionError:
++                    return
++                except (ValueError, KeyError, TypeError, struct.error) as exc:
++                    # The stream cannot be resynchronised after a bad header: the bridge reconnects.
++                    self.protocol_errors += 1
++                    logger.warning("Camera bridge protocol error, dropping connection: %s", exc)
++                    return
++                with self._lock:
++                    queue = self._queues.setdefault(frame.uav_id, deque(maxlen=self.queue_per_uav))
++                    if len(queue) == queue.maxlen:
++                        self.frames_dropped += 1
++                    queue.append(frame)
++                    self.frames_received += 1
+diff -ruN '--exclude=__pycache__' src/uavx/planner/target_registry.py src/uavx/planner/target_registry.py
+--- src/uavx/planner/target_registry.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/planner/target_registry.py	2026-11-06 19:01:46.952164809 +0000
+@@ -0,0 +1,214 @@
++"""
++Mission state for targets found by the camera, and for what the search has already looked at (Phase 2E).
++
++Discovered targets are separate from MissionPlanner's tasks on purpose. A planner task holds coordinates someone supplied
++(a test waypoint or an injected task), so it must never be the competition's discovery path. A discovered target exists
++only because a camera saw it. Adding one here commands nothing, so existing single-UAV missions are unaffected.
++
++This holds data and offers queries. The adaptive search and the allocation algorithm are later work.
++"""
++
++from __future__ import annotations
++
++import math
++from dataclasses import asdict, dataclass, field
++from enum import Enum
++from typing import Any, Dict, List, Optional, Tuple
++
++
++class ReportingState(str, Enum):
++    DETECTED = "DETECTED"                  # confirmed by the camera; no report yet
++    REPORT_SENT = "REPORT_SENT"            # in the network
++    GCS_PARTIAL = "GCS_PARTIAL"            # the GCS has the report but not verified evidence
++    GCS_CONFIRMED = "GCS_CONFIRMED"        # the GCS holds the report and verified evidence
++    LATE = "LATE"                          # confirmed by the GCS, after the deadline
++
++
++_STATE_ORDER = [ReportingState.DETECTED, ReportingState.REPORT_SENT, ReportingState.GCS_PARTIAL,
++                ReportingState.LATE, ReportingState.GCS_CONFIRMED]
++
++
++@dataclass
++class DiscoveredTarget:
++    marker_id: int
++    detection_id: str
++    source: str                            # always "CAMERA": what makes this different from a planner task
++    first_uav: str
++    detected_at_s: float                   # simulated seconds
++    estimated_enu: Tuple[float, float]
++    confidence: float
++    reporting_state: ReportingState = ReportingState.DETECTED
++    observers: List[str] = field(default_factory=list)
++    sightings: int = 0
++    last_seen_s: float = 0.0
++    position_conflicts: int = 0
++    area_previously_surveyed: bool = False     # the area was seen without this target: it appeared later
++    assigned_uav: Optional[str] = None
++    revisit_due_s: Optional[float] = None
++    _sum_x: float = 0.0
++    _sum_y: float = 0.0
++    _count: int = 0
++
++    def as_dict(self) -> Dict[str, Any]:
++        out = {k: v for k, v in asdict(self).items() if not k.startswith("_")}
++        out["reporting_state"] = self.reporting_state.value
++        return out
++
++
++@dataclass(frozen=True)
++class TaskCandidate:
++    """What a later allocator receives. It carries an estimate from the camera and nothing else about the target."""
++    marker_id: int
++    estimated_enu: Tuple[float, float]
++    confidence: float
++    reporting_state: str
++    detected_at_s: float
++    assigned_uav: Optional[str]
++
++
++class TargetRegistry:
++    """One record per marker id, however many observations or vehicles saw it."""
++
++    def __init__(self, conflict_gate_m: float = 15.0):
++        self.conflict_gate_m = float(conflict_gate_m)    # official sites are at least 15 m apart
++        self.targets: Dict[int, DiscoveredTarget] = {}
++        self.duplicate_observations = 0
++
++    def add_detection(self, marker_id: int, detection_id: str, uav_id: str, detected_at_s: float,
++                      estimated_enu: Tuple[float, float], confidence: float,
++                      coverage: Optional["CoverageGrid"] = None) -> Tuple[DiscoveredTarget, bool]:
++        """Returns the record and whether this marker is new. A repeat updates the record and creates no second target."""
++        existing = self.targets.get(marker_id)
++        if existing is not None:
++            self.duplicate_observations += 1
++            self.observe(marker_id, uav_id, estimated_enu, detected_at_s)
++            return existing, False
++        target = DiscoveredTarget(marker_id, detection_id, "CAMERA", uav_id, detected_at_s, tuple(estimated_enu),
++                                  float(confidence), observers=[uav_id], last_seen_s=detected_at_s)
++        target.area_previously_surveyed = bool(coverage and coverage.was_surveyed_before(estimated_enu, detected_at_s))
++        self.targets[marker_id] = target
++        return target, True
++
++    def observe(self, marker_id: int, uav_id: str, estimated_enu: Tuple[float, float], seen_at_s: float) -> None:
++        """A further sighting refines the position. One far from the estimate is counted and left out of it."""
++        target = self.targets.get(marker_id)
++        if target is None:
++            return
++        target.sightings += 1
++        target.last_seen_s = max(target.last_seen_s, seen_at_s)
++        if uav_id not in target.observers:
++            target.observers.append(uav_id)
++        if math.hypot(estimated_enu[0] - target.estimated_enu[0],
++                      estimated_enu[1] - target.estimated_enu[1]) > self.conflict_gate_m:
++            target.position_conflicts += 1
++            return
++        target._sum_x += estimated_enu[0]
++        target._sum_y += estimated_enu[1]
++        target._count += 1
++        target.estimated_enu = (round(target._sum_x / target._count, 2), round(target._sum_y / target._count, 2))
++
++    def update_reporting_state(self, marker_id: int, state: ReportingState) -> None:
++        """Moves forward only: a duplicate or late packet cannot undo a confirmed report."""
++        target = self.targets.get(marker_id)
++        if target is not None and _STATE_ORDER.index(state) > _STATE_ORDER.index(target.reporting_state):
++            target.reporting_state = state
++
++    def schedule_revisit(self, marker_id: int, due_s: float) -> None:
++        if marker_id in self.targets:
++            self.targets[marker_id].revisit_due_s = float(due_s)
++
++    def assign(self, marker_id: int, uav_id: Optional[str]) -> None:
++        if marker_id in self.targets:
++            self.targets[marker_id].assigned_uav = uav_id
++
++    def task_candidates(self) -> List[TaskCandidate]:
++        """Interface for later multi-UAV allocation, oldest first. Reads state only."""
++        return [TaskCandidate(t.marker_id, t.estimated_enu, t.confidence, t.reporting_state.value, t.detected_at_s,
++                              t.assigned_uav)
++                for t in sorted(self.targets.values(), key=lambda t: t.detected_at_s)]
++
++    def summary(self) -> Dict[str, Any]:
++        return {"targets_discovered": len(self.targets), "duplicate_observations": self.duplicate_observations,
++                "appeared_in_surveyed_area": sum(t.area_previously_surveyed for t in self.targets.values()),
++                "targets": [t.as_dict() for t in sorted(self.targets.values(), key=lambda t: t.detected_at_s)]}
++
++
++class CoverageGrid:
++    """
++    When each cell of the search area was last in a camera footprint. Sites appear over 30 simulated minutes, so being
++    seen once does not make a cell finished: the useful question is how long ago it was seen, and revisit queries answer
++    that. Times are simulated seconds.
++    """
++
++    def __init__(self, extent: Tuple[float, float, float, float], cell_m: float = 25.0):
++        self.xmin, self.xmax, self.ymin, self.ymax = (float(v) for v in extent)
++        self.cell_m = float(cell_m)
++        self.nx = max(1, int(math.ceil((self.xmax - self.xmin) / self.cell_m)))
++        self.ny = max(1, int(math.ceil((self.ymax - self.ymin) / self.cell_m)))
++        self._last: Dict[Tuple[int, int], float] = {}
++        self._first: Dict[Tuple[int, int], float] = {}
++        self._views: Dict[Tuple[int, int], int] = {}
++
++    def _cell(self, x: float, y: float) -> Optional[Tuple[int, int]]:
++        if not (self.xmin <= x <= self.xmax and self.ymin <= y <= self.ymax):
++            return None
++        return (min(self.nx - 1, int((x - self.xmin) / self.cell_m)), min(self.ny - 1, int((y - self.ymin) / self.cell_m)))
++
++    def center(self, cell: Tuple[int, int]) -> Tuple[float, float]:
++        return (self.xmin + (cell[0] + 0.5) * self.cell_m, self.ymin + (cell[1] + 0.5) * self.cell_m)
++
++    def mark_footprint(self, x: float, y: float, half_width_m: float, half_height_m: float, now_s: float) -> int:
++        """Mark cells whose centre lies inside an axis-aligned footprint. Returns how many were marked."""
++        marked = 0
++        i0 = max(0, int((x - half_width_m - self.xmin) / self.cell_m))
++        i1 = min(self.nx - 1, int((x + half_width_m - self.xmin) / self.cell_m))
++        j0 = max(0, int((y - half_height_m - self.ymin) / self.cell_m))
++        j1 = min(self.ny - 1, int((y + half_height_m - self.ymin) / self.cell_m))
++        for i in range(i0, i1 + 1):
++            for j in range(j0, j1 + 1):
++                cx, cy = self.center((i, j))
++                if abs(cx - x) <= half_width_m and abs(cy - y) <= half_height_m:
++                    cell = (i, j)
++                    self._first.setdefault(cell, now_s)
++                    self._last[cell] = max(self._last.get(cell, now_s), now_s)
++                    self._views[cell] = self._views.get(cell, 0) + 1
++                    marked += 1
++        return marked
++
++    def was_surveyed_before(self, position: Tuple[float, float], before_s: float, guard_s: float = 5.0) -> bool:
++        """Had this cell been seen at least `guard_s` before? The guard skips the same pass that made the detection."""
++        cell = self._cell(position[0], position[1])
++        return cell is not None and self._first.get(cell, math.inf) <= before_s - guard_s
++
++    def last_seen(self, position: Tuple[float, float]) -> Optional[float]:
++        cell = self._cell(position[0], position[1])
++        return None if cell is None else self._last.get(cell)
++
++    def cells_due_for_revisit(self, now_s: float, max_age_s: float, limit: Optional[int] = None) -> List[Tuple[float, float]]:
++        """Centres of never-seen cells, then of cells unseen for `max_age_s`, stalest first. A query, not a route."""
++        due: List[Tuple[float, Tuple[int, int]]] = []
++        for i in range(self.nx):
++            for j in range(self.ny):
++                last = self._last.get((i, j), -math.inf)
++                if now_s - last >= max_age_s:
++                    due.append((last, (i, j)))
++        due.sort(key=lambda entry: entry[0])
++        cells = [self.center(cell) for _, cell in due]
++        return cells if limit is None else cells[:limit]
++
++    def fraction_seen(self) -> float:
++        return len(self._last) / float(self.nx * self.ny)
++
++    def summary(self, now_s: Optional[float] = None) -> Dict[str, Any]:
++        out: Dict[str, Any] = {"cell_m": self.cell_m, "cells_total": self.nx * self.ny, "cells_seen": len(self._last),
++                               "fraction_seen": round(self.fraction_seen(), 4)}
++        if now_s is not None and self._last:
++            out["oldest_seen_age_s"] = round(now_s - min(self._last.values()), 1)
++        return out
++
++
++def footprint_half_extents(height_m: float, hfov_rad: float, width: int = 640, image_height: int = 480) -> Tuple[float, float]:
++    """Half the ground footprint of a nadir camera. Conservative for coverage: uses the shorter side for both axes."""
++    half_w = max(height_m, 0.0) * math.tan(hfov_rad / 2.0)
++    half_h = half_w * image_height / float(width)
++    return half_h, half_h
+diff -ruN '--exclude=__pycache__' src/uavx/relay/relay_manager.py src/uavx/relay/relay_manager.py
+--- src/uavx/relay/relay_manager.py	2026-11-04 18:10:52.000000000 +0000
++++ src/uavx/relay/relay_manager.py	2026-11-06 19:02:06.823871041 +0000
+@@ -332,13 +332,20 @@
+ 
+     def find_route_to_gcs(
+         self,
+-        source_id: str
++        source_id: str,
++        graph: Optional[Dict[str, Dict[str, LinkQuality]]] = None,
++        max_range_m: Optional[float] = None,
+     ) -> Optional[List[str]]:
+         """
+         Compute shortest-path (latency-weighted) multi-hop route from source UAV to GCS.
+ 
+         ALGORITHM: Dijkstra shortest-path with link-latency as cost metric.
++
++        WARNING: with max_range_m=None the legacy rule applies: any link touching the GCS or the named relays may be
++        up to 550 m. That breaks the competition's radio range, so a caller that must respect it (the detection-to-GCS
++        report path) passes max_range_m, which then applies to every hop, along with its own graph.
+         """
++        connectivity = self.connectivity_graph if graph is None else graph
+         if source_id == self.gcs_id:
+             return [self.gcs_id]
+ 
+@@ -360,13 +367,16 @@
+             if curr_node == self.gcs_id:
+                 break
+ 
+-            neighbors = self.connectivity_graph.get(curr_node, {})
++            neighbors = connectivity.get(curr_node, {})
+             for neighbor, link in neighbors.items():
+                 if neighbor in self.failed_nodes or curr_node in self.failed_nodes:
+                     continue
+ 
+                 is_relay_node = any(r in (curr_node, neighbor) for r in ("UAV_6", "UAV_8", "UAV_2", "GCS_0", self.gcs_id))
+-                effective_limit = 550.0 if is_relay_node else self.max_comm_range_m
++                if max_range_m is not None:
++                    effective_limit = max_range_m
++                else:
++                    effective_limit = 550.0 if is_relay_node else self.max_comm_range_m
+ 
+                 if not link.is_connected or link.loss_rate >= 0.80 or link.distance_m > effective_limit:
+                     continue
+diff -ruN '--exclude=__pycache__' src/uavx/reporting/__init__.py src/uavx/reporting/__init__.py
+--- src/uavx/reporting/__init__.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/reporting/__init__.py	2026-11-06 19:01:46.995443060 +0000
+@@ -0,0 +1,7 @@
++"""Detection-to-GCS reporting (Phase 2E): evidence, the range-limited report link, the GCS receiver, and their wiring."""
++
++from uavx.reporting.evidence import EvidenceStore, verify_blob
++from uavx.reporting.gcs_receiver import GcsReportReceiver, ReportPacket
++from uavx.reporting.link import ReportLink, ReportLinkConfig
++
++__all__ = ["EvidenceStore", "verify_blob", "GcsReportReceiver", "ReportPacket", "ReportLink", "ReportLinkConfig"]
+diff -ruN '--exclude=__pycache__' src/uavx/reporting/evidence.py src/uavx/reporting/evidence.py
+--- src/uavx/reporting/evidence.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/reporting/evidence.py	2026-11-06 19:01:47.178458238 +0000
+@@ -0,0 +1,42 @@
++"""Image evidence: the frame a detection was made from, stored with a hash so its integrity can be checked on arrival."""
++
++from __future__ import annotations
++
++import hashlib
++import json
++from pathlib import Path
++from typing import Any, Dict, Optional, Tuple
++
++import cv2
++import numpy as np
++
++from uavx.reporting_contract import EvidenceReference
++
++
++def verify_blob(blob: Optional[bytes], expected_sha256: str) -> bool:
++    return blob is not None and hashlib.sha256(blob).hexdigest() == expected_sha256
++
++
++class EvidenceStore:
++    """Keeps one JPEG per detection, with a JSON sidecar saying what produced it."""
++
++    def __init__(self, directory: str | Path, jpeg_quality: int = 90):
++        self.directory = Path(directory)
++        self.jpeg_quality = int(jpeg_quality)
++
++    def save(self, detection_id: str, observation_id: str, image_bgr: np.ndarray,
++             context: Dict[str, Any]) -> Tuple[EvidenceReference, bytes]:
++        ok, encoded = cv2.imencode(".jpg", image_bgr, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
++        if not ok:
++            raise ValueError(f"could not encode evidence for {detection_id}")
++        blob = encoded.tobytes()
++        digest = hashlib.sha256(blob).hexdigest()
++        self.directory.mkdir(parents=True, exist_ok=True)
++        path = self.directory / f"{detection_id}.jpg"
++        path.write_bytes(blob)
++        (self.directory / f"{detection_id}.json").write_text(
++            json.dumps({"detection_id": detection_id, "observation_id": observation_id, "sha256": digest, **context},
++                       indent=2, default=str) + "\n")
++        reference = EvidenceReference(evidence_id=f"EV_{detection_id}", detection_id=detection_id,
++                                      observation_id=observation_id, sha256=digest, uri=str(path), size_bytes=len(blob))
++        return reference, blob
+diff -ruN '--exclude=__pycache__' src/uavx/reporting/gcs_receiver.py src/uavx/reporting/gcs_receiver.py
+--- src/uavx/reporting/gcs_receiver.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/reporting/gcs_receiver.py	2026-11-06 19:01:47.345800635 +0000
+@@ -0,0 +1,146 @@
++"""
++GCS side of detection reporting. Holds reports and their image evidence, verifies integrity, and produces the receipts
++that stop the reporting clock. A report counts only once its evidence has arrived and matches its hash.
++
++All times are simulated seconds on one reference clock; there is no wall time in this file.
++"""
++
++from __future__ import annotations
++
++import logging
++from dataclasses import asdict, dataclass
++from pathlib import Path
++from typing import Any, Callable, Dict, List, Optional
++
++from uavx.competition import OFFICIAL_LIMITS
++from uavx.reporting.evidence import verify_blob
++from uavx.reporting_contract import (
++    ClockSource, EvidenceReference, GcsAcknowledgement, GcsReceipt, ReportPacketCreated, ReportStatus, ReportTiming,
++    SimStamp, TargetDetection, evaluate_report,
++)
++
++logger = logging.getLogger(__name__)
++
++
++@dataclass(frozen=True)
++class ReportPacket:
++    """What travels to the GCS. The image goes separately and is checked against `evidence.sha256`."""
++    created: ReportPacketCreated
++    detection: TargetDetection
++    evidence: EvidenceReference
++
++    @property
++    def packet_id(self) -> str:
++        return self.created.packet_id
++
++
++class GcsReportReceiver:
++    def __init__(self, reference: ClockSource, evidence_dir: Optional[str | Path] = None, node_id: str = "GCS_0",
++                 deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s,
++                 event_sink: Optional[Callable[[str, Any], None]] = None):
++        self.reference = reference
++        self.node_id = node_id
++        self.deadline_s = float(deadline_s)
++        self.evidence_dir = Path(evidence_dir) if evidence_dir else None
++        self._emit = event_sink or (lambda kind, event: None)
++        self.reports: Dict[str, ReportPacket] = {}            # packet_id ->
++        self.by_detection: Dict[str, str] = {}                # detection_id -> packet_id
++        self.by_marker: Dict[int, str] = {}                   # marker_id -> first detection_id
++        self.receipts: List[GcsReceipt] = []
++        self.acks: Dict[str, GcsAcknowledgement] = {}
++        self._verified: Dict[str, bool] = {}
++        self._early_evidence: Dict[str, bytes] = {}           # evidence that overtook its report
++        self.duplicate_reports = 0
++        self.duplicate_evidence = 0
++        self.duplicate_target_reports = 0                     # a new detection of a marker the GCS already has
++        self.integrity_failures = 0
++        self.unknown_evidence = 0
++
++    def _stamp(self, now_s: float) -> SimStamp:
++        return SimStamp(now_s, self.reference, self.node_id)
++
++    def on_report(self, packet: ReportPacket, now_s: float) -> None:
++        pid = packet.packet_id
++        if pid in self.reports:
++            self.duplicate_reports += 1
++            return
++        marker = packet.detection.marker_id
++        if marker in self.by_marker and self.by_marker[marker] != packet.detection.detection_id:
++            self.duplicate_target_reports += 1
++        self.by_marker.setdefault(marker, packet.detection.detection_id)
++        self.reports[pid] = packet
++        self.by_detection[packet.detection.detection_id] = pid
++        self._verified[pid] = False
++        receipt = GcsReceipt(pid, packet.detection.detection_id, self._stamp(now_s), evidence_received=False)
++        self.receipts.append(receipt)
++        self._emit("GcsReceipt", receipt)
++        early = self._early_evidence.pop(pid, None)
++        if early is not None:
++            self.on_evidence(pid, early, now_s)
++
++    def on_evidence(self, packet_id: str, blob: Optional[bytes], now_s: float) -> bool:
++        """True if the evidence is verified. False means the sender must resend it; nothing is credited."""
++        packet = self.reports.get(packet_id)
++        if packet is None:
++            if blob is None:
++                self.unknown_evidence += 1
++            else:
++                self._early_evidence[packet_id] = blob
++            return False
++        if self._verified.get(packet_id):
++            self.duplicate_evidence += 1
++            return True
++        if not verify_blob(blob, packet.evidence.sha256):
++            self.integrity_failures += 1
++            logger.warning("[GCS] Evidence for %s failed its integrity check", packet_id)
++            self._emit("EvidenceRejected", {"packet_id": packet_id, "received_at_s": now_s,
++                                            "size_bytes": 0 if blob is None else len(blob)})
++            return False
++        self._verified[packet_id] = True
++        if self.evidence_dir is not None:
++            self.evidence_dir.mkdir(parents=True, exist_ok=True)
++            (self.evidence_dir / f"{packet.detection.detection_id}.jpg").write_bytes(blob)
++        receipt = GcsReceipt(packet_id, packet.detection.detection_id, self._stamp(now_s), evidence_received=True,
++                             evidence_sha256=packet.evidence.sha256)
++        self.receipts.append(receipt)
++        self._emit("GcsReceipt", receipt)
++        ack = GcsAcknowledgement(packet_id, packet.detection.detection_id, self._stamp(now_s))
++        self.acks[packet_id] = ack
++        self._emit("GcsAcknowledgement", ack)
++        return True
++
++    def is_confirmed(self, packet_id: str) -> bool:
++        return self._verified.get(packet_id, False)
++
++    def timing_for(self, packet: ReportPacket, now_s: Optional[float]) -> ReportTiming:
++        now = None if now_s is None else self._stamp(now_s)
++        return evaluate_report(packet.detection, self.receipts, packet.evidence, self.deadline_s, now, self.reference)
++
++    def summary(self, all_packets: List[ReportPacket], now_s: Optional[float]) -> Dict[str, Any]:
++        """
++        Every report that was ever created, whether or not it arrived, so a lost report counts against compliance.
++        `compliant` is None with no reports, since nothing was measured.
++        """
++        timings = [self.timing_for(p, now_s) for p in all_packets]
++        counts = {status.value: sum(t.status == status for t in timings) for status in ReportStatus}
++        latencies = [t.latency_s for t in timings if t.latency_s is not None]
++        created = len(all_packets)
++        return {
++            "metric": "detection_to_gcs_receipt_with_verified_evidence",
++            "clock": self.reference.value,
++            "deadline_s": self.deadline_s,
++            "reports_created": created,
++            "status_counts": counts,
++            "latency_max_s": round(max(latencies), 3) if latencies else None,
++            "latency_mean_s": round(sum(latencies) / len(latencies), 3) if latencies else None,
++            "compliant": None if created == 0 else counts[ReportStatus.WITHIN_DEADLINE.value] == created,
++            "duplicate_reports": self.duplicate_reports,
++            "duplicate_evidence": self.duplicate_evidence,
++            "duplicate_target_reports": self.duplicate_target_reports,
++            "integrity_failures": self.integrity_failures,
++            "timings": [t.as_dict() for t in timings],
++        }
++
++
++def event_as_dict(event: Any) -> Dict[str, Any]:
++    return asdict(event) if hasattr(event, "__dataclass_fields__") else dict(event)
+diff -ruN '--exclude=__pycache__' src/uavx/reporting/link.py src/uavx/reporting/link.py
+--- src/uavx/reporting/link.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/reporting/link.py	2026-11-06 19:01:47.539520187 +0000
+@@ -0,0 +1,250 @@
++"""
++Report transport from a detecting UAV to the GCS, hop by hop, in simulated time.
++
++UAVSim has no radio: its MAVLink ports work at any distance. The stack has to enforce range itself, so this is a MODEL of
++a radio network, not a real one. Its results show what the reporting logic does under stated assumptions, and bandwidth
++is one of them, because no official figure exists. Treat bandwidth-derived latency accordingly.
++
++Routing reuses RelayManager's graph search, with a strict range limit, and honours its link overrides and failed nodes, so
++the existing disturbance commands act on reports too. A node with no route holds the data (store and carry) and retries.
++"""
++
++from __future__ import annotations
++
++import logging
++import math
++import random
++from collections import deque
++from dataclasses import dataclass
++from typing import Any, Callable, Deque, Dict, List, Optional, Tuple
++
++from uavx.relay.relay_manager import LinkQuality, RelayManager
++from uavx.reporting.gcs_receiver import GcsReportReceiver, ReportPacket
++from uavx.reporting_contract import ClockSource, PacketHop, SimStamp
++
++logger = logging.getLogger(__name__)
++
++Position = Tuple[float, float, float]
++REPORT_BYTES = 1024           # the report's metadata, as a nominal size
++
++
++@dataclass(frozen=True)
++class ReportLinkConfig:
++    max_range_m: float = 100.0
++    bandwidth_bytes_per_s: float = 250_000.0  # ASSUMPTION per hop, shared per transmitting node. No official figure
++    hop_latency_s: float = 0.02               # ASSUMPTION
++    ack_timeout_s: float = 4.0                # simulated seconds before the source resends
++    max_resends: int = 5
++
++
++@dataclass
++class _Message:
++    kind: str                     # REPORT or EVIDENCE
++    packet_id: str
++    size_bytes: int
++    blob: Optional[bytes] = None
++    packet: Optional[ReportPacket] = None
++    route_taken: Optional[List[str]] = None
++
++
++@dataclass
++class _Transfer:
++    message: _Message
++    to_node: str
++    started_s: float
++    finish_s: float
++
++
++class ReportLink:
++    def __init__(self, relay: RelayManager, gcs: GcsReportReceiver, positions: Callable[[], Dict[str, Position]],
++                 gcs_position: Position, config: Optional[ReportLinkConfig] = None, reference: ClockSource = ClockSource.WORLD_SIM,
++                 event_sink: Optional[Callable[[str, Any], None]] = None, seed: int = 0,
++                 message_filter: Optional[Callable[[_Message, str], Optional[str]]] = None):
++        self.relay = relay
++        self.gcs = gcs
++        self.positions = positions
++        self.gcs_position = gcs_position
++        self.config = config or ReportLinkConfig()
++        self.reference = reference
++        self._emit = event_sink or (lambda kind, event: None)
++        self._rng = random.Random(seed)
++        # Fault hook for tests: returns "DROP" or "CORRUPT" to apply to a message about to be delivered.
++        self._filter = message_filter
++        self._queues: Dict[str, Deque[_Message]] = {}
++        self._active: Dict[str, _Transfer] = {}
++        self._packets: Dict[str, Tuple[ReportPacket, bytes, str]] = {}   # at the source, until acknowledged
++        self._sent_at: Dict[str, float] = {}
++        self._resends: Dict[str, int] = {}
++        self._acked: Dict[str, float] = {}
++        self.all_packets: List[ReportPacket] = []
++        self.hops: List[PacketHop] = []
++        self.hop_aborts = 0
++        self.lost_in_transit = 0
++        self.resends_total = 0
++        self.max_hop_m = 0.0
++        self.range_violations = 0     # must stay 0: asserted against every completed hop
++        self.store_and_carry_ticks = 0
++
++    # ------------------------------------------------------------------ geometry
++    def _positions(self) -> Dict[str, Position]:
++        nodes = dict(self.positions())
++        nodes[self.relay.gcs_id] = self.gcs_position
++        return nodes
++
++    @staticmethod
++    def _distance(a: Position, b: Position) -> float:
++        return math.dist(a, b)
++
++    def _graph(self, nodes: Dict[str, Position]) -> Dict[str, Dict[str, LinkQuality]]:
++        """Links from true geometry, overlaid with the relay layer's disturbance overrides."""
++        graph: Dict[str, Dict[str, LinkQuality]] = {n: {} for n in nodes}
++        for a, pa in nodes.items():
++            for b, pb in nodes.items():
++                if a == b:
++                    continue
++                distance = self._distance(pa, pb)
++                override = self.relay.link_overrides.get((a, b))
++                if override is not None:
++                    # An outage or loss applies, but an override's nominal distance cannot extend the radio's range.
++                    graph[a][b] = LinkQuality(override.loss_rate, override.latency_ms, override.rssi_dbm,
++                                              override.is_connected, distance)
++                else:
++                    graph[a][b] = LinkQuality(0.0, self.config.hop_latency_s * 1000.0, -60.0, True, distance)
++        return graph
++
++    def _route_from(self, node: str, nodes: Dict[str, Position]) -> Optional[List[str]]:
++        return self.relay.find_route_to_gcs(node, graph=self._graph(nodes), max_range_m=self.config.max_range_m)
++
++    # ------------------------------------------------------------------ sending
++    def submit(self, packet: ReportPacket, blob: bytes, now_s: float) -> None:
++        """The source keeps both until the GCS acknowledges them."""
++        source = packet.created.source_uav
++        self.all_packets.append(packet)
++        self._packets[packet.packet_id] = (packet, blob, source)
++        self._emit("ReportPacketCreated", packet.created)
++        self._enqueue_both(packet, blob, source, now_s)
++
++    def _enqueue_both(self, packet: ReportPacket, blob: bytes, source: str, now_s: float) -> None:
++        queue = self._queues.setdefault(source, deque())
++        queue.append(_Message("REPORT", packet.packet_id, REPORT_BYTES, packet=packet))
++        queue.append(_Message("EVIDENCE", packet.packet_id, len(blob), blob=blob))
++        self._sent_at[packet.packet_id] = now_s
++
++    # ------------------------------------------------------------------ one tick of simulated time
++    def tick(self, now_s: float) -> None:
++        nodes = self._positions()
++        self._finish_or_abort_transfers(now_s, nodes)
++        self._start_transfers(now_s, nodes)
++        self._resend_unacknowledged(now_s)
++
++    def _finish_or_abort_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:
++        for sender, transfer in list(self._active.items()):
++            if sender not in nodes or transfer.to_node not in nodes:
++                del self._active[sender]
++                self.hop_aborts += 1
++                self._queues.setdefault(sender, deque()).appendleft(transfer.message)
++                continue
++            link = self._graph(nodes)[sender][transfer.to_node]
++            failed = sender in self.relay.failed_nodes or transfer.to_node in self.relay.failed_nodes
++            if failed or not link.is_connected or link.distance_m > self.config.max_range_m:
++                # The link broke during the transfer. What was sent is lost; the sender still holds the message.
++                del self._active[sender]
++                self.hop_aborts += 1
++                self._queues.setdefault(sender, deque()).appendleft(transfer.message)
++                continue
++            if now_s < transfer.finish_s:
++                continue
++            del self._active[sender]
++            if link.loss_rate > 0.0 and self._rng.random() < link.loss_rate:
++                self.lost_in_transit += 1       # retried by the source when no acknowledgement comes
++                continue
++            self._complete_hop(sender, transfer, link.distance_m, now_s)
++
++    def _complete_hop(self, sender: str, transfer: _Transfer, distance_m: float, now_s: float) -> None:
++        if distance_m > self.config.max_range_m:
++            self.range_violations += 1
++        self.max_hop_m = max(self.max_hop_m, distance_m)
++        hop = PacketHop(transfer.message.packet_id, sender, transfer.to_node,
++                        SimStamp(now_s, self.reference, sender), round(distance_m, 2))
++        self.hops.append(hop)
++        self._emit("PacketHop", {**hop.__dict__, "kind": transfer.message.kind})
++        if transfer.to_node == self.relay.gcs_id:
++            self._deliver(transfer.message, now_s)
++        else:
++            self._queues.setdefault(transfer.to_node, deque()).append(transfer.message)
++
++    def _deliver(self, message: _Message, now_s: float) -> None:
++        fault = self._filter(message, self.relay.gcs_id) if self._filter else None
++        if fault == "DROP":
++            self.lost_in_transit += 1
++            return
++        if message.kind == "REPORT":
++            self.gcs.on_report(message.packet, now_s)
++            return
++        blob = message.blob
++        if fault == "CORRUPT" and blob:
++            blob = bytes([blob[0] ^ 0xFF]) + blob[1:]
++        if self.gcs.on_evidence(message.packet_id, blob, now_s):
++            self._acknowledge(message.packet_id, now_s)
++        elif message.packet_id in self.gcs.reports:
++            # Rejected evidence: the GCS asks for it again instead of waiting for the timeout.
++            self._resend(message.packet_id, now_s, evidence_only=True)
++
++    def _acknowledge(self, packet_id: str, now_s: float) -> None:
++        """Modelled as immediate if a route exists; otherwise the source's timeout resends, which the GCS deduplicates."""
++        entry = self._packets.get(packet_id)
++        if entry is None:
++            return
++        source = entry[2]
++        if self._route_from(source, self._positions()):
++            self._acked[packet_id] = now_s
++            self._packets.pop(packet_id, None)
++            self._emit("AckReceivedBySource", {"packet_id": packet_id, "received_by_uav_at_s": now_s})
++
++    def _start_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:
++        for node, queue in self._queues.items():
++            if not queue or node in self._active or node not in nodes:
++                continue
++            route = self._route_from(node, nodes)
++            if not route or len(route) < 2:
++                self.store_and_carry_ticks += 1
++                continue
++            message = queue.popleft()
++            duration = message.size_bytes / self.config.bandwidth_bytes_per_s + self.config.hop_latency_s
++            self._active[node] = _Transfer(message, route[1], now_s, now_s + duration)
++
++    def _resend_unacknowledged(self, now_s: float) -> None:
++        for packet_id in list(self._packets):
++            sent = self._sent_at.get(packet_id, now_s)
++            if now_s - sent >= self.config.ack_timeout_s:
++                self._resend(packet_id, now_s, evidence_only=False)
++
++    def _in_network(self, packet_id: str) -> bool:
++        if any(t.message.packet_id == packet_id for t in self._active.values()):
++            return True
++        return any(m.packet_id == packet_id for q in self._queues.values() for m in q)
++
++    def _resend(self, packet_id: str, now_s: float, evidence_only: bool) -> None:
++        entry = self._packets.get(packet_id)
++        if entry is None:
++            return
++        packet, blob, source = entry
++        self._sent_at[packet_id] = now_s
++        if self._in_network(packet_id):
++            return      # still queued behind a broken link: sending another copy would only add load
++        if self._resends.get(packet_id, 0) >= self.config.max_resends:
++            return      # it stays held at the source and is reported as undelivered
++        self._resends[packet_id] = self._resends.get(packet_id, 0) + 1
++        self.resends_total += 1
++        queue = self._queues.setdefault(source, deque())
++        if not evidence_only:
++            queue.append(_Message("REPORT", packet_id, REPORT_BYTES, packet=packet))
++        queue.append(_Message("EVIDENCE", packet_id, len(blob), blob=blob))
++
++    def stats(self) -> Dict[str, Any]:
++        return {"model": "range-limited hop model; UAVSim has no radio", "max_range_m": self.config.max_range_m,
++                "bandwidth_bytes_per_s_assumed": self.config.bandwidth_bytes_per_s, "hops": len(self.hops),
++                "max_hop_m": round(self.max_hop_m, 2), "range_violations": self.range_violations,
++                "hop_aborts": self.hop_aborts, "lost_in_transit": self.lost_in_transit,
++                "resends": self.resends_total, "store_and_carry_ticks": self.store_and_carry_ticks,
++                "undelivered_at_source": len(self._packets), "acknowledged": len(self._acked)}
+diff -ruN '--exclude=__pycache__' src/uavx/reporting/service.py src/uavx/reporting/service.py
+--- src/uavx/reporting/service.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/reporting/service.py	2026-11-06 19:01:47.720804515 +0000
+@@ -0,0 +1,134 @@
++"""
++Joins the camera pipeline, evidence store, target registry, report link and GCS receiver, one tick at a time. It runs only
++when a mission enables it. It sends the vehicle no commands except pointing the camera, which is done by the caller.
++"""
++
++from __future__ import annotations
++
++import json
++import logging
++import math
++import time
++from dataclasses import asdict
++from pathlib import Path
++from typing import Any, Callable, Dict, Optional, Tuple
++
++from uavx.competition import OFFICIAL_LIMITS
++from uavx.perception.aruco_detector import ArUcoDetector
++from uavx.perception.camera_pipeline import CAMERA_HFOV_RAD, CameraPipeline, PoseHistory, PoseSample, RawCameraFrame, SimClockTracker
++from uavx.planner.target_registry import CoverageGrid, ReportingState, TargetRegistry, footprint_half_extents
++from uavx.relay.relay_manager import RelayManager
++from uavx.reporting.evidence import EvidenceStore
++from uavx.reporting.gcs_receiver import GcsReportReceiver, ReportPacket
++from uavx.reporting.link import Position, ReportLink, ReportLinkConfig
++from uavx.reporting_contract import ClockSource, ReportPacketCreated, ReportStatus, SimStamp, TargetDetection
++
++logger = logging.getLogger(__name__)
++
++
++class DetectionReportingService:
++    def __init__(self, relay: RelayManager, positions: Callable[[], Dict[str, Position]], gcs_position: Position,
++                 output_dir: str | Path, search_extent: Tuple[float, float, float, float],
++                 link_config: Optional[ReportLinkConfig] = None, hfov_rad: float = CAMERA_HFOV_RAD,
++                 deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s, detector: Optional[Any] = None,
++                 confirm_frames: int = 2, message_filter: Optional[Callable] = None, coverage_cell_m: float = 25.0):
++        self.reference = ClockSource.WORLD_SIM
++        self.output_dir = Path(output_dir)
++        self.output_dir.mkdir(parents=True, exist_ok=True)
++        self._events = open(self.output_dir / "reporting_events.jsonl", "a", encoding="utf-8")
++        self.hfov_rad = hfov_rad
++        self.clock = SimClockTracker()
++        self.poses = PoseHistory()
++        self.registry = TargetRegistry()
++        self.coverage = CoverageGrid(search_extent, coverage_cell_m)
++        self.detector = detector or ArUcoDetector(hfov_deg=math.degrees(hfov_rad), tuned_for_small_markers=True,
++                                                  candidate_verification_enabled=False)
++        self.pipeline = CameraPipeline(self.detector, self.poses, self.clock, hfov_rad, confirm_frames,
++                                       on_sighting=self._on_sighting)
++        self.evidence = EvidenceStore(self.output_dir / "evidence_uav")
++        self.gcs = GcsReportReceiver(self.reference, self.output_dir / "evidence_gcs", relay.gcs_id, deadline_s,
++                                     event_sink=self._log_event)
++        self.link = ReportLink(relay, self.gcs, positions, gcs_position, link_config, self.reference, self._log_event,
++                               message_filter=message_filter)
++        self.first_frame_wall_s: Optional[float] = None
++
++    # ------------------------------------------------------------------ logging
++    def _log_event(self, kind: str, event: Any) -> None:
++        record = {"event": kind, "wall_unix_s": round(time.time(), 3)}
++        record.update(asdict(event) if hasattr(event, "__dataclass_fields__") else dict(event))
++        self._events.write(json.dumps(record, default=str) + "\n")
++        self._events.flush()
++
++    def _on_sighting(self, marker_id: int, uav_id: str, position: Tuple[float, float], stamp_s: float) -> None:
++        self.registry.observe(marker_id, uav_id, position, stamp_s)
++
++    # ------------------------------------------------------------------ inputs
++    def update_pose(self, uav_id: str, sample: PoseSample) -> None:
++        self.poses.add(uav_id, sample)
++        self.clock.observe_autopilot(uav_id, sample.autopilot_s)
++
++    def process_frame(self, frame: RawCameraFrame) -> None:
++        result = self.pipeline.process(frame)
++        if result.observation is None:
++            return
++        for detection in result.detections:
++            self._handle_detection(detection, result.frame_bgr, frame)
++        pose = result.footprint_pose
++        if pose is not None and pose.z > 1.0:
++            half_w, half_h = footprint_half_extents(pose.z, self.hfov_rad, frame.width, frame.height)
++            self.coverage.mark_footprint(pose.x, pose.y, half_w, half_h, frame.stamp_s)
++
++    def _handle_detection(self, detection: TargetDetection, image: Any, frame: RawCameraFrame) -> None:
++        self._log_event("TargetDetection", detection)
++        target, is_new = self.registry.add_detection(detection.marker_id, detection.detection_id, detection.uav_id,
++                                                     detection.detected_at.seconds, detection.estimated_enu,
++                                                     detection.confidence, self.coverage)
++        if not is_new:
++            return
++        logger.warning("[Reporting] Marker %d detected by %s at (%.1f, %.1f), confidence %.2f, sim t=%.2fs%s",
++                       detection.marker_id, detection.uav_id, detection.estimated_enu[0], detection.estimated_enu[1],
++                       detection.confidence, detection.detected_at.seconds,
++                       " (area already surveyed: it appeared later)" if target.area_previously_surveyed else "")
++        reference, blob = self.evidence.save(detection.detection_id, detection.observation_id, image,
++                                             {"uav_id": detection.uav_id, "marker_id": detection.marker_id,
++                                              "frame_seq": frame.seq, "frame_stamp_s": frame.stamp_s,
++                                              "topic": frame.topic, "estimated_enu": list(detection.estimated_enu),
++                                              "confidence": detection.confidence, "details": detection.details})
++        self._log_event("EvidenceReference", reference)
++        now = max(self.clock.now() or detection.detected_at.seconds, detection.detected_at.seconds)
++        created = ReportPacketCreated(f"RPT_{detection.detection_id}", detection.detection_id, reference.evidence_id,
++                                      SimStamp(now, self.reference, detection.uav_id), detection.uav_id)
++        self.link.submit(ReportPacket(created, detection, reference), blob, now)
++        self.registry.update_reporting_state(detection.marker_id, ReportingState.REPORT_SENT)
++
++    # ------------------------------------------------------------------ one tick
++    def tick(self) -> None:
++        now = self.clock.now()
++        if now is None:
++            return
++        self.link.tick(now)
++        for packet in self.link.all_packets:
++            marker = packet.detection.marker_id
++            if self.gcs.is_confirmed(packet.packet_id):
++                timing = self.gcs.timing_for(packet, now)
++                state = ReportingState.GCS_CONFIRMED if timing.status == ReportStatus.WITHIN_DEADLINE else ReportingState.LATE
++                self.registry.update_reporting_state(marker, state)
++            elif packet.packet_id in self.gcs.reports:
++                self.registry.update_reporting_state(marker, ReportingState.GCS_PARTIAL)
++
++    def summary(self) -> Dict[str, Any]:
++        now = self.clock.now()
++        return {
++            "detection_to_gcs": self.gcs.summary(self.link.all_packets, now),
++            "camera": self.pipeline.stats(),
++            "link": self.link.stats(),
++            "targets": self.registry.summary(),
++            "coverage": self.coverage.summary(now),
++            "clock_now_s": now,
++        }
++
++    def close(self) -> None:
++        try:
++            (self.output_dir / "reporting_summary.json").write_text(json.dumps(self.summary(), indent=2, default=str) + "\n")
++        finally:
++            self._events.close()
+diff -ruN '--exclude=__pycache__' src/uavx/reporting_contract.py src/uavx/reporting_contract.py
+--- src/uavx/reporting_contract.py	2026-11-05 17:18:33.000000000 +0000
++++ src/uavx/reporting_contract.py	2026-11-06 19:28:24.814643825 +0000
+@@ -1,14 +1,16 @@
+ """
+-Detection-to-GCS reporting: event schemas and timing rules (Phase 2D-FIX). A contract, not a pipeline.
+-The detector, evidence store and GCS link that will produce these events do not exist yet.
++Detection-to-GCS reporting: event schemas and timing rules (Phase 2D-FIX). Producers: uavx.perception.camera_pipeline
++and uavx.reporting (Phase 2E).
+ 
+ The 10 s requirement runs from target detection to the GCS holding the report AND its evidence image. So:
+   * no receipt means PENDING, never compliant, whatever the local detection latency was;
+   * every time in a timeline must be on one declared clock, because comparing clocks gives meaningless durations;
+   * wall time is rejected: the simulation may run slower or faster than real time.
+ 
+-Clock facts measured in Phase 2D-FIX: GPS_RAW_INT.time_usec, SYSTEM_TIME and time_boot_ms all advance at the
+-simulation rate (evidence/04_time_reference_probe.txt). Whether GPS time agrees between vehicles is not yet measured.
++Clock facts, measured live in Phase 2E (phase_reports/phase_2E, sections 4 and 7). All clocks advance at the simulation rate.
++Between vehicles, image stamps share the world clock (within one frame) and time_boot_ms agrees within about 0.02 s, even for a
++late-spawned drone. GPS_RAW_INT.time_usec was about 31 s off on a late-spawned drone, and SYSTEM_TIME about 3 s between drones
++launched together. The reference is therefore the world clock, not GPS time as Phase 2D-FIX proposed.
+ 
+ These schemas deliberately have no field for a site's position or appearance time from the simulator.
+ Those are ground truth (UAVSim manual section 8), and an autonomous stack must not receive them.
+@@ -25,12 +27,13 @@
+ 
+ 
+ class ClockSource(str, Enum):
+-    GPS_TIME = "GPS_TIME"                  # GPS_RAW_INT.time_usec: the contract's reference for reporting
++    GPS_TIME = "GPS_TIME"                  # GPS_RAW_INT.time_usec: not comparable between vehicles (see above)
+     AUTOPILOT_BOOT = "AUTOPILOT_BOOT"      # time_boot_ms: valid only within one vehicle's own timeline
+     CAMERA_STAMP = "CAMERA_STAMP"          # image header stamp: must be mapped to the reference before use
++    WORLD_SIM = "WORLD_SIM"                # the simulation's world clock, as carried by every drone's image stamps
+ 
+ 
+-REFERENCE_CLOCK = ClockSource.GPS_TIME
++REFERENCE_CLOCK = ClockSource.WORLD_SIM
+ 
+ 
+ @dataclass(frozen=True)
+@@ -45,8 +48,9 @@
+     observation_id: str
+     uav_id: str
+     camera_topic: str
+-    observed_at: SimStamp      # image header stamp mapped onto the reference clock
++    observed_at: SimStamp      # the image header stamp, which is on the reference clock
+     image_sha256: str
++    frame_seq: Optional[int] = None
+ 
+ 
+ @dataclass(frozen=True)
+@@ -58,6 +62,7 @@
+     detected_at: SimStamp      # when the detector decided; this starts the reporting clock
+     estimated_enu: Tuple[float, float]   # the vehicle's own estimate, from its image and telemetry
+     confidence: float
++    details: Dict[str, Any] = field(default_factory=dict)   # the frame, pixel and pose behind the estimate, for audit
+ 
+ 
+ @dataclass(frozen=True)
+@@ -127,11 +132,11 @@
+         return out
+ 
+ 
+-def _clock_problems(stamps: List[Tuple[str, SimStamp]]) -> List[str]:
++def _clock_problems(stamps: List[Tuple[str, SimStamp]], reference: ClockSource) -> List[str]:
+     problems = []
+     for label, stamp in stamps:
+-        if stamp.clock != REFERENCE_CLOCK:
+-            problems.append(f"{label} is on {stamp.clock.value}, not the reference {REFERENCE_CLOCK.value}")
++        if stamp.clock != reference:
++            problems.append(f"{label} is on {stamp.clock.value}, not the reference {reference.value}")
+         if not math.isfinite(stamp.seconds):
+             problems.append(f"{label} is not a finite time")
+     return problems
+@@ -139,7 +144,7 @@
+ 
+ def evaluate_report(detection: TargetDetection, receipts: List[GcsReceipt], evidence: Optional[EvidenceReference],
+                     deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s,
+-                    now: Optional[SimStamp] = None) -> ReportTiming:
++                    now: Optional[SimStamp] = None, reference: Optional[ClockSource] = None) -> ReportTiming:
+     """
+     Latency runs from detected_at to the earliest receipt carrying verified evidence. `now` lets a report still
+     without a receipt become LATE once the deadline has passed. Receipts for other detections are ignored.
+@@ -149,7 +154,7 @@
+     stamps = [("detected_at", detection.detected_at)] + [(f"received_at[{r.packet_id}]", r.received_at) for r in own]
+     if now is not None:
+         stamps.append(("now", now))
+-    result.problems = _clock_problems(stamps)
++    result.problems = _clock_problems(stamps, reference or REFERENCE_CLOCK)
+     if evidence is not None and evidence.detection_id != detection.detection_id:
+         result.problems.append(f"evidence {evidence.evidence_id} belongs to detection {evidence.detection_id}")
+     for r in own:
+diff -ruN '--exclude=__pycache__' src/uavx/safety/safety_monitor.py src/uavx/safety/safety_monitor.py
+--- src/uavx/safety/safety_monitor.py	2026-11-04 09:01:26.000000000 +0000
++++ src/uavx/safety/safety_monitor.py	2026-11-06 19:05:43.264111471 +0000
+@@ -40,7 +40,7 @@
+     Continuous real-time safety constraint evaluator enforcing:
+     - Rule 5: Minimum 20.0m inter-vehicle 3D Euclidean separation
+     - Rule 5: Maximum 100.0m operational altitude ceiling
+-    - Rule 6: Maximum 5.0m/s flight speed ceiling
++    - Team speed limit from config, 5.0 m/s by default (official guidance is a recommended 10 m/s)
+     - Geofence & Battery RTL thresholds
+     """
+ 
+@@ -159,7 +159,7 @@
+         return None
+ 
+     def check_speed(self, telemetry: UAVTelemetryState, now_s: float = 0.0) -> Optional[SafetyViolation]:
+-        """Check if UAV exceeds maximum flight speed constraint (Rule 6: <= 5.0 m/s)."""
++        """Check if UAV exceeds maximum flight speed constraint (team limit from config: 5.0 m/s by default, not an official limit)."""
+         speed = telemetry.ground_speed_m_s
+         if speed == 0.0 and telemetry.velocity_ned != (0.0, 0.0, 0.0):
+             speed = math.hypot(telemetry.velocity_ned[0], telemetry.velocity_ned[1])
+diff -ruN '--exclude=__pycache__' src/uavx/swarm_orchestrator.py src/uavx/swarm_orchestrator.py
+--- src/uavx/swarm_orchestrator.py	2026-11-05 17:18:33.000000000 +0000
++++ src/uavx/swarm_orchestrator.py	2026-11-06 19:31:02.261659837 +0000
+@@ -15,6 +15,7 @@
+ import sys
+ import time
+ from dataclasses import dataclass, field
++from pathlib import Path
+ from typing import Dict, List, Optional, Set, Tuple, Any
+ 
+ from uavx.config import (
+@@ -36,7 +37,11 @@
+     select_uavsim_vehicle,
+     validate_pois_in_geofence,
+ )
++from uavx.perception.camera_pipeline import PoseSample
++from uavx.perception.camera_source import FrameReceiver
+ from uavx.planner.mission_planner import MissionPlanner, PoITaskState
++from uavx.reporting.link import ReportLinkConfig
++from uavx.reporting.service import DetectionReportingService
+ from uavx.safety.safety_monitor import SafetyMonitor, SafetyViolation
+ from uavx.relay.relay_manager import RelayManager, SwarmPacket, LinkQuality
+ from uavx.reconfig.reconfig_handler import ReconfigurationHandler, FailureEvent
+@@ -55,7 +60,10 @@
+ from uavx.mule import Phase3OrchestratorIntegration
+ from uavx.safety.battery_safety_monitor import BatterySafetyMonitor, BatterySafetyState
+ from uavx.safety.failsafe_policy import FailsafeAction, FailsafeInputs, FailsafeSupervisor, NATIVE_RTL_MODES
+-from uavx.timebase import MissionClock
++from uavx.timebase import (
++    DEFAULT_FLOOR_RTF, LEGACY_WALL_WATCHDOG_S, MissionClock, SimProgressMonitor, WallBudget, projected_wall_remaining_s,
++    resolve_wall_budget,
++)
+ from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
+ from uavx.competition import CompetitionConfigError, check_manifest_area, check_mission_config, load_profile
+ from uavx.telemetry.metrics_verifier import MetricsVerifier
+@@ -111,7 +119,7 @@
+         custom_fault_trigger_time: Optional[float] = None,
+         enable_voice: bool = False,
+         disturbances: Optional[List[Any] | str] = None,
+-        wall_clock_timeout_s: float = 1200.0,
++        wall_clock_timeout_s: Optional[float] = None,
+         flight_backend: Optional[str] = None,
+         uavsim_manifest: Optional[Any] = None,
+         uavsim_vehicle: Optional[str] = None,
+@@ -144,10 +152,16 @@
+         self._running = False
+         self._shutdown_event = asyncio.Event()
+ 
+-        # Operational Timing & Deadlines (Rule 1: 45 min ceiling, 42 min coordinated RTH, 20 min hard wall-clock watchdog)
++        # Operational Timing & Deadlines (Rule 1: 45 min ceiling, 42 min coordinated RTH). The wall watchdog is
++        # infrastructure, resolved in run() once the mission length and clock are known (timebase.resolve_wall_budget).
+         self.max_duration_s: float = getattr(config.mission, "allotted_time_s", MISSION_MAX_DURATION_S)
+         self.rth_deadline_s: float = getattr(config.mission, "rth_deadline_s", MISSION_RTH_DEADLINE_S)
+-        self.wall_clock_timeout_s: float = wall_clock_timeout_s
++        self._explicit_wall_timeout_s: Optional[float] = wall_clock_timeout_s
++        self.wall_budget: WallBudget = WallBudget(LEGACY_WALL_WATCHDOG_S, "LEGACY_DEFAULT")
++        self.wall_clock_timeout_s: float = LEGACY_WALL_WATCHDOG_S if wall_clock_timeout_s is None else wall_clock_timeout_s
++        self.sim_progress: Optional[SimProgressMonitor] = None
++        self._progress_state: str = "RUNNING"
++        self._wall_budget_warned: bool = False
+         self._rth_deadline_triggered: bool = False
+         self._emergency_land_triggered: bool = False
+         self._termination_reason: str = "COMPLETED"
+@@ -336,6 +350,12 @@
+ 
+         self.ai_guidance = NullAIGuidanceModel()
+ 
++        # Phase 2E: camera-to-GCS reporting, only when the mission enables it and only on the ArduPilot path.
++        self.reporting: Optional[DetectionReportingService] = None
++        self.frame_receiver: Optional[FrameReceiver] = None
++        self._reporting_task: Optional[asyncio.Task] = None
++        self.reporting_tick_errors = 0
++
+     async def initialize(self) -> bool:
+         """Initialize simulation, telemetry states, and MAVSDK connections."""
+         logger.info("Initializing Swarm Orchestrator (sim_mode=%s, fleet_size=%d)...", self.sim_mode, len(self.config.fleet))
+@@ -1178,7 +1198,7 @@
+                         )
+ 
+                     dwell_elapsed = now_s - self._surveyor_dwell_starts[uav_id]
+-                    if dwell_elapsed >= 3.0:
++                    if dwell_elapsed >= self._waypoint_dwell_s(poi):
+                         # Dwell complete: generate survey packets and store in local DTN buffer
+                         logger.info(
+                             "[Orchestrator] %s completed 3.0s dwell at %s. Generating %d packets in local DTN store-and-forward buffer.",
+@@ -1307,9 +1327,12 @@
+         if not await self.initialize():
+             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
+             return await self.shutdown()
++        self._start_detection_reporting()
++        await self._point_cameras()
+         await self.takeoff_fleet()
+         if self._termination_reason == "TAKEOFF_FAILED":
+             return await self.shutdown()
++        await self._point_cameras()
+ 
+         if max_duration_s is not None:
+             self.max_duration_s = max_duration_s
+@@ -1322,7 +1345,7 @@
+             self.rth_deadline_s = getattr(self.config.mission, "rth_deadline_s", MISSION_RTH_DEADLINE_S)
+ 
+         if wall_clock_timeout_s is not None:
+-            self.wall_clock_timeout_s = wall_clock_timeout_s
++            self._explicit_wall_timeout_s = wall_clock_timeout_s
+ 
+         self.battery_burn_rate_pct_per_s = 100.0 / max(1.0, self.effective_max_flight_time_s)
+         self._rth_deadline_triggered = False
+@@ -1337,6 +1360,14 @@
+         sim_clock = self.mission_clock.uses_sim_time
+         fb_cfg = getattr(self.config, "flight_backend", None)
+         sim_stall_abort_s = getattr(fb_cfg, "sim_stall_abort_wall_s", 120.0)
++        floor_rtf = getattr(fb_cfg, "wall_watchdog_floor_rtf", DEFAULT_FLOOR_RTF)
++        self.wall_budget = resolve_wall_budget(self.max_duration_s, self._explicit_wall_timeout_s, sim_clock, floor_rtf,
++                                               getattr(fb_cfg, "wall_watchdog_hard_cap_s", None))
++        self.wall_clock_timeout_s = self.wall_budget.seconds
++        self.sim_progress = SimProgressMonitor(floor_rtf, self.mission_clock.stall_after_wall_s, sim_stall_abort_s)
++        logger.info("Wall-clock watchdog: %s (%s); simulation stall abort after %.0fs of wall time",
++                    f"{self.wall_budget.seconds:.0f}s" if self.wall_budget.enabled else "disabled",
++                    self.wall_budget.source, sim_stall_abort_s)
+ 
+         logger.info(
+             "=== UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: %.1fs, Wall-Clock Timeout: %.1fs, RTH Deadline: %.1fs) ===",
+@@ -1357,12 +1388,15 @@
+                 self._comms_now_s = comms_now_s
+                 self._current_elapsed_s = elapsed
+ 
+-                # Hard Wall-Clock Watchdog Check (20 minutes max)
++                # Infrastructure watchdog on wall time (see timebase.resolve_wall_budget). Not a mission deadline.
+                 wall_clock_elapsed = time.perf_counter() - self._start_perf
+                 if wall_clock_elapsed >= self.wall_clock_timeout_s:
+                     self._termination_reason = "WALL_CLOCK_WATCHDOG_EXPIRED"
+-                    logger.warning("=== 20-MINUTE (%.1fs) HARD WALL-CLOCK WATCHDOG EXPIRED! Terminating safely ===", wall_clock_elapsed)
++                    logger.warning("=== WALL-CLOCK WATCHDOG EXPIRED after %.1fs (budget %.1fs, %s; simulated %.1fs of %.1fs). "
++                                   "Terminating safely ===", wall_clock_elapsed, self.wall_clock_timeout_s,
++                                   self.wall_budget.source, elapsed, self.max_duration_s)
+                     break
++                self._watch_simulation_progress(wall_clock_elapsed, elapsed)
+ 
+                 # Real-world hang detection: simulation time has stopped (paused, frozen, or link lost).
+                 if sim_clock and self.mission_clock.stalled_for_wall_s >= sim_stall_abort_s:
+@@ -1658,6 +1692,108 @@
+             logger.info("Mission run cancelled.")
+         return await self.shutdown()
+ 
++    # ------------------------------------------------------------------ Phase 2E: camera to GCS
++    def _waypoint_dwell_s(self, poi: Any) -> float:
++        """3 s has always applied, whatever the POI's configured dwell. A camera mission needs the configured time."""
++        return float(poi.dwell_time_s) if self.perception_config.camera_pipeline_enabled else 3.0
++
++    def _start_detection_reporting(self) -> None:
++        if not self.perception_config.camera_pipeline_enabled or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT:
++            return
++        roi = getattr(self.uavsim_manifest, "roi", None) or {}
++        extent = tuple(self.perception_config.coverage_extent or roi.get("mission_extent_enu") or (-250.0, 250.0, -250.0, 250.0))
++        gcs = self.config.gcs
++        self.reporting = DetectionReportingService(
++            self.relay_manager, self._reporting_positions,
++            (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
++            Path(self.flight_logger.run_dir) / "reporting", extent,
++            ReportLinkConfig(max_range_m=float(self.config.comms.max_range_m),
++                             bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
++            deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
++            confirm_frames=self.perception_config.confirm_frames)
++        self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
++        try:
++            self.frame_receiver.start()
++        except OSError as exc:
++            # No camera means no reports, which the summary shows. It is not a reason to refuse a flight.
++            logger.error("Camera receiver could not start on port %d: %s. Reporting is off for this mission",
++                         self.perception_config.camera_frame_port, exc)
++            self.reporting.close()
++            self.reporting, self.frame_receiver = None, None
++            return
++        self._reporting_task = asyncio.create_task(self._reporting_loop())
++
++    def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:
++        return {u: (t.local_x_m, t.local_y_m, t.relative_altitude_m) for u, t in self.telemetry_map.items()
++                if u not in self.failed_nodes and all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m))}
++
++    async def _point_cameras(self) -> None:
++        if self.reporting is None:
++            return
++        for uav_id, drone in self.drones.items():
++            if hasattr(drone, "point_camera_nadir") and not await drone.point_camera_nadir():
++                logger.warning("[%s] Could not command the camera to nadir", uav_id)
++
++    async def _reporting_loop(self) -> None:
++        """Independent of the mission loop, so reports still flow during the return. A failure here cannot touch flight."""
++        while self.reporting is not None:
++            try:
++                self._reporting_tick()
++            except Exception:
++                self.reporting_tick_errors += 1
++                if self.reporting_tick_errors <= 5:
++                    logger.exception("Detection reporting tick failed; flight is unaffected")
++            await asyncio.sleep(0.05)
++
++    def _reporting_tick(self) -> None:
++        for uav_id, drone in self.drones.items():
++            sim_s = getattr(drone, "sim_time_s", None)
++            if sim_s is None:
++                continue
++            state = drone.state
++            self.telemetry_map.setdefault(uav_id, state)
++            self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
++                                                          state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
++        for frame in self.frame_receiver.drain():
++            self.reporting.process_frame(frame)
++        self.reporting.tick()
++
++    async def _stop_detection_reporting(self, summary: SwarmMetricsSummary) -> None:
++        if self.reporting is None:
++            return
++        service, self.reporting = self.reporting, None
++        if self._reporting_task is not None:
++            self._reporting_task.cancel()
++        self.frame_receiver.stop()
++        report = service.summary()
++        report["camera"]["frames_received"] = self.frame_receiver.frames_received
++        report["camera"]["frames_dropped_before_processing"] = self.frame_receiver.frames_dropped
++        report["reporting_tick_errors"] = self.reporting_tick_errors
++        service.close()
++        summary.detection_to_gcs = report
++        block = report["detection_to_gcs"]
++        logger.info("Detection-to-GCS: %d reports, %s, max %s s against %.1f s (hop model; bandwidth assumed)",
++                    block["reports_created"], block["status_counts"], block["latency_max_s"], block["deadline_s"])
++
++    def _watch_simulation_progress(self, wall_elapsed_s: float, sim_elapsed_s: float) -> None:
++        """Operator alerts only. Ending a mission stays with the two checks in run()."""
++        if self.sim_progress is None or not self.mission_clock.uses_sim_time:
++            return
++        state = self.sim_progress.update(wall_elapsed_s, sim_elapsed_s, self.mission_clock.stalled_for_wall_s)
++        if state != self._progress_state:
++            logger.warning("Simulation progress: %s -> %s (sim %.1fs, wall %.1fs, RTF %s)", self._progress_state, state,
++                           sim_elapsed_s, wall_elapsed_s, self.mission_clock.rtf)
++            self._progress_state = state
++        if self._wall_budget_warned or not self.wall_budget.enabled:
++            return
++        needed = projected_wall_remaining_s(self.max_duration_s - sim_elapsed_s, self.mission_clock.rtf)
++        if needed is not None and wall_elapsed_s > 60.0 and wall_elapsed_s + needed > self.wall_clock_timeout_s:
++            self._wall_budget_warned = True
++            logger.warning("At RTF %.3f this mission needs about %.0fs more wall time but the watchdog allows %.0fs: "
++                           "it will end early, at about %.0fs simulated. Use --wall-clock-timeout to change this.",
++                           self.mission_clock.rtf, needed, self.wall_clock_timeout_s - wall_elapsed_s,
++                           sim_elapsed_s + (self.wall_clock_timeout_s - wall_elapsed_s) * self.mission_clock.rtf)
++
+     def _competition_config_findings(self) -> List[str]:
+         """Reported, never acted on: this check does not change flight behaviour."""
+         try:
+@@ -1678,6 +1814,9 @@
+         summary.sim_mission_duration_s = clock["sim_mission_duration_s"]
+         summary.rtf_mean, summary.rtf_min, summary.rtf_max = clock["rtf_mean"], clock["rtf_min"], clock["rtf_max"]
+         summary.sim_stall_events = clock["sim_stall_events"]
++        summary.wall_watchdog_source = self.wall_budget.source
++        summary.wall_watchdog_budget_s = round(self.wall_budget.seconds, 1) if self.wall_budget.enabled else None
++        summary.sim_pause_episodes = self.sim_progress.pause_episodes if self.sim_progress else 0
+         if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or not self.drones:
+             return
+         drone = next(iter(self.drones.values()))
+@@ -1778,6 +1917,7 @@
+             termination_reason=self._termination_reason,
+         )
+         self._apply_phase2d_summary(summary)
++        await self._stop_detection_reporting(summary)
+         self.metrics_logger.save_summary_json(summary)
+ 
+         from dataclasses import asdict
+diff -ruN '--exclude=__pycache__' src/uavx/telemetry/flight_run_logger.py src/uavx/telemetry/flight_run_logger.py
+--- src/uavx/telemetry/flight_run_logger.py	2026-09-24 15:21:39.000000000 +0000
++++ src/uavx/telemetry/flight_run_logger.py	2026-11-06 19:02:54.928123133 +0000
+@@ -362,7 +362,7 @@
+             f.write(f" Min Separation:         {mission_metrics.get('min_inter_uav_separation_m', 20.0):.2f} m\n")
+             f.write(f" Max Height Observed:    {mission_metrics.get('max_height_recorded_m', 0.0):.2f} m\n")
+             f.write(f" Max Speed Observed:     {mission_metrics.get('max_speed_recorded_mps', 0.0):.2f} m/s (Limit: 5.0m/s)\n")
+-            f.write(f" Max POI Report Latency: {mission_metrics.get('max_reporting_latency_recorded_s', 0.0):.2f} s (Limit: 10.0s)\n")
++            f.write(f" Internal Routing Latency: {mission_metrics.get('max_reporting_latency_recorded_s', 0.0):.2f} s (legacy relay only, NOT detection-to-GCS)\n")
+             f.write(f" Geofence Violations:    {mission_metrics.get('geofence_violations', 0)} (No Breach: {mission_metrics.get('no_geofence_breach', True)})\n")
+             f.write(f" Safety Violations:      {mission_metrics.get('safety_violation_count', 0)}\n")
+             f.write(f" Action Dispatches:      {len(self.action_history)}\n")
+diff -ruN '--exclude=__pycache__' src/uavx/telemetry/metrics_logger.py src/uavx/telemetry/metrics_logger.py
+--- src/uavx/telemetry/metrics_logger.py	2026-11-05 17:18:33.000000000 +0000
++++ src/uavx/telemetry/metrics_logger.py	2026-11-06 19:05:43.269924592 +0000
+@@ -69,7 +69,7 @@
+     gcs_standoff_distance_m: float = 75.0
+     no_geofence_breach: bool = True
+ 
+-    # Flight Speed & POI Reporting Latency (Rule 6: 5.0m/s speed & 10.0s reporting latency)
++    # Flight speed (team limit, not official) and legacy internal routing latency (see the warning below)
+     max_flight_speed_limit_mps: float = 5.0
+     max_speed_recorded_mps: float = 0.0
+     speed_violation_count: int = 0
+@@ -95,11 +95,18 @@
+     failsafe_events: List[str] = field(default_factory=list)
+     failsafe_audit: Optional[Dict[str, Any]] = None
+     competition_config_findings: List[str] = field(default_factory=list)
++    # WARNING: despite the names, these five fields are INTERNAL PACKET ROUTING latency in the legacy relay layer. No
++    # detection, image or GCS is involved, so they are not evidence of the 10 s requirement. Names kept for old readers.
+     max_reporting_latency_limit_s: float = 10.0
+     max_reporting_latency_recorded_s: float = 0.0
+     reporting_latency_breach_count: int = 0
+     max_reporting_latency_ms: float = 0.0
+     reporting_latency_breaches: int = 0
++    # Phase 2E: the real measure. None when the camera pipeline did not run: not measured, so never "compliant".
++    detection_to_gcs: Optional[Dict[str, Any]] = None
++    wall_watchdog_budget_s: Optional[float] = None
++    wall_watchdog_source: Optional[str] = None
++    sim_pause_episodes: int = 0
+ 
+     # Mission Operation Timing (Rule 1: 45 min ceiling)
+     mission_duration_limit_s: float = 2700.0
+@@ -433,7 +440,7 @@
+         logger.info("Min Inter-UAV Separation:     %.2f m (Safety limit: >= 20.0m)", summary.min_inter_uav_separation_m)
+         logger.info("Max Operational Altitude:     %.2f m (Ceiling: <= 100.0m)", summary.max_height_recorded_m)
+         logger.info("Max Flight Speed Limit:       %.1f m/s (Recorded: %.2fm/s, Violations: %d)", summary.max_flight_speed_limit_mps, summary.max_speed_recorded_mps, summary.speed_violation_count)
+-        logger.info("Max POI Reporting Latency:    %.1f s (Recorded: %.2fs, Breaches: %d)", summary.max_reporting_latency_limit_s, summary.max_reporting_latency_recorded_s, summary.reporting_latency_breaches)
++        logger.info("Internal Routing Latency:     %.2fs, %d over %.1fs (legacy relay only, NOT detection-to-GCS)", summary.max_reporting_latency_recorded_s, summary.reporting_latency_breaches, summary.max_reporting_latency_limit_s)
+         logger.info("Relay Role Reallocations:     %d", summary.relay_reallocations)
+         logger.info("Fault Recovery Events:        %d (Avg recovery: %.2fs)", summary.resolved_failure_events, summary.average_recovery_time_s)
+         logger.info("Safety Violations (Target 0): %d (Geofence: %d, Collisions: %d, Speed: %d, No Breach: %s)", summary.safety_violation_count, summary.geofence_violations, summary.collision_risks, summary.speed_violation_count, summary.no_geofence_breach)
+diff -ruN '--exclude=__pycache__' src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2d_fix_competition.py
+--- src/uavx/tests/test_phase2d_fix_competition.py	2026-11-05 17:21:02.000000000 +0000
++++ src/uavx/tests/test_phase2d_fix_competition.py	2026-11-06 19:28:40.140749790 +0000
+@@ -185,14 +185,14 @@
+ # =============================================================================
+ 
+ def gps(seconds, node="uav_0"):
+-    return SimStamp(float(seconds), ClockSource.GPS_TIME, node)
++    return SimStamp(float(seconds), ClockSource.WORLD_SIM, node)
+ 
+ 
+ DETECTION = TargetDetection("D1", "O1", "uav_0", 3, gps(100.0), (10.0, 20.0), 0.9)
+ EVIDENCE = EvidenceReference("E1", "D1", "O1", "abc123", "evidence/E1.png", 2048)
+ 
+ 
+-def receipt(at, evidence=True, sha="abc123", detection="D1", clock=ClockSource.GPS_TIME):
++def receipt(at, evidence=True, sha="abc123", detection="D1", clock=ClockSource.WORLD_SIM):
+     return GcsReceipt("P1", detection, SimStamp(float(at), clock, "GCS_0"), evidence, sha if evidence else None)
+ 
+ 
+@@ -234,7 +234,7 @@
+     assert evaluate_report(DETECTION, [receipt(105.0, detection="D2")], EVIDENCE).status == ReportStatus.PENDING
+ 
+ 
+-@pytest.mark.parametrize("clock", [ClockSource.AUTOPILOT_BOOT, ClockSource.CAMERA_STAMP])
++@pytest.mark.parametrize("clock", [ClockSource.AUTOPILOT_BOOT, ClockSource.CAMERA_STAMP, ClockSource.GPS_TIME])
+ def test_mixed_clocks_are_rejected_not_subtracted(clock):
+     timing = evaluate_report(DETECTION, [receipt(105.0, clock=clock)], EVIDENCE)
+     assert timing.status == ReportStatus.INVALID_TIMELINE and timing.latency_s is None
+@@ -251,8 +251,8 @@
+     assert evaluate_report(DETECTION, args["receipts"], args["evidence"]).status == ReportStatus.INVALID_TIMELINE
+ 
+ 
+-def test_reference_clock_is_gps_time_and_result_serializes():
+-    assert REFERENCE_CLOCK == ClockSource.GPS_TIME
++def test_reference_clock_is_the_world_clock_and_result_serializes():
++    assert REFERENCE_CLOCK == ClockSource.WORLD_SIM      # Phase 2E: GPS time was measured 31 s off on a late-spawned drone
+     assert json.loads(json.dumps(evaluate_report(DETECTION, [receipt(108.0)], EVIDENCE).as_dict()))["status"] == "WITHIN_DEADLINE"
+ 
+ 
+diff -ruN '--exclude=__pycache__' src/uavx/tests/test_phase2e_camera_pipeline.py src/uavx/tests/test_phase2e_camera_pipeline.py
+--- src/uavx/tests/test_phase2e_camera_pipeline.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/tests/test_phase2e_camera_pipeline.py	2026-11-06 19:31:02.262587039 +0000
+@@ -0,0 +1,399 @@
++"""
++Phase 2E: camera pipeline on SYNTHETIC frames rendered with the same pinhole camera, marker size and dictionary as the
++simulator's, plus the wire format over a real local socket. Mocked. Live frames are covered in the phase report.
++"""
++
++import dataclasses
++import inspect
++import math
++import socket
++import struct
++import time
++
++import cv2
++import numpy as np
++import pytest
++
++from uavx.perception.aruco_detector import ArUcoDetector
++from uavx.perception import camera_pipeline as cp
++from uavx.perception.camera_pipeline import (
++    CAMERA_HFOV_RAD, CameraPipeline, FrameRejected, NADIR_Q, PoseHistory, PoseSample, RawCameraFrame, SimClockTracker,
++    camera_off_nadir_deg, decode_frame, detection_confidence, project_pixel_to_ground,
++)
++from uavx.perception.camera_source import FrameReceiver, encode_frame
++from uavx.reporting_contract import ClockSource, TargetDetection
++
++W, H = 640, 480
++FX = (W / 2.0) / math.tan(CAMERA_HFOV_RAD / 2.0)
++DICT = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
++UAV = "uav_a"
++TOPIC = "/uav_a/gimbal_cam/image_raw"
++
++
++def world_to_pixel(x, y, pose):
++    """Inverse of the projection for a level nadir camera, written independently of the code under test."""
++    east, north = x - pose.x, y - pose.y
++    yaw = math.radians(pose.yaw_deg)
++    forward = north * math.cos(yaw) + east * math.sin(yaw)
++    right = -north * math.sin(yaw) + east * math.cos(yaw)
++    return W / 2.0 + right / pose.z * FX, H / 2.0 - forward / pose.z * FX
++
++
++def render(pose, plates, background=70):
++    """Plates are (marker_id, x, y). The plate is 3 m with a 2.4 m marker, as in the manual; north up rotated by yaw."""
++    image = np.full((H, W), background, dtype=np.uint8)
++    rng = np.random.RandomState(1)
++    image = cv2.add(image, rng.randint(0, 12, (H, W), dtype=np.uint8))
++    for marker_id, x, y in plates:
++        marker = cv2.aruco.generateImageMarker(DICT, marker_id, 240)
++        plate = np.full((300, 300), 245, dtype=np.uint8)
++        plate[30:270, 30:270] = marker
++        half = 1.5
++        world = [(x - half, y + half), (x + half, y + half), (x + half, y - half), (x - half, y - half)]
++        dst = np.float32([world_to_pixel(wx, wy, pose) for wx, wy in world])
++        src = np.float32([[0, 0], [300, 0], [300, 300], [0, 300]])
++        warped = cv2.warpPerspective(plate, cv2.getPerspectiveTransform(src, dst), (W, H), flags=cv2.INTER_AREA)
++        mask = cv2.warpPerspective(np.full((300, 300), 255, np.uint8), cv2.getPerspectiveTransform(src, dst), (W, H))
++        image[mask > 128] = warped[mask > 128]
++    return cv2.cvtColor(image, cv2.COLOR_GRAY2RGB)
++
++
++def frame_of(image, seq, stamp, uav=UAV, encoding="rgb8"):
++    return RawCameraFrame(uav, f"/{uav}/gimbal_cam/image_raw", seq, stamp, image.shape[1], image.shape[0], encoding,
++                          image.shape[1] * (image.shape[2] if image.ndim == 3 else 1), image.tobytes())
++
++
++def make_pipeline(confirm=2):
++    poses, clock = PoseHistory(), SimClockTracker()
++    detector = ArUcoDetector(hfov_deg=math.degrees(CAMERA_HFOV_RAD), tuned_for_small_markers=True,
++                             candidate_verification_enabled=False)
++    return CameraPipeline(detector, poses, clock, confirm_frames=confirm), poses, clock
++
++
++def pose_at(z=20.0, x=-300.0, y=10.0, yaw=0.0, t=100.0, q=NADIR_Q):
++    return PoseSample(t, x, y, z, yaw, q)
++
++
++def feed_pose(poses, clock, pose, uav=UAV):
++    poses.add(uav, pose)
++    clock.observe_autopilot(uav, pose.autopilot_s)
++
++
++# ---------------------------------------------------------------- decoding and validation
++def test_decodes_the_simulators_format_to_bgr():
++    rgb = np.zeros((H, W, 3), np.uint8)
++    rgb[:, :, 0] = 200                     # red, in rgb8
++    out = decode_frame(frame_of(rgb, 1, 5.0))
++    assert out.shape == (H, W, 3) and out[0, 0, 2] == 200 and out[0, 0, 0] == 0
++
++
++@pytest.mark.parametrize("encoding,channels", [("bgr8", 3), ("rgba8", 4), ("bgra8", 4)])
++def test_decodes_other_colour_encodings(encoding, channels):
++    assert decode_frame(frame_of(np.zeros((H, W, channels), np.uint8), 1, 5.0, encoding=encoding)).shape == (H, W, 3)
++
++
++def test_decodes_mono():
++    assert decode_frame(frame_of(np.zeros((H, W), np.uint8), 1, 5.0, encoding="mono8")).shape == (H, W)
++
++
++def test_handles_row_padding_in_step():
++    padded = RawCameraFrame(UAV, TOPIC, 1, 5.0, 4, 2, "mono8", 6, bytes([1, 2, 3, 4, 9, 9, 5, 6, 7, 8, 9, 9]))
++    assert decode_frame(padded).tolist() == [[1, 2, 3, 4], [5, 6, 7, 8]]
++
++
++@pytest.mark.parametrize("change,reason", [
++    (dict(encoding="16UC1"), "UNSUPPORTED_ENCODING"),
++    (dict(data=b"\x00" * 10), "TRUNCATED_BUFFER"),
++    (dict(width=0), "BAD_DIMENSIONS"),
++    (dict(stamp_s=0.0), "BAD_STAMP"),
++    (dict(stamp_s=float("nan")), "BAD_STAMP"),
++])
++def test_invalid_frames_are_rejected_with_a_reason(change, reason):
++    good = frame_of(np.zeros((H, W, 3), np.uint8), 1, 5.0)
++    with pytest.raises(FrameRejected) as exc:
++        decode_frame(dataclasses.replace(good, **change))
++    assert exc.value.reason == reason
++
++
++def test_bad_frame_produces_no_observation_and_is_counted():
++    pipeline, _, _ = make_pipeline()
++    result = pipeline.process(RawCameraFrame(UAV, TOPIC, 1, 5.0, W, H, "rgb8", W * 3, b"\x00"))
++    assert result.observation is None and result.rejected == "TRUNCATED_BUFFER"
++    assert pipeline.frames_rejected == {"TRUNCATED_BUFFER": 1}
++
++
++def test_repeated_stamp_is_rejected_not_reprocessed():
++    pipeline, _, _ = make_pipeline()
++    image = np.zeros((H, W, 3), np.uint8)
++    assert pipeline.process(frame_of(image, 1, 5.0)).observation is not None
++    assert pipeline.process(frame_of(image, 2, 5.0)).rejected == "STALE_OR_REPEATED_STAMP"
++    assert pipeline.process(frame_of(image, 3, 4.0)).rejected == "STALE_OR_REPEATED_STAMP"
++
++
++# ---------------------------------------------------------------- observations and clock
++def test_frame_gives_an_observation_on_the_world_clock_with_a_hash_and_source():
++    pipeline, _, _ = make_pipeline()
++    image = np.zeros((H, W, 3), np.uint8)
++    obs = pipeline.process(frame_of(image, 7, 12.3)).observation
++    assert obs.uav_id == UAV and obs.camera_topic == TOPIC and obs.frame_seq == 7
++    assert obs.observed_at.seconds == 12.3 and obs.observed_at.clock == ClockSource.WORLD_SIM
++    assert len(obs.image_sha256) == 64
++
++
++def test_clock_tracker_never_runs_backwards_and_maps_each_vehicle():
++    clock = SimClockTracker()
++    assert clock.now() is None
++    clock.observe_frame("a", 50.0, 50.2)
++    clock.observe_frame("b", 49.9, 30.0)        # started 20 s later: its autopilot clock is 20 s behind
++    assert clock.now() == 50.0
++    assert clock.autopilot_time_for("a", 50.0) == pytest.approx(50.2)
++    assert clock.autopilot_time_for("b", 50.0) == pytest.approx(30.1)
++    clock.observe_autopilot("b", 30.5)          # after a frame: the vehicle's own clock moves time on
++    assert clock.now() == pytest.approx(50.4)
++    clock.observe_autopilot("b", 30.2)
++    assert clock.now() == pytest.approx(50.4)
++
++
++def test_clock_offset_ignores_a_late_frame():
++    clock = SimClockTracker()
++    for i, ap in enumerate([10.1, 11.1, 12.9, 13.1, 14.1]):    # the third frame was delivered late
++        clock.observe_frame("a", 10.0 + i, ap)
++    assert clock.offset_for("a") == pytest.approx(0.1)
++
++
++def test_clock_offset_ignores_a_telemetry_gap():
++    """Seen live: telemetry stops for many simulated seconds while frames keep coming."""
++    clock = SimClockTracker()
++    clock.observe_frame("a", 100.0, 100.1)
++    for i in range(40):
++        clock.observe_frame("a", 100.0 + i * 0.1, 100.1)       # autopilot time frozen
++    assert clock.offset_for("a") == pytest.approx(0.1)
++
++
++def test_pose_history_interpolates_at_the_capture_time_and_reports_gaps():
++    history = PoseHistory()
++    history.add(UAV, PoseSample(10.0, 0.0, 0.0, 20.0, 350.0))
++    history.add(UAV, PoseSample(11.0, 5.0, 0.0, 20.0, 10.0))
++    pose, age = history.at(UAV, 10.5)
++    assert pose.x == pytest.approx(2.5) and pose.yaw_deg == pytest.approx(0.0, abs=1e-6) and age == pytest.approx(0.5)
++    _, age = history.at(UAV, 14.0)
++    assert age == pytest.approx(3.0)
++    assert history.at("other", 10.0) is None
++
++
++# ---------------------------------------------------------------- geometry
++@pytest.mark.parametrize("yaw", [0.0, 37.0, 90.0, 180.0, 270.0])
++@pytest.mark.parametrize("target", [(-290.0, 20.0), (-310.0, 4.0), (-300.0, 10.0)])
++def test_projection_inverts_the_camera_at_any_heading(yaw, target):
++    pose = pose_at(yaw=yaw)
++    u, v = world_to_pixel(target[0], target[1], pose)
++    x, y = project_pixel_to_ground(u, v, W, H, pose)
++    assert (x, y) == pytest.approx(target, abs=1e-6)
++
++
++def test_image_top_points_along_the_vehicle_heading():
++    pose = pose_at(yaw=90.0, x=0.0, y=0.0, z=10.0)         # heading east
++    x, y = project_pixel_to_ground(W / 2.0, H / 2.0 - FX, W, H, pose)   # 45 degrees up the image
++    assert (x, y) == pytest.approx((10.0, 0.0), abs=1e-6)
++
++
++def test_footprint_matches_the_manuals_table():
++    pose = pose_at(z=20.0, x=0.0, y=0.0, yaw=0.0)
++    left, _ = project_pixel_to_ground(0.0, H / 2.0, W, H, pose)
++    right, _ = project_pixel_to_ground(float(W), H / 2.0, W, H, pose)
++    assert right - left == pytest.approx(62.0, abs=1.0)     # manual section 6: 62 m at 20 m
++
++
++def test_tilted_gimbal_changes_the_estimate_and_is_measured():
++    pitch = math.radians(-70.0)
++    q = (math.cos(pitch / 2), 0.0, math.sin(pitch / 2), 0.0)
++    assert camera_off_nadir_deg(q) == pytest.approx(20.0, abs=0.01)
++    assert camera_off_nadir_deg(NADIR_Q) == pytest.approx(0.0, abs=0.01)
++    assert camera_off_nadir_deg(None) is None
++    pose = pose_at(z=20.0, x=0.0, y=0.0, yaw=0.0, q=q)
++    x, y = project_pixel_to_ground(W / 2.0, H / 2.0, W, H, pose)
++    assert y == pytest.approx(20.0 * math.tan(math.radians(20.0)), abs=1e-6) and x == pytest.approx(0.0, abs=1e-6)
++
++
++def test_pose_with_no_gimbal_report_is_taken_as_commanded():
++    pose = PoseSample(1.0, 5.0, 6.0, 20.0, 0.0, None)
++    assert project_pixel_to_ground(W / 2.0, H / 2.0, W, H, pose) == pytest.approx((5.0, 6.0))
++
++
++def test_ray_above_the_horizon_cannot_be_projected():
++    q = (1.0, 0.0, 0.0, 0.0)      # looking at the horizon
++    with pytest.raises(ValueError):
++        project_pixel_to_ground(W / 2.0, 100.0, W, H, pose_at(q=q))
++
++
++# ---------------------------------------------------------------- detections
++def fly_over(pipeline, poses, clock, pose, plates, frames=2, t0=100.0, uav=UAV, seq0=1):
++    results = []
++    for i in range(frames):
++        stamped = dataclasses.replace(pose, autopilot_s=t0 + i * 0.1)
++        feed_pose(poses, clock, stamped, uav)
++        results.append(pipeline.process(frame_of(render(pose, plates), seq0 + i, t0 + i * 0.1, uav)))
++    return results
++
++
++@pytest.mark.parametrize("altitude,side_px", [(15, 41), (20, 31), (25, 25), (30, 21)])
++def test_detects_and_locates_a_marker_at_the_manuals_altitudes(altitude, side_px):
++    pipeline, poses, clock = make_pipeline()
++    target = (-292.0, 18.0)
++    results = fly_over(pipeline, poses, clock, pose_at(z=altitude, yaw=20.0), [(4, *target)])
++    det = results[1].detections[0]
++    assert det.marker_id == 4 and det.uav_id == UAV
++    assert det.details["marker_side_px"] == pytest.approx(side_px * 0.8, rel=0.25)    # the marker is 2.4 m of the 3 m plate
++    assert math.dist(det.estimated_enu, target) < 0.5
++    assert det.detected_at.clock == ClockSource.WORLD_SIM
++
++
++def test_one_frame_is_not_enough_to_confirm():
++    pipeline, poses, clock = make_pipeline(confirm=2)
++    results = fly_over(pipeline, poses, clock, pose_at(), [(3, -295.0, 12.0)], frames=2)
++    assert results[0].markers_seen == [3] and results[0].detections == []
++    assert len(results[1].detections) == 1
++
++
++def test_detection_is_linked_to_its_source_frame_and_uav():
++    pipeline, poses, clock = make_pipeline()
++    results = fly_over(pipeline, poses, clock, pose_at(), [(2, -295.0, 12.0)], frames=2, seq0=40)
++    det = results[1].detections[0]
++    assert det.observation_id == results[1].observation.observation_id
++    assert det.details["frame_seq"] == 41 and det.uav_id == UAV
++
++
++def test_same_marker_is_detected_once_however_often_it_is_seen():
++    pipeline, poses, clock = make_pipeline()
++    results = fly_over(pipeline, poses, clock, pose_at(), [(2, -295.0, 12.0)], frames=6)
++    assert sum(len(r.detections) for r in results) == 1
++
++
++def test_a_second_vehicle_does_not_detect_the_same_marker_again():
++    pipeline, poses, clock = make_pipeline()
++    fly_over(pipeline, poses, clock, pose_at(), [(2, -295.0, 12.0)], frames=2)
++    results = fly_over(pipeline, poses, clock, pose_at(x=-290.0), [(2, -295.0, 12.0)], frames=3, t0=101.0, uav="uav_b")
++    assert sum(len(r.detections) for r in results) == 0
++
++
++def test_two_markers_in_one_frame_are_two_detections():
++    pipeline, poses, clock = make_pipeline()
++    results = fly_over(pipeline, poses, clock, pose_at(), [(1, -305.0, 5.0), (8, -290.0, 15.0)])
++    assert sorted(d.marker_id for d in results[1].detections) == [1, 8]
++
++
++def test_ids_outside_the_official_range_are_ignored():
++    pipeline, poses, clock = make_pipeline()
++    results = fly_over(pipeline, poses, clock, pose_at(), [(33, -295.0, 12.0)], frames=2)
++    assert results[1].detections == [] and pipeline.rejected_marker_ids == 2
++
++
++def test_sightings_outside_the_window_must_start_again():
++    pipeline, poses, clock = make_pipeline()
++    pipeline.confirm_window_s = 1.0
++    pose = pose_at()
++    plates = [(6, -295.0, 12.0)]
++    assert fly_over(pipeline, poses, clock, pose, plates, frames=1, t0=100.0)[0].detections == []
++    assert fly_over(pipeline, poses, clock, pose, plates, frames=1, t0=105.0, seq0=5)[0].detections == []
++    assert len(fly_over(pipeline, poses, clock, pose, plates, frames=1, t0=105.5, seq0=6)[0].detections) == 1
++
++
++def test_marker_with_no_usable_pose_is_not_reported_with_an_invented_position():
++    pipeline, poses, clock = make_pipeline()
++    image = render(pose_at(), [(6, -295.0, 12.0)])
++    results = [pipeline.process(frame_of(image, i, 100.0 + i * 0.1)) for i in range(3)]
++    assert all(r.observation is not None for r in results) and all(r.detections == [] for r in results)
++    assert pipeline.unlocated_sightings == 3
++
++
++def test_stale_pose_is_not_used_to_place_a_target():
++    pipeline, poses, clock = make_pipeline()
++    feed_pose(poses, clock, pose_at(t=100.0))
++    pipeline.process(frame_of(np.zeros((H, W, 3), np.uint8), 1, 100.0))    # establishes the clock offset
++    image = render(pose_at(), [(6, -295.0, 12.0)])
++    results = [pipeline.process(frame_of(image, 10 + i, 105.0 + i * 0.1)) for i in range(3)]   # pose is 5 s old
++    assert all(r.detections == [] for r in results) and pipeline.unlocated_sightings == 3
++
++
++def test_vehicle_on_the_pad_cannot_place_a_target():
++    pipeline, poses, clock = make_pipeline()
++    pad = pose_at(z=0.2, t=100.0)
++    image = render(pose_at(z=20.0), [(6, -295.0, 12.0)])       # whatever it appears to see from the ground
++    results = []
++    for i in range(3):
++        feed_pose(poses, clock, dataclasses.replace(pad, autopilot_s=100.0 + i * 0.1))
++        results.append(pipeline.process(frame_of(image, i + 1, 100.0 + i * 0.1)))
++    assert all(r.detections == [] for r in results) and pipeline.unlocated_sightings == 3
++
++
++def test_confidence_is_bounded_and_falls_with_doubtful_geometry():
++    good = detection_confidence(30.0, 3, 0.0, 0.1)
++    assert 0.0 <= good <= 1.0
++    assert detection_confidence(12.0, 3, 0.0, 0.1) < good
++    assert detection_confidence(30.0, 3, 40.0, 0.1) < good
++    assert detection_confidence(30.0, 3, 0.0, 0.9) < good
++    assert detection_confidence(30.0, 1, 0.0, 0.1) < good
++
++
++# ---------------------------------------------------------------- real socket
++def test_frames_cross_a_real_socket_intact_in_the_bridge_format():
++    receiver = FrameReceiver(port=0)
++    receiver.start()
++    try:
++        image = render(pose_at(), [(5, -295.0, 12.0)])
++        with socket.create_connection(("127.0.0.1", receiver.port)) as conn:
++            for i in range(3):
++                conn.sendall(encode_frame(frame_of(image, i + 1, 10.0 + i)))
++            deadline = time.monotonic() + 5.0
++            while receiver.frames_received < 3 and time.monotonic() < deadline:
++                time.sleep(0.02)
++        frames = receiver.drain()
++    finally:
++        receiver.stop()
++    assert [f.seq for f in frames] == [1, 2, 3]
++    assert frames[0].data == image.tobytes() and frames[0].encoding == "rgb8" and frames[2].stamp_s == 12.0
++
++
++def test_receiver_keeps_only_the_newest_frames_when_behind():
++    receiver = FrameReceiver(port=0, queue_per_uav=2)
++    receiver.start()
++    try:
++        small = np.zeros((2, 2), np.uint8)
++        with socket.create_connection(("127.0.0.1", receiver.port)) as conn:
++            for i in range(5):
++                conn.sendall(encode_frame(frame_of(small, i + 1, 1.0 + i, encoding="mono8")))
++            deadline = time.monotonic() + 5.0
++            while receiver.frames_received < 5 and time.monotonic() < deadline:
++                time.sleep(0.02)
++        frames = receiver.drain()
++    finally:
++        receiver.stop()
++    assert [f.seq for f in frames] == [4, 5] and receiver.frames_dropped == 3
++
++
++def test_receiver_survives_a_malformed_stream_and_accepts_a_new_connection():
++    receiver = FrameReceiver(port=0)
++    receiver.start()
++    try:
++        with socket.create_connection(("127.0.0.1", receiver.port)) as conn:
++            conn.sendall(struct.pack(">I", 10 ** 8))
++            time.sleep(0.2)
++        with socket.create_connection(("127.0.0.1", receiver.port)) as conn:
++            conn.sendall(encode_frame(frame_of(np.zeros((2, 2), np.uint8), 1, 1.0, encoding="mono8")))
++            deadline = time.monotonic() + 5.0
++            while receiver.frames_received < 1 and time.monotonic() < deadline:
++                time.sleep(0.02)
++    finally:
++        receiver.stop()
++    assert receiver.protocol_errors == 1 and receiver.frames_received == 1
++
++
++# ---------------------------------------------------------------- fair play
++def test_the_pipeline_cannot_receive_ground_truth():
++    """Nothing in these inputs or the detection record has a place for a true position or an appearance time."""
++    forbidden = {"appear_s", "true_enu", "ground_truth", "roi_seed", "site", "entity"}
++    fields = {f.name for cls in (RawCameraFrame, PoseSample, TargetDetection) for f in dataclasses.fields(cls)}
++    assert not fields & forbidden
++    source = inspect.getsource(cp)
++    code = source.split('"""', 2)[2]         # the rule is named in the docstring, so check only the code after it
++    assert "ground_truth" not in code and "roi_schedule" not in code and "/world/" not in code
+diff -ruN '--exclude=__pycache__' src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2e_reporting.py
+--- src/uavx/tests/test_phase2e_reporting.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/tests/test_phase2e_reporting.py	2026-11-06 19:09:32.898356392 +0000
+@@ -0,0 +1,475 @@
++"""
++Phase 2E: detection-to-GCS reporting, from synthetic frames to GCS receipt. Mocked: the radio is a hop model, so the
++latencies here are consequences of the model's assumptions, not measurements of any radio.
++"""
++
++import json
++import math
++import time
++
++import numpy as np
++import pytest
++
++from uavx.config import load_mission_config
++from uavx.relay.relay_manager import LinkQuality, RelayManager
++from uavx.reporting.evidence import EvidenceStore, verify_blob
++from uavx.reporting.gcs_receiver import GcsReportReceiver, ReportPacket
++from uavx.reporting.link import ReportLink, ReportLinkConfig
++from uavx.reporting.service import DetectionReportingService
++from uavx.reporting_contract import (
++    ClockSource, EvidenceReference, ReportPacketCreated, ReportStatus, SimStamp, TargetDetection,
++)
++from uavx.tests.test_phase2d_compliance import VALIDATION_CONFIG
++from uavx.tests.test_phase2e_camera_pipeline import frame_of, pose_at, render
++
++CLOCK = ClockSource.WORLD_SIM
++GCS = (-365.0, 0.0, 1.5)
++EXTENT = (-250.0, 250.0, -250.0, 250.0)
++
++
++def relay_manager():
++    return RelayManager(load_mission_config(VALIDATION_CONFIG))
++
++
++def stamp(t, node="uav"):
++    return SimStamp(t, CLOCK, node)
++
++
++def packet(marker=3, t=100.0, uav="U1", blob=b"evidence-bytes"):
++    detection_id = f"D{marker}"
++    import hashlib
++    evidence = EvidenceReference(f"E{marker}", detection_id, f"O{marker}", hashlib.sha256(blob).hexdigest(), f"mem://{marker}", len(blob))
++    detection = TargetDetection(detection_id, f"O{marker}", uav, marker, stamp(t), (1.0, 2.0), 0.9)
++    return ReportPacket(ReportPacketCreated(f"R{marker}", detection_id, evidence.evidence_id, stamp(t), uav), detection, evidence), blob
++
++
++class Net:
++    def __init__(self, positions, config=None, message_filter=None, tmp=None, deadline=10.0):
++        self.relay = relay_manager()
++        self.gcs_node = self.relay.gcs_id
++        self.pos = dict(positions)
++        self.gcs = GcsReportReceiver(CLOCK, tmp, self.gcs_node, deadline)
++        self.link = ReportLink(self.relay, self.gcs, lambda: self.pos, GCS, config or ReportLinkConfig(), CLOCK,
++                               message_filter=message_filter)
++        self.t = 100.0
++
++    def run(self, seconds, step=0.05):
++        for _ in range(int(seconds / step)):
++            self.t += step
++            self.link.tick(self.t)
++
++    def summary(self):
++        return self.gcs.summary(self.link.all_packets, self.t)
++
++
++# ---------------------------------------------------------------- GCS receiver: receipts and rules
++def test_report_alone_is_not_compliant():
++    gcs = GcsReportReceiver(CLOCK)
++    p, _ = packet()
++    gcs.on_report(p, 101.0)
++    assert gcs.timing_for(p, 102.0).status == ReportStatus.EVIDENCE_MISSING
++    assert gcs.summary([p], 102.0)["compliant"] is False
++
++
++def test_report_and_verified_evidence_stop_the_clock_at_evidence_arrival():
++    gcs = GcsReportReceiver(CLOCK)
++    p, blob = packet()
++    gcs.on_report(p, 101.0)
++    assert gcs.on_evidence(p.packet_id, blob, 103.5)
++    timing = gcs.timing_for(p, 104.0)
++    assert timing.status == ReportStatus.WITHIN_DEADLINE and timing.latency_s == pytest.approx(3.5)
++    assert p.packet_id in gcs.acks
++
++
++def test_deadline_is_inclusive_and_late_is_late():
++    gcs = GcsReportReceiver(CLOCK)
++    p, blob = packet()
++    gcs.on_report(p, 101.0)
++    gcs.on_evidence(p.packet_id, blob, 110.0)
++    assert gcs.timing_for(p, 200.0).status == ReportStatus.WITHIN_DEADLINE
++    gcs2 = GcsReportReceiver(CLOCK)
++    gcs2.on_report(p, 101.0)
++    gcs2.on_evidence(p.packet_id, blob, 110.01)
++    timing = gcs2.timing_for(p, 200.0)
++    assert timing.status == ReportStatus.LATE and timing.latency_s == pytest.approx(10.01)
++    assert gcs2.summary([p], 200.0)["compliant"] is False
++
++
++def test_corrupted_evidence_fails_integrity_and_earns_nothing():
++    gcs = GcsReportReceiver(CLOCK)
++    p, blob = packet()
++    gcs.on_report(p, 101.0)
++    assert not gcs.on_evidence(p.packet_id, b"X" + blob[1:], 102.0)
++    assert gcs.integrity_failures == 1 and not gcs.is_confirmed(p.packet_id)
++    assert gcs.timing_for(p, 103.0).status == ReportStatus.EVIDENCE_MISSING
++    assert p.packet_id not in gcs.acks
++
++
++def test_missing_evidence_blob_fails_integrity():
++    gcs = GcsReportReceiver(CLOCK)
++    p, _ = packet()
++    gcs.on_report(p, 101.0)
++    assert not gcs.on_evidence(p.packet_id, None, 102.0)
++    assert gcs.integrity_failures == 1
++
++
++def test_evidence_that_overtakes_its_report_is_held_then_verified():
++    gcs = GcsReportReceiver(CLOCK)
++    p, blob = packet()
++    assert not gcs.on_evidence(p.packet_id, blob, 101.0)
++    gcs.on_report(p, 102.0)
++    assert gcs.is_confirmed(p.packet_id)
++    assert gcs.timing_for(p, 103.0).latency_s == pytest.approx(2.0)      # counted when the GCS could use both
++
++
++def test_duplicates_are_counted_and_do_not_move_the_first_receipt():
++    gcs = GcsReportReceiver(CLOCK)
++    p, blob = packet()
++    gcs.on_report(p, 101.0)
++    gcs.on_evidence(p.packet_id, blob, 102.0)
++    gcs.on_report(p, 105.0)
++    gcs.on_evidence(p.packet_id, blob, 106.0)
++    assert (gcs.duplicate_reports, gcs.duplicate_evidence) == (1, 1)
++    assert gcs.timing_for(p, 107.0).latency_s == pytest.approx(2.0)
++
++
++def test_second_detection_of_a_known_marker_is_flagged():
++    gcs = GcsReportReceiver(CLOCK)
++    a, _ = packet(marker=3, uav="U1")
++    b_detection = TargetDetection("D3b", "O3b", "U2", 3, stamp(101.0), (1.0, 2.0), 0.9)
++    b = ReportPacket(ReportPacketCreated("R3b", "D3b", "E3b", stamp(101.0), "U2"), b_detection, a.evidence)
++    gcs.on_report(a, 101.0)
++    gcs.on_report(b, 102.0)
++    assert gcs.duplicate_target_reports == 1
++
++
++def test_lost_report_counts_against_compliance_at_the_gcs_summary():
++    gcs = GcsReportReceiver(CLOCK)
++    p, _ = packet()
++    pending = gcs.summary([p], 105.0)
++    assert pending["status_counts"]["PENDING"] == 1 and pending["compliant"] is False
++    lost = gcs.summary([p], 111.0)
++    assert lost["status_counts"]["LATE"] == 1 and lost["compliant"] is False and lost["latency_max_s"] is None
++
++
++def test_no_reports_means_not_measured_rather_than_compliant():
++    assert GcsReportReceiver(CLOCK).summary([], 100.0)["compliant"] is None
++
++
++def test_mixed_clocks_are_rejected_not_subtracted():
++    gcs = GcsReportReceiver(ClockSource.WORLD_SIM)
++    blob = b"x"
++    p, blob = packet(blob=blob)
++    gcs.reference = ClockSource.GPS_TIME        # the GCS stamping on a different clock than the detection
++    gcs.on_report(p, 101.0)
++    gcs.on_evidence(p.packet_id, blob, 102.0)
++    assert gcs.timing_for(p, None).status == ReportStatus.INVALID_TIMELINE
++
++
++def test_evidence_store_writes_a_verifiable_image_and_sidecar(tmp_path):
++    store = EvidenceStore(tmp_path)
++    ref, blob = store.save("D1", "O1", np.zeros((48, 64, 3), np.uint8), {"marker_id": 4})
++    assert verify_blob(blob, ref.sha256) and not verify_blob(blob + b"x", ref.sha256) and not verify_blob(None, ref.sha256)
++    assert (tmp_path / "D1.jpg").read_bytes() == blob and ref.size_bytes == len(blob)
++    assert json.loads((tmp_path / "D1.json").read_text())["marker_id"] == 4
++
++
++# ---------------------------------------------------------------- link: range and hops
++def test_direct_delivery_within_range():
++    net = Net({"U1": (-300.0, 0.0, 20.0)})
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(1.0)
++    assert net.gcs.is_confirmed(p.packet_id)
++    assert net.link.max_hop_m <= 100.0 and net.link.range_violations == 0
++
++
++def test_out_of_range_uav_has_no_route_and_holds_the_report():
++    net = Net({"U1": (-200.0, 0.0, 20.0)})           # 165 m from the GCS: legacy routing allows this, the radio does not
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(5.0)
++    assert not net.gcs.reports and net.link.hops == [] and net.link.store_and_carry_ticks > 0
++    assert net.link.stats()["undelivered_at_source"] == 1
++
++
++def test_carrying_back_into_range_delivers_and_records_the_true_latency():
++    net = Net({"U1": (-200.0, 0.0, 20.0)})
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(6.0)
++    net.pos["U1"] = (-300.0, 0.0, 20.0)
++    net.run(1.0)
++    timing = net.gcs.timing_for(p, net.t)
++    assert timing.status == ReportStatus.WITHIN_DEADLINE and 6.0 < timing.latency_s < 7.5
++
++
++def test_carrying_too_long_is_late_however_fast_the_final_hop():
++    net = Net({"U1": (-200.0, 0.0, 20.0)})
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(12.0)
++    net.pos["U1"] = (-300.0, 0.0, 20.0)
++    net.run(1.0)
++    timing = net.gcs.timing_for(p, net.t)
++    assert timing.status == ReportStatus.LATE and timing.latency_s > 10.0
++
++
++@pytest.mark.parametrize("positions,hops", [
++    ({"U1": (-190.0, 0.0, 20.0), "R1": (-280.0, 0.0, 20.0)}, 2),
++    ({"U1": (-100.0, 0.0, 20.0), "R1": (-190.0, 0.0, 20.0), "R2": (-280.0, 0.0, 20.0)}, 3),
++])
++def test_multi_hop_delivery_through_relays(positions, hops):
++    net = Net(positions)
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(5.0)
++    assert net.gcs.is_confirmed(p.packet_id)
++    evidence_hops = [h for h in net.link.hops if h.packet_id == p.packet_id]
++    assert len(evidence_hops) == hops * 2                  # report and evidence each travel the chain
++    assert all(h.range_m <= 100.0 for h in net.link.hops) and net.link.range_violations == 0
++    assert evidence_hops[-1].to_node == net.relay.gcs_id
++
++
++def test_relay_chain_with_a_gap_does_not_bridge_it():
++    net = Net({"U1": (-90.0, 0.0, 20.0), "R1": (-280.0, 0.0, 20.0)})    # 190 m between them
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(3.0)
++    assert not net.gcs.reports and all(h.from_node != "U1" for h in net.link.hops)
++
++
++def test_official_range_setting_is_honoured_at_fifty_metres():
++    position = {"U1": (-300.0, 0.0, 20.0)}          # 68 m away: inside 100 m, outside the official file's 50 m
++    near, far = Net(position), Net(position, ReportLinkConfig(max_range_m=50.0))
++    for net in (near, far):
++        p, blob = packet()
++        net.link.submit(p, blob, net.t)
++        net.run(1.0)
++    assert near.gcs.reports and not far.gcs.reports
++
++
++def test_range_lost_during_a_transfer_aborts_the_hop_and_it_is_not_credited():
++    slow = ReportLinkConfig(bandwidth_bytes_per_s=1000.0)
++    net = Net({"U1": (-300.0, 0.0, 20.0)}, slow)
++    p, blob = packet(blob=b"x" * 3000)
++    net.link.submit(p, blob, net.t)
++    net.run(0.5)
++    net.pos["U1"] = (-200.0, 0.0, 20.0)
++    net.run(1.0)
++    assert net.link.hop_aborts >= 1 and not net.gcs.reports
++    net.pos["U1"] = (-300.0, 0.0, 20.0)
++    net.run(6.0)
++    assert net.gcs.is_confirmed(p.packet_id)
++
++
++def test_outage_from_the_disturbance_layer_stops_reports_until_cleared():
++    net = Net({"U1": (-300.0, 0.0, 20.0)})
++    net.relay.set_link_override("U1", net.relay.gcs_id, loss_rate=1.0, is_connected=False)
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(3.0)
++    assert not net.gcs.reports
++    net.relay.clear_all_link_overrides()
++    net.run(1.0)
++    assert net.gcs.is_confirmed(p.packet_id)
++
++
++def test_an_override_cannot_stretch_the_radio_range():
++    net = Net({"U1": (-100.0, 0.0, 20.0)})
++    net.relay.set_link_override("U1", net.relay.gcs_id, loss_rate=0.0, is_connected=True, distance_m=50.0)
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(2.0)
++    assert not net.gcs.reports
++
++
++def test_failed_relay_is_routed_around_when_possible():
++    net = Net({"U1": (-190.0, 0.0, 20.0), "R1": (-280.0, 0.0, 20.0), "R2": (-280.0, 5.0, 20.0)})
++    net.relay.failed_nodes.add("R1")
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(3.0)
++    assert net.gcs.is_confirmed(p.packet_id)
++    assert all("R1" not in (h.from_node, h.to_node) for h in net.link.hops)
++
++
++def test_legacy_route_finder_is_unchanged_but_strict_mode_is_not_fooled():
++    relay = relay_manager()
++    far = LinkQuality(0.0, 10.0, -60.0, True, distance_m=400.0)
++    relay.connectivity_graph = {"U1": {relay.gcs_id: far}}
++    assert relay.find_route_to_gcs("U1") == ["U1", relay.gcs_id]              # the documented legacy behaviour
++    assert relay.find_route_to_gcs("U1", max_range_m=100.0) is None
++
++
++# ---------------------------------------------------------------- link: faults
++def fault_once(kind, message_kind, faults):
++    def apply(message, node):
++        if message.kind == message_kind and faults["left"] > 0:
++            faults["left"] -= 1
++            return kind
++        return None
++    return apply
++
++
++def test_corrupted_evidence_in_transit_is_refused_then_resent_and_delivered():
++    faults = {"left": 1}
++    net = Net({"U1": (-300.0, 0.0, 20.0)}, message_filter=fault_once("CORRUPT", "EVIDENCE", faults))
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(2.0)
++    assert net.gcs.integrity_failures == 1 and net.gcs.is_confirmed(p.packet_id)
++    assert net.link.resends_total == 1 and net.gcs.timing_for(p, net.t).status == ReportStatus.WITHIN_DEADLINE
++
++
++@pytest.mark.parametrize("message_kind", ["REPORT", "EVIDENCE"])
++def test_dropped_message_is_resent_after_the_timeout(message_kind):
++    faults = {"left": 1}
++    net = Net({"U1": (-300.0, 0.0, 20.0)}, message_filter=fault_once("DROP", message_kind, faults))
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(3.0)
++    assert not net.gcs.is_confirmed(p.packet_id)
++    net.run(3.0)
++    timing = net.gcs.timing_for(p, net.t)
++    assert timing.status == ReportStatus.WITHIN_DEADLINE and timing.latency_s > net.link.config.ack_timeout_s
++
++
++def test_evidence_that_never_arrives_is_never_compliant():
++    net = Net({"U1": (-300.0, 0.0, 20.0)}, message_filter=lambda m, n: "DROP" if m.kind == "EVIDENCE" else None)
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(30.0)
++    assert net.gcs.reports and not net.gcs.is_confirmed(p.packet_id)
++    assert net.gcs.timing_for(p, net.t).status == ReportStatus.LATE
++    assert net.link.resends_total <= net.link.config.max_resends
++
++
++def test_lossy_link_eventually_delivers_and_counts_losses():
++    net = Net({"U1": (-300.0, 0.0, 20.0)})
++    net.relay.set_link_override("U1", net.relay.gcs_id, loss_rate=0.5)
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(40.0)
++    assert net.gcs.is_confirmed(p.packet_id)
++
++
++def test_resends_stop_once_acknowledged():
++    net = Net({"U1": (-300.0, 0.0, 20.0)})
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(20.0)
++    assert net.link.resends_total == 0 and net.link.stats()["undelivered_at_source"] == 0
++
++
++@pytest.mark.parametrize("bandwidth,hops,meets", [(250_000.0, 1, True), (250_000.0, 6, True), (10_000.0, 1, True),
++                                                   (10_000.0, 6, False)])
++def test_latency_budget_depends_on_the_assumed_bandwidth_and_hop_count(bandwidth, hops, meets):
++    """This sets out the assumption's effect on an 80 kB image. It does not establish any real radio's performance."""
++    x = -365.0
++    positions = {}
++    for i in range(hops):
++        x += 90.0
++        positions[f"N{hops - i}"] = (x, 0.0, 20.0)
++    net = Net(positions, ReportLinkConfig(bandwidth_bytes_per_s=bandwidth, ack_timeout_s=60.0))
++    p, blob = packet(blob=b"x" * 80_000, uav="N1")
++    net.link.submit(p, blob, net.t)
++    net.run(120.0, step=0.1)
++    timing = net.gcs.timing_for(p, net.t)
++    assert (timing.status == ReportStatus.WITHIN_DEADLINE) is meets
++
++
++def test_no_wall_clock_in_the_measurement(monkeypatch):
++    """The report's timing must be unaffected by wall time, however slowly the simulation runs."""
++    net = Net({"U1": (-300.0, 0.0, 20.0)})
++    monkeypatch.setattr(time, "time", lambda: pytest.fail("wall clock read"))
++    monkeypatch.setattr(time, "monotonic", lambda: pytest.fail("wall clock read"))
++    p, blob = packet()
++    net.link.submit(p, blob, net.t)
++    net.run(1.0)
++    assert net.gcs.timing_for(p, net.t).status == ReportStatus.WITHIN_DEADLINE
++
++
++# ---------------------------------------------------------------- whole path on synthetic frames
++class Mission:
++    def __init__(self, tmp_path, positions=None, config=None, message_filter=None):
++        self.relay = relay_manager()
++        self.positions = positions or {"U1": (-300.0, 10.0, 20.0)}
++        self.service = DetectionReportingService(self.relay, lambda: self.positions, GCS, tmp_path, EXTENT, config,
++                                                 message_filter=message_filter)
++        self.t = 100.0
++        self.seq = 0
++
++    def step(self, plates, uav="U1", pose=None, n=1):
++        pose = pose or pose_at(x=self.positions[uav][0], y=self.positions[uav][1], z=self.positions[uav][2])
++        image = render(pose, plates)
++        for _ in range(n):
++            self.t += 0.1
++            self.seq += 1
++            self.service.update_pose(uav, pose_at(pose.z, pose.x, pose.y, pose.yaw_deg, self.t))
++            self.service.process_frame(frame_of(image, self.seq, self.t, uav))
++            self.service.tick()
++
++
++def test_frame_to_gcs_end_to_end(tmp_path):
++    mission = Mission(tmp_path)
++    mission.step([(4, -292.0, 18.0)], n=10)
++    summary = mission.service.summary()
++    block = summary["detection_to_gcs"]
++    assert block["reports_created"] == 1 and block["compliant"] is True
++    assert 0.0 < block["latency_max_s"] < 1.0
++    target = mission.service.registry.targets[4]
++    assert target.source == "CAMERA" and target.reporting_state.value == "GCS_CONFIRMED"
++    assert math.dist(target.estimated_enu, (-292.0, 18.0)) < 0.5
++    mission.service.close()
++    uav_image = next((tmp_path / "evidence_uav").glob("*.jpg"))
++    gcs_image = next((tmp_path / "evidence_gcs").glob("*.jpg"))
++    assert uav_image.read_bytes() == gcs_image.read_bytes()
++    sidecar = json.loads(uav_image.with_suffix(".json").read_text())
++    assert sidecar["marker_id"] == 4 and sidecar["frame_stamp_s"] > 100.0
++    events = [json.loads(line)["event"] for line in (tmp_path / "reporting_events.jsonl").read_text().splitlines()]
++    for needed in ("TargetDetection", "EvidenceReference", "ReportPacketCreated", "PacketHop", "GcsReceipt", "GcsAcknowledgement"):
++        assert needed in events
++    assert json.loads((tmp_path / "reporting_summary.json").read_text())["detection_to_gcs"]["compliant"] is True
++
++
++def test_repeated_sightings_create_one_report(tmp_path):
++    mission = Mission(tmp_path)
++    mission.step([(4, -292.0, 18.0)], n=30)
++    assert len(mission.service.link.all_packets) == 1
++    assert mission.service.registry.targets[4].sightings > 10
++
++
++def test_uav_out_of_range_detects_but_stays_honestly_uncompliant(tmp_path):
++    mission = Mission(tmp_path, positions={"U1": (-200.0, 10.0, 20.0)})
++    mission.step([(4, -192.0, 18.0)], n=120)
++    block = mission.service.summary()["detection_to_gcs"]
++    assert block["reports_created"] == 1 and block["compliant"] is False
++    assert block["status_counts"]["LATE"] == 1 and block["latency_max_s"] is None
++    assert mission.service.registry.targets[4].reporting_state.value == "REPORT_SENT"
++
++
++def test_corrupted_evidence_end_to_end_recovers(tmp_path):
++    faults = {"left": 1}
++    mission = Mission(tmp_path, message_filter=fault_once("CORRUPT", "EVIDENCE", faults))
++    mission.step([(4, -292.0, 18.0)], n=20)
++    block = mission.service.summary()["detection_to_gcs"]
++    assert block["integrity_failures"] == 1 and block["compliant"] is True
++
++
++def test_a_marker_that_appears_later_in_a_surveyed_area_is_flagged(tmp_path):
++    mission = Mission(tmp_path)
++    mission.service.coverage = type(mission.service.coverage)((-400.0, 250.0, -250.0, 250.0), 25.0)
++    mission.step([], n=80)                   # 8 simulated seconds looking at empty ground
++    mission.step([(7, -292.0, 18.0)], n=5)
++    target = mission.service.registry.targets[7]
++    assert target.area_previously_surveyed is True
++    assert target.detected_at_s > 108.0
++
++
++def test_multi_uav_detections_of_one_marker_are_one_target(tmp_path):
++    mission = Mission(tmp_path, positions={"U1": (-300.0, 10.0, 20.0), "U2": (-285.0, 10.0, 20.0)})
++    mission.step([(4, -292.0, 18.0)], uav="U1", n=4)
++    mission.step([(4, -292.0, 18.0)], uav="U2", n=4)
++    target = mission.service.registry.targets[4]
++    assert sorted(target.observers) == ["U1", "U2"] and len(mission.service.link.all_packets) == 1
+diff -ruN '--exclude=__pycache__' src/uavx/tests/test_phase2e_targets_and_integration.py src/uavx/tests/test_phase2e_targets_and_integration.py
+--- src/uavx/tests/test_phase2e_targets_and_integration.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/tests/test_phase2e_targets_and_integration.py	2026-11-06 19:09:05.495574470 +0000
+@@ -0,0 +1,224 @@
++"""Phase 2E: dynamic-target state, official evaluation parameters, and optional wiring. Mocked; no simulator."""
++
++import asyncio
++import dataclasses
++from pathlib import Path
++
++import pytest
++
++from uavx.competition import (
++    CompetitionConfigError, EvaluationParams, OFFICIAL_LIMITS, apply_evaluation_params, load_evaluation_params,
++)
++from uavx.config import PerceptionConfig, PointOfInterest, load_mission_config
++from uavx.planner.mission_planner import MissionPlanner
++from uavx.planner.target_registry import CoverageGrid, DiscoveredTarget, ReportingState, TargetRegistry, footprint_half_extents
++from uavx.swarm_orchestrator import SwarmOrchestrator
++from uavx.tests.test_phase2d_compliance import SimBackend, VALIDATION_CONFIG, orch_mod, sim_backend, test_manifest  # noqa: F401
++
++EXTENT = (-250.0, 250.0, -250.0, 250.0)
++
++
++def add(registry, marker=1, uav="U1", t=100.0, pos=(10.0, 20.0), coverage=None):
++    return registry.add_detection(marker, f"D{marker}_{uav}", uav, t, pos, 0.8, coverage)
++
++
++def test_new_target_records_source_time_confidence_and_state():
++    target, is_new = add(TargetRegistry())
++    assert is_new and target.source == "CAMERA" and target.detected_at_s == 100.0 and target.confidence == 0.8
++    assert target.reporting_state == ReportingState.DETECTED and target.first_uav == "U1"
++
++
++def test_second_detection_of_a_marker_is_not_a_second_target():
++    registry = TargetRegistry()
++    add(registry)
++    target, is_new = add(registry, uav="U2", t=150.0, pos=(10.5, 20.5))
++    assert not is_new and len(registry.targets) == 1 and registry.duplicate_observations == 1
++    assert target.observers == ["U1", "U2"] and target.first_uav == "U1" and target.detected_at_s == 100.0
++
++
++def test_sightings_refine_the_position_and_outliers_do_not():
++    registry = TargetRegistry(conflict_gate_m=15.0)
++    target, _ = add(registry, pos=(10.0, 20.0))
++    registry.observe(1, "U1", (10.0, 20.0), 101.0)
++    registry.observe(1, "U1", (12.0, 22.0), 102.0)
++    assert target.estimated_enu == (11.0, 21.0)
++    registry.observe(1, "U2", (90.0, 90.0), 103.0)
++    assert target.estimated_enu == (11.0, 21.0) and target.position_conflicts == 1 and target.sightings == 3
++
++
++def test_sighting_of_an_unknown_marker_creates_nothing():
++    registry = TargetRegistry()
++    registry.observe(9, "U1", (0.0, 0.0), 1.0)
++    assert registry.targets == {}
++
++
++def test_reporting_state_only_moves_forward():
++    registry = TargetRegistry()
++    target, _ = add(registry)
++    registry.update_reporting_state(1, ReportingState.GCS_CONFIRMED)
++    registry.update_reporting_state(1, ReportingState.REPORT_SENT)
++    registry.update_reporting_state(1, ReportingState.LATE)
++    assert target.reporting_state == ReportingState.GCS_CONFIRMED
++
++
++def test_target_in_an_area_seen_earlier_is_flagged_as_appearing_later():
++    coverage, registry = CoverageGrid(EXTENT), TargetRegistry()
++    coverage.mark_footprint(10.0, 20.0, 30.0, 30.0, now_s=50.0)
++    assert add(registry, marker=1, t=200.0, coverage=coverage)[0].area_previously_surveyed is True
++
++
++def test_target_in_a_cell_first_seen_on_this_pass_is_not():
++    coverage, registry = CoverageGrid(EXTENT), TargetRegistry()
++    coverage.mark_footprint(10.0, 20.0, 30.0, 30.0, now_s=199.0)
++    assert add(registry, marker=1, t=200.0, coverage=coverage)[0].area_previously_surveyed is False
++    assert add(registry, marker=2, t=200.0, pos=(200.0, 200.0), coverage=coverage)[0].area_previously_surveyed is False
++
++
++def test_coverage_marks_footprints_and_tracks_last_seen():
++    coverage = CoverageGrid(EXTENT, cell_m=25.0)
++    assert coverage.mark_footprint(0.0, 0.0, 30.0, 30.0, 10.0) > 0
++    assert coverage.last_seen((5.0, 5.0)) == 10.0
++    assert coverage.last_seen((200.0, 200.0)) is None
++    assert coverage.last_seen((900.0, 900.0)) is None
++    coverage.mark_footprint(0.0, 0.0, 30.0, 30.0, 25.0)
++    assert coverage.last_seen((5.0, 5.0)) == 25.0
++    assert 0.0 < coverage.fraction_seen() < 1.0
++
++
++def test_footprint_outside_the_area_marks_nothing():
++    assert CoverageGrid(EXTENT).mark_footprint(-320.0, 0.0, 20.0, 20.0, 1.0) == 0
++
++
++def test_revisits_put_the_unseen_and_stalest_first_and_a_cell_becomes_due_again():
++    coverage = CoverageGrid((0.0, 100.0, 0.0, 50.0), cell_m=50.0)       # 2 x 1 cells
++    coverage.mark_footprint(25.0, 25.0, 30.0, 30.0, 100.0)
++    assert coverage.cells_due_for_revisit(110.0, 60.0) == [(75.0, 25.0)]     # never seen
++    assert coverage.cells_due_for_revisit(170.0, 60.0) == [(75.0, 25.0), (25.0, 25.0)]   # seen 70 s ago: due again
++    assert coverage.cells_due_for_revisit(170.0, 60.0, limit=1) == [(75.0, 25.0)]
++
++
++def test_summary_counts_cells():
++    coverage = CoverageGrid((0.0, 100.0, 0.0, 100.0), cell_m=50.0)
++    coverage.mark_footprint(25.0, 25.0, 30.0, 30.0, 5.0)
++    summary = coverage.summary(now_s=15.0)
++    assert summary["cells_total"] == 4 and summary["cells_seen"] == 1 and summary["oldest_seen_age_s"] == 10.0
++
++
++def test_footprint_half_extents_are_conservative():
++    half_w, half_h = footprint_half_extents(20.0, 2.0)
++    assert half_w == half_h == pytest.approx(20.0 * 1.5574 * 480 / 640, rel=0.01)
++
++
++def test_allocator_interface_exposes_estimates_oldest_first_and_assignments():
++    registry = TargetRegistry()
++    add(registry, marker=5, t=200.0)
++    add(registry, marker=2, t=100.0)
++    registry.assign(5, "U3")
++    registry.schedule_revisit(2, 900.0)
++    candidates = registry.task_candidates()
++    assert [c.marker_id for c in candidates] == [2, 5] and candidates[1].assigned_uav == "U3"
++    assert registry.targets[2].revisit_due_s == 900.0
++
++
++def test_registry_has_no_place_for_ground_truth():
++    names = {f.name for f in dataclasses.fields(DiscoveredTarget)}
++    assert not names & {"appear_s", "true_enu", "ground_truth", "site", "entity", "spawn_time_s"}
++
++
++def test_detected_targets_do_not_become_planner_tasks_or_change_a_mission():
++    config = load_mission_config(VALIDATION_CONFIG)
++    planner = MissionPlanner(config)
++    before = dict(planner.tasks)
++    add(TargetRegistry())
++    assert planner.tasks == before and {"VAL_WP_1", "VAL_WP_2"} <= set(before)
++
++
++def test_known_coordinate_injection_still_works_for_test_waypoints():
++    planner = MissionPlanner(load_mission_config(VALIDATION_CONFIG))
++    planner.inject_dynamic_poi({"id": "TEST", "local_x_m": 1.0, "local_y_m": 2.0, "priority": 5})
++    assert isinstance(planner.tasks["TEST"].poi, PointOfInterest)
++
++
++# ---------------------------------------------------------------- official evaluation parameters
++WORKSPACE_PARAMS = Path.home() / "meity_grand_challenge" / "test" / "params.yaml"
++
++
++def write_params(tmp_path, text):
++    path = tmp_path / "params.yaml"
++    path.write_text(text)
++    return path
++
++
++def test_evaluation_file_is_read_and_converted(tmp_path):
++    params = load_evaluation_params(write_params(tmp_path, "R_SAFE: 20\nR_COMM: 50\nT_MAX_BATTERY: 20\n"))
++    assert params == EvaluationParams(20.0, 50.0, 1200.0)
++
++
++@pytest.mark.skipif(not WORKSPACE_PARAMS.exists(), reason="official workspace not on this machine")
++def test_the_official_file_itself_parses():
++    params = load_evaluation_params(WORKSPACE_PARAMS)
++    assert params.r_safe_m > 0 and params.r_comm_m > 0 and params.t_max_battery_s > 0
++
++
++@pytest.mark.parametrize("text", ["R_SAFE: 20\nR_COMM: 50\n", "R_SAFE: -1\nR_COMM: 50\nT_MAX_BATTERY: 20\n", "- 1\n"])
++def test_bad_evaluation_file_is_refused(tmp_path, text):
++    with pytest.raises(CompetitionConfigError):
++        load_evaluation_params(write_params(tmp_path, text))
++
++
++def test_evaluation_values_reach_the_mission_and_leave_speed_alone():
++    mission = load_mission_config(VALIDATION_CONFIG)
++    speed = mission.safety.max_flight_speed_mps
++    assert apply_evaluation_params(EvaluationParams(25.0, 50.0, 600.0), mission) == []
++    assert mission.safety.min_separation_m == 25.0
++    assert mission.comms.max_range_m == mission.comms.default_nominal_range_m == mission.gcs.comm_range_m == 50.0
++    assert mission.safety.battery.uav_max_flight_time_s == 600.0
++    assert mission.safety.max_flight_speed_mps == speed
++
++
++def test_values_above_the_brief_are_used_but_reported():
++    mission = load_mission_config(VALIDATION_CONFIG)
++    findings = apply_evaluation_params(EvaluationParams(20.0, 150.0, 1800.0), mission)
++    assert len(findings) == 2 and mission.comms.max_range_m == 150.0
++    assert OFFICIAL_LIMITS.max_radio_range_m == 100.0
++
++
++# ---------------------------------------------------------------- optional wiring and metric separation
++def run_mission(tmp_path, enable=False, port=0):
++    cfg = load_mission_config(VALIDATION_CONFIG)
++    cfg.logging.output_dir = str(tmp_path / "metrics")
++    cfg.perception = PerceptionConfig(camera_pipeline_enabled=enable, camera_frame_port=port)
++    orch = SwarmOrchestrator(config=cfg, sim_mode="sitl", is_smoke_test=True, custom_log_dir=str(tmp_path / "run"),
++                             flight_backend="ardupilot", uavsim_manifest=test_manifest(), uavsim_vehicle="v")
++    return orch, asyncio.run(orch.run(max_duration_s=120.0))
++
++
++def test_pipeline_off_by_default_flies_as_before_and_says_not_measured(tmp_path, sim_backend):
++    orch, summary = run_mission(tmp_path)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED" and summary.detection_to_gcs is None
++    assert orch.reporting is None and orch.frame_receiver is None
++    assert summary.rts_outcome == "LANDED_AT_SPAWN"
++
++
++def test_old_latency_fields_remain_for_old_readers_and_stay_separate(tmp_path, sim_backend):
++    orch, summary = run_mission(tmp_path)
++    assert summary.max_reporting_latency_recorded_s >= 0.0 and summary.detection_to_gcs is None
++
++
++def test_pipeline_on_with_no_frames_measures_nothing_and_claims_nothing(tmp_path, sim_backend):
++    orch, summary = run_mission(tmp_path, enable=True)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED"
++    block = summary.detection_to_gcs["detection_to_gcs"]
++    assert block["reports_created"] == 0 and block["compliant"] is None
++    assert summary.rts_outcome == "LANDED_AT_SPAWN"
++
++
++def test_a_failure_in_reporting_cannot_touch_the_flight(tmp_path, sim_backend, monkeypatch):
++    from uavx.reporting import service as service_mod
++
++    def explode(self, frame):
++        raise RuntimeError("synthetic reporting failure")
++    monkeypatch.setattr(service_mod.DetectionReportingService, "tick", lambda self: explode(self, None))
++    orch, summary = run_mission(tmp_path, enable=True)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED" and summary.rts_outcome == "LANDED_AT_SPAWN"
++    assert orch.reporting_tick_errors > 0
+diff -ruN '--exclude=__pycache__' src/uavx/tests/test_phase2e_watchdog.py src/uavx/tests/test_phase2e_watchdog.py
+--- src/uavx/tests/test_phase2e_watchdog.py	1970-01-01 00:00:00.000000000 +0000
++++ src/uavx/tests/test_phase2e_watchdog.py	2026-11-06 19:09:04.876923304 +0000
+@@ -0,0 +1,217 @@
++"""Phase 2E: wall-clock watchdog and simulation-time handling. Mocked, with scripted clocks and no simulator."""
++
++import asyncio
++import math
++
++import pytest
++
++from uavx.tests.test_phase2d_compliance import SimBackend, VALIDATION_CONFIG, orch_mod, sim_backend, test_manifest  # noqa: F401
++from uavx.config import load_mission_config
++from uavx.swarm_orchestrator import SwarmOrchestrator
++from uavx.timebase import (
++    DEFAULT_FLOOR_RTF, LEGACY_WALL_WATCHDOG_S, MissionClock, SimProgressMonitor, WALL_BUDGET_MARGIN_S,
++    projected_wall_remaining_s, resolve_wall_budget,
++)
++
++THIRTY_MIN = 1800.0
++
++
++def test_sim_mission_budget_comes_from_its_length_not_a_fixed_twenty_minutes():
++    budget = resolve_wall_budget(THIRTY_MIN, None, uses_sim_time=True)
++    assert budget.source == "FROM_SIM_DURATION"
++    assert budget.seconds == pytest.approx(THIRTY_MIN / DEFAULT_FLOOR_RTF + WALL_BUDGET_MARGIN_S)
++
++
++@pytest.mark.parametrize("rtf", [0.06, 0.15, 0.3, 1.0, 4.0])
++def test_thirty_minute_scenario_fits_the_budget_at_every_supported_rtf(rtf):
++    assert THIRTY_MIN / rtf < resolve_wall_budget(THIRTY_MIN, None, uses_sim_time=True).seconds
++
++
++def test_old_fixed_watchdog_would_have_stopped_a_thirty_minute_run_at_three_simulated_minutes():
++    assert LEGACY_WALL_WATCHDOG_S * 0.15 == pytest.approx(180.0)     # the defect this phase fixes
++
++
++def test_wall_time_modes_keep_the_original_twenty_minutes():
++    budget = resolve_wall_budget(2700.0, None, uses_sim_time=False)
++    assert (budget.seconds, budget.source) == (1200.0, "LEGACY_DEFAULT")
++
++
++def test_explicit_timeout_wins_and_zero_disables():
++    assert resolve_wall_budget(THIRTY_MIN, 500.0, True).seconds == 500.0
++    assert resolve_wall_budget(THIRTY_MIN, 500.0, True).source == "EXPLICIT"
++    off = resolve_wall_budget(THIRTY_MIN, 0.0, True)
++    assert off.source == "DISABLED" and not off.enabled and math.isinf(off.seconds)
++
++
++def test_hard_cap_bounds_the_budget_for_a_paid_machine():
++    assert resolve_wall_budget(THIRTY_MIN, None, True, hard_cap_wall_s=7200.0).seconds == 7200.0
++
++
++class Scripted:
++    """A wall clock and simulation source advanced by hand."""
++
++    def __init__(self):
++        self.wall = 0.0
++        self.sim = 0.0
++        self.source_alive = True
++
++    def clock(self, stall_after=10.0):
++        return MissionClock(sim_source=lambda: self.sim if self.source_alive else None, wall_source=lambda: self.wall,
++                            stall_after_wall_s=stall_after)
++
++    def run(self, clock, monitor, wall_seconds, rtf, step=1.0):
++        state = None
++        for _ in range(int(wall_seconds / step)):
++            self.wall += step
++            self.sim += rtf * step
++            clock.update()
++            state = monitor.update(self.wall, clock.sim_elapsed_s, clock.stalled_for_wall_s)
++        return state
++
++
++@pytest.mark.parametrize("rtf", [0.06, 0.15, 0.3, 1.0])
++def test_slow_but_advancing_simulation_is_never_a_hang(rtf):
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor()
++    clock.start()
++    assert s.run(clock, monitor, 1800.0, rtf) == "RUNNING"
++    assert clock.stall_events == 0 and monitor.pause_episodes == 0
++    assert clock.sim_elapsed_s == pytest.approx(1800.0 * rtf, abs=rtf * 2)
++
++
++def test_coarse_simulation_clock_at_low_rtf_is_not_a_stall():
++    """At RTF 0.06 a 0.25 s telemetry step arrives about every 4 wall seconds, well inside the stall threshold."""
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor()
++    clock.start()
++    for _ in range(100):
++        s.wall += 4.1
++        s.sim += 0.25
++        clock.update()
++        assert monitor.update(s.wall, clock.sim_elapsed_s, clock.stalled_for_wall_s) == "RUNNING"
++    assert clock.stall_events == 0
++
++
++def test_rtf_below_the_floor_warns_but_never_hangs():
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor(floor_rtf=0.05, crawl_window_wall_s=300.0)
++    clock.start()
++    assert s.run(clock, monitor, 301.0, 0.02) == "CRAWLING"
++    assert monitor.crawl_windows == 1
++    assert s.run(clock, monitor, 301.0, 0.2) == "RUNNING"       # recovers when the rate does
++
++
++def test_pause_then_resume_keeps_mission_time_and_counts_one_episode():
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor(hang_after_wall_s=120.0)
++    clock.start()
++    s.run(clock, monitor, 100.0, 0.15)
++    before = clock.sim_elapsed_s
++    assert s.run(clock, monitor, 60.0, 0.0) == "STALLED"       # paused for a minute: reported, not a hang
++    assert clock.sim_elapsed_s == pytest.approx(before)        # mission time does not count a pause
++    assert monitor.pause_episodes == 1
++    assert s.run(clock, monitor, 100.0, 0.15) == "RUNNING"
++    assert clock.sim_elapsed_s == pytest.approx(before + 15.0, abs=0.2)
++    assert monitor.pause_episodes == 1
++
++
++def test_a_pause_does_not_count_as_a_crawl():
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor(crawl_window_wall_s=300.0, hang_after_wall_s=10000.0)
++    clock.start()
++    s.run(clock, monitor, 200.0, 0.15)
++    s.run(clock, monitor, 200.0, 0.0)
++    assert s.run(clock, monitor, 299.0, 0.15) == "RUNNING"
++    assert monitor.crawl_windows == 0
++
++
++def test_genuine_hang_is_detected_on_wall_time():
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor(hang_after_wall_s=120.0)
++    clock.start()
++    s.run(clock, monitor, 50.0, 0.15)
++    assert s.run(clock, monitor, 121.0, 0.0) == "HUNG"
++
++
++def test_loss_of_the_clock_source_is_treated_as_a_stall():
++    s = Scripted()
++    clock, monitor = s.clock(), SimProgressMonitor(hang_after_wall_s=120.0)
++    clock.start()
++    s.run(clock, monitor, 50.0, 0.15)
++    s.source_alive = False
++    assert s.run(clock, monitor, 121.0, 0.15) == "HUNG"
++
++
++def test_projection_is_an_estimate_only_and_handles_unknown_rtf():
++    assert projected_wall_remaining_s(150.0, 0.15) == pytest.approx(1000.0)
++    assert projected_wall_remaining_s(150.0, None) is None
++    assert projected_wall_remaining_s(150.0, 0.0) is None
++    assert projected_wall_remaining_s(-5.0, 0.15) == 0.0
++
++
++def run_mission(tmp_path, max_duration=120.0, explicit=None, ctor_explicit=None, stall_abort=120.0, floor=None):
++    cfg = load_mission_config(VALIDATION_CONFIG)
++    cfg.logging.output_dir = str(tmp_path / "metrics")
++    cfg.flight_backend.sim_stall_abort_wall_s = stall_abort
++    if floor is not None:
++        cfg.flight_backend.wall_watchdog_floor_rtf = floor
++    orch = SwarmOrchestrator(config=cfg, sim_mode="sitl", is_smoke_test=True, custom_log_dir=str(tmp_path / "run"),
++                             flight_backend="ardupilot", uavsim_manifest=test_manifest(), uavsim_vehicle="v",
++                             wall_clock_timeout_s=ctor_explicit)
++    return orch, asyncio.run(orch.run(max_duration_s=max_duration, wall_clock_timeout_s=explicit))
++
++
++def test_orchestrator_default_on_simulation_time_uses_the_derived_budget(tmp_path, sim_backend):
++    orch, summary = run_mission(tmp_path, max_duration=120.0)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED"
++    assert summary.wall_watchdog_source == "FROM_SIM_DURATION"
++    assert summary.wall_watchdog_budget_s == pytest.approx(120.0 / DEFAULT_FLOOR_RTF + WALL_BUDGET_MARGIN_S)
++
++
++def test_orchestrator_constructor_timeout_still_counts_as_explicit(tmp_path, sim_backend):
++    sim_backend.sim_rate = 0.5
++    orch, summary = run_mission(tmp_path, ctor_explicit=1.0)
++    assert summary.termination_reason == "WALL_CLOCK_WATCHDOG_EXPIRED"
++    assert summary.wall_watchdog_source == "EXPLICIT"
++
++
++def test_orchestrator_rides_through_a_pause_shorter_than_the_abort(tmp_path, sim_backend):
++    state = {"frozen_at": None}
++
++    def pause(backend, sim):
++        import time
++        if sim > 2.0 and state["frozen_at"] is None:
++            state["frozen_at"] = time.monotonic()
++            backend.frozen_sim = backend.sim_time_s
++        elif state["frozen_at"] is not None and backend.frozen_sim is not None \
++                and time.monotonic() - state["frozen_at"] > 1.2:
++            backend.frozen_sim = None
++    sim_backend.script = pause
++    # A stall is flagged at min(10 s, abort), so an abort of 2 s flags it almost at once and allows the 1.2 s pause.
++    orch, summary = run_mission(tmp_path, stall_abort=2.0)
++    assert summary.termination_reason == "ALL_POIS_COMPLETED"
++    assert state["frozen_at"] is not None
++
++
++def test_stalled_simulation_still_ends_the_mission_with_the_derived_budget(tmp_path, sim_backend):
++    def pause(backend, sim):
++        if sim > 2.0 and backend.frozen_sim is None:
++            backend.frozen_sim = backend.sim_time_s
++    sim_backend.script = pause
++    orch, summary = run_mission(tmp_path, stall_abort=1.0)
++    assert summary.termination_reason == "SIM_CLOCK_STALLED"
++    assert summary.wall_watchdog_source == "FROM_SIM_DURATION"       # the hang was not left to a very long wall budget
++
++
++def test_mission_deadline_is_simulated_time_regardless_of_the_wall_budget(tmp_path, sim_backend):
++    sim_backend.sim_rate = 2.0
++    orch, summary = run_mission(tmp_path, max_duration=3.0)
++    assert summary.termination_reason == "MISSION_DURATION_CEILING_REACHED"
++    assert summary.mission_elapsed_time_s == pytest.approx(3.0, abs=0.6)
++
++
++def test_wall_time_mode_keeps_the_legacy_watchdog_value():
++    cfg = load_mission_config(VALIDATION_CONFIG)
++    cfg.logging.output_dir = "/tmp"
++    budget = resolve_wall_budget(cfg.mission.allotted_time_s, None, uses_sim_time=False)
++    assert budget.seconds == LEGACY_WALL_WATCHDOG_S
+diff -ruN '--exclude=__pycache__' src/uavx/timebase.py src/uavx/timebase.py
+--- src/uavx/timebase.py	2026-11-04 09:26:50.000000000 +0000
++++ src/uavx/timebase.py	2026-11-06 18:58:11.771580445 +0000
+@@ -15,11 +15,115 @@
+ 
+ from __future__ import annotations
+ 
++import math
+ import time
++from dataclasses import dataclass
+ from typing import Callable, Optional
+ 
+ SimSource = Callable[[], Optional[float]]
+ 
++LEGACY_WALL_WATCHDOG_S = 1200.0        # modes where simulation time is wall time keep the original 20 minutes
++DEFAULT_FLOOR_RTF = 0.05               # the slowest real-time factor a mission is budgeted to survive
++WALL_BUDGET_MARGIN_S = 600.0           # startup, the failsafe audit, the final return and landing
++
++
++@dataclass(frozen=True)
++class WallBudget:
++    """How long a mission may run in wall time. It is an infrastructure limit and never a mission deadline."""
++    seconds: float                     # math.inf when disabled
++    source: str                        # LEGACY_DEFAULT, FROM_SIM_DURATION, EXPLICIT or DISABLED
++    floor_rtf: Optional[float] = None
++
++    @property
++    def enabled(self) -> bool:
++        return math.isfinite(self.seconds)
++
++
++def resolve_wall_budget(
++    sim_duration_s: float,
++    explicit_timeout_s: Optional[float],
++    uses_sim_time: bool,
++    floor_rtf: float = DEFAULT_FLOOR_RTF,
++    hard_cap_wall_s: Optional[float] = None,
++) -> WallBudget:
++    """
++    The wall-clock budget for a mission of `sim_duration_s` simulated seconds.
++
++    An explicit timeout always wins; zero or less disables the wall watchdog, leaving the stall detector as the only
++    hang protection. Otherwise a simulation-time mission is budgeted from its own length at the slowest supported
++    real-time factor, so a slow simulation is not terminated. The fixed 20 minutes would stop a 30-minute scenario
++    about 3 simulated minutes in at RTF 0.15.
++    """
++    if explicit_timeout_s is not None:
++        if explicit_timeout_s <= 0.0:
++            return WallBudget(math.inf, "DISABLED")
++        return WallBudget(float(explicit_timeout_s), "EXPLICIT")
++    if not uses_sim_time:
++        return WallBudget(LEGACY_WALL_WATCHDOG_S, "LEGACY_DEFAULT")
++    floor = max(float(floor_rtf), 1e-3)
++    seconds = float(sim_duration_s) / floor + WALL_BUDGET_MARGIN_S
++    if hard_cap_wall_s is not None and hard_cap_wall_s > 0.0:
++        seconds = min(seconds, float(hard_cap_wall_s))
++    return WallBudget(seconds, "FROM_SIM_DURATION", floor)
++
++
++class SimProgressMonitor:
++    """
++    Tells a slow simulation from a hung one. Reports only; the caller decides. A slow simulation still advances, so it
++    is only ever a warning; a stopped clock is measured separately by MissionClock.stalled_for_wall_s.
++
++      RUNNING   simulation time is advancing at a usable rate
++      CRAWLING  advancing, but below `floor_rtf` over a full window: the budget may not be enough. Warning only
++      STALLED   no advance for `stall_after_wall_s`. Might still be a pause
++      HUNG      no advance for `hang_after_wall_s`
++    """
++
++    def __init__(self, floor_rtf: float = DEFAULT_FLOOR_RTF, stall_after_wall_s: float = 10.0,
++                 hang_after_wall_s: float = 120.0, crawl_window_wall_s: float = 300.0):
++        self.floor_rtf = float(floor_rtf)
++        self.stall_after_wall_s = float(stall_after_wall_s)
++        self.hang_after_wall_s = float(hang_after_wall_s)
++        self.crawl_window_wall_s = float(crawl_window_wall_s)
++        self._anchor: Optional[tuple] = None    # (wall, sim) at the start of the crawl window
++        self._state = "RUNNING"
++        self.pause_episodes = 0
++        self.crawl_windows = 0
++
++    def update(self, wall_s: float, sim_elapsed_s: float, stalled_for_wall_s: float) -> str:
++        if stalled_for_wall_s >= self.hang_after_wall_s:
++            self._state = "HUNG"
++        elif stalled_for_wall_s >= self.stall_after_wall_s:
++            if self._state not in ("STALLED", "HUNG"):
++                self.pause_episodes += 1
++            self._state = "STALLED"
++        else:
++            if self._state in ("STALLED", "HUNG"):
++                self._anchor = (wall_s, sim_elapsed_s)    # a pause is not evidence of slowness: restart the window
++            if self._anchor is None:
++                self._anchor = (wall_s, sim_elapsed_s)
++            elapsed_wall = wall_s - self._anchor[0]
++            self._state = "CRAWLING" if self._state == "CRAWLING" else "RUNNING"
++            if elapsed_wall >= self.crawl_window_wall_s:
++                rtf = (sim_elapsed_s - self._anchor[1]) / elapsed_wall
++                if rtf < self.floor_rtf:
++                    self.crawl_windows += 1
++                    self._state = "CRAWLING"
++                else:
++                    self._state = "RUNNING"
++                self._anchor = (wall_s, sim_elapsed_s)
++        return self._state
++
++    @property
++    def state(self) -> str:
++        return self._state
++
++
++def projected_wall_remaining_s(sim_remaining_s: float, rtf: Optional[float]) -> Optional[float]:
++    """Forecast for operators only: real-time factor changes, so this never converts one clock into the other."""
++    if rtf is None or rtf <= 0.0:
++        return None
++    return max(0.0, sim_remaining_s) / rtf
++
+ 
+ class MissionClock:
+     """
+diff -ruN '--exclude=__pycache__' scripts/run_swarm_mission.py scripts/run_swarm_mission.py
+--- scripts/run_swarm_mission.py	2026-11-04 18:11:07.000000000 +0000
++++ scripts/run_swarm_mission.py	2026-11-06 19:05:38.607969571 +0000
+@@ -47,7 +47,11 @@
+     parser.add_argument("--sim-mode", choices=["sitl", "realtime"], default="realtime", help="Simulation mode: sitl or realtime (default: realtime)")
+     parser.add_argument("--realtime", action="store_true", default=True, help="Enforce 100% real-time wall-clock pacing (1:1 real-time factor)")
+     parser.add_argument("--duration", type=float, default=MISSION_MAX_DURATION_S, help="Maximum simulation mission duration in seconds (default: 2700.0s / 45 mins)")
+-    parser.add_argument("--wall-clock-timeout", type=float, default=1200.0, help="Hard wall-clock timeout watchdog in seconds (default: 1200.0s / 20 mins)")
++    parser.add_argument("--wall-clock-timeout", type=float, default=None,
++                        help="Wall-clock watchdog in seconds; 0 disables it. Default: 20 minutes in wall-time modes. On simulation time "
++                             "it is budgeted from --duration at the slowest supported real-time factor (see timebase.py)")
++    parser.add_argument("--evaluation-params", type=str, default=None,
++                        help="Official parameters file (test/params.yaml: R_SAFE, R_COMM, T_MAX_BATTERY). Overrides the mission config")
+     parser.add_argument("--altitude", type=float, default=15.0, help="Target cruise altitude in meters (default: 15m)")
+     parser.add_argument("--num-uavs", type=int, default=None, help="Number of active UAVs to use from fleet config (e.g. 3, 5, 8)")
+     parser.add_argument("--smoke-test", action="store_true", help="Isolate logs under logs/smoke_tests/")
+@@ -162,6 +166,12 @@
+         config = load_mission_config(args.config)
+     except Exception as e:
+         logger.error("Failed to load mission config: %s", e)
++    if args.evaluation_params:
++        from uavx.competition import apply_evaluation_params, load_evaluation_params
++        params = load_evaluation_params(args.evaluation_params)
++        logger.info("Evaluation parameters: %s", params)
++        for finding in apply_evaluation_params(params, config):
++            logger.warning("Evaluation parameters: %s", finding)
+     # Load disturbances from CLI arguments or disturbance file
+     disturbances_input = None
+     if args.disturbance_file:
+@@ -280,6 +290,12 @@
+                     getattr(summary, "mission_clock_source", "wall_clock"))
+         logger.info("Real-Time Factor:             mean %s, min %s, max %s; stalls %s", getattr(summary, "rtf_mean", None),
+                     getattr(summary, "rtf_min", None), getattr(summary, "rtf_max", None), getattr(summary, "sim_stall_events", 0))
++        logger.info("Wall Watchdog:                %s (%s); simulator pauses %s", getattr(summary, "wall_watchdog_budget_s", None),
++                    getattr(summary, "wall_watchdog_source", None), getattr(summary, "sim_pause_episodes", 0))
++        reporting = getattr(summary, "detection_to_gcs", None)
++        logger.info("Detection-to-GCS Latency:     %s", "NOT MEASURED (camera pipeline off)" if not reporting else
++                    f"{reporting['detection_to_gcs']['reports_created']} reports, max {reporting['detection_to_gcs']['latency_max_s']} s, "
++                    f"{reporting['detection_to_gcs']['status_counts']} (hop model; bandwidth assumed)")
+         logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+         logger.info("Packet Delivery Ratio (PDR):  %s", format_pdr(summary.total_packets_delivered, summary.total_packets_generated))
+         logger.info("Average Hop Latency:          %.2f ms", summary.average_latency_ms)
+diff -ruN '--exclude=__pycache__' scripts/uavsim_camera_bridge.py scripts/uavsim_camera_bridge.py
+--- scripts/uavsim_camera_bridge.py	1970-01-01 00:00:00.000000000 +0000
++++ scripts/uavsim_camera_bridge.py	2026-11-06 18:48:16.994565548 +0000
+@@ -0,0 +1,92 @@
++#!/usr/bin/env python3
++"""
++Runs INSIDE the UAVSim container (ROS 2 Humble). Forwards one drone's camera topic to the mission stack on the host,
++because the host's Python and ROS installation cannot share rclpy with the container.
++
++Permitted input only: /<drone>/gimbal_cam/image_raw, read from the manifest (UAVSim manual sections 5.2 and 8).
++
++Wire format: a 4-byte big-endian header length, a JSON header, then the raw image bytes. Frames are dropped rather
++than queued if the host is not connected or not keeping up, so this process cannot slow the simulation further.
++"""
++
++import argparse
++import json
++import socket
++import struct
++import time
++
++import rclpy
++from rclpy.node import Node
++from rclpy.qos import QoSHistoryPolicy, QoSProfile, QoSReliabilityPolicy
++from sensor_msgs.msg import Image
++
++
++class Forwarder(Node):
++    def __init__(self, args):
++        super().__init__(f"uavx_camera_bridge_{args.uav_id}")
++        self.args = args
++        self.sock = None
++        self.next_connect = 0.0
++        self.seq = 0
++        self.sent = 0
++        self.dropped = 0
++        qos = QoSProfile(history=QoSHistoryPolicy.KEEP_LAST, depth=1, reliability=QoSReliabilityPolicy.BEST_EFFORT)
++        self.create_subscription(Image, args.topic, self.on_image, qos)
++
++    def connect(self):
++        now = time.monotonic()
++        if self.sock is not None or now < self.next_connect:
++            return
++        self.next_connect = now + 1.0
++        try:
++            sock = socket.create_connection((self.args.host, self.args.port), timeout=1.0)
++            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
++            sock.settimeout(2.0)
++            self.sock = sock
++            self.get_logger().info(f"connected to {self.args.host}:{self.args.port}")
++        except OSError:
++            self.sock = None
++
++    def on_image(self, msg):
++        self.seq += 1
++        self.connect()
++        if self.sock is None:
++            self.dropped += 1
++            return
++        data = bytes(msg.data)
++        header = json.dumps({
++            "uav_id": self.args.uav_id, "topic": self.args.topic, "seq": self.seq,
++            "stamp_s": msg.header.stamp.sec + msg.header.stamp.nanosec * 1e-9, "frame_id": msg.header.frame_id,
++            "width": msg.width, "height": msg.height, "encoding": msg.encoding, "step": msg.step, "size": len(data),
++        }).encode()
++        try:
++            self.sock.sendall(struct.pack(">I", len(header)) + header + data)
++            self.sent += 1
++        except OSError:
++            self.dropped += 1
++            try:
++                self.sock.close()
++            finally:
++                self.sock = None
++
++
++def main():
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
++    parser.add_argument("--topic", required=True)
++    parser.add_argument("--uav-id", required=True)
++    parser.add_argument("--host", default="127.0.0.1")
++    parser.add_argument("--port", type=int, default=15800)
++    args = parser.parse_args()
++    rclpy.init()
++    node = Forwarder(args)
++    try:
++        rclpy.spin(node)
++    except KeyboardInterrupt:
++        pass
++    node.get_logger().info(f"sent={node.sent} dropped={node.dropped}")
++    node.destroy_node()
++    rclpy.try_shutdown()
++
++
++if __name__ == "__main__":
++    main()
+diff -ruN '--exclude=__pycache__' config/competition_constraints.yaml config/competition_constraints.yaml
+--- config/competition_constraints.yaml	2026-11-05 17:18:33.000000000 +0000
++++ config/competition_constraints.yaml	2026-11-06 19:05:38.607681431 +0000
+@@ -3,8 +3,10 @@
+ # values from the mission configuration, and this file is checked against that configuration.
+ fleet_size: 1                     # team-defined. Single-UAV validation until multi-UAV is authorized
+ endurance_s: 1200.0               # may be shorter than the 20 min ceiling, never longer
+-radio_range_m: 100.0              # may be shorter than the 100 m maximum, never longer
++radio_range_m: 100.0              # from the team's brief. The official repo's test/params.yaml ships R_COMM: 50, and says
++                                  # evaluators change it: use `run_swarm_mission.py --evaluation-params`. Unresolved, see Phase 2E report
+ reporting_deadline_s: 10.0        # team budget; may be tighter than the official 10 s, never looser
++# 5 m/s is OUR validated development setting, not a competition limit. The official figure is a recommended 10 m/s.
+ active_speed_profile: verified_5mps
+ speed_profiles:
+   # A profile must be validated in live flight before a mission may use it.

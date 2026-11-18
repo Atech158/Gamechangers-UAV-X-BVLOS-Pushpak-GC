@@ -1,0 +1,1 @@
+RTF, idle disarmed vehicle: 0.154 (8.6 s simulated over 55.7 s wall, 35 samples)

@@ -1,0 +1,27 @@
+dxHashSpace::collide | dart::collision::OdeCollisionDetector::collide | dart::collision::GzOdeCollisionDetector::collide | dart::constraint::ConstraintSolver::updateConstraints | dart::constraint::ConstraintSolver::solve
+dxHashSpace::collide | dart::collision::OdeCollisionDetector::collide | dart::collision::GzOdeCollisionDetector::collide | dart::constraint::ConstraintSolver::updateConstraints | dart::constraint::ConstraintSolver::solve
+ |  |   |   |  
+  | gz::sim::v8::EntityComponentManager::ComponentImplementation |   | gz::sim::v8::systems::PhysicsPrivate::UpdatePhysics | gz::sim::v8::systems::Physics::Update
+ |  |  | __pthread_cond_wait_common  | 
+dxHashSpace::collide | dart::collision::OdeCollisionDetector::collide | dart::collision::GzOdeCollisionDetector::collide | dart::constraint::ConstraintSolver::updateConstraints | dart::constraint::ConstraintSolver::solve
+  | gz::sim::v8::EntityComponentManager::FindView |   | gz::sim::v8::RenderUtil::UpdateECM | gz::sim::v8::SimulationRunner::UpdateSystems
+ |  |  | __pthread_cond_wait_common  | 
+ |  |  | __pthread_cond_wait_common  | 
+dxHashSpace::collide | dart::collision::OdeCollisionDetector::collide | dart::collision::GzOdeCollisionDetector::collide | dart::constraint::ConstraintSolver::updateConstraints | dart::constraint::ConstraintSolver::solve
+dxSafeNormalize4 | dBodySetQuaternion  | dart::collision::OdeCollisionObject::updateEngineData | dart::collision::CollisionGroup::updateEngineData | dart::collision::OdeCollisionDetector::collide
+ |  |  | __pthread_cond_wait_common  | 
+
+12 samples; frames present in >=25% of samples:
+ 12  gz::sim::v8::SimulationRunner::Step
+ 12  gz::sim::v8::SimulationRunner::Run
+ 11  gz::sim::v8::SimulationRunner::UpdateSystems
+ 10  ruby_run_node 
+  6  gz::sim::v8::systems::Physics::Update
+  5  dart::constraint::ConstraintSolver::solve
+  5  dart::collision::GzOdeCollisionDetector::collide
+  5  dart::simulation::World::step
+  5  gz::physics::dartsim::SimulationFeatures::WorldForwardStep
+  5  dart::constraint::ConstraintSolver::updateConstraints
+  5  dart::collision::OdeCollisionDetector::collide
+  5  gz::sim::v8::systems::PhysicsPrivate::Step
+  4  gz::sim::v8::Barrier::Wait

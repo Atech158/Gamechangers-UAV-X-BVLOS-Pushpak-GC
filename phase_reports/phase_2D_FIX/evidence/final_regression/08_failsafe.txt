@@ -1,0 +1,4 @@
+$ pytest src/uavx/tests/test_phase2d_fix_failsafe.py -k matrix or deterministic or heartbeat or connection or stale or critical or forced or rtl or takeover or restart or arbiter or return
+........................................................................ [ 84%]
+.............                                                            [100%]
+85 passed, 35 deselected in 14.90s

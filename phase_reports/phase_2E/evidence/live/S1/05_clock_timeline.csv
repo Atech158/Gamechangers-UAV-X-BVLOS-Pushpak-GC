@@ -1,0 +1,137 @@
+wall,type,time_usec_s,fix,time_boot_s,unix_s
+3965.15,GPS,35.440,6,,
+3965.15,SYS,,,35.551,1793990982.511
+3965.15,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 35551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3967.04,GPS,35.640,6,,
+3967.04,SYS,,,35.801,1793990982.761
+3967.04,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 35801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3968.445,GPS,35.840,6,,
+3968.446,SYS,,,36.051,1793990983.011
+3968.447,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 36051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3970.357,GPS,36.240,6,,
+3970.358,SYS,,,36.301,1793990983.261
+3970.359,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 36301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3971.745,GPS,36.440,6,,
+3971.745,SYS,,,36.551,1793990983.511
+3971.747,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 36551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3973.651,GPS,36.640,6,,
+3973.651,SYS,,,36.801,1793990983.761
+3973.652,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 36801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3975.055,GPS,36.840,6,,
+3975.056,SYS,,,37.051,1793990984.011
+3975.056,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 37051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3976.948,GPS,37.240,6,,
+3976.948,SYS,,,37.301,1793990984.261
+3976.949,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 37301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3978.346,GPS,37.440,6,,
+3978.346,SYS,,,37.551,1793990984.511
+3978.348,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 37551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3980.24,GPS,37.640,6,,
+3980.241,SYS,,,37.801,1793990984.761
+3980.242,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 37801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3981.645,GPS,37.840,6,,
+3981.645,SYS,,,38.051,1793990985.011
+3981.647,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 38051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3983.523,GPS,38.240,6,,
+3983.524,SYS,,,38.301,1793990985.261
+3983.525,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 38301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3984.906,GPS,38.440,6,,
+3984.906,SYS,,,38.551,1793990985.511
+3984.907,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 38551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3986.813,GPS,38.640,6,,
+3986.813,SYS,,,38.801,1793990985.761
+3986.814,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 38801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3988.189,GPS,38.840,6,,
+3988.19,SYS,,,39.051,1793990986.011
+3988.191,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 39051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3990.108,GPS,39.240,6,,
+3990.108,SYS,,,39.301,1793990986.261
+3990.11,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 39301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3991.503,GPS,39.440,6,,
+3991.503,SYS,,,39.551,1793990986.511
+3991.505,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 39551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3993.433,GPS,39.640,6,,
+3993.433,SYS,,,39.801,1793990986.761
+3993.435,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 39801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3994.847,GPS,39.840,6,,
+3994.848,SYS,,,40.051,1793990987.011
+3994.849,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 40051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3996.765,GPS,40.240,6,,
+3996.766,SYS,,,40.301,1793990987.261
+3996.767,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 40301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+3998.182,GPS,40.440,6,,
+3998.182,SYS,,,40.551,1793990987.511
+3998.184,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 40551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4000.082,GPS,40.640,6,,
+4000.082,SYS,,,40.801,1793990987.761
+4000.084,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 40801, 'flags': 44, 'q': [0.39222991466522217, 0.7227458953857422, -0.5319397449493408, 0.20207515358924866], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4001.459,GPS,40.840,6,,
+4001.46,SYS,,,41.051,1793990988.011
+4001.461,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 41051, 'flags': 44, 'q': [0.3921657204627991, 0.7228227853775024, -0.531935453414917, 0.20193564891815186], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4003.378,GPS,41.240,6,,
+4003.378,SYS,,,41.301,1793990988.261
+4003.379,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 41301, 'flags': 44, 'q': [0.39190220832824707, 0.7232414484024048, -0.5319507122039795, 0.20090526342391968], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4004.748,GPS,41.440,6,,
+4004.749,SYS,,,41.551,1793990988.511
+4004.75,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 41551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4006.674,GPS,41.640,6,,
+4006.675,SYS,,,41.801,1793990988.761
+4006.676,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 41801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4008.054,GPS,41.840,6,,
+4008.054,SYS,,,42.051,1793990989.011
+4008.056,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 42051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4010.015,GPS,42.240,6,,
+4010.015,SYS,,,42.301,1793990989.261
+4010.017,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 42301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4011.415,GPS,42.440,6,,
+4011.415,SYS,,,42.551,1793990989.511
+4011.417,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 42551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4013.363,GPS,42.640,6,,
+4013.364,SYS,,,42.801,1793990989.761
+4013.365,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 42801, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4014.761,GPS,42.840,6,,
+4014.761,SYS,,,43.051,1793990990.011
+4014.763,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 43051, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4016.719,GPS,43.240,6,,
+4016.719,SYS,,,43.301,1793990990.261
+4016.721,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 43301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4018.09,GPS,43.440,6,,
+4018.091,SYS,,,43.551,1793990990.511
+4018.092,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 43551, 'flags': 44, 'q': [0.3918510675430298, 0.7233312726020813, -0.5319563150405884, 0.20066681504249573], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4020.001,GPS,43.640,6,,
+4020.001,SYS,,,43.801,1793990990.761
+4020.003,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 43801, 'flags': 44, 'q': [0.39189064502716064, 0.7231116890907288, -0.5319038033485413, 0.20151793956756592], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4021.368,GPS,43.840,6,,
+4021.368,SYS,,,44.051,1793990991.011
+4021.369,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 44051, 'flags': 44, 'q': [0.39190906286239624, 0.723152756690979, -0.5319254398345947, 0.20127764344215393], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4023.308,GPS,44.240,6,,
+4023.309,SYS,,,44.301,1793990991.261
+4023.31,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 44301, 'flags': 44, 'q': [0.39188501238822937, 0.7231767773628235, -0.5319222211837769, 0.20124655961990356], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4024.695,GPS,44.440,6,,
+4024.696,SYS,,,44.551,1793990991.511
+4024.697,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 44551, 'flags': 44, 'q': [0.39181143045425415, 0.7230626344680786, -0.5318519473075867, 0.201984703540802], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4026.621,GPS,44.640,6,,
+4026.622,SYS,,,44.801,1793990991.761
+4026.624,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 44801, 'flags': 44, 'q': [0.3919205069541931, 0.7231174111366272, -0.5319191813468933, 0.20139876008033752], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4027.993,GPS,44.840,6,,
+4027.993,SYS,,,45.051,1793990992.011
+4027.994,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 45051, 'flags': 44, 'q': [0.39193135499954224, 0.7232112884521484, -0.5319541692733765, 0.20094794034957886], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4029.919,GPS,45.240,6,,
+4029.919,SYS,,,45.301,1793990992.261
+4029.92,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 45301, 'flags': 44, 'q': [0.39182889461517334, 0.7232961654663086, -0.5319351553916931, 0.2008926123380661], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4031.291,GPS,45.440,6,,
+4031.291,SYS,,,45.551,1793990992.511
+4031.293,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 45551, 'flags': 44, 'q': [0.3919166624546051, 0.7232236862182617, -0.5319515466690063, 0.20093901455402374], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4033.218,GPS,45.640,6,,
+4033.219,SYS,,,45.801,1793990992.761
+4033.22,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 45801, 'flags': 44, 'q': [0.39189958572387695, 0.7232792377471924, -0.5319615602493286, 0.2007455825805664], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4034.582,GPS,45.840,6,,
+4034.582,SYS,,,46.051,1793990993.011
+4034.583,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 46051, 'flags': 44, 'q': [0.3918207883834839, 0.7233624458312988, -0.5319526195526123, 0.20062324404716492], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4036.514,GPS,46.240,6,,
+4036.514,SYS,,,46.301,1793990993.261
+4036.516,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 46301, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4037.884,GPS,46.440,6,,
+4037.884,SYS,,,46.551,1793990993.511
+4037.885,GIMBAL_DEVICE_ATTITUDE_STATUS,,,,{'mavpackettype': 'GIMBAL_DEVICE_ATTITUDE_STATUS', 'target_system': 0, 'target_component': 0, 'time_boot_ms': 46551, 'flags': 44, 'q': [0.391903817653656, 0.7233174443244934, -0.5319756269454956, 0.20056213438510895], 'angular_velocity_x': nan, 'angular_velocity_y': nan, 'angular_velocity_z': nan, 'failure_flags': 0, 'delta_yaw': nan, 'delta_yaw_velocity': nan, 'gimbal_device_id': 1}
+4039.817,GPS,46.640,6,,

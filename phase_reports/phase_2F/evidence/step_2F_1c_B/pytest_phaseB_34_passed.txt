@@ -1,0 +1,11 @@
+..................................                                       [100%]
+============================= slowest 8 durations ==============================
+4.52s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_climb_timeout_without_a_link_sends_no_land
+3.53s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_nominal_climb_is_unchanged
+2.73s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_one_vehicle_link_loss_sends_it_nothing_others_hold_and_it_ends_unconfirmed[6]
+2.73s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_critical_battery_with_position_during_climb[6]
+2.68s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_gps_degradation_on_one_vehicle_holds_it_and_stops_the_fleet[6]
+2.43s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_recovery_of_one_vehicle_while_the_other_remains_airborne_and_untouched
+2.43s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_critical_battery_with_position_during_climb[4]
+2.43s call     src/uavx/tests/test_phase2f_1c_b_climb.py::test_one_vehicle_link_loss_sends_it_nothing_others_hold_and_it_ends_unconfirmed[4]
+34 passed in 63.15s (0:01:03)

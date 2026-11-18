@@ -1,0 +1,17 @@
+C01_no_battery_priority: 52 failed, 48 passed in 21.40s
+C02_unknown_ranked_as_healthy: 25 failed, 75 passed in 21.16s
+C03_stale_battery_accepted: 8 failed, 92 passed in 20.90s
+C04_invalid_percentage_accepted: 9 failed, 91 passed in 20.93s
+C05_minus_one_ignored: 8 failed, 92 passed in 20.91s
+C06_two_descents_allowed: 21 failed, 79 passed in 21.03s
+C07_link_ignored_at_release: 19 failed, 81 passed in 16.31s
+C08_priority_change_unchecked: 12 failed, 88 passed in 20.95s
+C09_freshness_ignored: 7 failed, 93 passed in 20.90s
+C10_corridor_ignored: 3 failed, 97 passed in 20.89s
+C11_waiting_not_flagged: 6 failed, 94 passed in 20.89s
+C12_intervention_reported_as_success: 3 failed, 97 passed in 20.85s
+C13_recovery_wait_unmonitored: 4 failed, 96 passed in 20.88s
+C14_stuck_commanded_without_link: 1 failed, 99 passed in 20.86s
+C15_urgent_unreleasable_not_flagged: 9 failed, 91 passed in 20.92s
+C16_no_dedupe: 1 failed, 99 passed in 20.88s
+C17_refused_change_not_flagged: 5 failed, 95 passed in 20.87s

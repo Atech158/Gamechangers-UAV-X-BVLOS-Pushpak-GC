@@ -1,0 +1,32 @@
+before 426 after 489
+CHANGED (14):
+  ./config/uavsim_single_uav_validation.yaml
+  ./logs/orchestrator_execution.log
+  ./scripts/run_swarm_mission.py
+  ./scripts/validate_single_uav_ardupilot.py
+  ./src/uavx/config.py
+  ./src/uavx/flight/ardupilot_async_backend.py
+  ./src/uavx/flight/ardupilot_interface.py
+  ./src/uavx/flight/guarded_rts.py
+  ./src/uavx/safety/safety_monitor.py
+  ./src/uavx/swarm_orchestrator.py
+  ./src/uavx/telemetry/metrics_logger.py
+  ./src/uavx/telemetry/metrics_verifier.py
+  ./src/uavx/tests/test_phase2b_ardupilot_backend.py
+  ./src/uavx/tests/test_phase2c_guarded_rts.py
+REMOVED (0):
+NEW outside phase_2D (5):
+  ./src/uavx/flight/accel_preflight.py
+  ./src/uavx/safety/failsafe_policy.py
+  ./src/uavx/safety/speed_compliance.py
+  ./src/uavx/tests/test_phase2d_compliance.py
+  ./src/uavx/timebase.py
+NEW inside phase_2D: 58
+orchestrator log prefix identical: True 806951 838931
+119a120
+> ?? src/uavx/flight/accel_preflight.py
+134a136,137
+> ?? src/uavx/safety/failsafe_policy.py
+> ?? src/uavx/safety/speed_compliance.py
+140a144
+> ?? src/uavx/timebase.py

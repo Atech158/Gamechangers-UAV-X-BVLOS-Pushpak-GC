@@ -1,0 +1,5 @@
+DISPLAY=
+LIBGL_ALWAYS_SOFTWARE=1
+total 0
+crw-rw---- 1 root video 226, 1 Nov  8 09:01 card1
+50_mesa.json

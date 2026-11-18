@@ -1,0 +1,57 @@
+2026-11-03T18:20:36Z
+
+=== UAVSim manifest binding ===
+world            : rescue (schema v4)
+vehicles listed  : ardupilot_iris_gimbal_0(sysid 1)
+selected vehicle : ardupilot_iris_gimbal_0
+sysid            : 1
+mavlink endpoint : udp:127.0.0.1:14650
+spawn ENU        : (-356.00, -15.00, 0.195)
+camera topic     : /ardupilot_iris_gimbal_0/gimbal_cam/image_raw
+gcs pose ENU     : [-365, 0, 0, 0, 0, 0]
+
+Connecting to udp:127.0.0.1:14650 (timeout 30s)...
+2026-11-03 18:20:36,667 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+2026-11-03 18:20:37,522 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=GUIDED, armed=False
+2026-11-03 18:20:37,522 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+Connected; sysid verified = 1. Streaming telemetry for 5s:
+  mode=GUIDED    armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  mode=GUIDED    armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  mode=GUIDED    armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  mode=GUIDED    armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  mode=GUIDED    armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+
+[FLIGHT] takeoff to 15.0 m (pre-arm checks active, no force-arm)...
+2026-11-03 18:20:42,527 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+2026-11-03 18:20:42,728 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM accepted
+2026-11-03 18:20:42,728 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Terrain: clamping offset -99 to -30
+2026-11-03 18:20:42,728 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arming motors
+2026-11-03 18:20:42,728 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Motors successfully ARMED
+2026-11-03 18:20:42,728 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Initiating takeoff to target relative altitude 15.0 m (current alt: 0.19 m)...
+2026-11-03 18:20:42,928 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+2026-11-03 18:20:52,743 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (15.0 m)...
+2026-11-03 18:20:53,144 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+2026-11-03 18:21:02,757 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (15.0 m)...
+2026-11-03 18:21:02,958 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+2026-11-03 18:21:12,771 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Takeoff wait ended. Current alt: 0.83 m / target 15.0 m (Gain: 0.64 m)
+[FLIGHT] takeoff FAILED: None
+[FLIGHT] explicit return-to-spawn to (-356.0, -15.0, 0.195) at 20.0 m (never native RTL)...
+2026-11-03 18:21:12,772 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] return_to_launch -> explicit return-to-spawn to (-356.0, -15.0, 0.195) (native RTL disabled)
+2026-11-03 18:21:12,772 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Executing Explicit Return-to-Spawn to ENU (-356.0, -15.0) at transit alt 20.0 m...
+2026-11-03 18:21:12,772 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Navigating to ENU (-356.0, -15.0, 20.0) -> NED (-15.0, -356.0, -20.0)...
+2026-11-03 18:21:19,983 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 in-flight yaw alignment complete
+2026-11-03 18:22:00,539 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Arrived at waypoint ENU (-356.0, -15.0, 20.0) within 1.59 m
+2026-11-03 18:22:02,542 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Initiating landing...
+2026-11-03 18:22:02,542 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Setting flight mode to LAND (id 9)...
+2026-11-03 18:22:02,943 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Mode confirmed: LAND
+2026-11-03 18:22:29,973 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Landing timeout reached. Alt: 18.89 m
+2026-11-03 18:22:29,973 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Disarming motors...
+2026-11-03 18:22:30,474 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:22:30,474 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] return-to-spawn finished: FAILED (None)
+  mode=LAND      armed=True  in_air=True  ENU=( -356.00,   -15.01,  18.77) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+[FLIGHT] return-to-spawn FAILED: None
+2026-11-03 18:22:30,475 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] MAVLink connection closed.
+2026-11-03 18:22:30,475 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+RESULT: hover FAILED (rc=3)
+rc=3
+2026-11-03T18:22:30Z

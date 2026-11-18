@@ -1,0 +1,129 @@
+2026-11-03T18:36:41Z
+
+=== UAVSim manifest binding ===
+world            : rescue (schema v4)
+vehicles listed  : ardupilot_iris_gimbal_0(sysid 1)
+selected vehicle : ardupilot_iris_gimbal_0
+sysid            : 1
+mavlink endpoint : udp:127.0.0.1:14650
+spawn ENU        : (-356.00, -15.00, 0.195)
+camera topic     : /ardupilot_iris_gimbal_0/gimbal_cam/image_raw
+gcs pose ENU     : [-365, 0, 0, 0, 0, 0]
+safe landing zone: SafeLandingZone(min_x=-365.0, max_x=-260.0, min_y=-250.0, max_y=250.0)
+
+Connecting to udp:127.0.0.1:14650 (timeout 30s)...
+2026-11-03 18:36:41,692 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+2026-11-03 18:36:43,377 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=LAND, armed=False
+2026-11-03 18:36:43,378 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+Connected; sysid verified = 1. Streaming telemetry for 8s:
+  ap_t=    nans rtf=  nan mode=LAND      armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  ap_t=    nans rtf=  nan mode=LAND      armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  ap_t=  206.1s rtf=  nan mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  206.1s rtf=  nan mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  206.4s rtf=  nan mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  206.6s rtf=0.083 mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  206.6s rtf=0.083 mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  206.9s rtf=0.083 mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+
+[FLIGHT] takeoff to 15.0 m (pre-arm checks active, no force-arm)...
+2026-11-03 18:36:51,386 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Setting flight mode to GUIDED (id 4)...
+2026-11-03 18:36:51,889 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Mode confirmed: GUIDED
+2026-11-03 18:36:51,890 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+2026-11-03 18:36:52,090 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM accepted
+2026-11-03 18:36:52,090 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Terrain: clamping offset -99 to -30
+2026-11-03 18:36:52,090 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arming motors
+2026-11-03 18:36:52,090 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Motors successfully ARMED
+2026-11-03 18:36:52,090 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Initiating takeoff to target relative altitude 15.0 m (current alt: 0.19 m)...
+2026-11-03 18:36:52,691 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+2026-11-03 18:37:02,109 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (15.0 m)...
+2026-11-03 18:37:02,510 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+2026-11-03 18:37:12,123 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (15.0 m)...
+2026-11-03 18:37:12,524 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+2026-11-03 18:37:28,948 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 in-flight yaw alignment complete
+2026-11-03 18:37:57,187 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Takeoff complete. Alt: 13.55 m (Gain: 13.36 m)
+[FLIGHT] holding position for 10s of autopilot time...
+  ap_t=  217.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  13.55) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  217.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  13.55) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  217.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  13.99) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  217.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  13.99) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  217.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  14.37) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  217.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  14.37) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  217.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  14.69) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  14.95) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  14.95) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.15) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.29) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.29) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.36) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  218.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.36) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  219.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.37) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  219.4s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  219.4s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  219.6s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  219.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  219.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.35) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  220.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  221.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  221.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  221.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  221.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  221.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  221.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  222.9s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  223.1s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  223.1s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  223.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  223.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  223.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  223.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  224.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  225.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  225.1s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  225.4s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  225.6s rtf=0.083 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  225.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  225.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.1s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.34) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.33) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.4s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.33) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.6s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.33) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.33) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  ap_t=  226.9s rtf=0.166 mode=GUIDED    armed=True  in_air=True  ENU=( -356.00,   -14.99,  15.33) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+[FLIGHT] hold done: max horizontal drift 0.00 m
+[FLIGHT] explicit return-to-spawn to (-356.0, -15.0, 0.195) at 20.0 m (never native RTL)...
+2026-11-03 18:39:03,279 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] return_to_launch -> explicit return-to-spawn to (-356.0, -15.0, 0.195) (native RTL disabled)
+2026-11-03 18:39:03,279 [INFO] uavx.flight.guarded_rts: [ardupilot_iris_gimbal_0] RTS climb: target ENU (-356.0, -15.0, 20.0), budget 35s autopilot time
+2026-11-03 18:39:20,905 [INFO] uavx.flight.guarded_rts: [ardupilot_iris_gimbal_0] RTS climb: arrived (horizontal 0.00 m, vertical 1.67 m)
+2026-11-03 18:39:20,905 [INFO] uavx.flight.guarded_rts: [ardupilot_iris_gimbal_0] RTS transit: target ENU (-356.0, -15.0, 20.0), budget 32s autopilot time
+2026-11-03 18:39:20,905 [INFO] uavx.flight.guarded_rts: [ardupilot_iris_gimbal_0] RTS transit: arrived (horizontal 0.01 m, vertical 1.67 m)
+2026-11-03 18:39:20,906 [INFO] uavx.flight.guarded_rts: [ardupilot_iris_gimbal_0] RTS land: commanding LAND at (-356.0, -15.0, 18.3)
+2026-11-03 18:39:20,906 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Setting flight mode to LAND (id 9)...
+2026-11-03 18:39:21,407 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Mode confirmed: LAND
+2026-11-03 18:44:06,632 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Disarming motors
+2026-11-03 18:44:08,635 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] return-to-spawn finished: LANDED_AT_SPAWN (landed 0.01 m from spawn)
+  ap_t=  273.9s rtf=0.166 mode=LAND      armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+[FLIGHT] return-to-spawn OK: LANDED_AT_SPAWN (landed 0.01 m from spawn)
+2026-11-03 18:44:08,636 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] MAVLink connection closed.
+2026-11-03 18:44:08,636 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+RESULT: hover OK
+rc=0
+2026-11-03T18:44:08Z

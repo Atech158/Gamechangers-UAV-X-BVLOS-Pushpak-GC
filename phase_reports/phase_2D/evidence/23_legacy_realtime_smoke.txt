@@ -1,0 +1,5 @@
+09:41:38 [INFO] (SwarmMission) Termination Reason:           MISSION_DURATION_CEILING_REACHED
+09:41:38 [INFO] (SwarmMission) Mission Duration:             12.02 s (wall_clock)
+09:41:38 [INFO] (SwarmMission) Safety Compliance:            COMPLIANT
+09:41:38 [INFO] (SwarmMission) Safety Violations:            0 (Geofence: 0, Collisions: 0, Speed samples: 0, Speed episodes: 0)
+09:41:38 [INFO] (SwarmMission) Horizontal Speed:             max 4.80 m/s, limit 5.00 + tolerance 0.00 m/s, commanded None m/s, governor NOT_APPLICABL

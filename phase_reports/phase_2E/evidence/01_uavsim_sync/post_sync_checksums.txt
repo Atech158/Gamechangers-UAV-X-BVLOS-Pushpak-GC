@@ -1,0 +1,13 @@
+
+# post-sync
+27787a588128b4f787030ea242eaf3e28e519cd5341c96f6b9c051fd6745f371  start_container.sh
+2ce0d3493453ea3c21072ede30a66b54fe14eae9e691b4e057a6d84b5d0c028e  uavsim/config/gazebo-iris-gimbal.parm
+5504d86bb257ddb3ea5adf6251be1cacfdc72b4f6c2606eb01952dc17ac8ea8c  uavsim/scenarios/forest_rescue.yaml
+f684f79c14a52898f7c8874e28f28ddade0ccc79776656de353f208fa0a8a6ae  uavsim/scenarios/forest_rescue_headless.yaml
+437481eb15d393fc745d1b847bde7c8c0a9a5be5087f8e7d4c2353d5d9b08a74  uavsim/uavsim/roi_spawner.py
+c733919a38414682f90c5765e82b59c9ca0b1a5c1147fdd7a0d05ea80ff0723c  test/params.yaml
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  /home/azureuser/UAV-X-BVLOS-references/uavsim/config/gazebo-iris-gimbal.parm
+11
+Files /home/azureuser/UAV-X-BVLOS-references/uavsim/config/gazebo-iris-gimbal.parm and uavsim/config/gazebo-iris-gimbal.parm differ
+Files /home/azureuser/UAV-X-BVLOS-references/uavsim/scenarios/forest_rescue.yaml and uavsim/scenarios/forest_rescue.yaml differ
+Only in uavsim/scenarios: forest_rescue_headless.yaml

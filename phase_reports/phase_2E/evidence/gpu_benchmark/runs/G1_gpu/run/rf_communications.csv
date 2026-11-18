@@ -1,0 +1,11 @@
+timestamp,packet_id,src_uav,relay_path,dst,hop_count,latency_ms,pdr_pct
+13.249,PKT_VAL_WP_1_001_8442,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.249,PKT_VAL_WP_1_002_8442,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.249,PKT_VAL_WP_1_003_8442,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.249,PKT_VAL_WP_1_004_8442,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.249,PKT_VAL_WP_1_005_8442,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+25.749,PKT_VAL_WP_2_001_24377,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+25.749,PKT_VAL_WP_2_002_24377,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+25.749,PKT_VAL_WP_2_003_24377,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+25.749,PKT_VAL_WP_2_004_24377,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000
+25.749,PKT_VAL_WP_2_005_24377,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.190,100.000

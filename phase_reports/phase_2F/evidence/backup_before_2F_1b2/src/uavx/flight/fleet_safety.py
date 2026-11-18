@@ -1,0 +1,451 @@
+"""
+Phase 2F-1b: multi-UAV flight-safety policies (pure logic, no I/O; the orchestrator executes the decisions).
+
+* AltitudePlan      per-vehicle cruise / transit / return layers, keyed by VERIFIED identity (manifest name + sysid)
+* plan_launch       deterministic launch waves over each vehicle's own pad, horizontal release rule
+* LandingScheduler  staggered recovery: one protected descent at a time, zones released only when landed AND disarmed
+* fleet_preflight   the checks that must all pass before any takeoff command (fails closed)
+
+Vertical layering is ONE barrier, not a collision-avoidance system: the launch and landing rules below keep vehicles
+out of each other's climb and descent columns, and horizontal transits happen only at a vehicle's own layer. Nothing
+here senses or avoids an intruder; live behaviour (altitude-hold error, overshoot) is unmeasured until Phase 2F-1c.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
+
+XY = Tuple[float, float]
+
+
+# =============================================================================
+# Configuration
+# =============================================================================
+
+@dataclass
+class FleetSafetyConfig:
+    """All distances in metres. Defaults are a PROPOSED starting point; the error budget is checked by validate()."""
+    base_layer_alt_m: float = 20.0         # lowest layer; existing return altitude (trees reach about 6.5 m)
+    layer_spacing_m: float = 5.0           # documented proposal; must cover required_vertical_separation_m
+    max_layer_alt_m: float = 60.0          # never above min(this, geofence ceiling, backend ceiling)
+    min_layer_alt_m: float = 15.0          # floor for any override (tree clearance plus margin)
+    altitude_overrides: Dict[str, float] = field(default_factory=dict)  # manifest name or sysid -> altitude
+    # Vertical error budget: two vehicles' altitude-hold errors + one airframe height + downwash/overshoot margin.
+    altitude_hold_error_m: float = 1.0     # ASSUMED per vehicle (SITL EKF/baro hold); measure live in 2F-1c
+    airframe_height_m: float = 0.4         # ASSUMED (iris class)
+    vertical_margin_m: float = 1.5         # ASSUMED (downwash and climb overshoot)
+    # Horizontal budget: two footprint radii + two position errors + margin.
+    footprint_radius_m: float = 0.35       # manifest capabilities.platform.footprint_radius_m
+    position_error_m: float = 1.0          # ASSUMED per vehicle (SITL GPS/EKF)
+    horizontal_margin_m: float = 1.5       # ASSUMED
+    layer_tolerance_m: float = 1.5         # "at layer" when |alt - layer| <= this
+    climb_timeout_wall_s: float = 240.0    # per vehicle, wall seconds (RTF about 0.3-0.6)
+    recovery_timeout_wall_s: float = 900.0 # per vehicle return + descent, wall seconds
+    min_takeoff_battery_pct: float = 60.0
+    max_concurrent_descents: int = 1
+
+    @classmethod
+    def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "FleetSafetyConfig":
+        cfg = cls()
+        for key, value in (raw or {}).items():
+            if not hasattr(cfg, key):
+                raise ValueError(f"Unknown fleet_safety setting {key!r}")
+            if key == "altitude_overrides":
+                value = {str(k): float(v) for k, v in (value or {}).items()}
+            elif key == "max_concurrent_descents":
+                value = int(value)
+            else:
+                value = float(value)
+            setattr(cfg, key, value)
+        return cfg
+
+    @property
+    def required_vertical_separation_m(self) -> float:
+        return 2.0 * self.altitude_hold_error_m + self.airframe_height_m + self.vertical_margin_m
+
+    @property
+    def required_horizontal_separation_m(self) -> float:
+        return 2.0 * self.footprint_radius_m + 2.0 * self.position_error_m + self.horizontal_margin_m
+
+    @property
+    def min_pad_distance_m(self) -> float:
+        """Hard floor between any two pads (no margin): closer than this, even a sequenced climb is unsafe."""
+        return 2.0 * self.footprint_radius_m + 2.0 * self.position_error_m
+
+
+@dataclass(frozen=True)
+class VehicleIdentity:
+    """Verified identity: from the manifest, re-checked against the bound MAVLink sysid at connect (2F-1a)."""
+    name: str
+    sysid: int
+    pad: XY
+    camera_topic: Optional[str] = None
+
+
+def identities_from_vehicles(vehicles: Iterable[Any]) -> List[VehicleIdentity]:
+    return [VehicleIdentity(v.name, int(v.sysid), (float(v.spawn_enu[0]), float(v.spawn_enu[1])),
+                            getattr(v, "camera_topic", None)) for v in vehicles]
+
+
+def _dist(a: XY, b: XY) -> float:
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def _segment_distance(p1: XY, p2: XY, q1: XY, q2: XY) -> float:
+    """Minimum distance between two 2-D segments."""
+    def point_seg(p, a, b):
+        ax, ay, bx, by = a[0], a[1], b[0], b[1]
+        dx, dy = bx - ax, by - ay
+        L2 = dx * dx + dy * dy
+        t = 0.0 if L2 == 0 else max(0.0, min(1.0, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L2))
+        return math.hypot(p[0] - (ax + t * dx), p[1] - (ay + t * dy))
+
+    def orient(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    o1, o2, o3, o4 = orient(p1, p2, q1), orient(p1, p2, q2), orient(q1, q2, p1), orient(q1, q2, p2)
+    if o1 * o2 < 0 and o3 * o4 < 0:
+        return 0.0
+    return min(point_seg(p1, q1, q2), point_seg(p2, q1, q2), point_seg(q1, p1, p2), point_seg(q2, p1, p2))
+
+
+def paths_conflict(a: Tuple[XY, XY, float, float], b: Tuple[XY, XY, float, float], cfg: FleetSafetyConfig) -> bool:
+    """
+    Each path = (start_xy, end_xy, alt_low_m, alt_high_m): a horizontal leg (low == high) or a vertical column
+    (start == end). Conflict when the altitude bands come within the vertical budget AND the ground tracks come within
+    the horizontal budget. Conservative: ignores timing, so it flags paths that might never be flown together.
+    """
+    (a1, a2, alo, ahi), (b1, b2, blo, bhi) = a, b
+    vertical_gap = max(0.0, max(alo, blo) - min(ahi, bhi))
+    if vertical_gap >= cfg.required_vertical_separation_m:
+        return False
+    return _segment_distance(a1, a2, b1, b2) < cfg.required_horizontal_separation_m
+
+
+# =============================================================================
+# Task 1: altitude layers
+# =============================================================================
+
+class AltitudePlanError(ValueError):
+    pass
+
+
+class AltitudePlan:
+    """
+    Unique per-vehicle layers. Vehicles are ranked by VERIFIED sysid (never by name pattern), so any subset and any
+    naming scheme works, and the same fleet always gets the same layers. Overrides (by name or sysid) are honoured
+    and validated. Once a vehicle is locked (takeoff commanded) its altitude can never change; reassignment after a
+    pre-takeoff removal only moves unlocked vehicles, into slots clear of every locked one.
+    """
+
+    def __init__(self, cfg: FleetSafetyConfig, vehicles: Sequence[VehicleIdentity], ceiling_m: float):
+        self.cfg = cfg
+        self.ceiling_m = min(float(ceiling_m), cfg.max_layer_alt_m)
+        self._vehicles: Dict[str, VehicleIdentity] = {}
+        for v in vehicles:
+            if v.name in self._vehicles:
+                raise AltitudePlanError(f"Duplicate vehicle {v.name!r} in altitude plan")
+            self._vehicles[v.name] = v
+        self.altitudes: Dict[str, float] = {}
+        self.locked: Dict[str, float] = {}
+        self._assign()
+
+    # -- assignment -------------------------------------------------------------
+    def _override_for(self, v: VehicleIdentity) -> Optional[float]:
+        o = self.cfg.altitude_overrides
+        hits = [o[k] for k in (v.name, str(v.sysid)) if k in o]
+        if len(hits) == 2 and hits[0] != hits[1]:
+            raise AltitudePlanError(f"Conflicting overrides for {v.name!r} (name and sysid): {hits}")
+        return hits[0] if hits else None
+
+    def _assign(self) -> None:
+        known = {v.name for v in self._vehicles.values()} | {str(v.sysid) for v in self._vehicles.values()}
+        unknown = sorted(k for k in self.cfg.altitude_overrides if k not in known)
+        if unknown:
+            raise AltitudePlanError(f"Altitude override for vehicle(s) not in the fleet: {unknown}")
+        sep = self.cfg.required_vertical_separation_m
+        if self.cfg.layer_spacing_m < sep:
+            raise AltitudePlanError(f"layer_spacing_m {self.cfg.layer_spacing_m} is below the required vertical "
+                                    f"separation {sep:.2f} m (error budget)")
+        taken: Dict[str, float] = dict(self.locked)
+        pending = sorted((v for n, v in self._vehicles.items() if n not in self.locked), key=lambda v: v.sysid)
+        for v in pending:  # explicit overrides first, so automatic layers flow around them
+            alt = self._override_for(v)
+            if alt is not None:
+                taken[v.name] = float(alt)
+        k = 0
+        for v in pending:
+            if v.name in taken:
+                continue
+            while True:
+                alt = self.cfg.base_layer_alt_m + k * self.cfg.layer_spacing_m
+                k += 1
+                if all(abs(alt - other) >= sep for other in taken.values()):
+                    break
+                if alt > self.ceiling_m:
+                    break
+            taken[v.name] = alt
+        self.altitudes = taken
+        self.validate()
+
+    def remove_before_takeoff(self, name: str) -> None:
+        """A vehicle dropped before takeoff: recompute the layers of the vehicles not yet airborne."""
+        if name in self.locked:
+            raise AltitudePlanError(f"{name!r} is airborne (locked at {self.locked[name]} m); it cannot be removed "
+                                    "from the plan, only retired")
+        self._vehicles.pop(name, None)
+        self._assign()
+
+    def lock(self, name: str) -> float:
+        """Called when the takeoff command is sent. From then on the altitude is fixed."""
+        alt = self.altitude(name)
+        self.locked[name] = alt
+        return alt
+
+    # -- queries ----------------------------------------------------------------
+    def altitude(self, name: str) -> float:
+        if name not in self.altitudes:
+            raise AltitudePlanError(f"No altitude assigned to {name!r}")
+        return self.altitudes[name]
+
+    def validate(self) -> None:
+        sep = self.cfg.required_vertical_separation_m
+        for name in self._vehicles:
+            if name not in self.altitudes:
+                raise AltitudePlanError(f"Missing altitude for {name!r}")
+        items = sorted(self.altitudes.items(), key=lambda kv: kv[1])
+        for name, alt in items:
+            if not math.isfinite(alt):
+                raise AltitudePlanError(f"Non-finite altitude for {name!r}")
+            if alt < self.cfg.min_layer_alt_m or alt > self.ceiling_m:
+                raise AltitudePlanError(f"Altitude {alt} m for {name!r} outside [{self.cfg.min_layer_alt_m}, "
+                                        f"{self.ceiling_m}] m")
+        for (n1, a1), (n2, a2) in zip(items, items[1:]):
+            if a2 - a1 < sep:
+                raise AltitudePlanError(f"Altitudes of {n1!r} ({a1} m) and {n2!r} ({a2} m) are closer than the "
+                                        f"required {sep:.2f} m")
+
+
+# =============================================================================
+# Task 2: launch sequencing
+# =============================================================================
+
+@dataclass
+class LaunchPlan:
+    waves: List[List[str]]
+    problems: List[str]
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def plan_launch(fleet: Sequence[VehicleIdentity], plan: AltitudePlan, cfg: FleetSafetyConfig,
+                parked: Sequence[VehicleIdentity] = ()) -> LaunchPlan:
+    """
+    Deterministic waves (ordered by sysid). A vehicle joins the earliest wave in which its pad is at least the full
+    horizontal budget from every pad already there, so climbs over closer pads never overlap in time (the next wave
+    starts only after the previous one is at its layers). Any two pads, including deselected (parked) vehicles',
+    closer than the hard floor min_pad_distance_m block takeoff instead of being sequenced around.
+    """
+    problems: List[str] = []
+    h, floor = cfg.required_horizontal_separation_m, cfg.min_pad_distance_m
+    everyone = list(fleet) + list(parked)
+    for i, a in enumerate(fleet):
+        for b in everyone[i + 1:]:
+            d = _dist(a.pad, b.pad)
+            if d < floor:
+                problems.append(f"Pads of {a.name!r} and {b.name!r} are {d:.2f} m apart (< hard floor {floor:.2f} m)")
+    waves: List[List[str]] = []
+    pads = {v.name: v.pad for v in fleet}
+    for v in sorted(fleet, key=lambda v: v.sysid):
+        for wave in waves:
+            if all(_dist(v.pad, pads[o]) >= h for o in wave):
+                wave.append(v.name)
+                break
+        else:
+            waves.append([v.name])
+    for v in fleet:
+        try:
+            plan.altitude(v.name)
+        except AltitudePlanError as exc:
+            problems.append(str(exc))
+    return LaunchPlan(waves, problems)
+
+
+def horizontal_release(states: Mapping[str, Tuple[float, bool]], plan: AltitudePlan, cfg: FleetSafetyConfig,
+                       retired: Iterable[str] = ()) -> Tuple[bool, List[str]]:
+    """
+    Horizontal movement may start only when EVERY launching vehicle is at its layer (within tolerance) or retired and
+    on the ground. states: name -> (relative altitude m, armed). Returns (released, names still blocking).
+    """
+    retired = set(retired)
+    blocking = []
+    for name, (alt, armed) in states.items():
+        if name in retired:
+            if armed or alt > 0.5:
+                blocking.append(name)  # a failed climber still in the air blocks everyone's transits
+            continue
+        if abs(alt - plan.altitude(name)) > cfg.layer_tolerance_m:
+            blocking.append(name)
+    return (not blocking, blocking)
+
+
+# =============================================================================
+# Task 4: staggered landing
+# =============================================================================
+
+class RecoveryState(str, Enum):
+    QUEUED = "QUEUED"
+    RECOVERING = "RECOVERING"       # returning at its own layer, then descending over its own pad
+    LANDED = "LANDED"               # landed AND disarmed: zone released
+    BLOCKED = "BLOCKED"             # timeout / comms loss / unreachable pad: zone stays protected
+    EMERGENCY = "EMERGENCY"         # emergency landing outside the queue: zone at its position protected
+
+
+@dataclass
+class _Rec:
+    identity: VehicleIdentity
+    layer: float
+    state: RecoveryState = RecoveryState.QUEUED
+    zone: Optional[XY] = None       # protected zone centre while recovering, blocked or in emergency
+    reason: str = ""
+
+
+class LandingScheduler:
+    """
+    Deterministic staggered recovery: lowest layer first (it descends through no other vehicle's layer), then sysid.
+    A vehicle is released only when (a) fewer than max_concurrent_descents are recovering, (b) its pad is clear of
+    every protected zone, and (c) no other airborne vehicle is inside its descent column below its layer. A zone is
+    freed only by mark_landed(…, disarmed=True). Failures lock the zone and the queue moves on, so one unavailable
+    vehicle cannot deadlock the others; vehicles whose pad stays blocked are reported for emergency handling.
+    """
+
+    def __init__(self, fleet: Sequence[VehicleIdentity], plan: AltitudePlan, cfg: FleetSafetyConfig):
+        self.cfg = cfg
+        self.recs: Dict[str, _Rec] = {v.name: _Rec(v, plan.altitude(v.name)) for v in fleet}
+        self.order = [r.identity.name for r in sorted(self.recs.values(), key=lambda r: (r.layer, r.identity.sysid))]
+
+    def _zones(self, exclude: str) -> List[XY]:
+        return [r.zone for n, r in self.recs.items()
+                if n != exclude and r.zone is not None and r.state in (RecoveryState.RECOVERING, RecoveryState.BLOCKED,
+                                                                         RecoveryState.EMERGENCY)]
+
+    def column_clear(self, name: str, positions: Mapping[str, Tuple[float, float, float]]) -> Tuple[bool, str]:
+        rec = self.recs[name]
+        h = self.cfg.required_horizontal_separation_m
+        for z in self._zones(name):
+            if _dist(z, rec.identity.pad) < h:
+                return False, f"pad inside protected zone at ({z[0]:.1f}, {z[1]:.1f})"
+        for other, (x, y, alt) in positions.items():
+            o = self.recs.get(other)
+            if other == name or (o is not None and o.state == RecoveryState.LANDED):
+                continue
+            if alt > 0.5 and alt < rec.layer + self.cfg.required_vertical_separation_m \
+                    and _dist((x, y), rec.identity.pad) < h:
+                return False, f"{other!r} is inside the descent column"
+        return True, ""
+
+    def next_release(self, positions: Mapping[str, Tuple[float, float, float]]) -> Optional[str]:
+        active = sum(1 for r in self.recs.values() if r.state == RecoveryState.RECOVERING)
+        if active >= self.cfg.max_concurrent_descents:
+            return None
+        for name in self.order:
+            if self.recs[name].state == RecoveryState.QUEUED and self.column_clear(name, positions)[0]:
+                rec = self.recs[name]
+                rec.state, rec.zone = RecoveryState.RECOVERING, rec.identity.pad
+                return name
+        return None
+
+    def mark_landed(self, name: str, disarmed: bool) -> None:
+        rec = self.recs[name]
+        if not disarmed:
+            raise ValueError(f"{name!r}: a zone is released only after landing AND disarming")
+        rec.state, rec.zone, rec.reason = RecoveryState.LANDED, None, "LANDED_DISARMED"
+
+    def mark_blocked(self, name: str, reason: str, position: Optional[XY] = None) -> None:
+        """Timeout, comms loss during descent, cannot reach pad: protect where it is (or its pad) and move on."""
+        rec = self.recs[name]
+        rec.state, rec.reason = RecoveryState.BLOCKED, reason
+        rec.zone = position if position is not None else (rec.zone or rec.identity.pad)
+
+    def declare_emergency(self, name: str, position: XY, reason: str) -> None:
+        """Outside the normal queue: takes effect at once, protects the vehicle's current position."""
+        rec = self.recs[name]
+        if rec.state == RecoveryState.LANDED:
+            return
+        rec.state, rec.zone, rec.reason = RecoveryState.EMERGENCY, position, reason
+
+    def stuck(self, positions: Mapping[str, Tuple[float, float, float]]) -> List[str]:
+        """Queued vehicles that can never be released (pad inside a permanent zone): need emergency handling."""
+        if any(r.state == RecoveryState.RECOVERING for r in self.recs.values()):
+            return []
+        return [n for n in self.order if self.recs[n].state == RecoveryState.QUEUED
+                and not self.column_clear(n, positions)[0]]
+
+    @property
+    def done(self) -> bool:
+        return all(r.state != RecoveryState.QUEUED and r.state != RecoveryState.RECOVERING for r in self.recs.values())
+
+    def summary(self) -> Dict[str, Dict[str, Any]]:
+        return {n: {"state": r.state.value, "layer_m": r.layer, "reason": r.reason} for n, r in self.recs.items()}
+
+
+# =============================================================================
+# Task 5: preflight
+# =============================================================================
+
+def fleet_preflight(*, connection_verified: bool, fleet: Sequence[VehicleIdentity], bound_sysids: Mapping[str, Any],
+                    plan: Optional[AltitudePlan], launch: Optional[LaunchPlan], cfg: FleetSafetyConfig,
+                    geofence: Any, ceiling_m: float, states: Mapping[str, Any], homes: Mapping[str, XY],
+                    camera_required: bool) -> List[str]:
+    """Every check that must pass before a takeoff command. Returns the failures (empty = clear to launch)."""
+    f: List[str] = []
+    if not connection_verified:
+        f.append("fleet connection check has not passed")
+    names = [v.name for v in fleet]
+    if len(set(names)) != len(names) or len({v.sysid for v in fleet}) != len(fleet):
+        f.append("duplicate vehicle identity in fleet")
+    for v in fleet:
+        if bound_sysids.get(v.name) != v.sysid:
+            f.append(f"{v.name}: bound sysid {bound_sysids.get(v.name)} != manifest sysid {v.sysid}")
+        st = states.get(v.name)
+        if st is None:
+            f.append(f"{v.name}: no telemetry state")
+        else:
+            batt = getattr(st, "battery_percentage", None)
+            if batt is None or not math.isfinite(batt) or batt < cfg.min_takeoff_battery_pct:
+                f.append(f"{v.name}: battery {batt} below {cfg.min_takeoff_battery_pct}%")
+            if getattr(st, "armed", False) or getattr(st, "in_air", False):
+                f.append(f"{v.name}: already armed or airborne before the launch sequence")
+        home = homes.get(v.name)
+        if home is None or _dist(home, v.pad) > 0.5:
+            f.append(f"{v.name}: recovery destination {home} is not its own pad {v.pad}")
+        if not (geofence.min_x_m <= v.pad[0] <= geofence.max_x_m and geofence.min_y_m <= v.pad[1] <= geofence.max_y_m):
+            f.append(f"{v.name}: pad {v.pad} outside the geofence")
+    if camera_required:
+        topics = [v.camera_topic for v in fleet]
+        for v in fleet:
+            if not v.camera_topic or v.name not in v.camera_topic:
+                f.append(f"{v.name}: camera topic {v.camera_topic!r} not attributable to this vehicle")
+        if len(set(topics)) != len(topics):
+            f.append("two vehicles share a camera topic")
+    if plan is None:
+        f.append("no altitude plan")
+    else:
+        try:
+            plan.validate()
+        except AltitudePlanError as exc:
+            f.append(f"altitude plan invalid: {exc}")
+        for v in fleet:
+            alt = plan.altitudes.get(v.name)
+            if alt is None or alt > min(ceiling_m, geofence.max_alt_m):
+                f.append(f"{v.name}: layer {alt} m above the ceiling")
+    if launch is None:
+        f.append("no launch plan")
+    else:
+        f.extend(f"launch: {p}" for p in launch.problems)
+    return f

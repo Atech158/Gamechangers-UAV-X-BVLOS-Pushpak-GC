@@ -1,0 +1,41 @@
+== R1 prestart_check
+PASS R1-01 clean host passes
+PASS R1-02 exited container passes
+PASS R1-03 running container with 0 sim processes passes
+PASS R1-04 running simulator refuses
+PASS R1-05 failed docker exec refuses (state unknown)
+PASS R1-06 unknown container state refuses
+PASS R1-07 docker not answering refuses
+PASS R1-08 host-wide simulator process refuses
+PASS R1-09 extra_out port bound refuses
+PASS R1-10 ss unavailable refuses
+PASS R1-11 earlier run with T0 and no marker refuses
+PASS R1-12 earlier run resolved by 13_cleanup_done.txt passes
+PASS R1-12 earlier run resolved by 13_authorized_teardown_done.txt passes
+PASS R1-12 earlier run resolved by RESOLVED_BY_USER.txt passes
+PASS R1-13 earlier run that never reached T0 is ignored
+PASS R1-14 refusal path never calls the container script (structure)
+== R3 teardown_gate
+PASS R3-01 all conditions met: permitted
+PASS R3-02 no authorization refuses
+PASS R3-03 authorization for another run refuses
+PASS R3-04 authorization without simulator-only refuses
+PASS R3-05 no evidence snapshot refuses
+PASS R3-06 no verified copy-back refuses
+PASS R3-07 mission process alive refuses
+PASS R3-08 recorder alive refuses
+PASS R3-09 already cleaned up refuses
+PASS R3-10 already torn down refuses
+== R4 send_verified (stubbed tmux; CSV synthesised)
+PASS R4-01 verified pane, both disarmed: sends to pane id
+PASS R4-02 other vehicle armed: NO SEND
+PASS R4-03 target armed: NO SEND
+PASS R4-04 stale heartbeat (9 s): NO SEND
+PASS R4-05 window twice: NO SEND
+PASS R4-06 window missing: NO SEND
+PASS R4-07 two panes: NO SEND
+PASS R4-08 pane shows the other vehicle: NO SEND
+PASS R4-09 sysid 12 is not sysid 1: NO SEND
+PASS R4-10 no recorder CSV: NO SEND
+PASS R4-11 vehicle 1 verified: sends
+R1/R3/R4 RESULT: 37 passed, 0 failed

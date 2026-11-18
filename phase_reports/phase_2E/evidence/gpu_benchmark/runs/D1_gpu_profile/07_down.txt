@@ -1,0 +1,9 @@
+  pose recorder: bag closed
+  arducopter: stopped (1)
+  WARNING: 1 mavproxy.py still alive
+  tmux session uavsim-rescue killed
+  run log: /workspace/uavsim/uavsim_runs/pushpak_gpu_benchmark_20261108T090738Z (2036 pose samples)
+  hand in: /workspace/uavsim/uavsim_runs/pushpak_gpu_benchmark_20261108T090738Z.tar.gz
+  sha256:  55651df49bc4c07047fad7f717144bedf5630bfea505bf8630b61ec91cb2bd33
+  WARNING: 2 ruby still alive
+down rc=0

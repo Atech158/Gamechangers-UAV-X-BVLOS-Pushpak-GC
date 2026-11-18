@@ -1,0 +1,50 @@
+09:50:24 +    1.9s v7 STATUSTEXT EKF3 IMU0 initialised
+09:50:24 +    1.9s v7 STATUSTEXT EKF3 IMU1 initialised
+09:50:26 +    4.3s v8 STATUSTEXT EKF3 IMU0 initialised
+09:50:26 +    4.3s v8 STATUSTEXT EKF3 IMU1 initialised
+09:50:28 +    6.5s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:28 +    6.5s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:28 +    6.5s v1 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:28 +    6.5s v1 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:29 +    7.0s v9 STATUSTEXT EKF3 IMU0 initialised
+09:50:29 +    7.0s v9 STATUSTEXT EKF3 IMU1 initialised
+09:50:29 +    7.5s v2 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:29 +    7.5s v2 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:30 +    7.8s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:30 +    7.8s v1 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:30 +    7.8s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:30 +    7.8s v1 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:31 +    8.7s v2 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:31 +    8.7s v2 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:31 +    9.3s v3 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:31 +    9.3s v3 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:32 +   10.2s all 10 heartbeats; sysids [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+09:50:32 +   10.5s v3 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:32 +   10.5s v3 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:33 +   11.3s v4 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:33 +   11.3s v4 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:34 +   12.4s v4 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:34 +   12.4s v4 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:35 +   13.4s v5 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:35 +   13.4s v5 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:36 +   14.5s v5 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:36 +   14.7s v5 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:38 +   15.8s v6 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:38 +   15.8s v6 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:39 +   16.9s v6 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:39 +   17.0s v6 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:40 +   18.2s v7 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:40 +   18.2s v7 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:41 +   19.3s v7 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:41 +   19.4s v7 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:43 +   20.7s v8 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:43 +   20.8s v8 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:44 +   21.8s v8 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:44 +   21.9s v8 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:50:45 +   23.4s v9 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:50:45 +   23.5s v9 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:50:46 +   24.5s v9 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:50:46 +   24.6s v9 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:51:39 +   77.3s initialized 10/10
+09:52:22 +  120.0s LAND all (RTF_COLLAPSE_0.082)
+09:52:22 +  120.1s RESULT FAILED reason=RTF_COLLAPSE_0.082

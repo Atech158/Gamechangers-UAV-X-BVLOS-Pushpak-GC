@@ -1,0 +1,32 @@
+2026-11-04T09:12:45Z
+pgrep:
+udp 146xx/147xx:
+ 09:12:45 up 45 min,  1 user,  load average: 0.30, 0.28, 0.27
+Mem:              62           2          58           0           2          60
+/dev/root       124G   39G   85G  32% /
+CMakeCache.txt
+CMakeFiles
+CTestConfiguration.ini
+CTestCustom.cmake
+CTestTestfile.cmake
+== world ==
+  PASS  exactly one plane collision in the world
+  PASS  world contains no vehicles (they are spawned at runtime)
+== models ==
+  PASS  1 instance models render
+  PASS  1 unique FDM ports
+  PASS  1 unique MAVLink sysids
+== environment ==
+  PASS  backend preflight clean (or skipped)
+
+static: 6 passed, 0 failed  (--live to check a running simulation)
+scenario   /tmp/uavx_phase2d/forest_rescue_official_params.yaml
+world      /workspace/uavsim/build/worlds/rescue.sdf  (origin -35.389138, 149.219188, 580.0 m)
+roi        roi_forest  500.0 x 500.0 m, 10 rois
+gcs        [-365, 0]  365 m to the ROI centre, 100.0 m of open ground to the forest edge
+fleet      1 vehicles
+
+NAME                     TYPE                   BACKEND    SYSID  SPAWN X,Y     ENDPOINT
+ardupilot_iris_gimbal_0  ardupilot_iris_gimbal  ardupilot  1      -356.0,-15.0  udp:127.0.0.1:14650
+
+ready: run 'uavsim up' to start it

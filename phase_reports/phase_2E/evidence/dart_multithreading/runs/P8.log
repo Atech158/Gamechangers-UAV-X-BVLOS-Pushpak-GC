@@ -1,0 +1,3 @@
+up rc=0 at 66s
+down rc=0 at 205s
+RESULT=FAILED end=2026-11-09T16:56:11Z elapsed_s=205

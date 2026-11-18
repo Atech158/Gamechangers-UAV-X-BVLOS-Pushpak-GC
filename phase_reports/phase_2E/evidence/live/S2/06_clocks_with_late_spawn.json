@@ -1,0 +1,111 @@
+{
+  "vehicles": {
+    "ardupilot_iris_gimbal_0": {
+      "rtf": 0.0224,
+      "last_boot_s": 33.97,
+      "last_unix_s": 1793992455.870427,
+      "frames": 63,
+      "stamp_first": 27.7,
+      "stamp_last": 33.9,
+      "largest_telemetry_gap_sim_s": 0.251,
+      "gps_minus_boot_s": {
+        "n": 24,
+        "min": -0.221,
+        "median": -0.121,
+        "max": -0.07
+      },
+      "boot_minus_stamp_s": {
+        "n": 60,
+        "min": 0.065,
+        "median": 0.083,
+        "max": 0.102
+      }
+    },
+    "ardupilot_iris_gimbal_1": {
+      "rtf": 0.0224,
+      "last_boot_s": 33.828,
+      "last_unix_s": 1793992458.663441,
+      "frames": 62,
+      "stamp_first": 27.7,
+      "stamp_last": 33.9,
+      "largest_telemetry_gap_sim_s": 0.251,
+      "gps_minus_boot_s": {
+        "n": 24,
+        "min": -0.213,
+        "median": -0.114,
+        "max": -0.063
+      },
+      "boot_minus_stamp_s": {
+        "n": 59,
+        "min": 0.101,
+        "median": 0.123,
+        "max": 0.147
+      }
+    },
+    "ardupilot_iris_gimbal_2": {
+      "rtf": 0.0221,
+      "last_boot_s": 33.988,
+      "last_unix_s": 0.0,
+      "frames": 0,
+      "stamp_first": null,
+      "stamp_last": null,
+      "largest_telemetry_gap_sim_s": 0.251,
+      "gps_minus_boot_s": {
+        "n": 19,
+        "min": -33.988,
+        "median": -31.74,
+        "max": -29.488
+      },
+      "boot_minus_stamp_s": null
+    }
+  },
+  "between_vehicles": {
+    "ardupilot_iris_gimbal_1 minus ardupilot_iris_gimbal_0": {
+      "boot": {
+        "n": 24,
+        "min": -0.017,
+        "median": 0.022,
+        "max": 0.023
+      },
+      "gps": {
+        "n": 24,
+        "min": -0.034,
+        "median": -0.003,
+        "max": 0.068
+      },
+      "unix": {
+        "n": 24,
+        "min": 2.918,
+        "median": 2.957,
+        "max": 2.958
+      },
+      "stamp": {
+        "n": 61,
+        "min": -0.038,
+        "median": -0.033,
+        "max": -0.033
+      }
+    },
+    "ardupilot_iris_gimbal_2 minus ardupilot_iris_gimbal_0": {
+      "boot": {
+        "n": 19,
+        "min": 0.016,
+        "median": 0.017,
+        "max": 0.019
+      },
+      "gps": {
+        "n": 19,
+        "min": -33.502,
+        "median": -31.301,
+        "max": -29.101
+      },
+      "unix": {
+        "n": 19,
+        "min": -1793992455.622,
+        "median": -1793992453.371,
+        "max": -1793992451.122
+      },
+      "stamp": null
+    }
+  }
+}

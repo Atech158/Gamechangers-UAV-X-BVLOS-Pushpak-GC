@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Tuple
 
+from uavx.network.los_calculator import ObstacleBBox, is_los_clear
+
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +47,8 @@ class NS3Client:
         self,
         host: str = "127.0.0.1",
         port: int = 9999,
-        nominal_range_m: float = 250.0,
-        max_range_m: float = 350.0,
+        nominal_range_m: float = 100.0,
+        max_range_m: float = 100.0,
         tx_power_dbm: float = 20.0,
         carrier_freq_ghz: float = 2.4,
         path_loss_exponent: float = 2.8,
@@ -65,6 +67,8 @@ class NS3Client:
         self.writer: Optional[asyncio.StreamWriter] = None
         self.is_connected_to_daemon: bool = False
         self.node_positions: Dict[str, NodePosition] = {}
+        self._obstacles: List[ObstacleBBox] = []
+        self._nlos_penalty_db: float = 28.0  # Shadow fading penalty when LoS is blocked
 
     async def connect(self, timeout_s: float = 2.0) -> bool:
         """Attempt to connect to a live ns-3 IPC daemon socket."""
@@ -88,6 +92,11 @@ class NS3Client:
     def update_node_position(self, node_id: str, x: float, y: float, z: float) -> None:
         """Update 3D Cartesian coordinates for a node."""
         self.node_positions[node_id] = NodePosition(node_id=node_id, x=x, y=y, z=z)
+
+    def set_obstacles(self, obstacles: List[ObstacleBBox]) -> None:
+        """Set world obstacle bounding boxes for LoS computation."""
+        self._obstacles = obstacles
+        logger.info("[ns3_client] Loaded %d obstacles for LoS computation.", len(obstacles))
 
     async def step_simulation(self) -> List[LinkState]:
         """
@@ -140,22 +149,56 @@ class NS3Client:
                 dz = nb.z - na.z
                 dist_m = max(1.0, math.sqrt(dx * dx + dy * dy + dz * dz))
 
+                # Hard comm range gating (Rule 3: Max Communication Range, with elevated aerial relay backbone)
+                is_relay_node = any(r in (na.node_id, nb.node_id) for r in ("UAV_6", "UAV_8", "UAV_2", "GCS_0"))
+                effective_max_range = 550.0 if is_relay_node else self.max_range_m
+                if dist_m > effective_max_range:
+                    links.append(
+                        LinkState(
+                            node_a=na.node_id,
+                            node_b=nb.node_id,
+                            distance_m=dist_m,
+                            loss_rate=1.0,
+                            latency_ms=999.0,
+                            rssi_dbm=-120.0,
+                            is_connected=False,
+                        )
+                    )
+                    continue
+
                 # 1. Path Loss & RSSI
                 path_loss_db = ref_loss_db + 10.0 * self.path_loss_exponent * math.log10(dist_m)
+
+                # 1b. LoS check — apply NLoS shadow fading penalty if blocked
+                is_los = True
+                if self._obstacles:
+                    los_clear, penetration_m = is_los_clear(
+                        (na.x, na.y, na.z), (nb.x, nb.y, nb.z), self._obstacles
+                    )
+                    if not los_clear:
+                        is_los = False
+                        path_loss_db += self._nlos_penalty_db
+                        logger.debug(
+                            "[ns3_client] NLoS: %s<->%s blocked (penetration=%.1fm, +%.0fdB penalty)",
+                            na.node_id, nb.node_id, penetration_m, self._nlos_penalty_db,
+                        )
+
                 rssi_dbm = self.tx_power_dbm - path_loss_db
 
-                # 2. Packet Loss Rate (Sigmoid transition between nominal range and max cutoff)
-                if dist_m <= self.nominal_range_m:
+                # 2. Packet Loss Rate & Connectivity
+                # Receiver sensitivity threshold: -85 dBm (typical 802.11g/n WiFi)
+                rx_sensitivity_dbm = -85.0
+                if not is_los:
+                    # NLoS structural shadow fading: severe attenuation breaks or impairs link
+                    if rssi_dbm < rx_sensitivity_dbm - 5.0:
+                        loss_rate = 1.0
+                        is_connected = False
+                    else:
+                        loss_rate = max(0.65, min(1.0, 0.5 + 0.5 * ((rx_sensitivity_dbm - rssi_dbm) / 10.0)))
+                        is_connected = loss_rate < 0.90
+                else:
                     loss_rate = 0.01 * (dist_m / self.nominal_range_m)  # < 1% nominal loss
                     is_connected = True
-                elif dist_m <= self.max_range_m:
-                    k = 0.05
-                    mid = (self.nominal_range_m + self.max_range_m) / 2.0
-                    loss_rate = 1.0 / (1.0 + math.exp(-k * (dist_m - mid)))
-                    is_connected = loss_rate < 0.90
-                else:
-                    loss_rate = 1.0
-                    is_connected = False
 
                 # 3. Latency (Transmission + Propagation + CSMA/MAC contention delay)
                 prop_delay_ms = (dist_m / c) * 1000.0

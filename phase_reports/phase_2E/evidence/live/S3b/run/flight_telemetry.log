@@ -1,0 +1,200 @@
+================================================================================
+ UAV-X FLIGHT TELEMETRY & EVENT RECORDER - run
+ Mode: SMOKE_TEST
+ Timezone: Indian Standard Time (IST, UTC+05:30)
+ Started: 07-Nov-2026 11:42:32 PM IST (2026-11-07T23:42:32.056271+05:30)
+================================================================================
+
+[0065.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541620, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=58.0m)
+
+--- [T+000.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397607, 8.540878) alt_rel= 18.4m alt_amsl=506.4m bat= 99%
+------------------------------------------------------------
+
+--- [T+002.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397615, 8.540923) alt_rel= 20.4m alt_amsl=508.4m bat= 99%
+------------------------------------------------------------
+[0069.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541620, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=45.0m)
+
+--- [T+004.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397637, 8.541044) alt_rel= 20.3m alt_amsl=508.3m bat= 99%
+------------------------------------------------------------
+
+--- [T+006.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397659, 8.541165) alt_rel= 20.2m alt_amsl=508.2m bat= 99%
+------------------------------------------------------------
+[0073.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541620, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=25.9m)
+
+--- [T+008.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397682, 8.541289) alt_rel= 20.2m alt_amsl=508.2m bat= 99%
+------------------------------------------------------------
+
+--- [T+010.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397704, 8.541411) alt_rel= 20.1m alt_amsl=508.1m bat= 98%
+------------------------------------------------------------
+[0077.3s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=HOVER_STATION @ (47.397742, 8.541620, alt=20.0m) | Navigating to HOVER_STATION (P5) at 20.0m (dist_3d=7.9m)
+
+--- [T+012.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397726, 8.541534) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+014.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541613) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+[0079.6s][ardupilot_iris_gimbal_0] POI_EVENT: HOVER_STATION (ARRIVED) dist=0.4m, P5, pkts=5 | Arrived in acceptance zone; 3.0s dwell hold engaged
+
+--- [T+016.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541612) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+018.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+020.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+022.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+024.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+026.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+028.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+030.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+032.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+034.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+
+--- [T+036.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 20.0m alt_amsl=508.0m bat= 96%
+------------------------------------------------------------
+
+--- [T+038.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 96%
+------------------------------------------------------------
+
+--- [T+040.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 96%
+------------------------------------------------------------
+
+--- [T+042.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 96%
+------------------------------------------------------------
+
+--- [T+044.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 96%
+------------------------------------------------------------
+
+--- [T+046.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 96%
+------------------------------------------------------------
+
+--- [T+048.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 95%
+------------------------------------------------------------
+
+--- [T+050.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 95%
+------------------------------------------------------------
+
+--- [T+052.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 95%
+------------------------------------------------------------
+
+--- [T+054.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 95%
+------------------------------------------------------------
+
+--- [T+056.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 95%
+------------------------------------------------------------
+
+--- [T+058.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+060.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+062.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+064.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+066.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+068.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+070.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 94%
+------------------------------------------------------------
+
+--- [T+072.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 93%
+------------------------------------------------------------
+
+--- [T+074.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 93%
+------------------------------------------------------------
+
+--- [T+076.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 93%
+------------------------------------------------------------
+
+--- [T+078.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 93%
+------------------------------------------------------------
+
+--- [T+080.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 93%
+------------------------------------------------------------
+
+--- [T+082.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541614) alt_rel= 19.9m alt_amsl=507.9m bat= 92%
+------------------------------------------------------------
+
+================================================================================
+ FLIGHT RUN SUMMARY & EVALUATION METRICS
+ Finished:               07-Nov-2026 11:50:29 PM IST
+================================================================================
+ Total Duration:         83.2 s
+ Completed PoIs:         1 / 1
+ Completion Rate:        100.0 %
+ Priority Weighted Score:100.00 / 100.0
+ Operational Area:       250000 m2 (GCS Standoff: 75.0m)
+ Min Separation:         20.00 m
+ Max Height Observed:    20.36 m
+ Max Speed Observed:     4.96 m/s (Limit: 5.0m/s)
+ Internal Routing Latency: 0.10 s (legacy relay only, NOT detection-to-GCS)
+ Geofence Violations:    0 (No Breach: True)
+ Safety Violations:      0
+ Action Dispatches:      4
+ PoI Lifecycle Events:   1
+ Saved Summary:          /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/live/S3b/run/flight_summary.json
+================================================================================

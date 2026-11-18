@@ -1,0 +1,12 @@
+Metadata-Version: 2.4
+Name: uavx
+Version: 0.1.0
+Summary: UAV-X: Multi-UAV Swarm Disaster Survey and Resilient Aerial Mesh Network
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+License-File: LICENSE
+Requires-Dist: mavsdk>=2.0.0
+Requires-Dist: pyyaml>=6.0
+Provides-Extra: dev
+Requires-Dist: pytest>=7.0; extra == "dev"
+Dynamic: license-file

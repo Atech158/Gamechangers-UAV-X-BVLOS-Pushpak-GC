@@ -1,0 +1,12 @@
+## main VM
+techfest
+Ubuntu 26.04.1 LTS
+7.0.0-1017-azure
+CPU(s):                                  16
+Model name:                              AMD EPYC 7763 64-Core Processor
+Thread(s) per core:                      2
+Mem:              62           2          58           0           2          60
+Docker version 29.9.1, build dfc520d
+["theamanansari/meity-uav-challenge@sha256:fffd75d1b83d5d8f554bc6a6597360ce28b2c62a2a47eae97ae6db0aa8e0b22b"] sha256:fffd75d1b83d5d8f554bc6a6597360ce28b2c62a2a47eae97ae6db0aa8e0b22b
+Python 3.14.4
+d42d39e uavsim updated

@@ -1,0 +1,54 @@
+# The reference scenario: a quadcopter swarm launches from a ground control station
+# west of a 500 m x 500 m forest search area and flies in to find the targets
+# hidden in it.
+#
+# The front edge of the GCS apron is 100 m short of the forest edge (x = -250),
+# so the transit leg is short and the whole forest is the search area.
+#
+# Change the fleet block and re-run 'uavsim up' -- nothing else needs editing.
+# 'uavsim list vehicles' shows what else you can put there.
+
+name: forest_rescue
+
+world:
+  name: rescue
+  roi: roi_forest              # the forest search area, centred on the world origin
+  gcs_pose: [-365, 0, 0, 0, 0, 0]
+
+targets:
+  rois:
+    count: 10                    # survivor / wreckage / tent / crate / signal fire, two
+                                 # of each, each tagged with an ArUco 4x4_50 plate (ids 0-9)
+    # seed: 17                   # omitted: a fresh layout on every 'uavsim up'.
+                                 # 'uavsim up --seed N' replays one.
+
+fleet:
+  # The one vehicle that ships: an ArduCopter Iris with a 3-axis gimbal camera, which
+  # the mission needs to read the markers. Raise the count for a bigger swarm (the
+  # apron has 24 pads), or add your own drone type -- see docs/CUSTOM_DRONES.md.
+  - type: ardupilot_iris_gimbal
+    count: 1
+    backend_config:
+      # Phase 2D-FIX: byte-for-byte copy of the official file (UAVSim ed8037a), copied into the container's /tmp.
+      param_files: [/tmp/uavx_phase2dfix/gazebo-iris-gimbal.official.parm, /tmp/uavx_phase2dfix/uavsim_link_failsafe_overlay.parm]
+
+spawn:
+  spacing_m: 6                 # between landing pads; must clear 2x the biggest footprint
+
+backends:
+  ardupilot:
+    # A dedicated MAVLink output per vehicle for MAVROS. The endpoint in 'mavlink'
+    # (14650 + 10*index) is a single UDP port that exactly one process can bind, so
+    # your own MAVLink client and a mavros_node cannot share it.
+    extra_out: ["127.0.0.1:1475{index}"]
+
+ros2:
+  bridge: true
+  clock: true
+
+supervisor: tmux               # or 'subprocess' for headless/CI runs
+
+gazebo:
+  headless: true
+  verbosity: 3
+  start: true                  # false to attach to a server you started yourself

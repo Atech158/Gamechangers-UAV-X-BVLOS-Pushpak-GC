@@ -1,0 +1,158 @@
+# Session B pre-launch check against installed ArduCopter V4.7.1 source. 2026-11-05T17:24:09Z
+
+## FS_GCS_ENABLE=5 meaning
+129:#define FS_GCS_DISABLED                        0
+130:#define FS_GCS_ENABLED_ALWAYS_RTL              1
+131:#define FS_GCS_ENABLED_CONTINUE_MISSION        2    // Removed in 4.0+, now use fs_options
+132:#define FS_GCS_ENABLED_ALWAYS_SMARTRTL_OR_RTL  3
+133:#define FS_GCS_ENABLED_ALWAYS_SMARTRTL_OR_LAND 4
+134:#define FS_GCS_ENABLED_ALWAYS_LAND             5
+135:#define FS_GCS_ENABLED_AUTO_RTL_OR_RTL         6
+136:#define FS_GCS_ENABLED_BRAKE_OR_LAND           7
+    // @Param: FS_GCS_ENABLE
+    // @DisplayName: Ground Station Failsafe Enable
+    // @Description: Controls whether failsafe will be invoked (and what action to take) when connection with Ground station is lost for at least 5 seconds. See FS_OPTIONS param for additional actions, or for cases allowing Mission continuation, when GCS failsafe is enabled.
+    // @Values: 0:Disabled/NoAction,1:RTL,2:RTL or Continue with Mission in Auto Mode (Removed in 4.0+-see FS_OPTIONS),3:SmartRTL or RTL,4:SmartRTL or Land,5:Land,6:Auto DO_LAND_START/DO_RETURN_PATH_START or RTL,7:Brake or Land
+    // @User: Standard
+    GSCALAR(failsafe_gcs, "FS_GCS_ENABLE", FS_GCS_DISABLED),
+831:    // @Param: FS_GCS_TIMEOUT
+832-    // @DisplayName: GCS failsafe timeout
+833-    // @Description: Timeout before triggering the GCS failsafe
+834-    // @Units: s
+--
+838:    AP_GROUPINFO("FS_GCS_TIMEOUT", 42, ParametersG2, fs_gcs_timeout, 5),
+839-
+840-#if MODE_RTL_ENABLED
+
+## FS_DR_ENABLE=1 meaning
+    // @Param: FS_DR_ENABLE
+    // @DisplayName: DeadReckon Failsafe Action
+    // @Description: Failsafe action taken immediately as deadreckoning starts. Deadreckoning starts when EKF loses position and velocity source and relies only on wind estimates
+    // @Values: 0:Disabled/NoAction,1:Land, 2:RTL, 3:SmartRTL or RTL, 4:SmartRTL or Land, 6:Auto DO_LAND_START/DO_RETURN_PATH_START or RTL
+    // @User: Standard
+    AP_GROUPINFO("FS_DR_ENABLE", 52, ParametersG2, failsafe_dr_enable, (uint8_t)Copter::FailsafeAction::RTL),
+    enum class FailsafeAction : uint8_t {
+        NONE               = 0,
+        LAND               = 1,
+        RTL                = 2,
+        SMARTRTL           = 3,
+
+## MAV_GCS_SYSID parameter
+699:bool GCS::sysid_is_gcs(uint8_t _sysid) const
+700-{
+701-    if (mav_gcs_sysid_high <= mav_gcs_sysid) {
+702-        return mav_gcs_sysid == _sysid;
+703-    }
+704-    return _sysid >= mav_gcs_sysid && _sysid <= mav_gcs_sysid_high;
+705-}
+
+## every refresh of the watched last-seen time (GCS_Common.cpp)
+4224:    sysid_mygcs_seen(tnow);
+4343:        sysid_mygcs_seen(AP_HAL::millis());
+7456:    sysid_mygcs_seen(tnow);
+7461:void GCS_MAVLINK::sysid_mygcs_seen(uint32_t seen_time_ms)
+7463:    gcs().sysid_mygcs_seen(seen_time_ms);
+--- GCS_Common.cpp:4176:4186
+// control of switch position and RC PWM values.
+void GCS_MAVLINK::handle_rc_channels_override(const mavlink_message_t &msg)
+{
+    if (!gcs().sysid_is_gcs(msg.sysid)) {
+        return; // Only accept control from our gcs
+    }
+
+    const uint32_t tnow = AP_HAL::millis();
+
+    mavlink_rc_channels_override_t packet;
+    mavlink_msg_rc_channels_override_decode(&msg, &packet);
+--- GCS_Common.cpp:4218:4226
+            // return the field to RC radio values:
+            const uint16_t value = override_data[i] == (UINT16_MAX-1) ? 0 : override_data[i];
+            RC_Channels::set_override(i, value, tnow);
+        }
+    }
+
+    sysid_mygcs_seen(tnow);
+
+}
+--- GCS_Common.cpp:4338:4345
+void GCS_MAVLINK::handle_heartbeat(const mavlink_message_t &msg)
+{
+    // if the heartbeat is from our GCS then we don't failsafe for
+    // now...
+    if (gcs().sysid_is_gcs(msg.sysid)) {
+        sysid_mygcs_seen(AP_HAL::millis());
+    }
+}
+--- GCS_Common.cpp:7445:7466
+
+    if (packet.target != gcs().sysid_this_mav()) {
+        return; // only accept control aimed at us
+    }
+
+    uint32_t tnow = AP_HAL::millis();
+
+    handle_manual_control_axes(packet, tnow);
+
+    // a manual control message is considered to be a 'heartbeat'
+    // from the ground station for failsafe purposes
+    sysid_mygcs_seen(tnow);
+}
+#endif  // AP_RC_CHANNEL_ENABLED
+
+// called when valid traffic has been seen from our GCS
+void GCS_MAVLINK::sysid_mygcs_seen(uint32_t seen_time_ms)
+{
+    gcs().sysid_mygcs_seen(seen_time_ms);
+    _sysid_gcs_last_seen_time_ms = seen_time_ms;
+}
+
+
+## packets from other sysids (accept_packet)
+bool GCS_MAVLINK::accept_packet(const mavlink_status_t &status,
+                                const mavlink_message_t &msg) const
+{
+    if (msg.sysid == mavlink_system.sysid) {
+        // accept packets from our own components
+        // (e.g. mavlink-connected companion computers)
+        return true;
+    }
+
+    if (gcs().sysid_is_gcs(msg.sysid)) {
+        return true;
+    }
+
+    if (msg.msgid == MAVLINK_MSG_ID_RADIO ||
+        msg.msgid == MAVLINK_MSG_ID_RADIO_STATUS) {
+        return true;
+    }
+
+    if (!gcs().option_is_enabled(GCS::Option::GCS_SYSID_ENFORCE)) {
+        return true;
+    }
+
+
+## observed senders, session A raw log (official params)
+Heartbeat counts by sender: {(255, 230): 2656, (1, 1): 466}
+Message senders: {(255, 230): 2843, (1, 1): 50668, (0, 190): 1410, (1, 190): 1423, (255, 0): 6268}
+
+## MAV_GCS_SYSID_HI (GCS.cpp:45-59, 699-705)
+    // @Param: _GCS_SYSID_HI
+    // @DisplayName: ground station system ID, maximum
+    // @Description: Upper limit of MAVLink source system IDs considered to be from the GCS. When this is less than MAV_GCS_SYSID then only MAV_GCS_SYSID is used as GCS ID. When this is greater than or equal to MAV_GCS_SYSID then the range 
+    // @Range: 0 255
+    // @Increment: 1
+    // @User: Advanced
+    AP_GROUPINFO("_GCS_SYSID_HI",    5,   GCS, mav_gcs_sysid_high, 0),
+Live value in both boot dumps: MAV_GCS_SYSID_HI 0. With HI <= MAV_GCS_SYSID the match is exact, so 250 excludes MAVProxy (255).
+
+## handle_manual_control sysid check (GCS_Common.cpp:7438-7441)
+{
+    if (!gcs().sysid_is_gcs(msg.sysid)) {
+        return; // only accept control from our gcs
+    }
+RC_CHANNELS_OVERRIDE and MANUAL_CONTROL in session A raw log: none.
+
+## Conclusion
+Source supports the test: with the overlay, only sysid 250 refreshes the watchdog. LAND is FailsafeAction 1 / FS_GCS 5.
+Live gates still required before the fault: boot dump values, and heartbeats from sysid 250 in the raw log.
+FS_DR_ENABLE=1 cannot be exercised here: dead reckoning is unreachable with AHRS_EKF_TYPE=10. Only its loaded value can be checked.

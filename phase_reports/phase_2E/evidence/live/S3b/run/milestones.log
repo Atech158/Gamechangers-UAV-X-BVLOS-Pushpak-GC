@@ -1,0 +1,3 @@
+[T+014.2s] [ARRIVED] ardupilot_iris_gimbal_0 reached HOVER_STATION -> Starting 3.0s stationary dwell hold
+[T+079.2s] [COMPLETE] HOVER_STATION survey complete -> 5 packets queued for mesh delivery
+[T+083.2s] [FINISH] All 1 POIs completed | PDR 1.000 (5/5 packets) | Safety violations so far: 0 (speed samples: 0)

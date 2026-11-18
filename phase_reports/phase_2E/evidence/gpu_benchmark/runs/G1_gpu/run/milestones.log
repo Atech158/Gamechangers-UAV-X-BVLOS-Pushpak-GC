@@ -1,0 +1,5 @@
+[T+010.2s] [ARRIVED] ardupilot_iris_gimbal_0 reached VAL_WP_1 -> Starting 3.0s stationary dwell hold
+[T+013.2s] [COMPLETE] VAL_WP_1 survey complete -> 5 packets queued for mesh delivery
+[T+022.5s] [ARRIVED] ardupilot_iris_gimbal_0 reached VAL_WP_2 -> Starting 3.0s stationary dwell hold
+[T+025.7s] [COMPLETE] VAL_WP_2 survey complete -> 5 packets queued for mesh delivery
+[T+029.8s] [FINISH] All 2 POIs completed | PDR 1.000 (10/10 packets) | Safety violations so far: 0 (speed samples: 0)

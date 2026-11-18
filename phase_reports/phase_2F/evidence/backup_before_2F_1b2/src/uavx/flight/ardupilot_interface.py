@@ -1,0 +1,872 @@
+"""
+ArduPilot MAVLink Flight Interface Module for UAV-X Swarm.
+Provides an asynchronous and synchronous flight control interface to ArduPilot SITL / UAVSim instances.
+Implements:
+1. Manifest-driven endpoint binding & heartbeat verification.
+2. Arming / disarming in GUIDED mode.
+3. Guided takeoff to specified safe altitude.
+4. Continuous telemetry streaming (ENU/NED coordinates, velocity, battery, flight mode).
+5. Guided 3D waypoint navigation with coordinate transformation.
+6. Hover / position hold.
+7. Explicit Return-to-Spawn (RTS) pad landing (never native RTL to avoid forest center home).
+8. Gimbal pitch control via ROS 2 or MAVLink mount commands.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+import threading
+import time
+from collections import deque
+from dataclasses import dataclass, field
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+
+from pymavlink import mavutil
+
+from uavx.flight.mavsdk_interface import UAVTelemetryState
+
+logger = logging.getLogger(__name__)
+
+
+class FlightOperationAborted(RuntimeError):
+    """Raised inside a blocking flight loop when request_abort() was called (Phase 2B)."""
+
+
+# Phase 2D speed governor.
+SPEED_REASSERT_WALL_S = 5.0        # re-send period; a GUIDED submode change silently resets the limit
+PARAM_REPLY_WALL_S = 15.0          # one parameter read/write round trip (the autopilot answers in sim time)
+PARAM_ATTEMPTS = 2
+COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
+AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
+SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
+TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
+
+
+@dataclass
+class SpeedConfigResult:
+    """Outcome of the pre-flight speed configuration. `ok=False` means do not fly."""
+    ok: bool
+    status: str           # ALREADY_WITHIN_LIMIT, SET_VERIFIED, ARMED_NOT_CHANGED, UNSUPPORTED, REJECTED
+    detail: str = ""
+    param_name: Optional[str] = None
+    value_before_mps: Optional[float] = None
+    value_after_mps: Optional[float] = None
+    climb_limit_mps: Optional[float] = None
+    descent_limit_mps: Optional[float] = None
+
+
+class ArduPilotFlightInterface:
+    """
+    Flight controller interface for ArduPilot SITL instances in UAVSim.
+    Maps ENU coordinates (East, North, Up) used by UAV-X planner to ArduPilot's
+    local NED (North, East, Down) frames.
+    """
+
+    def __init__(
+        self,
+        uav_id: str,
+        sysid: int = 1,
+        mavlink_endpoint: str = "udpin:127.0.0.1:14650",
+        spawn_enu: Tuple[float, float, float] = (-356.0, 0.0, 0.2),
+        camera_topic: Optional[str] = None,
+        max_speed_mps: float = 5.0,
+    ):
+        self.uav_id = uav_id
+        self.sysid = sysid
+        self.mavlink_endpoint = mavlink_endpoint
+        self.spawn_enu = spawn_enu
+        self.camera_topic = camera_topic or f"/{uav_id}/gimbal_cam/image_raw"
+        self.max_speed_mps = max_speed_mps
+
+        # Format endpoint for pymavlink
+        clean_ep = mavlink_endpoint
+        if clean_ep.startswith("udp:"):
+            # MAVProxy sends packets TO this port, so we bind to receive
+            clean_ep = "udpin:" + clean_ep[4:]
+        elif not (clean_ep.startswith("udpin:") or clean_ep.startswith("tcp:")):
+            clean_ep = f"udpin:{clean_ep}"
+        self._conn_str = clean_ep
+
+        self._conn: Optional[Any] = None
+        self._telemetry = UAVTelemetryState(uav_id=uav_id)
+        self._connected = False
+        self._target_system = sysid
+        self._target_component = AUTOPILOT_COMPONENT_ID
+        self._last_heartbeat_time = 0.0
+        self.foreign_heartbeats: List[Tuple[int, int]] = []  # (sysid, compid) heartbeats ignored at connect
+        self.foreign_messages = 0                             # messages from other sysids dropped by poll_telemetry
+        self.connect_error: Optional[str] = None
+        # Cooperative abort for blocking loops (set from another thread by the async backend).
+        # Never set by legacy scripts, so their behaviour is unchanged.
+        self._abort_event = threading.Event()
+        # Autopilot boot time (s) from time_boot_ms; follows the lock-stepped simulation clock.
+        self.autopilot_time_s: Optional[float] = None
+        # UAVTelemetryState stamps last_position_update_s at construction; this records a real position.
+        self.position_received = False
+        # Phase 2D: monotonic receive times for link health, independent of the simulation clock.
+        self._rx_monotonic: Dict[str, float] = {}
+        # Phase 2D speed governor; inert until enable_speed_governor() is called (legacy callers never do).
+        self.speed_tracker: Optional[Any] = None
+        self._speed_command_mps: Optional[float] = None
+        self._speed_last_send = -math.inf
+        self.speed_commands_sent = 0
+        self.speed_commands_accepted = 0
+        self.speed_commands_rejected = 0
+        self.speed_last_result: Optional[int] = None
+        self.speed_config: Optional[SpeedConfigResult] = None
+        self.param_values: Dict[str, float] = {}
+        self.status_texts: deque = deque(maxlen=50)
+        self.modelled_battery_pct: Optional[float] = None
+        # Phase 2D-FIX: inert until enable_companion_heartbeat() is called (legacy callers never do).
+        self._companion_sysid: Optional[int] = None
+        self._companion_hb_last = -math.inf
+        self.companion_heartbeats_sent = 0
+        self.home_enu: Optional[tuple] = None
+        self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected and self._conn is not None
+
+    @property
+    def telemetry(self) -> UAVTelemetryState:
+        return self._telemetry
+
+    def request_abort(self) -> None:
+        """Ask any in-progress blocking loop to stop at its next sleep (thread-safe)."""
+        self._abort_event.set()
+
+    def clear_abort(self) -> None:
+        self._abort_event.clear()
+
+    def _sleep(self, seconds: float) -> None:
+        """Loop sleep that returns early and raises FlightOperationAborted once an abort is requested."""
+        if self._abort_event.wait(seconds):
+            raise FlightOperationAborted(f"[{self.uav_id}] blocking flight operation aborted")
+
+    def rx_age_s(self, kind: str) -> Optional[float]:
+        """Monotonic seconds since a 'position', 'heartbeat', 'gps' or 'battery' message; None if never."""
+        stamp = self._rx_monotonic.get(kind)
+        return None if stamp is None else time.monotonic() - stamp
+
+    # ------------------------------------------------------------------ Phase 2D speed governor
+    def enable_speed_governor(self, commanded_mps: float, tracker: Optional[Any] = None) -> None:
+        self._speed_command_mps = float(commanded_mps)
+        self.speed_tracker = tracker
+
+    @property
+    def speed_governor_status(self) -> str:
+        if self._speed_command_mps is None:
+            return "DISABLED"
+        if self.speed_commands_sent == 0:
+            return "NOT_SENT"
+        if self.speed_last_result is None:
+            return "UNCONFIRMED"
+        return "ACTIVE" if self.speed_last_result == 0 else "REJECTED"
+
+    def _maybe_send_speed_command(self) -> None:
+        """
+        ArduCopter resets the GUIDED speed limit to WP_SPD whenever it enters the position submode
+        (ModeGuided::pva_control_start), so this must follow the position target, never precede it.
+        """
+        if self._speed_command_mps is None or self._telemetry.flight_mode != "GUIDED":
+            return
+        now = time.monotonic()
+        if now - self._speed_last_send < SPEED_REASSERT_WALL_S:
+            return
+        self._speed_last_send = now
+        self.speed_commands_sent += 1
+        self._conn.mav.command_long_send(
+            self._target_system, self._target_component,
+            mavutil.mavlink.MAV_CMD_DO_CHANGE_SPEED, 0,
+            SPEED_TYPE_GROUNDSPEED, self._speed_command_mps, -1, 0, 0, 0, 0,
+        )
+
+    # ------------------------------------------------------------------ Phase 2D-FIX autopilot failsafe support
+    def enable_companion_heartbeat(self, sysid: int) -> None:
+        """Identify as `sysid` and send a heartbeat, so FS_GCS can watch this process rather than MAVProxy."""
+        self._companion_sysid = int(sysid)
+
+    def _maybe_send_companion_heartbeat(self) -> None:
+        # Sent from the polling path, because pymavlink is not thread-safe: every long operation polls.
+        if self._companion_sysid is None:
+            return
+        now = time.monotonic()
+        if now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
+            self._companion_hb_last = now
+            self.companion_heartbeats_sent += 1
+            self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
+                                          mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+
+    def point_camera_nadir(self) -> None:
+        """Point the gimbal camera straight down (UAVSim manual section 5.2). It stays until commanded otherwise."""
+        self._conn.mav.command_long_send(self._target_system, self._target_component,
+                                         mavutil.mavlink.MAV_CMD_DO_MOUNT_CONTROL, 0,
+                                         -90, 0, 0, 0, 0, 0, mavutil.mavlink.MAV_MOUNT_MODE_MAVLINK_TARGETING)
+
+    def request_home_position(self) -> None:
+        """Ask for HOME_POSITION. Read-only: the reply is stored as home_enu."""
+        if self._conn:
+            self._conn.mav.command_long_send(self._target_system, self._target_component,
+                                             mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
+                                             mavutil.mavlink.MAVLINK_MSG_ID_HOME_POSITION, 0, 0, 0, 0, 0, 0)
+
+    def read_params(self, names: Any) -> Dict[str, Optional[float]]:
+        """Read-only. A parameter that does not answer is None; the first miss per name costs PARAM_ATTEMPTS trips."""
+        return {name: self._read_param(name) for name in names}
+
+    def _read_param(self, name: str) -> Optional[float]:
+        self.param_values.pop(name, None)
+        for _ in range(PARAM_ATTEMPTS):
+            self._conn.mav.param_request_read_send(self._target_system, self._target_component, name.encode(), -1)
+            deadline = time.monotonic() + PARAM_REPLY_WALL_S
+            while time.monotonic() < deadline:
+                self.poll_telemetry(timeout_s=0.2)
+                if name in self.param_values:
+                    return self.param_values[name]
+                self._sleep(0.1)
+        return None
+
+    def _write_param(self, name: str, value: float) -> Optional[float]:
+        """PARAM_SET, returning the value the autopilot echoed. Never assumed to survive a restart."""
+        for _ in range(PARAM_ATTEMPTS):
+            self.param_values.pop(name, None)
+            self._conn.mav.param_set_send(self._target_system, self._target_component, name.encode(), float(value),
+                                          mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+            deadline = time.monotonic() + PARAM_REPLY_WALL_S
+            while time.monotonic() < deadline:
+                self.poll_telemetry(timeout_s=0.2)
+                if name in self.param_values:
+                    return self.param_values[name]
+                self._sleep(0.1)
+        return None
+
+    def configure_speed_limits(self, commanded_mps: float) -> SpeedConfigResult:
+        """
+        Make the autopilot's own default navigation speed no faster than `commanded_mps`, and verify
+        it from the autopilot's reply. Runs before every flight: UAVSim starts SITL with an EEPROM
+        wipe, so nothing written here is assumed to persist. A disarmed vehicle whose limit cannot be
+        verified must not fly; an armed one is never reconfigured.
+        """
+        if not self._conn:
+            return SpeedConfigResult(False, "UNSUPPORTED", "no MAVLink connection")
+        if self._telemetry.armed:
+            return SpeedConfigResult(True, "ARMED_NOT_CHANGED", "already armed; relying on MAV_CMD_DO_CHANGE_SPEED")
+        scale, name = 1.0, "WP_SPD"              # ArduCopter 4.7 name, m/s
+        current = self._read_param(name)
+        if current is None:
+            scale, name = 100.0, "WPNAV_SPEED"   # older name in cm/s (as in UAVSim's CUSTOM_DRONES.md)
+            current = self._read_param(name)
+        if current is None:
+            return SpeedConfigResult(False, "UNSUPPORTED", "autopilot reported neither WP_SPD nor WPNAV_SPEED")
+        before = current / scale
+        up_name, down_name = ("WP_SPD_UP", "WP_SPD_DN") if scale == 1.0 else ("WPNAV_SPEED_UP", "WPNAV_SPEED_DN")
+        up, down = self._read_param(up_name), self._read_param(down_name)
+        result = SpeedConfigResult(True, "ALREADY_WITHIN_LIMIT", f"{name}={current}", name, before, before,
+                                   None if up is None else up / scale, None if down is None else down / scale)
+        if before > commanded_mps + 1e-3:
+            echoed = self._write_param(name, commanded_mps * scale)
+            if echoed is None or abs(echoed / scale - commanded_mps) > 0.01:
+                result.ok, result.status = False, "REJECTED"
+                result.detail = f"{name} write not confirmed (requested {commanded_mps * scale}, echoed {echoed})"
+            else:
+                result.status, result.value_after_mps = "SET_VERIFIED", echoed / scale
+                result.detail = f"{name} {current} -> {echoed} (runtime only)"
+        self.speed_config = result
+        return result
+
+    def send_position_target_enu(
+        self,
+        east_m: float,
+        north_m: float,
+        up_m: float,
+        yaw_deg: Optional[float] = None,
+    ) -> bool:
+        """
+        Send ONE GUIDED position setpoint (local ENU -> NED) and return immediately.
+        ArduCopter keeps flying to the last position target in GUIDED mode, so this is the
+        non-blocking counterpart of goto_location_enu() used by the async backend.
+        """
+        if not self._conn:
+            return False
+        type_mask = (
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_RATE_IGNORE
+        )
+        if yaw_deg is None:
+            type_mask |= mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_IGNORE
+        self._conn.mav.set_position_target_local_ned_send(
+            0,
+            self._target_system,
+            self._target_component,
+            mavutil.mavlink.MAV_FRAME_LOCAL_NED,
+            type_mask,
+            north_m, east_m, -up_m,   # NED: x=North, y=East, z=Down
+            0, 0, 0,
+            0, 0, 0,
+            math.radians(yaw_deg) if yaw_deg is not None else 0.0,
+            0,
+        )
+        self._maybe_send_speed_command()
+        return True
+
+    def connect(self, timeout_s: float = 30.0) -> bool:
+        """
+        Establish connection to the vehicle's MAVLink endpoint and await heartbeat.
+        """
+        logger.info("[%s] Connecting to %s (sysid %d)...", self.uav_id, self._conn_str, self.sysid)
+        try:
+            if self._companion_sysid is None:
+                self._conn = mavutil.mavlink_connection(self._conn_str)
+            else:
+                self._conn = mavutil.mavlink_connection(self._conn_str, source_system=self._companion_sysid)
+            # Multi-UAV (Phase 2F): bind only to THIS vehicle's autopilot. The first heartbeat used to be adopted
+            # whatever its sysid, so a stray heartbeat (another vehicle, MAVProxy, a GCS) could become the target
+            # of every later command. Other heartbeats are counted and ignored; none from the expected sysid
+            # within the timeout fails closed.
+            deadline = time.time() + timeout_s
+            msg = None
+            while time.time() < deadline:
+                hb = self._conn.wait_heartbeat(timeout=max(0.05, deadline - time.time()))
+                if not hb:
+                    break
+                if hb.get_srcSystem() == self.sysid and hb.get_srcComponent() == AUTOPILOT_COMPONENT_ID:
+                    msg = hb
+                    break
+                self.foreign_heartbeats.append((hb.get_srcSystem(), hb.get_srcComponent()))
+            if not msg:
+                seen = sorted(set(self.foreign_heartbeats))
+                self.connect_error = ("SYSID_MISMATCH" if seen else "TIMEOUT")
+                logger.error("[%s] No autopilot heartbeat from sysid %d within %.1fs%s", self.uav_id, self.sysid,
+                             timeout_s, f"; ignored heartbeats from (sysid, comp) {seen}" if seen else "")
+                return False
+
+            self._target_system = msg.get_srcSystem()
+            self._target_component = msg.get_srcComponent()
+            self._conn.target_system, self._conn.target_component = self._target_system, self._target_component
+            self._connected = True
+            self._last_heartbeat_time = time.time()
+            self._telemetry.connected = True
+            self._telemetry.flight_mode = self._conn.flightmode
+            self._telemetry.armed = bool(self._conn.motors_armed())
+
+            # Update initial telemetry from incoming stream
+            self.poll_telemetry(timeout_s=1.0)
+
+            logger.info(
+                "[%s] Connected: sysid=%d, mode=%s, armed=%s",
+                self.uav_id,
+                self._target_system,
+                self._telemetry.flight_mode,
+                self._telemetry.armed,
+            )
+            return True
+        except Exception as e:
+            logger.error("[%s] Failed to connect: %s", self.uav_id, e)
+            self._connected = False
+            return False
+
+    def poll_telemetry(self, timeout_s: float = 0.1) -> UAVTelemetryState:
+        """
+        Drain incoming MAVLink messages and update the telemetry snapshot.
+        """
+        if not self._conn:
+            return self._telemetry
+
+        self._maybe_send_companion_heartbeat()
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            msg = self._conn.recv_match(blocking=False)
+            if not msg:
+                break
+
+            mtype = msg.get_type()
+            src = msg.get_srcSystem() if hasattr(msg, "get_srcSystem") else None
+            if isinstance(src, int) and src != self.sysid and mtype != "BAD_DATA":
+                # Never let another vehicle's (or a GCS's) messages update this vehicle's state.
+                self.foreign_messages += 1
+                continue
+            now = time.time()
+            boot_ms = getattr(msg, "time_boot_ms", None)
+            if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE"):
+                self.autopilot_time_s = boot_ms / 1000.0
+
+            if mtype == "HEARTBEAT":
+                self._last_heartbeat_time = now
+                self._rx_monotonic["heartbeat"] = time.monotonic()
+                if self._conn.flightmode != self._telemetry.flight_mode and self._conn.flightmode == "GUIDED":
+                    self._speed_last_send = -math.inf  # re-entering GUIDED resets the autopilot's limit
+                self._telemetry.flight_mode = self._conn.flightmode
+                self._telemetry.armed = bool(self._conn.motors_armed())
+                self._telemetry.in_air = self._telemetry.relative_altitude_m > 0.5
+                self._telemetry.last_update_s = now
+
+            elif mtype == "LOCAL_POSITION_NED":
+                # ArduPilot NED: x=North, y=East, z=Down
+                # UAV-X ENU: East = y, North = x, Up = -z
+                self._telemetry.local_x_m = float(msg.y)   # East
+                self._telemetry.local_y_m = float(msg.x)   # North
+                self._telemetry.local_z_m = float(-msg.z)  # Up
+                self._telemetry.relative_altitude_m = float(-msg.z)
+                # Velocities: ENU (vx=East=vy_ned, vy=North=vx_ned, vz=Up=-vz_ned)
+                self._telemetry.velocity_ned = (float(msg.vx), float(msg.vy), float(msg.vz))
+                self._telemetry.ground_speed_m_s = math.hypot(msg.vx, msg.vy)
+                self._telemetry.last_position_update_s = now
+                self.position_received = True
+                self._telemetry.last_update_s = now
+                self._rx_monotonic["position"] = time.monotonic()
+                if self.speed_tracker is not None and self._telemetry.armed and float(-msg.z) > 0.5:
+                    self.speed_tracker.add(self.autopilot_time_s, float(msg.vx), float(msg.vy), float(msg.vz))
+
+            elif mtype == "GLOBAL_POSITION_INT":
+                self._telemetry.latitude_deg = msg.lat / 1e7
+                self._telemetry.longitude_deg = msg.lon / 1e7
+                self._telemetry.absolute_altitude_m = msg.alt / 1e3
+                self._telemetry.relative_altitude_m = msg.relative_alt / 1e3
+                self._telemetry.yaw_deg = (msg.hdg / 100.0) if msg.hdg != 65535 else self._telemetry.yaw_deg
+                self._telemetry.last_position_update_s = now
+                self._telemetry.last_update_s = now
+
+            elif mtype == "ATTITUDE":
+                self._telemetry.yaw_deg = math.degrees(msg.yaw) % 360.0
+                self._telemetry.last_update_s = now
+
+            elif mtype == "SYS_STATUS":
+                if msg.battery_remaining != -1:
+                    self._telemetry.battery_percentage = float(msg.battery_remaining)
+                if msg.voltage_battery != 65535:
+                    self._telemetry.battery_voltage_v = msg.voltage_battery / 1000.0
+                if msg.current_battery != -1:
+                    self._telemetry.battery_current_a = msg.current_battery / 100.0
+                self._telemetry.last_battery_update_s = now
+                self._telemetry.last_update_s = now
+                self._rx_monotonic["battery"] = time.monotonic()
+
+            elif mtype == "GPS_RAW_INT":
+                self._telemetry.gps_num_satellites = msg.satellites_visible
+                self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
+                self._rx_monotonic["gps"] = time.monotonic()
+
+            elif mtype == "GIMBAL_DEVICE_ATTITUDE_STATUS":
+                self.gimbal_q = tuple(float(c) for c in msg.q)
+
+            elif mtype == "HOME_POSITION":
+                self.home_enu = (float(msg.y), float(msg.x), float(-msg.z))   # NED local -> ENU
+
+            elif mtype == "PARAM_VALUE":
+                param_id = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode("utf-8", errors="ignore")
+                self.param_values[param_id.rstrip("\x00")] = float(msg.param_value)
+
+            elif mtype == "COMMAND_ACK":
+                if msg.command == mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM:
+                    if msg.result == 0:
+                        self._telemetry.armed = True
+                        logger.info("[%s] Received COMMAND_ACK: ARM accepted", self.uav_id)
+                    else:
+                        logger.warning("[%s] Received COMMAND_ACK: ARM rejected (result=%d)", self.uav_id, msg.result)
+                elif msg.command == mavutil.mavlink.MAV_CMD_NAV_TAKEOFF:
+                    if msg.result == 0:
+                        logger.info("[%s] Received COMMAND_ACK: NAV_TAKEOFF accepted", self.uav_id)
+                    else:
+                        logger.warning("[%s] Received COMMAND_ACK: NAV_TAKEOFF rejected (result=%d)", self.uav_id, msg.result)
+                elif msg.command == mavutil.mavlink.MAV_CMD_DO_CHANGE_SPEED:
+                    self.speed_last_result = int(msg.result)
+                    if msg.result == 0:
+                        self.speed_commands_accepted += 1
+                    else:
+                        self.speed_commands_rejected += 1
+                        logger.error("[%s] Speed limit REJECTED by the autopilot (MAV_RESULT=%d)", self.uav_id, msg.result)
+
+            elif mtype == "STATUSTEXT":
+                text = msg.text if isinstance(msg.text, str) else msg.text.decode("utf-8", errors="ignore")
+                logger.info("[%s STATUSTEXT] %s", self.uav_id, text.strip())
+                self.status_texts.append(text.strip())
+
+        return self._telemetry
+
+    def set_mode(self, mode: str, timeout_s: float = 15.0) -> bool:
+        """
+        Switch ArduPilot flight mode (e.g. 'GUIDED', 'STABILIZE', 'LAND', 'LOITER').
+        """
+        if not self._conn:
+            return False
+
+        mode = mode.upper()
+        mode_mapping = self._conn.mode_mapping()
+        if mode not in mode_mapping:
+            logger.error("[%s] Unknown flight mode: %s", self.uav_id, mode)
+            return False
+
+        mode_id = mode_mapping[mode]
+        logger.info("[%s] Setting flight mode to %s (id %d)...", self.uav_id, mode, mode_id)
+        self._conn.set_mode(mode_id)
+
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            self.poll_telemetry(timeout_s=0.2)
+            if self._telemetry.flight_mode == mode:
+                logger.info("[%s] Mode confirmed: %s", self.uav_id, mode)
+                return True
+            self._sleep(0.1)
+
+        logger.warning("[%s] Timed out waiting for mode %s; current is %s", self.uav_id, mode, self._telemetry.flight_mode)
+        return False
+
+    def arm(self, wait_timeout_s: float = 45.0, force: bool = False) -> bool:
+        """
+        Arm the vehicle motors in GUIDED mode.
+        If force=True, passes param2=21196 to force arming bypassing pre-arm checks.
+        Periodically retries sending arm command during the wait window.
+        """
+        if not self._conn:
+            return False
+
+        # Must be in GUIDED mode before arming
+        if self._telemetry.flight_mode != "GUIDED":
+            if not self.set_mode("GUIDED", timeout_s=10.0):
+                logger.error("[%s] Cannot arm: failed to set GUIDED mode", self.uav_id)
+                return False
+
+        logger.info("[%s] Arming motors (force=%s)...", self.uav_id, force)
+        deadline = time.time() + wait_timeout_s
+        last_send = 0.0
+
+        while time.time() < deadline:
+            now = time.time()
+            if now - last_send >= 2.0:
+                self._conn.mav.command_long_send(
+                    self._target_system,
+                    self._target_component,
+                    mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,
+                    0,  # confirmation
+                    1,  # 1 = arm
+                    21196 if force else 0,
+                    0, 0, 0, 0, 0,
+                )
+                last_send = now
+
+            self.poll_telemetry(timeout_s=0.2)
+            if self._telemetry.armed:
+                logger.info("[%s] Motors successfully ARMED", self.uav_id)
+                return True
+            self._sleep(0.2)
+
+        logger.error("[%s] Arming timed out after %.1fs", self.uav_id, wait_timeout_s)
+        return False
+
+    def disarm(self, force: bool = False) -> bool:
+        """
+        Disarm the vehicle motors.
+        """
+        if not self._conn:
+            return False
+
+        logger.info("[%s] Disarming motors...", self.uav_id)
+        self._conn.mav.command_long_send(
+            self._target_system,
+            self._target_component,
+            mavutil.mavlink.MAV_CMD_COMPONENT_ARM_DISARM,
+            0,
+            0,  # 0 = disarm
+            21196 if force else 0,  # force disarm magic
+            0, 0, 0, 0, 0,
+        )
+        time.sleep(0.5)
+        self.poll_telemetry()
+        return not self._telemetry.armed
+
+    def takeoff(
+        self,
+        target_altitude_m: float = 15.0,
+        timeout_s: float = 30.0,
+        force_arm: bool = False,
+        arm_timeout_s: float = 45.0,
+        sim_budget_s: Optional[float] = None,
+    ) -> bool:
+        """
+        Command takeoff to target relative altitude in GUIDED mode.
+        param7 is the target relative altitude in meters above home.
+
+        With `sim_budget_s` the climb wait is bounded in autopilot time, and `timeout_s` is only the
+        wall-clock cap; the wait also ends if position messages stop (a stalled simulation or link).
+        """
+        if not self._conn:
+            return False
+
+        if not self._telemetry.armed:
+            if not self.arm(wait_timeout_s=arm_timeout_s, force=force_arm):
+                return False
+
+        initial_alt = self._telemetry.relative_altitude_m
+        logger.info(
+            "[%s] Initiating takeoff to target relative altitude %.1f m (current alt: %.2f m)...",
+            self.uav_id,
+            target_altitude_m,
+            initial_alt,
+        )
+        self._conn.mav.command_long_send(
+            self._target_system,
+            self._target_component,
+            mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
+            0,
+            0, 0, 0, 0, 0, 0,
+            target_altitude_m,
+        )
+
+        deadline = time.time() + timeout_s
+        last_takeoff_send = time.time()
+        sim_start = self.autopilot_time_s
+        self._speed_last_send = -math.inf  # the takeoff submode ends at the first position target
+
+        while time.time() < deadline:
+            self.poll_telemetry(timeout_s=0.3)
+            if sim_budget_s is not None:
+                ap = self.autopilot_time_s
+                if ap is not None and sim_start is not None and ap - sim_start > sim_budget_s:
+                    break
+                age = self.rx_age_s("position")
+                if age is not None and age > TAKEOFF_LINK_STALL_WALL_S:
+                    logger.error("[%s] No position for %.0fs during takeoff; ending the wait", self.uav_id, age)
+                    break
+            current_alt = self._telemetry.relative_altitude_m
+            alt_gain = current_alt - initial_alt
+
+            # Check if target altitude reached
+            if current_alt >= target_altitude_m * 0.90:
+                logger.info("[%s] Takeoff complete. Alt: %.2f m (Gain: %.2f m)", self.uav_id, current_alt, alt_gain)
+                return True
+
+            # If not climbing after 10s, retry takeoff command
+            if time.time() - last_takeoff_send > 10.0 and alt_gain < 0.5:
+                logger.info("[%s] Retrying MAV_CMD_NAV_TAKEOFF (%.1f m)...", self.uav_id, target_altitude_m)
+                self._conn.mav.command_long_send(
+                    self._target_system,
+                    self._target_component,
+                    mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
+                    0,
+                    0, 0, 0, 0, 0, 0,
+                    target_altitude_m,
+                )
+                last_takeoff_send = time.time()
+
+            self._sleep(0.2)
+
+        current_alt = self._telemetry.relative_altitude_m
+        logger.warning(
+            "[%s] Takeoff wait ended. Current alt: %.2f m / target %.1f m (Gain: %.2f m)",
+            self.uav_id,
+            current_alt,
+            target_altitude_m,
+            current_alt - initial_alt,
+        )
+        return (current_alt - initial_alt) >= 1.5
+
+    def goto_location_enu(
+        self,
+        east_m: float,
+        north_m: float,
+        up_m: float,
+        yaw_deg: Optional[float] = None,
+        tolerance_m: float = 1.5,
+        timeout_s: float = 60.0,
+    ) -> bool:
+        """
+        Navigate to local ENU coordinate (East, North, Up) in GUIDED mode.
+        Converts ENU (x, y, z) to NED (North=y, East=x, Down=-z).
+        Blocks until within tolerance_m or timeout_s.
+        """
+        if not self._conn:
+            return False
+
+        ned_x = north_m
+        ned_y = east_m
+        ned_z = -up_m
+        yaw_rad = math.radians(yaw_deg) if yaw_deg is not None else 0.0
+
+        # Position-only target mask (ignore velocity and accel, use position):
+        # bits 0..2 = 0 (use pos x, y, z)
+        # bits 3..5 = 1 (ignore vx, vy, vz)
+        # bits 6..8 = 1 (ignore ax, ay, az)
+        # bit 10 = 0 (use yaw) if yaw_deg else 1 (ignore yaw)
+        # bit 11 = 1 (ignore yaw rate)
+        type_mask = (
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_RATE_IGNORE
+        )
+        if yaw_deg is None:
+            type_mask |= mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_IGNORE
+
+        logger.info(
+            "[%s] Navigating to ENU (%.1f, %.1f, %.1f) -> NED (%.1f, %.1f, %.1f)...",
+            self.uav_id, east_m, north_m, up_m, ned_x, ned_y, ned_z
+        )
+
+        deadline = time.time() + timeout_s
+        while time.time() < deadline:
+            # Continuously send setpoint
+            self._conn.mav.set_position_target_local_ned_send(
+                0,  # time_boot_ms
+                self._target_system,
+                self._target_component,
+                mavutil.mavlink.MAV_FRAME_LOCAL_NED,
+                type_mask,
+                ned_x, ned_y, ned_z,
+                0, 0, 0,  # vx, vy, vz
+                0, 0, 0,  # afx, afy, afz
+                yaw_rad,
+                0,  # yaw_rate
+            )
+
+            self.poll_telemetry(timeout_s=0.2)
+            cur_e = self._telemetry.local_x_m
+            cur_n = self._telemetry.local_y_m
+            cur_u = self._telemetry.local_z_m
+
+            dist_3d = math.sqrt((cur_e - east_m) ** 2 + (cur_n - north_m) ** 2 + (cur_u - up_m) ** 2)
+            if dist_3d <= tolerance_m:
+                logger.info("[%s] Arrived at waypoint ENU (%.1f, %.1f, %.1f) within %.2f m", self.uav_id, east_m, north_m, up_m, dist_3d)
+                return True
+
+            self._sleep(0.3)
+
+        logger.warning("[%s] Navigation timed out; final distance: %.2f m", self.uav_id, dist_3d)
+        return False
+
+    def hover(self, duration_s: float = 2.0) -> None:
+        """
+        Hold position at the current telemetry coordinates.
+        """
+        self.poll_telemetry()
+        cur_e = self._telemetry.local_x_m
+        cur_n = self._telemetry.local_y_m
+        cur_u = max(self._telemetry.local_z_m, 2.0)
+
+        type_mask = (
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_VZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AX_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AY_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_AZ_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_IGNORE |
+            mavutil.mavlink.POSITION_TARGET_TYPEMASK_YAW_RATE_IGNORE
+        )
+
+        t_end = time.time() + duration_s
+        while time.time() < t_end:
+            self._conn.mav.set_position_target_local_ned_send(
+                0, self._target_system, self._target_component,
+                mavutil.mavlink.MAV_FRAME_LOCAL_NED,
+                type_mask,
+                cur_n, cur_e, -cur_u,
+                0, 0, 0, 0, 0, 0, 0, 0
+            )
+            self.poll_telemetry(timeout_s=0.2)
+            self._sleep(0.2)
+
+    def land(self, timeout_s: float = 60.0, disarm_on_timeout: bool = True) -> bool:
+        """
+        Switch to LAND mode and monitor descent until disarmed or touch-down.
+        `disarm_on_timeout=False` (async backend) never sends a disarm while possibly still airborne.
+        """
+        logger.info("[%s] Initiating landing...", self.uav_id)
+        if not self.set_mode("LAND", timeout_s=8.0):
+            # Fallback to MAV_CMD_NAV_LAND
+            self._conn.mav.command_long_send(
+                self._target_system, self._target_component,
+                mavutil.mavlink.MAV_CMD_NAV_LAND,
+                0, 0, 0, 0, 0, 0, 0, 0
+            )
+
+        deadline = time.time() + timeout_s
+        touchdown_time = None
+        while time.time() < deadline:
+            self.poll_telemetry(timeout_s=0.3)
+            if not self._telemetry.armed:
+                logger.info("[%s] Landed and disarmed successfully.", self.uav_id)
+                return True
+            if self._telemetry.relative_altitude_m < 0.28:
+                if touchdown_time is None:
+                    touchdown_time = time.time()
+                    logger.info("[%s] Touchdown detected (alt: %.2fm). Awaiting motor shutdown...", self.uav_id, self._telemetry.relative_altitude_m)
+                elif time.time() - touchdown_time > 4.0:
+                    logger.info("[%s] Sending final disarm confirmation...", self.uav_id)
+                    self.disarm()
+            self._sleep(0.3)
+
+        logger.warning("[%s] Landing timeout reached. Alt: %.2f m", self.uav_id, self._telemetry.relative_altitude_m)
+        if disarm_on_timeout:
+            self.disarm()
+        return not self._telemetry.armed
+
+    def return_to_spawn(
+        self,
+        spawn_enu: Optional[Tuple[float, float, float]] = None,
+        return_alt_m: float = 15.0,
+        timeout_s: float = 90.0,
+    ) -> bool:
+        """
+        Explicit return-to-spawn navigation.
+        CRITICAL SAFETY RULE: Never use ArduPilot native RTL because UAVSim sets
+        ArduPilot home at (0, 0, 0) in the forest center. We navigate explicitly
+        to the manifest spawn coordinates on the western apron (-356m, y, alt),
+        then command LAND.
+        """
+        target_spawn = spawn_enu or self.spawn_enu
+        target_e, target_n, target_ground_z = target_spawn
+
+        logger.info(
+            "[%s] Executing Explicit Return-to-Spawn to ENU (%.1f, %.1f) at transit alt %.1f m...",
+            self.uav_id, target_e, target_n, return_alt_m
+        )
+
+        # 1. Ensure GUIDED mode
+        if self._telemetry.flight_mode != "GUIDED":
+            self.set_mode("GUIDED", timeout_s=5.0)
+
+        # 2. Transit to spawn pad coordinates
+        arrived = self.goto_location_enu(
+            east_m=target_e,
+            north_m=target_n,
+            up_m=return_alt_m,
+            tolerance_m=2.0,
+            timeout_s=timeout_s * 0.7,
+        )
+
+        # 3. Hover momentarily above the pad
+        self.hover(duration_s=2.0)
+
+        # 4. Land on pad
+        land_ok = self.land(timeout_s=timeout_s * 0.3)
+        return arrived and land_ok
+
+    def return_to_spawn_guarded(self, spawn_enu=None, return_alt_m: float = 20.0, safe_zone=None, policy=None):
+        """Phase 2C guarded return-to-spawn (see uavx.flight.guarded_rts). Returns an RtsResult."""
+        from uavx.flight.guarded_rts import GuardedReturnToSpawn
+
+        return GuardedReturnToSpawn(self, spawn_enu or self.spawn_enu, return_alt_m,
+                                    safe_zone=safe_zone, policy=policy).run()
+
+    def close(self) -> None:
+        """Cleanly close MAVLink socket connection."""
+        if self._conn:
+            try:
+                self._conn.close()
+            except Exception:
+                pass
+            self._conn = None
+        self._connected = False
+        self._telemetry.connected = False
+        logger.info("[%s] MAVLink connection closed.", self.uav_id)

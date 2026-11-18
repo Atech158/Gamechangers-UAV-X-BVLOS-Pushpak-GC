@@ -1,0 +1,3 @@
+2026-11-04T18:22:56Z start L1_battery_return config=/home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/configs/battery_return.yaml fault=none
+mission pid 17185
+2026-11-04T18:33:33Z mission rc=0

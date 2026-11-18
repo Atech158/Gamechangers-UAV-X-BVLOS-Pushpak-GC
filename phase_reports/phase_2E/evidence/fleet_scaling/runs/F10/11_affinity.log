@@ -1,0 +1,2 @@
+2026-11-09T09:50:22Z keeper start phys=2 sim=3-7 period=5 cgroup=/sys/fs/cgroup/system.slice/docker-3225c4701f9588cb8bca71a2c483bfba63ae48c03830e2efb3cd84c905bd13e7.scope/cgroup.procs
+2026-11-09T09:50:23Z set 284 threads (gz main tid=97788)

@@ -1,0 +1,366 @@
+diff --git a/docs/CUSTOM_DRONES.md b/docs/CUSTOM_DRONES.md
+index e64af6b..3a1e1f2 100644
+--- a/docs/CUSTOM_DRONES.md
++++ b/docs/CUSTOM_DRONES.md
+@@ -135,6 +135,36 @@ Check it, then fly it:
+ ./bin/uavsim up   scenarios/my_team.yaml --team my_team
+ ```
+ 
++### Different settings for each drone
++
++A fleet entry's settings apply to every drone in it. To give drones different
++parameters, give each its own entry with its own `name_prefix` (`count` defaults to 1):
++
++```yaml
++fleet:
++  - type: ardupilot_iris_gimbal
++    name_prefix: lead                 # lead_0: system id 1
++    backend_config:
++      param_files: [config/gazebo-iris-gimbal.parm, config/lead.parm]
++  - type: ardupilot_iris_gimbal
++    name_prefix: scout                # scout_0, scout_1: system ids 2 and 3
++    count: 2
++    backend_config:
++      param_files: [config/gazebo-iris-gimbal.parm, config/fast_iris.parm]
++```
++
++A `param_files` list on a fleet entry **replaces** the vehicle type's list rather than
++adding to it, so always keep `config/gazebo-iris-gimbal.parm` first.
++
++**System ids, names and ports are assigned, not set.** A drone's MAVLink system id is
++its position in the whole fleet, counting every entry in order, plus 1; drones added
++with `uavsim spawn` continue the sequence. To decide which drone gets which id, order
++the entries. Do not put `SYSID_THISMAV` in a parameter file: `uavsim` starts each SITL
++with its assigned id, waits for a heartbeat from that id, and reports it in the
++manifest, so a drone whose id you change is reported as not ready and the manifest
++points your code at the wrong id. Read every drone's id, name and ports from the
++manifest (participant manual, §5.3).
++
+ ---
+ 
+ ## Level 3: your own airframe
+diff --git a/docs/MANUAL.md b/docs/MANUAL.md
+index ebf7bcd..e35eb95 100644
+--- a/docs/MANUAL.md
++++ b/docs/MANUAL.md
+@@ -45,6 +45,7 @@ in a run.
+ | **Sites** | 10 sites, two each of five types: survivor, aircraft wreckage, tent, supply crate, signal fire. |
+ | **Markers** | Each site has one **ArUco 4x4_50** marker (ids **0–9**) printed on a **3 m × 3 m** horizontal white plate lying face up on the ground beside the site's prop. The black marker itself is 2.4 m across. A plate is never under a tree canopy and never under its prop. |
+ | **Layout** | **Every `uavsim up` places the 10 sites at new random positions.** Marker ids and site types stay the same; where they are does not. Your solution has to search, not remember. |
++| **Timing** | **Not every site is there from the start.** A few sites are in the forest when the simulation starts; the rest appear one by one at random times between 30 s and 30 minutes of sim time, and the last one always appears at exactly 30 minutes. An area that was empty when you flew over it may not be empty later. |
+ 
+ **Coordinate frames.** Gazebo uses ENU, metres from the forest centre: x east, y north,
+ z up. MAVLink local positions are NED: `north = y`, `east = x`, `down = −z`.
+@@ -214,6 +215,9 @@ Drones are numbered in fleet order from 0. For drone *i*:
+ | SITL's own port (MAVProxy's) | `tcp:127.0.0.1:<5760 + 10·i>` |
+ 
+ Never hardcode these: read them from the manifest (§5.3), which always matches the run.
++They are assigned, not set: to choose which drone gets which id, order the fleet entries.
++To give individual drones their own ArduPilot parameters, see
++[Different settings for each drone](CUSTOM_DRONES.md#different-settings-for-each-drone).
+ 
+ ### 4.4 Your own drones
+ 
+diff --git a/uavsim/manifest.py b/uavsim/manifest.py
+index 5503d14..4adc5c1 100644
+--- a/uavsim/manifest.py
++++ b/uavsim/manifest.py
+@@ -112,6 +112,7 @@ def _roi(roi: RoiPlacement, origin: dict[str, float], spec: Any) -> dict[str, An
+         "type": roi.type,
+         "enu": [roi.x, roi.y],
+         "yaw_rad": roi.yaw,
++        "appear_s": roi.appear_s,
+         "geo": [round(lat, 8), round(lon, 8)],
+         "marker": {
+             "dictionary": spec.roi_marker_dict,
+diff --git a/uavsim/orchestrator.py b/uavsim/orchestrator.py
+index 8ef97c8..d7bb255 100644
+--- a/uavsim/orchestrator.py
++++ b/uavsim/orchestrator.py
+@@ -10,6 +10,7 @@ from __future__ import annotations
+ 
+ import json
+ import os
++import sys
+ import time
+ from dataclasses import dataclass, field, replace
+ from pathlib import Path
+@@ -56,6 +57,7 @@ def _run_dir(scenario: Scenario) -> Path:
+ 
+ 
+ RUN_STATE = "run_state.json"
++ROI_SCHEDULE = "roi_schedule.json"
+ 
+ 
+ def read_run_state(run_dir: Path) -> dict[str, Any]:
+@@ -230,6 +232,11 @@ def up(plan_: Plan, *, wait_ready: bool = True, start_bridge: bool = True,
+         if wait_ready and not runlog.wait_recording(log_dir):
+             warnings.append(f"the pose recorder has not started; this run may not be logged "
+                             f"(see the '{runlog.RECORDER}' window or {supervisor.log_dir})")
++    schedule = world_mod.roi_spawn_schedule(plan_.world)
++    if schedule:
++        # it says where every site is, so it goes with the ground truth, not the manifest
++        schedule_path = _write_json((log_dir or plan_.run_dir) / ROI_SCHEDULE, schedule)
++        supervisor.run(_roi_spawner_process(plan_.world.info.name, schedule_path))
+ 
+     sdfs = render_all(plan_)
+     for inst in plan_.instances:
+@@ -345,12 +352,23 @@ def add(plan_: Plan, requests, *, wait_ready: bool = True) -> dict[str, Any]:
+     return {"instances": newcomers, "ready": ready, "manifest_path": manifest_path}
+ 
+ 
+-def _write_json(path: Path, data: dict[str, Any]) -> Path:
++def _write_json(path: Path, data: Any) -> Path:
+     path.parent.mkdir(parents=True, exist_ok=True)
+     path.write_text(json.dumps(data, indent=2) + "\n")
+     return path
+ 
+ 
++def _roi_spawner_process(world: str, schedule: Path):
++    from .adapter import ProcessSpec
++
++    return ProcessSpec(
++        name="roi_spawner",
++        cmd=[sys.executable, "-m", "uavsim.roi_spawner", "--world", world,
++             "--schedule", str(schedule)],
++        cwd=PKG_ROOT,
++    )
++
++
+ def _bridge_process(config: Path):
+     from .adapter import ProcessSpec
+ 
+diff --git a/uavsim/roi_spawner.py b/uavsim/roi_spawner.py
+new file mode 100644
+index 0000000..0fda753
+--- /dev/null
++++ b/uavsim/roi_spawner.py
+@@ -0,0 +1,93 @@
++"""Spawns the search-and-rescue sites one by one, each at its own sim time.
++
++    python3 -m uavsim.roi_spawner --world rescue --schedule <log_dir>/roi_schedule.json
++
++``uavsim up`` starts this; you never run it by hand. The schedule is
++``world.roi_spawn_schedule()``: a prop and a plate per site that is not in the world
++from the start, ordered by ``appear_s``.
++
++Sim time is read by polling ``gz topic -e -n 1`` on the world clock rather than by
++subscribing here: while a Python callback is subscribed, gz-transport service requests
++from the same process time out (see ``poselog.scene_snapshot``), and the create
++service is exactly what this process needs.
++"""
++
++from __future__ import annotations
++
++import argparse
++import json
++import subprocess
++import sys
++import time
++from pathlib import Path
++
++from .adapter import Pose, SpawnRequest
++from .spawner import SpawnError, Spawner
++
++POLL_S = 1.0
++CLOCK_TIMEOUT_S = 60.0     # no clock for this long: Gazebo is gone, give up
++
++
++def sim_time(world: str) -> float | None:
++    """Current sim time in seconds, or None when the world did not answer."""
++    from gz.msgs10.clock_pb2 import Clock
++    from google.protobuf import text_format
++
++    try:
++        out = subprocess.run(["gz", "topic", "-e", "-n", "1", "-t", f"/world/{world}/clock"],
++                             capture_output=True, text=True, timeout=10)
++    except (OSError, subprocess.TimeoutExpired):
++        return None
++    if out.returncode != 0 or not out.stdout.strip():
++        return None
++    try:
++        clock = text_format.Parse(out.stdout, Clock())
++    except text_format.ParseError:
++        return None
++    return clock.sim.sec + clock.sim.nsec / 1e9
++
++
++def request_for(entry: dict) -> SpawnRequest:
++    x, y, z, yaw = entry["pose"]
++    return SpawnRequest(name=entry["name"], sdf=entry.get("sdf"), model_uri=entry.get("uri"),
++                        pose=Pose(x=x, y=y, z=z, yaw=yaw))
++
++
++def run(world: str, schedule: list[dict]) -> int:
++    pending = sorted(schedule, key=lambda e: e["appear_s"])
++    spawner = Spawner(world=world)
++    last_tick = time.time()
++    while pending:
++        now = sim_time(world)
++        if now is None:
++            if time.time() - last_tick > CLOCK_TIMEOUT_S:
++                print(f"roi_spawner: no clock from world {world!r} for "
++                      f"{CLOCK_TIMEOUT_S:.0f} s; {len(pending)} entities never spawned",
++                      file=sys.stderr)
++                return 1
++            time.sleep(POLL_S)
++            continue
++        last_tick = time.time()
++        while pending and pending[0]["appear_s"] <= now:
++            entry = pending.pop(0)
++            try:
++                spawner.spawn(request_for(entry))
++                print(f"roi_spawner: sim t = {now:.0f} s, spawned {entry['name']}", flush=True)
++            except SpawnError as exc:
++                # e.g. already there after a re-'up' against a running server
++                print(f"roi_spawner: {exc}", file=sys.stderr, flush=True)
++        time.sleep(POLL_S)
++    print("roi_spawner: every site is out", flush=True)
++    return 0
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    parser.add_argument("--world", required=True)
++    parser.add_argument("--schedule", required=True, type=Path)
++    args = parser.parse_args(argv)
++    return run(args.world, json.loads(args.schedule.read_text()))
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/uavsim/scenario.py b/uavsim/scenario.py
+index 97103eb..d2b3ded 100644
+--- a/uavsim/scenario.py
++++ b/uavsim/scenario.py
+@@ -78,6 +78,7 @@ def load(path: str | Path, registry: Registry | None = None) -> Scenario:
+         roi_marker_min_tree_m=(float(rois["marker_min_tree_m"])
+                                if rois.get("marker_min_tree_m") is not None else None),
+         roi_positions=rois.get("positions"),
++        roi_staggered=True,              # not a scenario key: see world.ROI_AT_START
+     )
+ 
+     world = WorldSpec(
+diff --git a/uavsim/world.py b/uavsim/world.py
+index edd1172..23fbb6a 100644
+--- a/uavsim/world.py
++++ b/uavsim/world.py
+@@ -89,6 +89,7 @@ class TargetSpec:
+     roi_min_tree_m: float = 6.0          # prop centre to trunk
+     roi_marker_min_tree_m: float | None = None   # None: marker_min_tree_m(size)
+     roi_positions: list[list[float]] | None = None
++    roi_staggered: bool = False          # False: every site is in the world from t=0
+ 
+ 
+ @dataclass
+@@ -121,6 +122,7 @@ class RoiPlacement:
+     yaw: float
+     marker_offset_m: float = 3.0
+     site: int = 0
++    appear_s: float = 0.0          # sim time at which the site is spawned
+ 
+     @property
+     def marker_x(self) -> float:
+@@ -229,6 +231,13 @@ def place_points(roi: dict[str, Any], count: int, seed: int, *,
+ 
+ ROI_MIN_SEPARATION_M = 15.0      # between props, and between plates
+ 
++# When the sites show up, for a staggered run: 1-3 of them are in the world from the
++# start, the rest are spawned at random sim times in the window, and the last of them
++# always at the end of it, so the final site appears at exactly 30 min. Fixed here and not in the scenario, so a team cannot tune it; the draw comes
++# from the layout seed, so judges can recompute it from the logged roi_seed.
++ROI_AT_START = (1, 3)
++ROI_APPEAR_WINDOW_S = (30.0, 1800.0)
++
+ 
+ def place_rois(roi: dict[str, Any], spec: TargetSpec) -> list[RoiPlacement]:
+     """Search-and-rescue sites: clear of trunks and of each other.
+@@ -268,15 +277,47 @@ def place_rois(roi: dict[str, Any], spec: TargetSpec) -> list[RoiPlacement]:
+                           explicit=spec.roi_positions, attempts=5000, label="roi")
+     sites = list(range(len(points)))
+     random.Random(f"sites-{spec.roi_seed}").shuffle(sites)
++    appear = [0.0] * len(points)
++    if spec.roi_staggered:
++        times = random.Random(f"appear-{spec.roi_seed}")
++        at_start = min(len(points), times.randint(*ROI_AT_START))
++        late = times.sample(range(len(points)), len(points) - at_start)
++        for i in late[:-1]:
++            appear[i] = round(times.uniform(*ROI_APPEAR_WINDOW_S), 1)
++        if late:                     # sample order is random, so is which site is last
++            appear[late[-1]] = ROI_APPEAR_WINDOW_S[1]
+     return [RoiPlacement(id=i, type=types[i % len(types)],
+                          aruco_id=spec.roi_first_marker_id + i,
+                          x=point[0], y=point[1], yaw=point[2],
+                          marker_offset_m=marker_offset_m(types[i % len(types)],
+                                                          spec.roi_marker_size_m),
+-                         site=sites[i])
++                         site=sites[i], appear_s=appear[i])
+             for i, point in enumerate(points)]
+ 
+ 
++def roi_spawn_schedule(world: BuiltWorld) -> list[dict[str, Any]]:
++    """What ``uavsim.roi_spawner`` creates, and when: a prop and a plate per late site.
++
++    Sites with ``appear_s == 0`` are already in the world file and are not listed.
++    Ordered by ``appear_s``, so the list says which site arrives when -- it is ground
++    truth, and belongs with the judges' log.
++    """
++    template = _env().get_template("rois.sdf.j2")
++    out: list[dict[str, Any]] = []
++    for r in sorted((r for r in world.rois if r.appear_s), key=lambda r: (r.appear_s, r.site)):
++        prop = template.render(rois=[r], plates=False, marker_z=MARKER_Z_M,
++                               marker_size_m=world.targets.roi_marker_size_m,
++                               marker_dict=world.targets.roi_marker_dict)
++        # the create service overrides the SDF's own <pose>, so each entry carries it
++        out.append({"appear_s": r.appear_s, "name": f"site_{r.site}",
++                    "sdf": f'<?xml version="1.0"?>\n<sdf version="1.9">\n{prop}</sdf>\n',
++                    "pose": [round(r.x, 2), round(r.y, 2), 0.0, round(r.yaw, 3)]})
++        out.append({"appear_s": r.appear_s, "name": f"site_{r.site}_plate",
++                    "uri": f"model://aruco_marker_{r.aruco_id}",
++                    "pose": [round(r.marker_x, 2), round(r.marker_y, 2), MARKER_Z_M, 0.0]})
++    return out
++
++
+ def _env() -> jinja2.Environment:
+     return jinja2.Environment(
+         loader=jinja2.FileSystemLoader([str(TEMPLATES_DIR), str(FRAGMENTS_DIR)]),
+@@ -294,10 +335,12 @@ def build(spec: WorldSpec, out_dir: Path, *, resource_paths: list[str] | None =
+         site=spec.site, site_name="gcs_site", pads=pads, pose=spec.gcs_pose.as_sdf())
+ 
+     rois = place_rois(roi, spec.targets) if roi else []
++    # only the sites there from t=0; the late ones are spawned (roi_spawn_schedule)
++    at_start = [r for r in rois if not r.appear_s]
+     rois_sdf = env.get_template("rois.sdf.j2").render(
+-        rois=sorted(rois, key=lambda r: r.site), marker_z=MARKER_Z_M,
++        rois=sorted(at_start, key=lambda r: r.site), marker_z=MARKER_Z_M,
+         marker_size_m=spec.targets.roi_marker_size_m,
+-        marker_dict=spec.targets.roi_marker_dict) if rois else ""
++        marker_dict=spec.targets.roi_marker_dict) if at_start else ""
+ 
+     world_sdf = env.get_template("base_world.sdf.j2").render(
+         world_name=spec.name,
+@@ -373,7 +416,7 @@ def camera_eye_and_target(spec: WorldSpec) -> tuple[Pose, Pose]:
+                                       y=spec.site.apron_y_m + dy, z=dz))
+     target = compose(spec.gcs_pose, Pose(x=spec.site.apron_x_m, y=spec.site.apron_y_m,
+                                          z=CAMERA_TARGET_Z_M))
+-    return eye, target
++    return eye, target #Every drone has a fixed battery life duration i.e. 20 minutes
+ 
+ 
+ def _camera_pose(spec: WorldSpec) -> str:
+diff --git a/worlds/templates/rois.sdf.j2 b/worlds/templates/rois.sdf.j2
+index d4276d3..c20cfe6 100644
+--- a/worlds/templates/rois.sdf.j2
++++ b/worlds/templates/rois.sdf.j2
+@@ -190,9 +190,11 @@
+        (uavsim/world.py: PROP_FOOTPRINTS, marker_offset_m), and is always axis-aligned
+        and horizontal: a nadir detector's pose output is then trivially interpretable.
+        marker_z sits above every ground-hugging visual, so nothing z-fights the plate #}
++{% if plates|default(true) %}
+     <include>
+       <uri>model://aruco_marker_{{ r.aruco_id }}</uri>
+       <name>site_{{ r.site }}_plate</name>
+       <pose>{{ '%.2f'|format(r.marker_x) }} {{ '%.2f'|format(r.marker_y) }} {{ '%.2f'|format(marker_z) }} 0 0 0</pose>
+     </include>
++{% endif %}
+ {% endfor %}

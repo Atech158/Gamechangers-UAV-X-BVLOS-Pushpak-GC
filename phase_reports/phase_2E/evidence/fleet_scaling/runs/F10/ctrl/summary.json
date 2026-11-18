@@ -1,0 +1,127 @@
+{
+  "requested": 10,
+  "heartbeat": 10,
+  "initialized": 10,
+  "armed_and_took_off": 0,
+  "reached_altitude": 0,
+  "airborne_through_hover": 0,
+  "landed_disarmed": 0,
+  "stop_reason": "RTF_COLLAPSE_0.082",
+  "hover_sim_s_target": 60.0,
+  "alt_m": 10.0,
+  "per_vehicle": {
+    "0": {
+      "sysid": 1,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "1": {
+      "sysid": 2,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "2": {
+      "sysid": 3,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "3": {
+      "sysid": 4,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "4": {
+      "sysid": 5,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "5": {
+      "sysid": 6,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "6": {
+      "sysid": 7,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "7": {
+      "sysid": 8,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "8": {
+      "sysid": 9,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "9": {
+      "sysid": 10,
+      "fix": true,
+      "arm_tries": 9,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    }
+  },
+  "idle_rtf": {
+    "wall_s": 67.1,
+    "mean": 0.0821,
+    "min": 0.082,
+    "max": 0.0822,
+    "per_vehicle": [
+      0.0821,
+      0.0821,
+      0.0822,
+      0.0821,
+      0.0821,
+      0.082,
+      0.082,
+      0.0821,
+      0.0821,
+      0.0822
+    ],
+    "v0_window30": [
+      0.0818,
+      0.0821
+    ]
+  },
+  "result": "FAILED"
+}

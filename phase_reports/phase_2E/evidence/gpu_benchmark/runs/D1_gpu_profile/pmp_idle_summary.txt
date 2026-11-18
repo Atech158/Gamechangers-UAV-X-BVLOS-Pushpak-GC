@@ -1,0 +1,25 @@
+dxHashSpace::collide | dart::collision::OdeCollisionDetector::collide | dart::collision::GzOdeCollisionDetector::collide | dart::constraint::ConstraintSolver::updateConstraints | dart::constraint::ConstraintSolver::solve
+  |   | gz::sim::v8::systems::PhysicsPrivate::UpdatePhysics | gz::sim::v8::systems::Physics::Update | gz::sim::v8::SimulationRunner::UpdateSystems
+dxSafeNormalize4 | dBodySetQuaternion  | dart::collision::OdeCollisionObject::updateEngineData | dart::collision::CollisionGroup::updateEngineData | dart::collision::OdeCollisionDetector::collide
+dart::constraint::ConstrainedGroup::getConstraint | :constraint::BoxedLcpConstraintSolver::solveConstrainedGroup | dart::constraint::ConstraintSolver::solveConstrainedGroups | dart::simulation::World::step | gz::physics::dartsim::SimulationFeatures::WorldForwardStep
+ |  |  | __pthread_cond_wait_common  | 
+ |  | gz::sim::v8::Barrier::Wait | gz::sim::v8::SimulationRunner::UpdateSystems | gz::sim::v8::SimulationRunner::Step
+__GI___libc_free  |   | dart::constraint::ConstrainedGroup::~ConstrainedGroup | dart::constraint::ConstraintSolver::buildConstrainedGroups | dart::constraint::ConstraintSolver::solve
+  | dart::constraint::JointConstraint::applyImpulse | :constraint::BoxedLcpConstraintSolver::solveConstrainedGroup | dart::constraint::ConstraintSolver::solveConstrainedGroups | dart::simulation::World::step
+
+8 samples; frames present in >=25% of samples:
+  8  gz::sim::v8::SimulationRunner::Run
+  8  gz::sim::v8::SimulationRunner::UpdateSystems
+  8  gz::sim::v8::SimulationRunner::Step
+  7  ruby_run_node 
+  6  gz::sim::v8::systems::Physics::Update
+  5  gz::sim::v8::systems::PhysicsPrivate::Step
+  5  gz::physics::dartsim::SimulationFeatures::WorldForwardStep
+  5  dart::simulation::World::step
+  3  dart::constraint::ConstraintSolver::solve
+  2  dart::collision::OdeCollisionDetector::collide
+  2  dart::collision::GzOdeCollisionDetector::collide
+  2  dart::constraint::ConstraintSolver::updateConstraints
+  2  dart::constraint::BoxedLcpConstraintSolver::solveConstrainedGroup
+  2  dart::constraint::ConstraintSolver::solveConstrainedGroups
+  2  gz::sim::v8::Barrier::Wait

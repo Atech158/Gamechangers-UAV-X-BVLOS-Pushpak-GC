@@ -1,0 +1,24 @@
+roi_spawner: sim t = 82 s, spawned site_7
+roi_spawner: sim t = 82 s, spawned site_7_plate
+roi_spawner: sim t = 113 s, spawned site_5
+roi_spawner: sim t = 113 s, spawned site_5_plate
+roi_spawner: sim t = 125 s, spawned site_1
+roi_spawner: sim t = 125 s, spawned site_1_plate
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

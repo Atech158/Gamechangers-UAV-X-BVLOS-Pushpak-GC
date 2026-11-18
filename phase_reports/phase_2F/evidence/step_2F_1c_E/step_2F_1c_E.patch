@@ -1,0 +1,923 @@
+--- a/src/uavx/swarm_orchestrator.py
++++ b/src/uavx/swarm_orchestrator.py
+@@ -76,6 +76,7 @@
+ )
+ from uavx.flight.command_arbiter import CommandArbiter, CommandPriority
+ from uavx.flight.command_delivery import AUTOPILOT_COMPONENT_ID, HEARTBEAT_ONLY, CommandLedger, Delivery, Owner, classify
++from uavx.flight.recovery_supervisor import RecoveryWatch, WatchStatus, assess_final_state, write_liveness
+ from uavx.competition import CompetitionConfigError, check_manifest_area, check_mission_config, load_profile
+ from uavx.telemetry.metrics_verifier import MetricsVerifier
+ from uavx.disturbance import DisturbanceManager, DisturbanceCommandParser, DisturbanceRequest, DisturbanceEventRecord
+@@ -213,6 +214,10 @@
+         # and the hop each built their own instance starting at 0, so supervisor timers ran backwards at the hand-over.
+         self._supervisor_clock: Optional[MissionClock] = None
+         self.command_ledger = CommandLedger()                            # 2F-1c-D: delivery status of every command
++        self.recovery_watch = RecoveryWatch(stall_wall_s=self.recovery_stall_wall_s)   # 2F-1c-E
++        self._liveness_task: Optional[asyncio.Task] = None
++        self.liveness_path: Optional[str] = None
++        self._liveness_seq = 0
+         self.altitude_by_phase: Dict[str, Any] = {}
+         self._hop_safety_stop: Optional[asyncio.Event] = None
+         self._hop_recovery_required: Dict[str, str] = {}
+@@ -974,6 +979,12 @@
+         get an emergency landing on open ground (their own decision, not another vehicle's).
+         """
+         cfg = self.fleet_safety_cfg
++        # 2F-1c-E: a (re)started recovery never re-commands a vehicle that is PROVABLY landed and disarmed already.
++        finals = self._final_assessments()
++        done_already = [u for u in vehicles if u in finals and finals[u].confirmed]
++        if done_already:
++            self.safety_timeline.setdefault("recovery_skipped_already_landed", []).extend(done_already)
++            vehicles = [u for u in vehicles if u not in done_already]
+         fleet = [v for v in self.fleet_identities if v.name in vehicles]
+         sched = self.landing_scheduler = LandingScheduler(fleet, self.altitude_plan, cfg)
+         for u_id, why in self._hop_emergency_landing.items():
+@@ -991,9 +1002,11 @@
+                                                f"not dispatched: {why_not}")
+                     continue
+                 await self._dispatch(u_id, "hold", Owner.SCHEDULER)  # wait at the own layer until released
++                self.recovery_watch.progress(f"hold {u_id}")
+         unreachable_since: Dict[str, float] = {}
+         paused_since: Dict[str, float] = {}
+         while not sched.done:
++            self.recovery_watch.progress("queue")              # 2F-1c-E: the supervised loop is alive
+             positions = self._fleet_positions()
+             batteries = self._battery_assessments(vehicles)          # 2F-1c-C: None only for stand-in backends
+             links = {u: self._commandable(u) for u in vehicles}
+@@ -1057,6 +1070,103 @@
+             logger.critical("Recovery needs OPERATOR INTERVENTION: %s", sched.operator_interventions)
+         logger.info("Staggered recovery finished: %s", sched.summary())
+ 
++    # ------------------------------------------------------------------ Phase 2F-1c-E: recovery supervisor
++    recovery_stall_wall_s: float = 120.0       # no progress stamp for this long: the recovery loop is stalled
++    liveness_period_s: float = 1.0
++
++    async def _supervised_recovery(self, queue: List[str]) -> None:
++        """
++        Run the staggered recovery under a watch. A raised exception is recorded as FAULT (before: silently dropped
++        by gather(return_exceptions=True)). No progress for recovery_stall_wall_s is STALLED: the loop is cancelled
++        so that confirmation still runs and reports the truth (before: shutdown() could wait forever). Neither is
++        ever a success. No command is sent here; vehicles keep their last command (hold or their own landing).
++        This protects against a broken recovery LOOP, not against the death of this process.
++        """
++        watch = self.recovery_watch = RecoveryWatch(stall_wall_s=self.recovery_stall_wall_s)
++        watch.start()
++        task = asyncio.create_task(self._recover_fleet_staggered(queue), name="recovery-supervised")
++        try:
++            while not task.done():
++                await asyncio.wait({task}, timeout=max(0.05, min(1.0, watch.stall_wall_s / 4)))
++                if not task.done() and watch.is_stalled():
++                    watch.finish(WatchStatus.STALLED, f"no progress for {watch.stalled_for():.1f}s after "
++                                                      f"'{watch.last_step}'")
++                    logger.critical("RECOVERY SUPERVISOR: recovery loop STALLED (%s). Cancelling it; vehicles keep "
++                                    "their last command. OPERATOR ACTION.", watch.detail)
++                    task.cancel()
++                    await asyncio.gather(task, return_exceptions=True)
++            if not task.cancelled():
++                exc = task.exception()
++                if exc is not None:
++                    watch.finish(WatchStatus.FAULT, repr(exc))
++                    logger.critical("RECOVERY SUPERVISOR: recovery loop raised %r. OPERATOR ACTION.", exc)
++                else:
++                    watch.finish(WatchStatus.COMPLETED)
++            else:
++                watch.finish(WatchStatus.FAULT, "recovery loop cancelled")
++        finally:
++            sched = self.landing_scheduler
++            if sched is not None:
++                self.safety_timeline["operator_interventions"] = {u: list(r) for u, r in
++                                                                  sched.operator_interventions.items()}
++                self.safety_timeline["landing_decisions"] = list(sched.decisions)
++                self.safety_timeline["recovery_transitions"] = list(sched.history)
++                self.safety_timeline["recovery_transition_violations"] = list(sched.violations)
++            self.safety_timeline["commands"] = self.command_ledger.as_list()
++            self.safety_timeline["recovery_supervisor"] = watch.as_dict()
++
++    def _final_assessments(self) -> Dict[str, Any]:
++        out = {}
++        for u, d in self.drones.items():
++            ages = ({"heartbeat": d.rx_age_s("heartbeat"), "position": d.rx_age_s("position")}
++                    if self._telemetry_capable(d) else None)
++            out[u] = assess_final_state(getattr(d, "state", None), ages)
++        return out
++
++    # --------------------------------------------------- Phase 2F-1c-E: liveness record (read-only for others)
++    def _liveness_record(self, final: bool = False) -> Dict[str, Any]:
++        self._liveness_seq += 1
++        sched = self.landing_scheduler
++        vehicles = {}
++        for u, d in self.drones.items():
++            st = d.state
++            vehicles[u] = {"armed": st.armed, "alt_m": st.relative_altitude_m, "mode": st.flight_mode,
++                           "position_age_s": d.rx_age_s("position") if self._telemetry_capable(d) else None,
++                           "recovery_state": sched.recs[u].state.value if sched is not None and u in sched.recs
++                           else None}
++        tl = self.safety_timeline
++        return {"pid": os.getpid(), "epoch_s": time.time(), "seq": self._liveness_seq, "final": final,
++                "mission_phase": self._mission_phase, "stop_request": self._stop_request,
++                "termination": self._termination_reason, "recovery_status": tl.get("recovery_status"),
++                "recovery_supervisor": self.recovery_watch.status.value, "vehicles": vehicles,
++                "operator_interventions": sorted(tl.get("operator_interventions") or {})}
++
++    def _start_liveness(self) -> None:
++        if (self.altitude_plan is None or self._liveness_task is not None or self.sim_mode != "sitl"
++                or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT):
++            return
++        try:
++            self.liveness_path = os.path.join(str(self.flight_logger.run_dir), "mission_liveness.json")
++        except Exception:  # noqa: BLE001
++            return
++        self._liveness_task = asyncio.create_task(self._liveness_loop(), name="liveness")
++
++    async def _liveness_loop(self) -> None:
++        while True:
++            try:
++                write_liveness(self.liveness_path, self._liveness_record())
++            except Exception as exc:  # noqa: BLE001  (evidence must never break a flight)
++                logger.debug("liveness write failed: %r", exc)
++            await asyncio.sleep(self.liveness_period_s)
++
++    async def _stop_liveness(self) -> None:
++        if self._liveness_task is None:
++            return
++        self._liveness_task.cancel()
++        await asyncio.gather(self._liveness_task, return_exceptions=True)
++        self._liveness_task = None
++        write_liveness(self.liveness_path, self._liveness_record(final=True))
++
+     # ------------------------------------------------------------------ Phase 2F-1c-C: battery-aware landing
+     recovery_link_wait_s: Optional[float] = None    # None: the failsafe policy's link-lost window (15 s)
+ 
+@@ -1160,6 +1270,7 @@
+         task = asyncio.create_task(self._recover_vehicle(u_id, drone), name=f"recover-{u_id}")
+         start = time.monotonic()
+         while not task.done():
++            self.recovery_watch.progress(f"recovering {u_id}")   # 2F-1c-E
+             batteries = self._battery_assessments(vehicles)
+             conflict, why = sched.emergency_conflict(u_id, self._fleet_positions(), self._positions_fresh(vehicles))
+             if conflict:
+@@ -2408,7 +2519,8 @@
+     async def _confirm_fleet_recovery(self, wait_wall_s: float) -> None:
+         """Shutdown never reports success while any vehicle is armed or airborne (isolated ones included)."""
+         def airborne() -> List[str]:
+-            return [u for u, d in self.drones.items() if d.state.armed or d.state.relative_altitude_m > 0.5]
++            # 2F-1c-E: landed only on fresh, finite, consistent evidence; stale or contradictory state is not landed
++            return [u for u, a in self._final_assessments().items() if not a.confirmed]
+         deadline = time.monotonic() + wait_wall_s
+         left = airborne()
+         while left and time.monotonic() < deadline:
+@@ -2418,6 +2530,11 @@
+         tl["recovery_completed_epoch_s"] = round(time.time(), 3)
+         tl["commands"] = self.command_ledger.as_list()
+         tl["airborne_after_recovery"] = left
++        tl["final_vehicle_status"] = {u: {"status": a.status.value, "detail": a.detail}
++                                      for u, a in self._final_assessments().items()}
++        if not self.recovery_watch.healthy:
++            tl.setdefault("operator_interventions", {}).setdefault("_recovery_supervisor", []).append(
++                f"RECOVERY_SUPERVISOR_{self.recovery_watch.status.value} ({self.recovery_watch.detail})")
+         if left:
+             tl["recovery_status"] = "BLOCKED"
+             tl["termination_before_recovery"] = self._termination_reason
+@@ -2547,6 +2664,7 @@
+             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
+             return await self.shutdown()
+         self._start_fleet_telemetry_log()
++        self._start_liveness()                             # 2F-1c-E: read-only liveness record for an outside check
+         self._start_detection_reporting()
+         await self._point_cameras()
+         if self._progress_stopped():
+@@ -3125,7 +3243,7 @@
+                              if u_id not in self.vehicle_outcomes and (drone.state.in_air or drone.rts_requested)
+                              and not (u_id in self.failsafe_supervisors
+                                       and self.failsafe_supervisors[u_id].operator_latched)]
+-                    land_tasks = [self._recover_fleet_staggered(queue)] if queue else []
++                    land_tasks = [self._supervised_recovery(queue)] if queue else []   # 2F-1c-E: watched
+             else:
+                 land_tasks = [drone.land() for drone in self.drones.values() if drone.state.in_air]
+             if land_tasks:
+@@ -3137,6 +3255,7 @@
+             if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and self.altitude_plan is not None:
+                 # 2F-1c0: hop safety keeps running through recovery; confirm landed+disarmed before any success.
+                 await self._confirm_fleet_recovery(self.short_hop.recovery_confirm_wall_s if self.short_hop else 0.0)
++                await self._stop_liveness()                # 2F-1c-E: final record, with the confirmed status
+                 await self._stop_fleet_telemetry_log()     # 2F-1c-A: final sample after confirmation, links still open
+                 await self._stop_hop_safety()
+                 self._mission_phase = "DONE"
+@@ -3148,6 +3267,7 @@
+                     if hasattr(drone, "speed_report"):
+                         self.safety.apply_speed_report(u_id, drone.speed_report(), self._comms_now_s)
+ 
++        await self._stop_liveness()       # 2F-1c-E: no-op if already stopped after confirmation
+         await self.ns3_client.close()
+ 
+         # Extract Phase 3 metrics
+--- a/src/uavx/flight/fleet_safety.py
++++ b/src/uavx/flight/fleet_safety.py
+@@ -360,6 +360,17 @@
+     EMERGENCY = "EMERGENCY"         # emergency landing outside the queue: zone at its position protected
+ 
+ 
++# Phase 2F-1c-E: every recovery transition is explicit. Anything else is refused and recorded (never applied silently).
++ALLOWED_TRANSITIONS: Dict[RecoveryState, frozenset] = {
++    RecoveryState.QUEUED: frozenset({RecoveryState.RECOVERING, RecoveryState.BLOCKED, RecoveryState.EMERGENCY}),
++    RecoveryState.RECOVERING: frozenset({RecoveryState.LANDED, RecoveryState.BLOCKED, RecoveryState.QUEUED,
++                                         RecoveryState.EMERGENCY}),
++    RecoveryState.BLOCKED: frozenset({RecoveryState.BLOCKED, RecoveryState.EMERGENCY}),
++    RecoveryState.EMERGENCY: frozenset({RecoveryState.EMERGENCY}),
++    RecoveryState.LANDED: frozenset(),            # terminal: a landed+disarmed vehicle is never re-entered
++}
++
++
+ @dataclass
+ class _Rec:
+     identity: VehicleIdentity
+@@ -387,6 +398,24 @@
+         self.operator_interventions: Dict[str, List[str]] = {}
+         self._last_decision: Dict[str, str] = {}
+         self.paused: Dict[str, str] = {}     # 2F-1c-D: queued vehicles waiting for an emergency descent, with reason
++        self.history: List[Dict[str, Any]] = []          # 2F-1c-E: every applied transition
++        self.violations: List[Dict[str, Any]] = []       # 2F-1c-E: every refused transition
++
++    def _transition(self, name: str, new: RecoveryState, reason: str = "", zone: Any = "keep") -> bool:
++        """Apply one recovery transition if ALLOWED_TRANSITIONS permits it; otherwise refuse, record, require a human."""
++        rec = self.recs[name]
++        old = rec.state
++        if new not in ALLOWED_TRANSITIONS[old]:
++            self.violations.append({"uav": name, "from": old.value, "to": new.value, "reason": reason})
++            self.require_operator(name, f"ILLEGAL_RECOVERY_TRANSITION {old.value}->{new.value} ({reason})")
++            return False
++        rec.state = new
++        if zone != "keep":
++            rec.zone = zone
++        if reason:
++            rec.reason = reason
++        self.history.append({"uav": name, "from": old.value, "to": new.value, "reason": reason})
++        return True
+ 
+     # ------------------------------------------------------------------ Phase 2F-1c-C records
+     def _decide(self, name: str, kind: str, detail: str = "") -> None:
+@@ -495,8 +524,7 @@
+     def requeue(self, name: str, reason: str) -> None:
+         """A released vehicle whose return could not be dispatched (nothing was sent): back to the queue, zone freed."""
+         rec = self.recs[name]
+-        if rec.state == RecoveryState.RECOVERING:
+-            rec.state, rec.zone = RecoveryState.QUEUED, None
++        if rec.state == RecoveryState.RECOVERING and self._transition(name, RecoveryState.QUEUED, "", zone=None):
+             self._decide(name, "RELEASE_WITHDRAWN", reason)
+ 
+     def _zones(self, exclude: str) -> List[XY]:
+@@ -573,7 +601,8 @@
+                 self._decide(name, "PRIORITY_CHANGE",
+                              f"ahead of {bypassed} (battery {b.level.value if b else 'UNKNOWN'}, {b.reason if b else ''})")
+             rec = self.recs[name]
+-            rec.state, rec.zone = RecoveryState.RECOVERING, rec.identity.pad
++            if not self._transition(name, RecoveryState.RECOVERING, "", zone=rec.identity.pad):
++                continue
+             self._decide(name, "RELEASED", f"battery {b.level.value} ({b.reason})" if b is not None else "")
+             return name
+         return None
+@@ -595,23 +624,22 @@
+                 self.require_operator(n, f"{level}_BATTERY_WAITING_FOR_ACTIVE_DESCENT")
+ 
+     def mark_landed(self, name: str, disarmed: bool) -> None:
+-        rec = self.recs[name]
+         if not disarmed:
+             raise ValueError(f"{name!r}: a zone is released only after landing AND disarming")
+-        rec.state, rec.zone, rec.reason = RecoveryState.LANDED, None, "LANDED_DISARMED"
++        self._transition(name, RecoveryState.LANDED, "LANDED_DISARMED", zone=None)
+ 
+     def mark_blocked(self, name: str, reason: str, position: Optional[XY] = None) -> None:
+         """Timeout, comms loss during descent, cannot reach pad: protect where it is (or its pad) and move on."""
+         rec = self.recs[name]
+-        rec.state, rec.reason = RecoveryState.BLOCKED, reason
+-        rec.zone = position if position is not None else (rec.zone or rec.identity.pad)
++        self._transition(name, RecoveryState.BLOCKED, reason,
++                         zone=position if position is not None else (rec.zone or rec.identity.pad))
+ 
+     def declare_emergency(self, name: str, position: XY, reason: str) -> None:
+         """Outside the normal queue: takes effect at once, protects the vehicle's current position."""
+         rec = self.recs[name]
+         if rec.state == RecoveryState.LANDED:
+             return
+-        rec.state, rec.zone, rec.reason = RecoveryState.EMERGENCY, position, reason
++        self._transition(name, RecoveryState.EMERGENCY, reason, zone=position)
+ 
+     def stuck(self, positions: Mapping[str, Tuple[float, float, float]]) -> List[str]:
+         """Queued vehicles that can never be released (pad inside a permanent zone): need emergency handling."""
+--- /dev/null
++++ b/src/uavx/flight/recovery_supervisor.py
+@@ -0,0 +1,181 @@
++"""
++Phase 2F-1c-E: recovery supervisor building blocks. Pure logic plus one atomic file write; no MAVLink, no commands.
++
++* assess_final_state(): is ONE vehicle provably landed and disarmed? Fresh, finite, consistent evidence only.
++  Stale, missing, non-finite or contradictory state is never counted as landed.
++* RecoveryWatch: detects that the in-process recovery loop raised or stopped making progress. It is a detector
++  inside the mission process; it cannot do anything once that process is gone.
++* LivenessRecord / classify_liveness(): the mission writes a small JSON record every second. A SEPARATE, read-only
++  reader (scripts/check_mission_liveness.py) can then tell an operator that the mission process stopped updating
++  it, i.e. that the vehicles may be hovering with nobody supervising them. It has NO command authority.
++"""
++
++from __future__ import annotations
++
++import json
++import math
++import os
++import time
++from dataclasses import dataclass, field
++from enum import Enum
++from typing import Any, Dict, List, Mapping, Optional
++
++LINK_FRESH_WALL_S = 5.0          # same rule as the command gate (swarm_orchestrator.LINK_FRESH_WALL_S)
++AIRBORNE_ALT_M = 0.5
++LIVENESS_SCHEMA = 1
++
++
++class FinalStatus(str, Enum):
++    CONFIRMED_LANDED_DISARMED = "CONFIRMED_LANDED_DISARMED"
++    ARMED_OR_AIRBORNE = "ARMED_OR_AIRBORNE"
++    STALE_UNCONFIRMED = "STALE_UNCONFIRMED"           # last report says down, but it is too old to be evidence
++    CONTRADICTORY = "CONTRADICTORY"                   # e.g. disarmed but airborne, non-finite altitude
++    MISSING = "MISSING"                               # no backend / no state at all
++
++
++@dataclass(frozen=True)
++class FinalAssessment:
++    status: FinalStatus
++    detail: str = ""
++
++    @property
++    def confirmed(self) -> bool:
++        return self.status == FinalStatus.CONFIRMED_LANDED_DISARMED
++
++
++def _finite(v: Any) -> bool:
++    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
++
++
++def assess_final_state(state: Any, ages: Optional[Mapping[str, Optional[float]]], fresh_s: float = LINK_FRESH_WALL_S
++                       ) -> FinalAssessment:
++    """
++    `ages` = message ages for 'heartbeat' and 'position' (None: this backend has no age evidence, a test stand-in).
++    Armed or airborne is reported first: that is never a success, whatever the age of the data.
++    """
++    if state is None:
++        return FinalAssessment(FinalStatus.MISSING, "no vehicle state")
++    alt = getattr(state, "relative_altitude_m", None)
++    armed = getattr(state, "armed", None)
++    if not _finite(alt):
++        return FinalAssessment(FinalStatus.CONTRADICTORY, f"altitude {alt!r} is not a finite number")
++    if not isinstance(armed, bool):
++        return FinalAssessment(FinalStatus.CONTRADICTORY, f"armed state {armed!r} unknown")
++    if armed or alt > AIRBORNE_ALT_M:
++        if not armed and alt > AIRBORNE_ALT_M:
++            return FinalAssessment(FinalStatus.CONTRADICTORY, f"disarmed but {alt:.1f} m above ground")
++        return FinalAssessment(FinalStatus.ARMED_OR_AIRBORNE, f"armed={armed}, alt={alt:.1f} m")
++    if ages is not None:
++        for kind in ("heartbeat", "position"):
++            age = ages.get(kind)
++            if age is None or not _finite(age) or age > fresh_s:
++                return FinalAssessment(FinalStatus.STALE_UNCONFIRMED,
++                                       f"last report says landed+disarmed, but {kind} age is {age}")
++    return FinalAssessment(FinalStatus.CONFIRMED_LANDED_DISARMED, "")
++
++
++class WatchStatus(str, Enum):
++    NOT_STARTED = "NOT_STARTED"
++    RUNNING = "RUNNING"
++    COMPLETED = "COMPLETED"
++    FAULT = "FAULT"          # the recovery loop raised
++    STALLED = "STALLED"      # no progress for stall_wall_s; the loop was cancelled so confirmation can still run
++
++
++@dataclass
++class RecoveryWatch:
++    """Progress stamps from the recovery loop; one verdict at the end. Clock injectable for tests."""
++    stall_wall_s: float = 120.0
++    clock: Any = time.monotonic
++    status: WatchStatus = WatchStatus.NOT_STARTED
++    detail: str = ""
++    last_progress: Optional[float] = None
++    last_step: str = ""
++    steps: int = 0
++
++    def start(self) -> None:
++        self.status, self.last_progress, self.last_step = WatchStatus.RUNNING, self.clock(), "start"
++
++    def progress(self, step: str) -> None:
++        self.last_progress, self.last_step = self.clock(), step
++        self.steps += 1
++
++    def stalled_for(self) -> float:
++        return 0.0 if self.last_progress is None else self.clock() - self.last_progress
++
++    def is_stalled(self) -> bool:
++        return self.status == WatchStatus.RUNNING and self.stalled_for() >= self.stall_wall_s
++
++    def finish(self, status: WatchStatus, detail: str = "") -> None:
++        if self.status in (WatchStatus.FAULT, WatchStatus.STALLED):
++            return                                           # the first abnormal verdict stands
++        self.status, self.detail = status, detail
++
++    @property
++    def healthy(self) -> bool:
++        return self.status in (WatchStatus.NOT_STARTED, WatchStatus.COMPLETED)
++
++    def as_dict(self) -> Dict[str, Any]:
++        return {"status": self.status.value, "detail": self.detail, "last_step": self.last_step,
++                "steps": self.steps, "stall_wall_s": self.stall_wall_s}
++
++
++# ----------------------------------------------------------------------------------------------- liveness record
++
++class Liveness(str, Enum):
++    ALIVE = "ALIVE"                    # updated recently by a running mission
++    FINISHED = "FINISHED"              # the mission wrote its final record (see its recovery_status)
++    STALE = "STALE"                    # not updated for longer than allowed: the mission may be dead or frozen
++    MISSING = "MISSING"
++    CORRUPT = "CORRUPT"
++
++
++def write_liveness(path: str, record: Mapping[str, Any]) -> bool:
++    """Atomic replace (write temp, fsync, rename). Never raises: evidence must not break a flight."""
++    tmp = f"{path}.tmp"
++    try:
++        with open(tmp, "w") as fh:
++            json.dump(dict(record, schema=LIVENESS_SCHEMA), fh, sort_keys=True, default=str)
++            fh.flush()
++            os.fsync(fh.fileno())
++        os.replace(tmp, path)
++        return True
++    except (OSError, TypeError, ValueError):
++        return False
++
++
++@dataclass
++class LivenessVerdict:
++    state: Liveness
++    age_s: Optional[float] = None
++    detail: str = ""
++    record: Dict[str, Any] = field(default_factory=dict)
++    airborne: List[str] = field(default_factory=list)
++
++
++def classify_liveness(path: str, now_epoch: Optional[float] = None, stale_after_s: float = 10.0) -> LivenessVerdict:
++    """Read-only. A FINISHED record still lists the vehicles it last saw airborne; ALIVE is not a safety verdict."""
++    now = time.time() if now_epoch is None else now_epoch
++    try:
++        with open(path) as fh:
++            rec = json.load(fh)
++    except FileNotFoundError:
++        return LivenessVerdict(Liveness.MISSING, detail=f"{path} not found")
++    except (OSError, ValueError) as exc:
++        return LivenessVerdict(Liveness.CORRUPT, detail=repr(exc))
++    if not isinstance(rec, dict) or not _finite(rec.get("epoch_s")):
++        return LivenessVerdict(Liveness.CORRUPT, detail="no finite epoch_s", record=rec if isinstance(rec, dict) else {})
++    age = now - float(rec["epoch_s"])
++    vehicles = rec.get("vehicles") if isinstance(rec.get("vehicles"), dict) else {}
++    airborne = sorted(u for u, v in vehicles.items()
++                      if isinstance(v, dict) and (v.get("armed") is not False or not _finite(v.get("alt_m"))
++                                                  or v.get("alt_m") > AIRBORNE_ALT_M))
++    if rec.get("final"):
++        return LivenessVerdict(Liveness.FINISHED, age, f"final record, recovery {rec.get('recovery_status')}", rec,
++                               airborne)
++    if age < -1.0:
++        return LivenessVerdict(Liveness.CORRUPT, age, "record is from the future (clock problem)", rec, airborne)
++    if age > stale_after_s:
++        return LivenessVerdict(Liveness.STALE, age, f"not updated for {age:.1f} s (> {stale_after_s:.0f} s)", rec,
++                               airborne)
++    return LivenessVerdict(Liveness.ALIVE, age, "", rec, airborne)
+--- /dev/null
++++ b/scripts/check_mission_liveness.py
+@@ -0,0 +1,45 @@
++#!/usr/bin/env python3
++"""
++Phase 2F-1c-E: READ-ONLY check of a mission's liveness record (<run_dir>/mission_liveness.json).
++
++It never opens a MAVLink connection, never sends a command and never signals a process. It only answers:
++is the mission process still updating its record, and which vehicles did it last see armed or airborne?
++
++Exit codes: 0 ALIVE, 0 FINISHED with recovery confirmed, 2 STALE (mission may be dead: vehicles may be hovering with
++nobody supervising them), 3 FINISHED but recovery not confirmed, 1 MISSING or CORRUPT.
++A STALE verdict is an alert for a human, not a recovery action. Operator procedure: runbook (manual recovery section).
++"""
++
++import argparse
++import json
++import os
++import sys
++
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
++
++from uavx.flight.recovery_supervisor import Liveness, classify_liveness  # noqa: E402
++
++
++def main(argv=None) -> int:
++    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++    ap.add_argument("path", help="mission_liveness.json")
++    ap.add_argument("--stale-after-s", type=float, default=10.0)
++    args = ap.parse_args(argv)
++    v = classify_liveness(args.path, stale_after_s=args.stale_after_s)
++    out = {"liveness": v.state.value, "age_s": None if v.age_s is None else round(v.age_s, 1), "detail": v.detail,
++           "last_seen_armed_or_airborne": v.airborne, "mission_phase": v.record.get("mission_phase"),
++           "recovery_status": v.record.get("recovery_status"), "pid": v.record.get("pid")}
++    print(json.dumps(out, indent=2))
++    if v.state == Liveness.ALIVE:
++        return 0
++    if v.state == Liveness.FINISHED:
++        return 0 if v.record.get("recovery_status") == "CONFIRMED_LANDED_DISARMED" else 3
++    if v.state == Liveness.STALE:
++        print("ALERT: the mission stopped updating its record. Vehicles listed above may be airborne with NO "
++              "supervision. Follow the runbook's manual recovery procedure. This tool sends nothing.", file=sys.stderr)
++        return 2
++    return 1
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+--- /dev/null
++++ b/src/uavx/tests/test_phase2f_1c_e_recovery_supervisor.py
+@@ -0,0 +1,382 @@
++"""
++Phase 2F-1c-E: recovery supervisor. MOCKED ONLY: fake backends and fake files.
++These tests exercise control and evidence logic; they say nothing about a real or simulated aircraft, and nothing here
++protects vehicles after the mission process has died (see STEP_2F_1C_E_REPORT.md §4).
++"""
++
++import asyncio
++import json
++import os
++import time
++from types import SimpleNamespace
++
++import pytest
++
++import uavx.swarm_orchestrator as orch_mod
++from uavx.flight.fleet_safety import AltitudePlan, FleetSafetyConfig, LandingScheduler, RecoveryState
++from uavx.flight.recovery_supervisor import (
++    FinalStatus, Liveness, RecoveryWatch, WatchStatus, assess_final_state, classify_liveness, write_liveness,
++)
++from uavx.tests.test_phase2f_1b2_short_hop import HopFake, calls_of, hop_orch
++from uavx.tests.test_phase2f_1b_fleet_safety import ids
++from uavx.tests.test_phase2f_1c0_safety import fast
++from uavx.tests.test_phase2f_1c_b_climb import ClimbFake, cf, fleet, multi_orch, takeoff_then_shutdown  # noqa: F401
++from uavx.tests.test_phase2f_multi_uav import fleet_fake, fleet_manifest  # noqa: F401
++
++V = [f"ardupilot_iris_gimbal_{i}" for i in range(6)]
++CFG = FleetSafetyConfig()
++CHECKER = os.path.join(os.path.dirname(__file__), "..", "..", "..", "scripts", "check_mission_liveness.py")
++
++
++def st(armed=False, alt=0.0):
++    return SimpleNamespace(armed=armed, relative_altitude_m=alt)
++
++
++FRESH = {"heartbeat": 0.2, "position": 0.2}
++
++
++def init(tmp_path, n=2):
++    orch = hop_orch(tmp_path, fast()) if n == 2 else multi_orch(tmp_path, n)
++    assert asyncio.run(orch.initialize()) is True
++    return orch
++
++
++def fly_all(orch, cf):
++    for u, f in fleet(cf).items():
++        f.state.armed, f.state.in_air = True, True
++        f.state.relative_altitude_m = orch.altitude_plan.altitude(u)
++
++
++# =============================================================================== 1. final state: evidence only
++
++@pytest.mark.parametrize("state,ages,expected", [
++    (st(False, 0.0), FRESH, FinalStatus.CONFIRMED_LANDED_DISARMED),
++    (st(False, 0.0), None, FinalStatus.CONFIRMED_LANDED_DISARMED),              # stand-in without age evidence
++    (st(True, 0.0), FRESH, FinalStatus.ARMED_OR_AIRBORNE),
++    (st(True, 12.0), FRESH, FinalStatus.ARMED_OR_AIRBORNE),
++    (st(True, 12.0), {"heartbeat": 99.0, "position": 99.0}, FinalStatus.ARMED_OR_AIRBORNE),   # never a success
++    (st(False, 12.0), FRESH, FinalStatus.CONTRADICTORY),                        # disarmed in the air
++    (st(False, float("nan")), FRESH, FinalStatus.CONTRADICTORY),                # before step E: counted as landed
++    (st(False, float("inf")), FRESH, FinalStatus.CONTRADICTORY),
++    (SimpleNamespace(armed=None, relative_altitude_m=0.0), FRESH, FinalStatus.CONTRADICTORY),
++    (st(False, 0.0), {"heartbeat": 9.0, "position": 0.2}, FinalStatus.STALE_UNCONFIRMED),
++    (st(False, 0.0), {"heartbeat": 0.2, "position": 9.0}, FinalStatus.STALE_UNCONFIRMED),
++    (st(False, 0.0), {"heartbeat": None, "position": 0.2}, FinalStatus.STALE_UNCONFIRMED),
++    (st(False, 0.0), {"heartbeat": float("nan"), "position": 0.2}, FinalStatus.STALE_UNCONFIRMED),
++    (None, FRESH, FinalStatus.MISSING),
++])
++def test_landed_only_on_fresh_finite_consistent_evidence(state, ages, expected):
++    a = assess_final_state(state, ages)
++    assert a.status == expected
++    assert a.confirmed is (expected == FinalStatus.CONFIRMED_LANDED_DISARMED)
++
++
++# =============================================================================== 2. recovery watch
++
++def test_watch_detects_a_stall_and_keeps_the_first_abnormal_verdict():
++    t = {"now": 0.0}
++    w = RecoveryWatch(stall_wall_s=5.0, clock=lambda: t["now"])
++    w.start()
++    t["now"] = 4.9
++    assert not w.is_stalled()
++    w.progress("queue")
++    t["now"] = 9.8
++    assert not w.is_stalled()
++    t["now"] = 10.0
++    assert w.is_stalled()
++    w.finish(WatchStatus.STALLED, "x")
++    w.finish(WatchStatus.COMPLETED)
++    assert w.status == WatchStatus.STALLED and not w.healthy
++
++
++# =============================================================================== 3. explicit transitions
++
++@pytest.mark.parametrize("n", (2, 4, 6))
++def test_illegal_recovery_transitions_are_refused_recorded_and_need_a_human(n):
++    fl = ids(n)
++    s = LandingScheduler(fl, AltitudePlan(CFG, fl, 100.0), CFG)
++    pos = {v.name: (v.pad[0], v.pad[1], s.recs[v.name].layer) for v in fl}
++    first = s.next_release(pos)
++    s.mark_landed(first, disarmed=True)
++    s.mark_blocked(first, "LATE_TIMEOUT")                       # LANDED is terminal
++    assert s.recs[first].state == RecoveryState.LANDED
++    other = s.order[-1]
++    s.declare_emergency(other, (0.0, 0.0), "FORCED_LAND")
++    assert s._transition(other, RecoveryState.RECOVERING, "release an emergency") is False
++    assert s.recs[other].state == RecoveryState.EMERGENCY
++    assert [(v["from"], v["to"]) for v in s.violations] == [("LANDED", "BLOCKED"), ("EMERGENCY", "RECOVERING")]
++    assert any("ILLEGAL_RECOVERY_TRANSITION" in r for r in s.operator_interventions[first])
++    assert [(h["from"], h["to"]) for h in s.history[:2]] == [("QUEUED", "RECOVERING"), ("RECOVERING", "LANDED")]
++
++
++@pytest.mark.parametrize("n", (2, 4, 6))
++def test_nominal_recovery_records_every_transition_and_confirms_each_vehicle(cf, tmp_path, n):
++    orch = multi_orch(tmp_path, n)
++    asyncio.run(takeoff_then_shutdown(orch))
++    tl = orch.safety_timeline
++    assert tl["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
++    assert tl["recovery_supervisor"]["status"] == "COMPLETED"
++    assert {u: v["status"] for u, v in tl["final_vehicle_status"].items()} == \
++        {u: "CONFIRMED_LANDED_DISARMED" for u in V[:n]}
++    pairs = [(h["uav"], h["from"], h["to"]) for h in tl["recovery_transitions"]]
++    for u in V[:n]:
++        assert (u, "QUEUED", "RECOVERING") in pairs and (u, "RECOVERING", "LANDED") in pairs
++    assert tl["recovery_transition_violations"] == []
++
++
++# =============================================================================== 4. supervisor fault and stall
++
++@pytest.mark.parametrize("n", (2, 4, 6))
++def test_recovery_loop_exception_is_a_fault_never_a_success(cf, tmp_path, n, monkeypatch):
++    orch = init(tmp_path, n)
++    fly_all(orch, cf)
++
++    async def broken(self):
++        raise RuntimeError("synthetic recovery fault")
++    monkeypatch.setattr(ClimbFake, "return_to_spawn", broken)
++    asyncio.run(orch.shutdown())
++    tl = orch.safety_timeline
++    assert tl["recovery_supervisor"]["status"] == "FAULT" and "synthetic" in tl["recovery_supervisor"]["detail"]
++    assert tl["recovery_status"] == "BLOCKED" and orch._termination_reason == "RECOVERY_UNCONFIRMED"
++    assert set(tl["airborne_after_recovery"]) == set(V[:n])
++    assert any("RECOVERY_SUPERVISOR_FAULT" in r for r in tl["operator_interventions"]["_recovery_supervisor"])
++    for f in fleet(cf).values():                                # one attempt only, then nothing else commanded
++        assert not calls_of(f, "land_if_open_ground") and not calls_of(f, "forced_land")
++
++
++def test_fault_after_every_vehicle_landed_is_operator_intervention_not_success(cf, tmp_path, monkeypatch):
++    orch = init(tmp_path)
++    fly_all(orch, cf)
++    orig, fired = LandingScheduler.summary, []
++
++    def once(self):                                   # the recovery loop's last call raises, once
++        if not fired:
++            fired.append(1)
++            raise RuntimeError("late fault")
++        return orig(self)
++    monkeypatch.setattr(LandingScheduler, "summary", once)
++    asyncio.run(orch.shutdown())
++    tl = orch.safety_timeline
++    assert tl["recovery_supervisor"]["status"] == "FAULT"
++    assert tl["airborne_after_recovery"] == []
++    assert tl["recovery_status"] == "LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED"
++    assert orch._termination_reason == "RECOVERY_OPERATOR_INTERVENTION"
++
++
++@pytest.mark.parametrize("n", (2, 4, 6))
++def test_stalled_recovery_loop_is_cancelled_and_reported_never_hangs(cf, tmp_path, n):
++    orch = init(tmp_path, n)
++    fly_all(orch, cf)
++    orch.recovery_stall_wall_s = 0.4
++    hung = fleet(cf)[V[n - 1]]
++
++    async def hang():
++        hung.calls.append(("hold",))
++        await asyncio.sleep(60)
++    hung.hold = hang
++    t0 = time.monotonic()
++    asyncio.run(orch.shutdown())
++    assert time.monotonic() - t0 < 10.0
++    tl = orch.safety_timeline
++    assert tl["recovery_supervisor"]["status"] == "STALLED"
++    assert orch._termination_reason == "RECOVERY_UNCONFIRMED"
++    rec = [r for r in tl["commands"] if r["uav"] == V[n - 1] and r["op"] == "hold"][-1]
++    assert rec["status"] == "DELIVERY_UNKNOWN"                       # cancelled mid-command: not assumed received
++    for f in fleet(cf).values():
++        assert not calls_of(f, "return_to_spawn")                  # nothing released after the stall
++
++
++# =============================================================================== 5. stale / contradictory at the end
++
++@pytest.mark.parametrize("bad", ["stale_heartbeat", "stale_position", "nan_alt", "disarmed_in_air"])
++def test_confirmation_refuses_stale_missing_or_contradictory_state(cf, tmp_path, bad):
++    orch = init(tmp_path)
++    for f in fleet(cf).values():
++        f.state.armed, f.state.relative_altitude_m = False, 0.0
++    f1 = fleet(cf)[V[1]]
++    if bad == "stale_heartbeat":
++        ClimbFake.ages[2] = {"heartbeat": 30.0}
++    elif bad == "stale_position":
++        ClimbFake.ages[2] = {"position": 30.0}
++    elif bad == "nan_alt":
++        f1.state.relative_altitude_m = float("nan")
++    else:
++        f1.state.relative_altitude_m = 15.0
++    asyncio.run(orch._confirm_fleet_recovery(0.2))
++    tl = orch.safety_timeline
++    assert tl["recovery_status"] == "BLOCKED" and orch._termination_reason == "RECOVERY_UNCONFIRMED"
++    assert tl["airborne_after_recovery"] == [V[1]]
++    assert tl["final_vehicle_status"][V[1]]["status"] in ("STALE_UNCONFIRMED", "CONTRADICTORY")
++    assert tl["final_vehicle_status"][V[0]]["status"] == "CONFIRMED_LANDED_DISARMED"
++
++
++# =============================================================================== 6. isolation of commands
++
++@pytest.mark.parametrize("n", (2, 4, 6))
++def test_one_vehicles_identity_fault_never_redirects_commands_to_another(cf, tmp_path, n):
++    orch = init(tmp_path, n)
++    fly_all(orch, cf)
++    bad = V[1]
++    fleet(cf)[bad].iface._target_system = 1                     # bound to V0's sysid: would steer V0
++    asyncio.run(orch.shutdown())
++    calls = {u: [c[0] for c in f.calls if c[0] not in ("connect", "disconnect")] for u, f in fleet(cf).items()}
++    assert calls[bad] == []                                     # nothing on the mis-bound link
++    for r in orch.safety_timeline["commands"]:
++        if r["uav"] == bad:
++            assert r["status"] == "COMMAND_FAILED" and "identity" in r["detail"]
++    for u in V[:n]:
++        if u != bad:
++            assert calls[u].count("return_to_spawn") == 1      # each only its own recovery, once
++    assert orch._termination_reason == "RECOVERY_UNCONFIRMED" and bad in orch.safety_timeline["airborne_after_recovery"]
++
++
++def test_swapped_bindings_command_neither_vehicle(cf, tmp_path):
++    orch = init(tmp_path)
++    fly_all(orch, cf)
++    fleet(cf)[V[0]].iface._target_system, fleet(cf)[V[1]].iface._target_system = 2, 1
++    asyncio.run(orch.shutdown())
++    for f in fleet(cf).values():
++        assert not [c for c in f.calls if c[0] in ("hold", "return_to_spawn", "land_if_open_ground", "forced_land")]
++    assert set(orch.safety_timeline["airborne_after_recovery"]) == {V[0], V[1]}
++
++
++# =============================================================================== 7. duplicates, signals, restart
++
++def test_second_shutdown_during_recovery_starts_no_second_recovery(cf, tmp_path):
++    orch = init(tmp_path)
++    fly_all(orch, cf)
++
++    async def scenario():
++        first = asyncio.create_task(orch.shutdown())
++        await asyncio.sleep(0.01)
++        second = await orch.shutdown()
++        return await first, second
++    first, second = asyncio.run(scenario())
++    assert second is None and first is not None
++    for f in fleet(cf).values():
++        assert len(calls_of(f, "return_to_spawn")) == 1
++    assert asyncio.run(orch.shutdown()) is first                  # after completion: the same result, nothing new
++
++
++@pytest.mark.parametrize("n", (4, 6))
++def test_repeated_stop_signals_give_one_recovery_per_vehicle(cf, tmp_path, n):
++    orch = multi_orch(tmp_path, n)
++
++    def fire(f):
++        for _ in range(4):
++            orch._on_stop_signal("SIGTERM")
++    cf.inject[(1, 4)] = fire
++    asyncio.run(takeoff_then_shutdown(orch))
++    effects = [s["effect"] for s in orch.safety_timeline["signals"]]
++    assert effects[0] == "STOP_PROGRESSION_THEN_STAGGERED_RECOVERY" and len(effects) == 4
++    for f in fleet(cf).values():
++        assert len(calls_of(f, "return_to_spawn")) == 1
++    assert cf.max_concurrent_recoveries == 1
++
++
++@pytest.mark.parametrize("n", (2, 4, 6))
++def test_restarted_recovery_never_recommands_landed_vehicles(cf, tmp_path, n):
++    orch = init(tmp_path, n)
++    fly_all(orch, cf)
++    asyncio.run(orch._supervised_recovery(V[:n]))
++    before = {u: len(f.calls) for u, f in fleet(cf).items()}
++    asyncio.run(orch._supervised_recovery(V[:n]))               # a supervisor restart over the same vehicles
++    assert {u: len(f.calls) for u, f in fleet(cf).items()} == before
++    assert set(orch.safety_timeline["recovery_skipped_already_landed"]) == set(V[:n])
++
++
++def test_restart_after_a_stall_recovers_only_the_vehicles_still_airborne(cf, tmp_path):
++    orch = init(tmp_path, 4)
++    fly_all(orch, cf)
++    orch.recovery_stall_wall_s = 0.4
++    f = fleet(cf)
++    orig_hold = ClimbFake.hold
++    state = {"hang": True}
++
++    async def maybe_hang(self):
++        if self.uav_id == V[2] and state["hang"]:
++            await asyncio.sleep(60)
++        return await orig_hold(self)
++    ClimbFake.hold = maybe_hang
++    try:
++        asyncio.run(orch._supervised_recovery(V[:4]))
++        assert orch.recovery_watch.status == WatchStatus.STALLED
++        state["hang"] = False
++        for u in (V[0], V[1]):                                    # these two landed by other means meanwhile
++            f[u].state.armed, f[u].state.relative_altitude_m = False, 0.0
++        asyncio.run(orch._supervised_recovery(V[:4]))
++    finally:
++        ClimbFake.hold = orig_hold
++    assert orch.recovery_watch.status == WatchStatus.COMPLETED
++    assert not calls_of(f[V[0]], "return_to_spawn") and not calls_of(f[V[1]], "return_to_spawn")
++    assert len(calls_of(f[V[2]], "return_to_spawn")) == 1 and len(calls_of(f[V[3]], "return_to_spawn")) == 1
++
++
++# =============================================================================== 8. liveness record (read-only)
++
++def test_liveness_classification(tmp_path):
++    p = str(tmp_path / "live.json")
++    assert classify_liveness(p).state == Liveness.MISSING
++    (tmp_path / "live.json").write_text("{not json")
++    assert classify_liveness(p).state == Liveness.CORRUPT
++    rec = {"epoch_s": 1000.0, "vehicles": {"a": {"armed": True, "alt_m": 20.0}, "b": {"armed": False, "alt_m": 0.0},
++                                           "c": {"armed": False, "alt_m": float("nan")}}}
++    assert write_liveness(p, rec) and not os.path.exists(p + ".tmp")
++    assert classify_liveness(p, now_epoch=1005.0).state == Liveness.ALIVE
++    v = classify_liveness(p, now_epoch=1011.0)
++    assert v.state == Liveness.STALE and v.airborne == ["a", "c"]           # NaN altitude is not "down"
++    assert classify_liveness(p, now_epoch=900.0).state == Liveness.CORRUPT   # from the future
++    write_liveness(p, dict(rec, final=True, recovery_status="BLOCKED"))
++    assert classify_liveness(p, now_epoch=99999.0).state == Liveness.FINISHED
++    assert write_liveness(str(tmp_path / "no" / "such" / "dir.json"), rec) is False   # never raises
++
++
++@pytest.mark.parametrize("record,now,code", [
++    ({"epoch_s": 100.0, "vehicles": {}}, 105.0, 0),
++    ({"epoch_s": 100.0, "vehicles": {"a": {"armed": True, "alt_m": 20}}}, 200.0, 2),
++    ({"epoch_s": 100.0, "final": True, "recovery_status": "CONFIRMED_LANDED_DISARMED", "vehicles": {}}, 999.0, 0),
++    ({"epoch_s": 100.0, "final": True, "recovery_status": "BLOCKED", "vehicles": {}}, 999.0, 3),
++])
++def test_checker_exit_codes(tmp_path, monkeypatch, record, now, code):
++    import importlib.util
++    spec = importlib.util.spec_from_file_location("check_mission_liveness", CHECKER)
++    mod = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(mod)
++    p = tmp_path / "l.json"
++    p.write_text(json.dumps(record))
++    monkeypatch.setattr(mod.time if hasattr(mod, "time") else time, "time", lambda: now)
++    import uavx.flight.recovery_supervisor as rs
++    monkeypatch.setattr(rs.time, "time", lambda: now)
++    assert mod.main([str(p)]) == code
++    assert mod.main([str(tmp_path / "missing.json")]) == 1
++
++
++def test_mission_writes_liveness_and_a_final_record(cf, tmp_path):
++    orch = hop_orch(tmp_path, fast())
++    asyncio.run(orch.run(max_duration_s=600.0))
++    assert orch._termination_reason == "SHORT_HOP_COMPLETE"
++    v = classify_liveness(orch.liveness_path)
++    assert v.state == Liveness.FINISHED and v.record["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
++    assert v.airborne == [] and v.record["seq"] >= 2 and v.record["pid"] == os.getpid()
++
++
++def test_mission_process_crash_leaves_a_stale_record_listing_airborne_vehicles(cf, tmp_path):
++    """
++    The crash is simulated by cancelling the mission task (no shutdown). The record stops updating; an outside reader
++    sees STALE with the vehicles it last saw airborne. This DETECTS the condition; it does not protect the vehicles.
++    """
++    orch = hop_orch(tmp_path, fast())
++
++    async def scenario():
++        task = asyncio.create_task(orch.run(max_duration_s=600.0))
++        while orch._mission_phase not in ("HOLD", "LEG", "DWELL") or orch._liveness_seq < 2:
++            await asyncio.sleep(0.02)
++        await asyncio.sleep(0.05)
++        task.cancel()                       # the process is gone: nothing after this runs
++        await asyncio.gather(task, return_exceptions=True)
++    asyncio.run(scenario())
++    rec = json.load(open(orch.liveness_path))
++    v = classify_liveness(orch.liveness_path, now_epoch=rec["epoch_s"] + 30.0)
++    assert v.state == Liveness.STALE and set(v.airborne) == {V[0], V[1]}
++    assert rec["final"] is False and rec["recovery_status"] is None
++    assert all(f.state.armed for f in fleet(cf).values())              # still airborne: honestly unresolved

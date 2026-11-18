@@ -1,0 +1,81 @@
+2026-11-04T09:31:11Z
+09:31:12 [INFO] (SwarmMission) ==========================================================
+09:31:12 [INFO] (SwarmMission)    UAV-X Swarm Mission Runner (Stage 2: DTN Architecture)  
+09:31:12 [INFO] (SwarmMission) ==========================================================
+09:31:12 [INFO] (SwarmMission) Config file: /home/azureuser/uavx-project/config/uavsim_single_uav_validation.yaml
+09:31:12 [INFO] (SwarmMission) Simulation Mode: SITL
+09:31:12 [INFO] (SwarmMission) Max Duration: 300.0 s | Cruise Altitude: 15.0 m | Fleet Size: ALL
+09:31:12 [INFO] (SwarmMission) Voice Annunciator: DISABLED
+09:31:12 [INFO] (SwarmMission) Video Recording: DISABLED
+09:31:12 [INFO] (SwarmMission) Mode: SMOKE TEST (Logs routed to logs/smoke_tests/)
+09:31:12 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: vehicle=ardupilot_iris_gimbal_0 sysid=1 endpoint=udp:127.0.0.1:14650 spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+09:31:12 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /home/azureuser/uavx-project/phase_reports/phase_2D/evidence/session2_mission/run
+09:31:12 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=1)...
+09:31:12 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+09:31:18 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=STABILIZE, armed=False
+09:31:18 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+09:31:18 [INFO] (uavx.planner.mission_planner) [Planner] Assigned VAL_WP_1 (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+09:31:18 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'VAL_WP_1'}
+09:31:18 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+09:31:18 [INFO] (uavx.swarm_orchestrator) Commanding takeoff across fleet with sliced altitude deconfliction...
+09:31:20 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] Speed limit configured: SET_VERIFIED (WP_SPD 10.0 -> 4.800000190734863 (runtime only)); commanded 4.80 m/s, limit 5.00 m/s
+09:31:20 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Setting flight mode to GUIDED (id 4)...
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Mode confirmed: GUIDED
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM accepted
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Terrain: clamping offset -99 to -30
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] Arming motors
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Motors successfully ARMED
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Initiating takeoff to target relative altitude 20.0 m (current alt: 0.19 m)...
+09:31:21 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+09:31:31 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (20.0 m)...
+09:31:31 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+09:31:41 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Retrying MAV_CMD_NAV_TAKEOFF (20.0 m)...
+09:31:41 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Received COMMAND_ACK: NAV_TAKEOFF accepted
+09:31:58 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 in-flight yaw alignment complete
+09:31:58 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU1 MAG0 in-flight yaw alignment complete
+09:32:39 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] Takeoff complete. Alt: 18.18 m (Gain: 17.99 m)
+09:32:39 [INFO] (uavx.swarm_orchestrator) All fleet drones successfully airborne at assigned cruising altitudes.
+09:32:39 [INFO] (uavx.swarm_orchestrator) === UAV-X Swarm Mission Loop Started (DTN Architecture, Max Duration: 300.0s, Wall-Clock Timeout: 1500.0s, RTH Deadline: 240.0s) ===
+09:32:39 [INFO] (uavx.swarm_orchestrator) [T+00.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=18.2m buf=0 bat=99%
+09:32:39 [INFO] (uavx.swarm_orchestrator) [T+00.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+09:32:52 [INFO] (uavx.swarm_orchestrator) [T+02.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.4m buf=0 bat=99%
+09:32:52 [INFO] (uavx.swarm_orchestrator) [T+02.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+09:33:05 [INFO] (uavx.swarm_orchestrator) [T+04.0s] FLEET: ardupilot_iris_gimbal_0[SURVEYOR:NORM]: alt=20.3m buf=0 bat=99%
+09:33:05 [INFO] (uavx.swarm_orchestrator) [T+04.0s] PROGRESS: POIs=0/2 (0.0%) | Delivered=0 | DTN Buffered=0
+09:33:12 [WARNING] (uavx.safety.failsafe_policy) [ardupilot_iris_gimbal_0] FAILSAFE OPERATOR_TAKEOVER: mode LAND was not set by the mission; commanding nothing further
+09:33:12 [WARNING] (uavx.swarm_orchestrator) === Mission ended by failsafe policy: OPERATOR_TAKEOVER ===
+09:33:12 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+09:33:13 [INFO] (uavx.flight.ardupilot_interface) [ardupilot_iris_gimbal_0] MAVLink connection closed.
+09:33:13 [INFO] (uavx.flight.ardupilot_async_backend) [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+09:33:13 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to logs/mission_metrics.json
+09:33:13 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /home/azureuser/uavx-project/phase_reports/phase_2D/evidence/session2_mission/run/flight_summary.json
+09:33:13 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /home/azureuser/uavx-project/phase_reports/phase_2D/evidence/session2_mission/run/scenario.json
+09:33:13 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /home/azureuser/uavx-project/phase_reports/phase_2D/evidence/session2_mission/run/verified_metrics_report.json
+09:33:13 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+09:33:13 [INFO] (SwarmMission) 
+==========================================================
+09:33:13 [INFO] (SwarmMission)                STAGE 2 EVALUATION RESULTS                 
+09:33:13 [INFO] (SwarmMission) Mission Completion Rate:      0.0% (0/2 POIs)
+09:33:13 [INFO] (SwarmMission) Termination Reason:           OPERATOR_TAKEOVER
+09:33:13 [INFO] (SwarmMission) Wall-Clock Elapsed Time:      34.73 s
+09:33:13 [INFO] (SwarmMission) Mission Duration:             5.00 s (autopilot_time_boot_ms)
+09:33:13 [INFO] (SwarmMission) Real-Time Factor:             mean 0.1482, min 0.0828, max 0.1657; stalls 0
+09:33:13 [INFO] (SwarmMission) Priority-Weighted Score:      0.00 / 100.0
+09:33:13 [INFO] (SwarmMission) Packet Delivery Ratio (PDR):  1.000 (0/0 packets)
+09:33:13 [INFO] (SwarmMission) Average Hop Latency:          0.00 ms
+09:33:13 [INFO] (SwarmMission) DTN End-to-End ACKs Cleared:  0 packets
+09:33:13 [INFO] (SwarmMission) Heartbeat Failures Detected:  0 events
+09:33:13 [INFO] (SwarmMission) Relay Role Reallocations:     0
+09:33:13 [INFO] (SwarmMission) Data Mule Climbs / Recovs:    0 / 0
+09:33:13 [INFO] (SwarmMission) Data Mule Physical Deliveries:0
+09:33:13 [INFO] (SwarmMission) Comms Downtime:               0.00 s
+09:33:13 [INFO] (SwarmMission) Safety Compliance:            COMPLIANT
+09:33:13 [INFO] (SwarmMission) Safety Violations:            0 (Geofence: 0, Collisions: 0, Speed samples: 0, Speed episodes: 0)
+09:33:13 [INFO] (SwarmMission) Horizontal Speed:             max 4.95 m/s, limit 5.00 + tolerance 0.10 m/s, commanded 4.8 m/s, governor ACTIVE
+09:33:13 [INFO] (SwarmMission) Vertical Speed:               max 2.57 m/s (3D max 4.95 m/s)
+09:33:13 [INFO] (SwarmMission) Return-to-Spawn Outcome:      None; failsafe events: ['OPERATOR_TAKEOVER']
+09:33:13 [INFO] (SwarmMission) Summary JSON Log:             logs/mission_metrics.json
+09:33:13 [INFO] (SwarmMission) ==========================================================
+rc=0
+2026-11-04T09:33:14Z

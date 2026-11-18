@@ -1,0 +1,30 @@
+top - 09:43:23 up 10 min,  0 users,  load average: 8.92, 4.84, 2.30
+Tasks: 257 total,   2 running, 247 sleeping,   0 stopped,   8 zombie
+%Cpu(s): 31.1 us, 11.7 sy,  0.0 ni, 56.6 id,  0.0 wa,  0.0 hi,  0.6 si,  0.0 st
+MiB Mem :  56239.5 total,  51060.0 free,   3591.2 used,   1588.3 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52062.9 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+  14608 azureus+  20   0 6462156   2.3g 553324 R 197.6   4.1   8:07.13 ruby
+  14794 azureus+  20   0  737852 109892  41204 S   8.8   0.2   0:25.61 mavproxy.py
+  14857 azureus+  20   0  738128 110212  41240 S   8.8   0.2   0:25.63 mavproxy.py
+  14973 azureus+  20   0  736856 108700  40996 S   8.8   0.2   0:25.06 mavproxy.py
+  15084 azureus+  20   0  737856 109984  41268 S   8.8   0.2   0:24.76 mavproxy.py
+  15153 azureus+  20   0  737860 109520  40812 S   8.8   0.2   0:24.22 mavproxy.py
+  14757 azureus+  20   0  739152 108084  41280 S   8.6   0.2   0:25.29 mavproxy.py
+  14908 azureus+  20   0  737852 109812  41128 S   8.6   0.2   0:25.25 mavproxy.py
+  15028 azureus+  20   0  737852 109356  40676 S   8.6   0.2   0:24.75 mavproxy.py
+  15484 azureus+  20   0  592824  57168  34544 S   7.0   0.1   0:12.72 parameter_bridg
+  14978 azureus+  20   0  167272   8780   7280 S   5.4   0.0   0:12.40 arducopter
+  14799 azureus+  20   0  167272   8764   7264 S   5.2   0.0   0:12.66 arducopter
+  14862 azureus+  20   0  167272   8832   7332 S   5.2   0.0   0:12.50 arducopter
+  14913 azureus+  20   0  167272   8808   7304 S   5.2   0.0   0:12.40 arducopter
+  15034 azureus+  20   0  167272   8724   7220 S   5.2   0.0   0:12.20 arducopter
+  15158 azureus+  20   0  167272   8764   7264 S   5.2   0.0   0:12.03 arducopter
+  14762 azureus+  20   0  167252   8824   7316 S   5.0   0.0   0:12.59 arducopter
+  15089 azureus+  20   0  167272   8868   7368 S   5.0   0.0   0:12.04 arducopter
+  14650 azureus+  20   0  757240  68296  37020 S   3.8   0.1   0:12.47 python3
+  15455 azureus+  20   0    7864   3496   3172 S   1.8   0.0   0:03.67 bash
+  14667 azureus+  20   0  354864  35076  16912 S   1.6   0.1   0:06.47 python3
+  15459 azureus+  20   0  184552  48280  18636 S   1.2   0.1   0:02.34 python
+     40 root      rt   0       0      0      0 S   0.2   0.0   0:00.71 migration/4

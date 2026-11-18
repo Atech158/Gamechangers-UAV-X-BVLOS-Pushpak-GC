@@ -14,6 +14,7 @@ from typing import Dict, List, Optional, Tuple
 from uavx.config import MissionConfig
 from uavx.flight.mavsdk_interface import UAVTelemetryState
 from uavx.network.ns3_client import NS3Client, LinkState
+from uavx.network.los_calculator import load_obstacles_from_sdf
 from uavx.relay.relay_manager import LinkQuality, RelayManager
 
 
@@ -25,7 +26,8 @@ class PhysicalNetworkBridge:
     Synchronizes physical simulation domain (PX4/Gazebo) with network domain (ns-3).
     """
 
-    def __init__(self, config: MissionConfig, ns3_client: NS3Client, relay_manager: RelayManager):
+    def __init__(self, config: MissionConfig, ns3_client: NS3Client, relay_manager: RelayManager,
+                 world_sdf_path: str = ""):
         self.config = config
         self.ns3_client = ns3_client
         self.relay_manager = relay_manager
@@ -39,6 +41,12 @@ class PhysicalNetworkBridge:
         # Set fixed GCS position in ns-3
         self.ns3_client.update_node_position(self.gcs.id, self.gcs.local_x_m, self.gcs.local_y_m, self.gcs.local_z_m)
 
+        # Load world obstacles for LoS-aware propagation
+        if world_sdf_path:
+            obstacles = load_obstacles_from_sdf(world_sdf_path)
+            self.ns3_client.set_obstacles(obstacles)
+            logger.info("[Bridge] Loaded %d obstacles from '%s' for LoS computation.", len(obstacles), world_sdf_path)
+
         # Comms downtime tracking per UAV
         # uav_id -> timestamp when disconnected; or None if currently connected
         self._disconnection_start_times: Dict[str, Optional[float]] = {}
@@ -47,15 +55,10 @@ class PhysicalNetworkBridge:
     def gps_to_local_cartesian(self, lat_deg: float, lon_deg: float, alt_m: float) -> Tuple[float, float, float]:
         """
         Convert WGS84 GPS latitude/longitude/altitude to local flat Cartesian (x=East, y=North, z=Up)
-        relative to the GCS origin coordinates.
+        relative to the arena origin coordinates.
         """
-        r_earth = 6371000.0  # Earth radius in meters
-        d_lat = math.radians(lat_deg - self.origin_lat)
-        d_lon = math.radians(lon_deg - self.origin_lon)
-        mean_lat = math.radians((lat_deg + self.origin_lat) / 2.0)
-
-        north_y = d_lat * r_earth
-        east_x = d_lon * r_earth * math.cos(mean_lat)
+        from uavx.coordinates import gps_to_local_xy
+        east_x, north_y = gps_to_local_xy(lat_deg, lon_deg)
         up_z = alt_m - self.origin_alt
 
         return east_x, north_y, up_z
@@ -64,13 +67,8 @@ class PhysicalNetworkBridge:
         """
         Convert local Cartesian (x=East, y=North, z=Up) back to WGS84 GPS latitude/longitude/altitude.
         """
-        r_earth = 6371000.0
-        lat_rad = math.radians(self.origin_lat) + (y_m / r_earth)
-        mean_lat = (lat_rad + math.radians(self.origin_lat)) / 2.0
-        lon_rad = math.radians(self.origin_lon) + (x_m / (r_earth * math.cos(mean_lat)))
-
-        lat_deg = math.degrees(lat_rad)
-        lon_deg = math.degrees(lon_rad)
+        from uavx.coordinates import local_xy_to_gps
+        lat_deg, lon_deg = local_xy_to_gps(x_m, y_m)
         alt_m = self.origin_alt + z_m
         return lat_deg, lon_deg, alt_m
 
@@ -128,6 +126,7 @@ class PhysicalNetworkBridge:
                 latency_ms=ls.latency_ms,
                 rssi_dbm=ls.rssi_dbm,
                 is_connected=ls.is_connected,
+                distance_m=ls.distance_m,
             )
             # Bidirectional symmetric channel assumption
             graph[ls.node_a][ls.node_b] = lq

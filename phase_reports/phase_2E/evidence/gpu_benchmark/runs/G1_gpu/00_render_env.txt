@@ -1,0 +1,10 @@
+NVIDIA_VISIBLE_DEVICES=all
+__EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+NVIDIA_DRIVER_CAPABILITIES=all
+LIBGL_ALWAYS_SOFTWARE=0
+__GLX_VENDOR_LIBRARY_NAME=nvidia
+total 0
+crw-rw---- 1 meitychallenge video 226,   0 Nov  8 08:57 card0
+crw-rw---- 1 meitychallenge   110 226, 128 Nov  8 08:57 renderD128
+10_nvidia.json
+50_mesa.json

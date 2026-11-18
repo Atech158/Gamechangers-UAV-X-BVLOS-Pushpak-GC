@@ -1,0 +1,13 @@
+2026-11-05T17:29:00Z
+[Err] [SystemLoader.cc:92] Failed to load system plugin [ArduPilotPlugin] : Coul
+[Err] [SystemLoader.cc:107] Failed to load system plugin: (Reason: No plugins de
+[Err] [SystemLoader.cc:92] Failed to load system plugin [GstCameraPlugin] : Coul
+  pose recorder: bag closed
+  arducopter: stopped (1)
+  mavproxy.py: stopped (1, needed SIGKILL)
+  tmux session uavsim-rescue killed
+  run log: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2dfix_20261105T172643Z (656 pose samples)
+  hand in: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2dfix_20261105T172643Z.tar.gz
+  sha256:  021ef4f65fddc3a6afbdb5d72fb67a90d31d1d1539c8f59d50bb090bf695e6ed
+  ruby: stopped (1)
+rc=0

@@ -1,0 +1,27 @@
+# changed since phase backup /home/azureuser/uavx-phase2e-backup-20261106T184702Z (diff of snapshot vs tree, src scripts config pyproject)
+Files src/uavx/competition.py and src/uavx/competition.py differ
+Files src/uavx/config.py and src/uavx/config.py differ
+Files src/uavx/flight/ardupilot_async_backend.py and src/uavx/flight/ardupilot_async_backend.py differ
+Files src/uavx/flight/ardupilot_interface.py and src/uavx/flight/ardupilot_interface.py differ
+Files src/uavx/flight/mavsdk_interface.py and src/uavx/flight/mavsdk_interface.py differ
+Files src/uavx/flight/relay_controller.py and src/uavx/flight/relay_controller.py differ
+Files src/uavx/perception/aruco_detector.py and src/uavx/perception/aruco_detector.py differ
+Only in src/uavx/perception: camera_pipeline.py
+Only in src/uavx/perception: camera_source.py
+Only in src/uavx/planner: target_registry.py
+Files src/uavx/relay/relay_manager.py and src/uavx/relay/relay_manager.py differ
+Only in src/uavx: reporting
+Files src/uavx/reporting_contract.py and src/uavx/reporting_contract.py differ
+Files src/uavx/safety/safety_monitor.py and src/uavx/safety/safety_monitor.py differ
+Files src/uavx/swarm_orchestrator.py and src/uavx/swarm_orchestrator.py differ
+Files src/uavx/telemetry/flight_run_logger.py and src/uavx/telemetry/flight_run_logger.py differ
+Files src/uavx/telemetry/metrics_logger.py and src/uavx/telemetry/metrics_logger.py differ
+Files src/uavx/tests/test_phase2d_fix_competition.py and src/uavx/tests/test_phase2d_fix_competition.py differ
+Only in src/uavx/tests: test_phase2e_camera_pipeline.py
+Only in src/uavx/tests: test_phase2e_reporting.py
+Only in src/uavx/tests: test_phase2e_targets_and_integration.py
+Only in src/uavx/tests: test_phase2e_watchdog.py
+Files src/uavx/timebase.py and src/uavx/timebase.py differ
+Files scripts/run_swarm_mission.py and scripts/run_swarm_mission.py differ
+Only in scripts: uavsim_camera_bridge.py
+Files config/competition_constraints.yaml and config/competition_constraints.yaml differ

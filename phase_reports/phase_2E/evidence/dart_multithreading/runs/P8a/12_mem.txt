@@ -1,0 +1,8 @@
+1794243585 used_mib=573 avail_mib=55041
+1794243590 used_mib=1766 avail_mib=53848
+1794243595 used_mib=2607 avail_mib=53007
+1794243600 used_mib=3166 avail_mib=52448
+1794243605 used_mib=3336 avail_mib=52278
+1794243610 used_mib=3453 avail_mib=52161
+1794243615 used_mib=3524 avail_mib=52089
+1794243620 used_mib=3632 avail_mib=51982

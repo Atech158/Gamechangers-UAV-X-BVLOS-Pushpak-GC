@@ -1,0 +1,4 @@
+$ python3 -m pytest -p no:cacheprovider -q -rxX   (PYTHONDONTWRITEBYTECODE=1)
+=========================== short test summary info ============================
+XFAIL src/uavx/tests/test_phase2b_ardupilot_backend.py::test_legacy_mavsdk_sitl_path_still_selected - PRE-EXISTING BUG (not Phase 2B): legacy MAVSDK SITL path reads UAVCo
+237 passed, 1 xfailed in 43.34s

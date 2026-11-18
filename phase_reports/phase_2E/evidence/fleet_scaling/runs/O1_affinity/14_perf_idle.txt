@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '9485':
+
+          28055.12 msec task-clock                       #    1.403 CPUs utilized             
+            353385      context-switches                 #   12.596 K/sec                     
+            101148      cpu-migrations                   #    3.605 K/sec                     
+
+      20.001951775 seconds time elapsed
+

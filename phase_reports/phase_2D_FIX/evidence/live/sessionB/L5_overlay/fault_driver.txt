@@ -1,0 +1,19 @@
+17:31:22 monitor: 17:31:22 wall+  176.9s MODE=GUIDED ARMED=False
+17:31:58 monitor: 17:31:58 wall+  212.6s MODE=GUIDED ARMED=True
+17:33:46 gate: companion audit reports LAND_ON_COMPANION_LOSS: True
+17:33:46 gate: heartbeat senders in the raw log [1, 250, 255], sysid 250 last seen 2.1s ago
+17:33:46 SIGSTOP 14851, sim 42.6s, x -339.9
+17:33:56 SIGCONT 14851, sim 44.1s, x -333.2, mode GUIDED
+17:33:56 negative control: mode after the short stop: GUIDED
+17:34:09 SIGSTOP 14851 (left stopped), sim 46.1s, x -324.4, y -1.8
+17:34:44 monitor: 17:34:44 wall+  379.0s MODE=LAND ARMED=True
+17:34:44 LAND 34.8s wall and 5.0s sim after the stop, x -319.9, y 0.0
+17:34:44 monitor: 17:34:44 wall+  379.0s STATUSTEXT GCS Failsafe
+17:34:44 autopilot text: GCS Failsafe
+17:35:20 monitor: 17:35:20 wall+  415.0s STATUSTEXT EKF3 IMU0 is using GPS
+17:35:21 monitor: 17:35:21 wall+  416.3s STATUSTEXT EKF3 IMU1 is using GPS
+17:39:50 monitor: 17:39:50 wall+  685.3s MODE=LAND ARMED=False
+17:39:50 disarmed: sim 97.8s, x -320.0, y 0.0
+17:39:50 SIGCONT 14851
+17:39:50 VERDICT: AUTOPILOT FAILSAFE CANDIDATE: GCS Failsafe text, then LAND, while the companion was stopped. Confirm in the raw log
+17:39:50 driver done

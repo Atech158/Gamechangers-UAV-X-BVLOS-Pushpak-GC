@@ -1,0 +1,8 @@
+2026-11-04T09:26:40Z
+  mavproxy.py: stopped (1, needed SIGKILL)
+  tmux session uavsim-rescue killed
+  run log: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2d_20261104T091301Z (1346 pose samples)
+  hand in: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2d_20261104T091301Z.tar.gz
+  sha256:  de55fbbe08688a76483ad3446625fd0dafa8deb95b33b7975c7fdc2b3419c0db
+  ruby: stopped (1)
+rc=0

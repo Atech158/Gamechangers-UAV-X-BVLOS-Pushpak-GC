@@ -1,0 +1,15 @@
+### BEFORE (pre-phase snapshot)
+tree: src/uavx
+P1 failed return over forest, draining battery: outcome=HOLDING_UNSAFE_TERRAIN battery_end=22.5% LAND_commanded=False
+P2 GPS lost at 1 s, battery 15% at 2 s, mission ceiling 8 s: return started at sim s [4.1, 6.1] (any entry is a transit without GPS); landing commands=['land_if_open_ground']
+P3 return lost telemetry, link back: attempts=1 final=TELEMETRY_LOST
+P4 zero packets: generated=0 summary_pdr=1.0 verified_pdr=1.0 relay_pdr=0.0 relay_loss_pct=100.0
+P5 no heartbeat for 300 s, position flowing: CONTINUE
+
+### AFTER (final tree)
+tree: /home/azureuser/uavx-project/src/uavx
+P1 failed return over forest, draining battery: outcome=LANDED_EMERGENCY battery_end=6.7% LAND_commanded=True
+P2 GPS lost at 1 s, battery 15% at 2 s, mission ceiling 8 s: return started at sim s [] (any entry is a transit without GPS); landing commands=['land_if_open_ground', 'land_if_open_ground', 'forced_land']
+P3 return lost telemetry, link back: attempts=2 final=LANDED_AT_SPAWN
+P4 zero packets: generated=0 summary_pdr=None verified_pdr=None relay_pdr=None relay_loss_pct=None
+P5 no heartbeat for 300 s, position flowing: SUSPEND_GUIDANCE

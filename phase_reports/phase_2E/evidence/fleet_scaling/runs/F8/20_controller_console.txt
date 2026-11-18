@@ -1,0 +1,125 @@
+18:37:45 +    1.2s v0 STATUSTEXT EKF3 IMU0 initialised
+18:37:45 +    1.2s v0 STATUSTEXT EKF3 IMU1 initialised
+18:37:45 +    1.2s v1 STATUSTEXT EKF3 IMU0 initialised
+18:37:45 +    1.2s v1 STATUSTEXT EKF3 IMU1 initialised
+18:37:47 +    2.9s v2 STATUSTEXT EKF3 IMU0 initialised
+18:37:47 +    2.9s v2 STATUSTEXT EKF3 IMU1 initialised
+18:37:49 +    5.0s v3 STATUSTEXT EKF3 IMU0 initialised
+18:37:49 +    5.0s v3 STATUSTEXT EKF3 IMU1 initialised
+18:37:51 +    7.3s v4 STATUSTEXT EKF3 IMU0 initialised
+18:37:51 +    7.3s v4 STATUSTEXT EKF3 IMU1 initialised
+18:37:54 +    9.5s v5 STATUSTEXT EKF3 IMU0 initialised
+18:37:54 +    9.5s v5 STATUSTEXT EKF3 IMU1 initialised
+18:37:54 +    9.7s all 8 heartbeats; sysids [1, 2, 3, 4, 5, 6, 7, 8]
+18:37:56 +   12.2s v6 STATUSTEXT EKF3 IMU0 initialised
+18:37:56 +   12.2s v6 STATUSTEXT EKF3 IMU1 initialised
+18:37:58 +   14.5s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:37:58 +   14.5s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:37:58 +   14.5s v1 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:37:58 +   14.5s v1 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:37:59 +   15.0s v7 STATUSTEXT EKF3 IMU0 initialised
+18:37:59 +   15.0s v7 STATUSTEXT EKF3 IMU1 initialised
+18:37:59 +   15.4s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:37:59 +   15.4s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:37:59 +   15.4s v1 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:37:59 +   15.4s v1 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:00 +   16.1s v2 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:38:00 +   16.1s v2 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:38:01 +   17.0s v2 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:38:01 +   17.1s v2 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:02 +   18.1s v3 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:38:02 +   18.2s v3 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:38:03 +   19.2s v3 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:38:03 +   19.2s v3 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:04 +   20.4s v4 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:38:04 +   20.5s v4 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:38:05 +   21.3s v4 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:38:05 +   21.4s v4 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:07 +   22.8s v5 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:38:07 +   22.8s v5 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:38:08 +   23.6s v5 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:38:08 +   23.7s v5 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:09 +   25.4s v6 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:38:09 +   25.4s v6 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:38:10 +   26.3s v6 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:38:10 +   26.4s v6 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:12 +   28.3s v7 STATUSTEXT EKF3 IMU1 tilt alignment complete
+18:38:12 +   28.4s v7 STATUSTEXT EKF3 IMU0 tilt alignment complete
+18:38:13 +   29.2s v7 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+18:38:13 +   29.3s v7 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+18:38:55 +   70.6s initialized 8/8
+18:40:18 +  154.2s v0 STATUSTEXT EKF3 IMU0 origin set
+18:40:18 +  154.2s v1 STATUSTEXT EKF3 IMU0 origin set
+18:40:20 +  155.6s v2 STATUSTEXT EKF3 IMU1 origin set
+18:40:20 +  155.7s v2 STATUSTEXT EKF3 IMU0 origin set
+18:40:20 +  156.1s v0 STATUSTEXT EKF3 IMU1 origin set
+18:40:20 +  156.1s v1 STATUSTEXT EKF3 IMU1 origin set
+18:40:22 +  157.7s v3 STATUSTEXT EKF3 IMU0 origin set
+18:40:24 +  159.6s v3 STATUSTEXT EKF3 IMU1 origin set
+18:40:26 +  161.8s v4 STATUSTEXT EKF3 IMU0 origin set
+18:40:26 +  161.9s v4 STATUSTEXT EKF3 IMU1 origin set
+18:40:28 +  164.1s v5 STATUSTEXT EKF3 IMU1 origin set
+18:40:28 +  164.1s v5 STATUSTEXT EKF3 IMU0 origin set
+18:40:31 +  166.7s v6 STATUSTEXT EKF3 IMU1 origin set
+18:40:31 +  166.8s v6 STATUSTEXT EKF3 IMU0 origin set
+18:40:32 +  167.7s v7 STATUSTEXT EKF3 IMU0 origin set
+18:40:34 +  169.6s v7 STATUSTEXT EKF3 IMU1 origin set
+18:40:56 +  191.8s v2 armed after 25 tries; takeoff sent
+18:40:58 +  193.9s v3 armed after 25 tries; takeoff sent
+18:41:02 +  198.4s v5 armed after 26 tries; takeoff sent
+18:41:04 +  200.0s v0 armed after 26 tries; takeoff sent
+18:41:04 +  200.0s v1 armed after 26 tries; takeoff sent
+18:41:08 +  203.8s v7 armed after 27 tries; takeoff sent
+18:41:10 +  205.8s v4 armed after 27 tries; takeoff sent
+18:41:15 +  210.6s v6 armed after 28 tries; takeoff sent
+18:41:40 +  235.5s v2 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:40 +  235.6s v3 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:40 +  235.6s v3 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:40 +  235.7s v0 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:40 +  235.7s v0 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:40 +  235.7s v1 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:40 +  235.7s v1 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:40 +  236.0s v2 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:42 +  237.8s v4 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:42 +  237.8s v4 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:42 +  238.0s v5 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:42 +  238.0s v5 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:44 +  239.9s v7 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:44 +  240.3s v6 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+18:41:44 +  240.3s v6 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:44 +  240.3s v7 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+18:41:49 +  244.8s v3 airborne 8.1 m
+18:41:49 +  245.4s v0 airborne 8.3 m
+18:41:49 +  245.4s v1 airborne 8.3 m
+18:41:50 +  245.6s v2 airborne 8.4 m
+18:41:51 +  247.5s v4 airborne 8.2 m
+18:41:52 +  247.8s v5 airborne 8.4 m
+18:41:54 +  249.5s v7 airborne 8.2 m
+18:41:54 +  250.2s v6 airborne 8.5 m
+18:43:09 +  325.1s v0 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:09 +  325.2s v1 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:10 +  325.8s v2 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:10 +  325.8s v2 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:10 +  326.0s v0 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:10 +  326.0s v1 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:11 +  326.7s v3 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:11 +  326.7s v3 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:12 +  327.6s v4 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:12 +  327.6s v4 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:13 +  328.6s v5 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:13 +  328.6s v5 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:14 +  329.7s v6 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:15 +  330.7s v6 STATUSTEXT EKF3 IMU1 is using GPS
+18:43:15 +  331.1s v7 STATUSTEXT EKF3 IMU0 is using GPS
+18:43:15 +  331.1s v7 STATUSTEXT EKF3 IMU1 is using GPS
+18:44:35 +  411.0s hover window 160.8 s wall; in air now 8
+18:44:35 +  411.0s LAND all (SIGNAL)
+18:46:22 +  517.8s v3 landed and disarmed
+18:46:24 +  520.0s v4 landed and disarmed
+18:46:26 +  522.3s v5 landed and disarmed
+18:46:28 +  524.0s v0 landed and disarmed
+18:46:28 +  524.0s v1 landed and disarmed
+18:46:29 +  524.9s v6 landed and disarmed
+18:46:30 +  525.6s v2 landed and disarmed
+18:46:32 +  527.7s v7 landed and disarmed
+18:46:32 +  527.7s RESULT TIMEOUT reason=SIGNAL

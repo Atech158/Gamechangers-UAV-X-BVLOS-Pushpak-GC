@@ -1,0 +1,96 @@
+# Parameter file comparison, generated 2026-11-04T18:22:56Z. Read-only.
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  /home/azureuser/uavx-dataset-generator/UAVSim/config/gazebo-iris-gimbal.parm
+2ce0d3493453ea3c21072ede30a66b54fe14eae9e691b4e057a6d84b5d0c028e  /home/azureuser/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  phase_reports/phase_2D/evidence/gazebo-iris-gimbal.official.parm
+/home/azureuser/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm mtime=2026-10-23 10:27:44.115374762 +0000 owner=azureuser
+/home/azureuser/uavx-dataset-generator/UAVSim/config/gazebo-iris-gimbal.parm mtime=2026-10-27 18:29:09.713360027 +0000 owner=azureuser
+
+## diff official -> workspace
+--- /home/azureuser/uavx-dataset-generator/UAVSim/config/gazebo-iris-gimbal.parm	2026-10-27 18:29:09.713360027 +0000
++++ /home/azureuser/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm	2026-10-23 10:27:44.115374762 +0000
+@@ -44,3 +44,22 @@
+ BATT_MONITOR       4
+ SIM_BATT_VOLTAGE   12.6
+ SIM_BATT_CAP_AH    5.0
++
++# Gazebo Harmonic sensor alignment: exactly 1 physical IMU provided by model
++INS_USE2         0
++INS_USE3         0
++
++# Gazebo Harmonic sensor alignment: single physical IMU
++INS_USE2         0
++INS_USE3         0
++
++# Enable only physical IMU 1 from Gazebo sensor plugin
++INS_ENABLE_MASK  1
++
++# Calibrated baseline offsets for Gazebo IMU 1
++INS_ACCOFFS_X    0.001
++INS_ACCOFFS_Y    0.001
++INS_ACCOFFS_Z    0.001
++INS_ACCSCAL_X    1.0
++INS_ACCSCAL_Y    1.0
++INS_ACCSCAL_Z    1.0
+
+## workspace git (challenge repo)
+HEAD 7013527 Aman Ansari Wed Oct 14 21:58:03 2026 +0530 readme updated
+2dc6cee Mon Sep 28 10:34:38 2026 +0000 initial commit
+ 1 file changed, 19 insertions(+)
+ M start_container.sh
+ M uavsim/config/gazebo-iris-gimbal.parm
+ M uavsim/scenarios/forest_rescue.yaml
+?? uavsim/scenarios/forest_rescue_headless.yaml
+
+## provenance: shell history lines that edit the file (commands only, ~/.bash_history; no timestamps recorded)
+540:cat << 'EOF' >> /home/azureuser/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm
+554:    f.write('\n# Gazebo Harmonic sensor alignment: single physical IMU\nINS_USE2         0\nINS_USE3         0\n')
+562:        f.write('\n# Gazebo Harmonic sensor alignment: single physical IMU\nINS_USE2         0\nINS_USE3         0\n
+579:if 'INS_ENABLE_MASK' not in content:
+581:        f.write('\n# Enable only physical IMU 1 from Gazebo sensor plugin\nINS_ENABLE_MASK  1\n')
+582:    print('Added INS_ENABLE_MASK to config')
+647:conn.mav.param_set_send(sysid, compid, b'INS_ACCOFFS_X', 0.001, mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+648:conn.mav.param_set_send(sysid, compid, b'INS_ACCOFFS_Y', 0.001, mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+649:conn.mav.param_set_send(sysid, compid, b'INS_ACCOFFS_Z', 0.001, mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+671:INS_ACCOFFS_X    0.001
+672:INS_ACCOFFS_Y    0.001
+673:INS_ACCOFFS_Z    0.001
+674:INS_ACCSCAL_X    1.0
+675:INS_ACCSCAL_Y    1.0
+676:INS_ACCSCAL_Z    1.0
+678:if 'INS_ACCOFFS_X' not in content:
+
+## project reports that claim the edit
+27:1. **Pre-Arm "Accels Inconsistent" Root-Cause Resolution:** Diagnosed firmware sensor allocation mismatch. Configured official parameter files (`INS_ENABLE_MASK 1`, `INS_USE2 0`, `INS_USE3 0`) and 
+108:   INS_ENABLE_MASK  1
+
+## effective boot values: Phase 2D session 2 (official) vs Phase 2C (workspace file)
+parameter                 official   workspace
+INS_ACCSCAL_X                1.001         1.0
+INS_ACCSCAL_Y                1.001         1.0
+INS_ACCSCAL_Z                1.001         1.0
+INS_ENABLE_MASK              127.0         1.0
+INS_USE2                       1.0         0.0
+INS_USE3                       1.0         0.0
+differing parameters: 6
+failsafe and arming values (identical in both unless listed above):
+  ARMING_SKIPCHK           0.0       0.0
+  AHRS_EKF_TYPE           10.0      10.0
+  FS_DR_ENABLE             2.0       2.0
+  FS_DR_TIMEOUT           30.0      30.0
+  FS_EKF_ACTION            1.0       1.0
+  FS_EKF_THRESH            0.8       0.8
+  FS_GCS_ENABLE            0.0       0.0
+  FS_GCS_TIMEOUT           5.0       5.0
+  FS_OPTIONS              16.0      16.0
+  FS_THR_ENABLE            1.0       1.0
+  BATT_FS_LOW_ACT          0.0       0.0
+  BATT_FS_CRT_ACT          0.0       0.0
+  BATT_LOW_VOLT           10.5      10.5
+  BATT_CRT_VOLT            0.0       0.0
+  BATT_LOW_MAH             0.0       0.0
+  BATT_CRT_MAH             0.0       0.0
+  MAV_GCS_SYSID          255.0     255.0
+  MAV_OPTIONS              0.0       0.0
+  FENCE_ENABLE             0.0       0.0
+  RTL_ALT_M               15.0      15.0
+  WP_SPD                  10.0      10.0

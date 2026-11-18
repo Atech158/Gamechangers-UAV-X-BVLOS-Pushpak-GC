@@ -1,0 +1,20 @@
+top - 17:29:34 up 16 min,  0 users,  load average: 2.26, 1.89, 1.14
+Tasks: 217 total,   1 running, 215 sleeping,   0 stopped,   1 zombie
+%Cpu(s): 20.9 us,  6.1 sy,  0.0 ni, 72.7 id,  0.0 wa,  0.0 hi,  0.4 si,  0.0 st
+MiB Mem :  56239.5 total,  51938.3 free,   2746.5 used,   1554.7 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52907.5 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   9485 azureus+  20   0 4307152   1.9g 516428 S 162.7   3.5   6:09.55 ruby
+   9663 azureus+  20   0  737856 107968  41440 S  10.4   0.2   0:22.41 mavproxy.py
+   9668 azureus+  20   0  167252   8864   7352 S  10.0   0.0   0:19.44 arducopter
+   9759 azureus+  20   0  585504  47764  34460 S   9.6   0.1   0:17.01 parameter_bridg
+   9578 azureus+  20   0  757344  68308  37252 S   2.8   0.1   0:07.80 python3
+   9596 azureus+  20   0  355500  36124  17212 S   1.8   0.1   0:04.64 python3
+  23080 azureus+  20   0  660652 107228  46504 S   1.4   0.2   0:01.58 python
+   9416 azureus+  20   0  189256  21860   6740 S   0.6   0.0   0:01.71 nvidia-smi
+   9726 azureus+  20   0  183780  46720  18688 S   0.6   0.1   0:01.46 python
+   9808 azureus+  20   0    7868   3456   3140 S   0.6   0.0   0:01.26 bash
+     16 root      20   0       0      0      0 I   0.2   0.0   0:00.66 rcu_sched
+     28 root      rt   0       0      0      0 S   0.2   0.0   0:00.91 migration/2
+     59 root      20   0       0      0      0 S   0.2   0.0   0:00.04 ksoftirqd/7

@@ -1,0 +1,81 @@
+2026-11-03T18:17:16Z
+
+=== UAVSim manifest binding ===
+world            : rescue (schema v4)
+vehicles listed  : ardupilot_iris_gimbal_0(sysid 1)
+selected vehicle : ardupilot_iris_gimbal_0
+sysid            : 1
+mavlink endpoint : udp:127.0.0.1:14650
+spawn ENU        : (-356.00, -15.00, 0.195)
+camera topic     : /ardupilot_iris_gimbal_0/gimbal_cam/image_raw
+gcs pose ENU     : [-365, 0, 0, 0, 0, 0]
+
+Connecting to udp:127.0.0.1:14650 (timeout 30s)...
+2026-11-03 18:17:17,257 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+2026-11-03 18:17:21,478 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=STABILIZE, armed=False
+2026-11-03 18:17:21,478 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+Connected; sysid verified = 1. Streaming telemetry for 5s:
+  mode=STABILIZE armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  mode=STABILIZE armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_6/10
+
+[FLIGHT] takeoff to 15.0 m (pre-arm checks active, no force-arm)...
+2026-11-03 18:17:26,483 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Setting flight mode to GUIDED (id 4)...
+2026-11-03 18:17:26,684 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Mode confirmed: GUIDED
+2026-11-03 18:17:26,684 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Arming motors (force=False)...
+2026-11-03 18:17:26,885 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:26,885 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:28,888 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:28,888 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:30,891 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:30,891 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:32,698 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] PreArm: 3D Accel calibration needed
+2026-11-03 18:17:33,299 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:33,299 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:35,302 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:35,302 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:37,305 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:37,305 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:39,107 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:39,107 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:41,112 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:41,112 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:43,115 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:43,115 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:45,117 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:45,117 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:46,920 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:46,920 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:48,924 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:48,924 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:50,928 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:50,928 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:52,931 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:52,931 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:54,934 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:54,934 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:56,937 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:56,937 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:17:58,940 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:17:58,940 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:00,944 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:18:00,944 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:02,947 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:18:02,947 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:04,951 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:18:04,951 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:06,954 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:18:06,954 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:09,357 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:18:09,358 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:11,360 [WARNING] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Received COMMAND_ACK: ARM rejected (result=4)
+2026-11-03 18:18:11,360 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] Arm: 3D Accel calibration needed
+2026-11-03 18:18:11,761 [ERROR] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Arming timed out after 45.0s
+[FLIGHT] takeoff FAILED: None
+2026-11-03 18:18:11,761 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] MAVLink connection closed.
+2026-11-03 18:18:11,761 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+RESULT: hover FAILED (rc=3)
+rc=3
+2026-11-03T18:18:11Z

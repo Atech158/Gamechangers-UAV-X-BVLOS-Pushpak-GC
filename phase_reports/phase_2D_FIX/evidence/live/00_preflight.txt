@@ -1,0 +1,17 @@
+2026-11-04T18:21:06Z
+pgrep:
+udp 146xx/147xx:
+ 18:21:06 up 25 min,  1 user,  load average: 0.41, 0.53, 0.41
+Mem:              62           2          58           0           2          60
+/dev/root       124G   38G   86G  31% /
+logs/orchestrator_execution.log 838931
+d5d547e320769294a66cd3081fb9c1f12107bf68eea29e6d5a6dbdf94d9f645a  logs/mission_metrics.json
+ed8037ac4a73e7f720822e310c28837b3a25dee7
+0
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  config/gazebo-iris-gimbal.parm
+ M start_container.sh
+ M uavsim/config/gazebo-iris-gimbal.parm
+ M uavsim/scenarios/forest_rescue.yaml
+?? uavsim/scenarios/forest_rescue_headless.yaml
+2ce0d3493453ea3c21072ede30a66b54fe14eae9e691b4e057a6d84b5d0c028e  /home/azureuser/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm
+24

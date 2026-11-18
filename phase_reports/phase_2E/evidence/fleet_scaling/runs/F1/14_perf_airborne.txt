@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '54433':
+
+          16609.98 msec task-clock                       #    1.661 CPUs utilized             
+            279680      context-switches                 #   16.838 K/sec                     
+             80794      cpu-migrations                   #    4.864 K/sec                     
+
+      10.002057342 seconds time elapsed
+

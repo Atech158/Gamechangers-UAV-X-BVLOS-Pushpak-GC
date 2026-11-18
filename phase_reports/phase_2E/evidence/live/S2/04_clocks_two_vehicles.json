@@ -1,0 +1,74 @@
+{
+  "vehicles": {
+    "ardupilot_iris_gimbal_0": {
+      "rtf": 0.0457,
+      "last_boot_s": 27.221,
+      "last_unix_s": 1793992449.121119,
+      "frames": 110,
+      "stamp_first": 16.2,
+      "stamp_last": 27.2,
+      "largest_telemetry_gap_sim_s": 0.251,
+      "gps_minus_boot_s": {
+        "n": 43,
+        "min": -0.221,
+        "median": -0.121,
+        "max": -0.07
+      },
+      "boot_minus_stamp_s": {
+        "n": 107,
+        "min": 0.079,
+        "median": 0.095,
+        "max": 0.111
+      }
+    },
+    "ardupilot_iris_gimbal_1": {
+      "rtf": 0.0461,
+      "last_boot_s": 27.078,
+      "last_unix_s": 1793992451.913158,
+      "frames": 110,
+      "stamp_first": 16.2,
+      "stamp_last": 27.1,
+      "largest_telemetry_gap_sim_s": 0.251,
+      "gps_minus_boot_s": {
+        "n": 43,
+        "min": -0.214,
+        "median": -0.113,
+        "max": -0.063
+      },
+      "boot_minus_stamp_s": {
+        "n": 107,
+        "min": 0.124,
+        "median": 0.145,
+        "max": 0.167
+      }
+    }
+  },
+  "between_vehicles": {
+    "ardupilot_iris_gimbal_1 minus ardupilot_iris_gimbal_0": {
+      "boot": {
+        "n": 43,
+        "min": -0.016,
+        "median": 0.021,
+        "max": 0.024
+      },
+      "gps": {
+        "n": 43,
+        "min": -0.034,
+        "median": -0.003,
+        "max": 0.072
+      },
+      "unix": {
+        "n": 43,
+        "min": 2.919,
+        "median": 2.956,
+        "max": 2.959
+      },
+      "stamp": {
+        "n": 110,
+        "min": -0.045,
+        "median": -0.044,
+        "max": -0.044
+      }
+    }
+  }
+}

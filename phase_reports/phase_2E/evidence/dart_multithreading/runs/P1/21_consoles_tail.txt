@@ -1,0 +1,230 @@
+=== main
+meitychallenge@pushpak-spot:/workspace/uavsim$
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== gazebo
+[Msg] Resource path resolve service on [/gazebo/resource_paths/resolve].
+[Msg] Resource paths published on [/gazebo/resource_paths].
+[Msg] Server control service on [/server_control].
+[Msg] Found no publishers on /stats, adding root stats topic
+[Msg] Found no publishers on /clock, adding root clock topic
+[Msg] Serving scene information on [/world/rescue/scene/info]
+[Msg] Serving graph information on [/world/rescue/scene/graph]
+[Msg] Serving full state on [/world/rescue/state]
+[Msg] Serving full state (async) on [/world/rescue/state_async]
+[Msg] Publishing scene information on [/world/rescue/scene/info]
+[Msg] Publishing entity deletions on [/world/rescue/scene/deletion]
+[Msg] Publishing state changes on [/world/rescue/state]
+[Msg] Publishing pose messages on [/world/rescue/pose/info]
+[Msg] Publishing dynamic pose messages on [/world/rescue/dynamic_pose/info]
+Warning [Utils.cc:132] [/sdf/model[@name="iris_with_standoffs"]/link[@name="imu_
+link"]/sensor[@name="imu_sensor"]/gz_frame_id:/workspace/uavsim/models/iris_with
+_standoffs/model.sdf:L250]: XML Element[gz_frame_id], child of element[sensor],
+not defined in SDF. Copying[gz_frame_id] as children of [sensor].
+Warning [Utils.cc:132] [/sdf/model[@name="gimbal_small_3d"]/link[@name="pitch_li
+nk"]/sensor[@name="camera"]/gz_frame_id:/workspace/uavsim/models/gimbal_small_3d
+/model.sdf:L192]: XML Element[gz_frame_id], child of element[sensor], not define
+d in SDF. Copying[gz_frame_id] as children of [sensor].
+[Msg] ApplyJointForce subscribing to Double messages on [/model/ardupilot_iris_g
+imbal_0/joint/iris_with_standoffs::rotor_0_joint/cmd_force]
+[Msg] ApplyJointForce subscribing to Double messages on [/model/ardupilot_iris_g
+imbal_0/joint/iris_with_standoffs::rotor_1_joint/cmd_force]
+[Msg] ApplyJointForce subscribing to Double messages on [/model/ardupilot_iris_g
+imbal_0/joint/iris_with_standoffs::rotor_2_joint/cmd_force]
+[Msg] ApplyJointForce subscribing to Double messages on [/model/ardupilot_iris_g
+imbal_0/joint/iris_with_standoffs::rotor_3_joint/cmd_force]
+[Msg] [ardupilot_iris_gimbal_0] Advertising on /ardupilot_iris_gimbal_0/gimbal_c
+am/cmd_roll.
+[Msg] [ardupilot_iris_gimbal_0] Advertising on /ardupilot_iris_gimbal_0/gimbal_c
+am/cmd_pitch.
+[Msg] [ardupilot_iris_gimbal_0] Advertising on /ardupilot_iris_gimbal_0/gimbal_c
+am/cmd_yaw.
+[Msg] JointPositionController subscribing to Double messages on [/ardupilot_iris
+_gimbal_0/gimbal_cam/cmd_roll]
+[Msg] JointPositionController subscribing to Double messages on [/ardupilot_iris
+_gimbal_0/gimbal_cam/cmd_pitch]
+[Msg] JointPositionController subscribing to Double messages on [/ardupilot_iris
+_gimbal_0/gimbal_cam/cmd_yaw]
+[Msg] GstCameraPlugin: attached to sensor [camera]
+[Msg] GstCameraPlugin: streaming video to 127.0.0.1:5600
+Msg [NameManager::issueNewName] (Skeleton::BodyNode | ardupilot_iris_gimbal_0::i
+ris_with_standoffs) The name [base_link] is a duplicate, so it has been renamed
+to [base_link(1)]
+[Msg] Loading plugin [gz-rendering-ogre2]
+[Msg] Found IMU sensor with name [iris_with_standoffs::imu_link::imu_sensor]
+[Wrn] [CameraZoomPlugin.cc:218] No scene or camera sensors available.
+[Msg] GstCameraPlugin: camera name [ardupilot_iris_gimbal_0::gimbal_cam::pitch_l
+ink::camera]
+[Wrn] [CameraZoomPlugin.cc:218] No scene or camera sensors available.
+[Wrn] [Ogre2Camera.cc:423] Ogre2Camera::SetVisibilityMask: Mask bits c0000000 ar
+e set but will be ignored as they conflict with the reserved bits used internall
+y by the ogre2 backend.
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_0] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_0/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_0/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+
+=== poselog
+[INFO] [1794243378.494151846] [rosbag2_storage]: Opened database '/workspace/uav
+sim/uavsim_runs/pushpak_fleet_bench_20261109T165612Z/bag/bag_0.db3' for READ_WRI
+TE.
+poselog: recording /uavsim/poses from world 'rescue' at 10 Hz to /workspace/uavs
+im/uavsim_runs/pushpak_fleet_bench_20261109T165612Z/bag
+poselog: recording 1: ardupilot_iris_gimbal_0
+poselog: 600 samples, sim t = 66 s, 1 vehicles
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== roi_spawner
+roi_spawner: sim t = 83 s, spawned site_7
+roi_spawner: sim t = 83 s, spawned site_7_plate
+roi_spawner: sim t = 113 s, spawned site_5
+roi_spawner: sim t = 113 s, spawned site_5_plate
+roi_spawner: sim t = 125 s, spawned site_1
+roi_spawner: sim t = 125 s, spawned site_1_plate
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== ardupilot_iris_gimbal_0
+27.0.0.1" "-I0" "--home" "-35.389138,149.21918800000003,580.0,0.0"
+SIM_VEHICLE: Run MavProxy
+SIM_VEHICLE: "mavproxy.py" "--retries" "5" "--master" "tcp:127.0.0.1:5760" "--si
+tl" "127.0.0.1:5501" "--out" "127.0.0.1:14650" "--out" "127.0.0.1:14750"
+RiTW: Starting ArduCopter : /home/meitychallenge/ardupilot/build/sitl/bin/arduco
+pter -w --model JSON --speedup 1 --sysid 1 --slave 0 --defaults ../../../../home
+/meitychallenge/ardupilot/Tools/autotest/default_params/copter.parm,../../../../
+home/meitychallenge/ardupilot/Tools/autotest/default_params/gazebo-iris.parm,/tm
+p/uavx_phase2e/gazebo-iris-gimbal.official.parm --sim-address=127.0.0.1 -I0 --ho
+me -35.389138,149.21918800000003,580.0,0.0
+Connect tcp:127.0.0.1:5760 source_system=255
+Log Directory:
+Telemetry log: mav.tlog
+Waiting for heartbeat from tcp:127.0.0.1:5760
+MAV> Detected vehicle 1:1 on link 0
+online system 1
+STABILIZE> Mode STABILIZE
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 466039ae4d5943df9db0487320b50d3b
+AP: Frame:
+Received 1410 parameters (ftp)
+Saved 1410 parameters to mav_0_1.parm
+AP: RCInput: decoding UDP (Pulses)
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 466039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav.parm
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+AP: Field Elevation Set: 580m
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+fence present
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+AP: EKF3 IMU0 origin set
+AP: EKF3 IMU1 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+ARMED
+GUIDED> Mode GUIDED
+AP: Terrain: clamping offset -99 to -30
+AP: Arming motors
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+Flight battery 100 percent
+height 15
+AP: EKF3 IMU0 is using GPS
+AP: EKF3 IMU1 is using GPS
+Flight battery 100 percent
+LAND> Mode LAND
+height 5
+AP: Disarming motors
+DISARMED
+
+=== ros_gz_bridge
+[INFO] [1794243387.432667852] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/clock (gz.msgs.Clock) -> /clock (rosgraph_msgs/msg/Clock)] (Lazy 0)
+[INFO] [1794243387.433941411] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_0/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_0/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794243387.435723103] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_0/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_0/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243387.436197410] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_0/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_0/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243387.436481836] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_0/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_0/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+
+
+
+
+
+
+
+
+

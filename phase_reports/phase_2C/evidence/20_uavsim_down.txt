@@ -1,0 +1,10 @@
+2026-11-03T18:54:24Z
+  pose recorder: bag closed
+  arducopter: stopped (1)
+  mavproxy.py: stopped (1, needed SIGKILL)
+  tmux session uavsim-rescue killed
+  run log: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2c_20261103T181410Z (3810 pose samples)
+  hand in: /workspace/uavsim/uavsim_runs/pushpak_practice_phase2c_20261103T181410Z.tar.gz
+  sha256:  8efd93ca05f6b16607d3b916d734e306c44b55dade32160f30e9ad0645d74be6
+  ruby: stopped (1)
+rc=0

@@ -1,0 +1,25 @@
+    41.66%  libdart.so.6.13.2                                    
+            |          
+            |--3.15%--dart::constraint::BoxedLcpConstraintSolver::solveConstrainedGroup(dart::constraint::ConstrainedGroup&)
+            |          
+            |--2.76%--dart::constraint::ConstrainedGroup::getConstraint(unsigned long)
+            |          
+            |--2.16%--dart::dynamics::BodyNode::getArticulatedInertia() const
+            |          |          
+            |           --1.24%--0x1800000013
+            |                     0x75b6d30e4800
+            |                     0x841f0f
+            |          
+            |--2.04%--0x75b6d2f5af1a
+            |          |          
+            |          |--1.37%--0x600000009
+            |          |          0x75b6d30e4800
+            |          |          0x841f0f
+            |          |          
+            |           --0.61%--0x1800000013
+            |                     0x75b6d30e4800
+            |                     0x841f0f
+            |          
+            |--1.94%--dart::collision::CollisionObject::getTransform() const
+            |          0x5fb5a9e94fa0
+            |          dart::collision::OdeCollisionObject::~OdeCollisionObject()

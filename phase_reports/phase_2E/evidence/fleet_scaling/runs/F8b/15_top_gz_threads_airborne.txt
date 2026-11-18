@@ -1,0 +1,16 @@
+top - 09:43:18 up 10 min,  0 users,  load average: 5.69, 4.14, 2.06
+Threads:  47 total,   9 running,  38 sleeping,   0 stopped,   0 zombie
+%Cpu(s): 31.4 us, 11.5 sy,  0.0 ni, 56.5 id,  0.0 wa,  0.0 hi,  0.6 si,  0.0 st
+MiB Mem :  56239.5 total,  51036.1 free,   3615.8 used,   1587.6 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52038.2 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+  14608 azureus+  20   0 6462156   2.3g 553324 R  72.6   4.1   4:27.55 ruby
+  14629 azureus+  20   0 6462156   2.3g 553324 S  29.4   4.1   0:52.98 ruby
+  14710 azureus+  20   0 6462156   2.3g 553324 R   9.3   4.1   0:15.43 ruby
+  14711 azureus+  20   0 6462156   2.3g 553324 R   4.8   4.1   0:07.06 ruby
+  14628 azureus+  20   0 6462156   2.3g 553324 S   4.7   4.1   0:07.03 ruby
+  14712 azureus+  20   0 6462156   2.3g 553324 R   4.5   4.1   0:07.16 ruby
+  14701 azureus+  20   0 6462156   2.3g 553324 S   3.9   4.1   0:06.29 ruby
+  14699 azureus+  20   0 6462156   2.3g 553324 S   3.7   4.1   0:05.85 ruby
+  14698 azureus+  20   0 6462156   2.3g 553324 S   3.6   4.1   0:05.87 ruby

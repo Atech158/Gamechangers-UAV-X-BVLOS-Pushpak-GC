@@ -1,0 +1,6 @@
+timestamp,packet_id,src_uav,relay_path,dst,hop_count,latency_ms,pdr_pct
+13.250,PKT_VAL_WP_1_001_40462,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.250,PKT_VAL_WP_1_002_40462,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.250,PKT_VAL_WP_1_003_40462,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.250,PKT_VAL_WP_1_004_40462,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000
+13.250,PKT_VAL_WP_1_005_40462,ardupilot_iris_gimbal_0,ardupilot_iris_gimbal_0 -> GCS_0,GCS_0,1,2.180,100.000

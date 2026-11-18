@@ -1,0 +1,3 @@
+up rc=0 at 63s
+down rc=0 at 671s
+RESULT=COMPLETED end=2026-11-09T09:49:05Z elapsed_s=671

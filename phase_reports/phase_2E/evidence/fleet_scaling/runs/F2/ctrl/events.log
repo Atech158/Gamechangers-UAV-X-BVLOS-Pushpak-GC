@@ -1,0 +1,35 @@
+17:32:42 +    2.5s all 2 heartbeats; sysids [1, 2]
+17:32:44 +    4.7s v0 STATUSTEXT EKF3 IMU0 initialised
+17:32:44 +    4.7s v0 STATUSTEXT EKF3 IMU1 initialised
+17:32:45 +    5.7s v1 STATUSTEXT EKF3 IMU0 initialised
+17:32:45 +    5.7s v1 STATUSTEXT EKF3 IMU1 initialised
+17:32:48 +    8.8s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+17:32:48 +    8.8s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+17:32:48 +    9.1s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+17:32:48 +    9.1s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+17:32:49 +    9.8s v1 STATUSTEXT EKF3 IMU0 tilt alignment complete
+17:32:49 +    9.8s v1 STATUSTEXT EKF3 IMU1 tilt alignment complete
+17:32:49 +   10.1s v1 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+17:32:49 +   10.1s v1 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+17:33:32 +   52.4s v0 STATUSTEXT EKF3 IMU1 origin set
+17:33:32 +   52.4s v0 STATUSTEXT EKF3 IMU0 origin set
+17:33:33 +   53.3s v1 STATUSTEXT EKF3 IMU0 origin set
+17:33:33 +   53.3s v1 STATUSTEXT EKF3 IMU1 origin set
+17:33:42 +   62.5s initialized 2/2
+17:33:42 +   62.7s v0 armed after 1 tries; takeoff sent
+17:33:49 +   70.0s v1 armed after 2 tries; takeoff sent
+17:33:57 +   77.7s v0 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+17:33:57 +   77.7s v0 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+17:33:59 +   80.2s v1 STATUSTEXT EKF3 IMU1 MAG0 in-flight yaw alignment complete
+17:33:59 +   80.2s v1 STATUSTEXT EKF3 IMU0 MAG0 in-flight yaw alignment complete
+17:34:00 +   80.9s v0 airborne 8.1 m
+17:34:03 +   83.5s v1 airborne 8.1 m
+17:34:30 +  110.7s v0 STATUSTEXT EKF3 IMU0 is using GPS
+17:34:30 +  110.7s v0 STATUSTEXT EKF3 IMU1 is using GPS
+17:34:31 +  111.6s v1 STATUSTEXT EKF3 IMU0 is using GPS
+17:34:31 +  111.9s v1 STATUSTEXT EKF3 IMU1 is using GPS
+17:35:37 +  178.0s hover window 94.5 s wall; in air now 2
+17:35:37 +  178.0s LAND all (hover complete)
+17:36:16 +  217.0s v0 landed and disarmed
+17:36:17 +  218.0s v1 landed and disarmed
+17:36:17 +  218.0s RESULT COMPLETED reason=None

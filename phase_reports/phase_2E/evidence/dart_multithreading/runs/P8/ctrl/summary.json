@@ -1,0 +1,107 @@
+{
+  "requested": 8,
+  "heartbeat": 8,
+  "initialized": 8,
+  "armed_and_took_off": 0,
+  "reached_altitude": 0,
+  "airborne_through_hover": 0,
+  "landed_disarmed": 0,
+  "stop_reason": "RTF_COLLAPSE_0.097",
+  "hover_sim_s_target": 60.0,
+  "alt_m": 10.0,
+  "per_vehicle": {
+    "0": {
+      "sysid": 1,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "1": {
+      "sysid": 2,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "2": {
+      "sysid": 3,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "3": {
+      "sysid": 4,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "4": {
+      "sysid": 5,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "5": {
+      "sysid": 6,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "6": {
+      "sysid": 7,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    },
+    "7": {
+      "sysid": 8,
+      "fix": true,
+      "arm_tries": 10,
+      "took_off": false,
+      "max_alt": 0.0,
+      "completed": false,
+      "notable_texts": []
+    }
+  },
+  "idle_rtf": {
+    "wall_s": 63.3,
+    "mean": 0.0965,
+    "min": 0.0964,
+    "max": 0.0966,
+    "per_vehicle": [
+      0.0966,
+      0.0965,
+      0.0965,
+      0.0965,
+      0.0964,
+      0.0965,
+      0.0965,
+      0.0966
+    ],
+    "v0_window30": [
+      0.0965,
+      0.0962
+    ]
+  },
+  "result": "FAILED"
+}

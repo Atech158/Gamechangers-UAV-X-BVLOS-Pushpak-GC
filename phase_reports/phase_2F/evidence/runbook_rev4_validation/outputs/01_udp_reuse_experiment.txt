@@ -1,0 +1,4 @@
+1) two SO_REUSEADDR binds on 39750: both bound OK; received first=0 second=20 of 20
+2) second bind (reuse=True) while exclusive owner holds the port: refused (Address already in use)
+2) second bind (reuse=False) while exclusive owner holds the port: refused (Address already in use)
+3) exclusive bind after a SO_REUSEADDR owner (e.g. pymavlink): refused (Address already in use)

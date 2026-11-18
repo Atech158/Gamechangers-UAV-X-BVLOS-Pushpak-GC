@@ -1,0 +1,30 @@
+$ for f in blocks/*.sh; do bash -n $f; done   (21 ```bash blocks extracted from the runbook)
+OK blocks/block_01.sh
+OK blocks/block_02.sh
+OK blocks/block_03.sh
+OK blocks/block_04.sh
+OK blocks/block_05.sh
+OK blocks/block_06.sh
+OK blocks/block_07.sh
+OK blocks/block_08.sh
+OK blocks/block_09.sh
+OK blocks/block_10.sh
+OK blocks/block_11.sh
+OK blocks/block_12.sh
+OK blocks/block_13.sh
+OK blocks/block_14.sh
+OK blocks/block_15.sh
+OK blocks/block_16.sh
+OK blocks/block_17.sh
+OK blocks/block_18.sh
+OK blocks/block_19.sh
+OK blocks/block_20.sh
+OK blocks/block_21.sh
+$ py_compile extracted/vehicle_probe.py; bash -n extracted/cleanup_gate.sh
+py_compile OK
+bash -n OK
+$ sha256sum (tested file vs extracted from runbook)
+893764dd4d4e22c30eaa14adc632f304f1e7026133afe769a2b38af27c3aae92  vehicle_probe.py
+893764dd4d4e22c30eaa14adc632f304f1e7026133afe769a2b38af27c3aae92  extracted/vehicle_probe.py
+5c772201b3836896306debfd9551dce5b1a21d69e3ed60b8b8fefd6c2cdc604b  cleanup_gate.sh
+5c772201b3836896306debfd9551dce5b1a21d69e3ed60b8b8fefd6c2cdc604b  extracted/cleanup_gate.sh

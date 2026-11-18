@@ -1,0 +1,44 @@
+============================= test session starts ==============================
+platform linux -- Python 3.14.4, pytest-9.1.1, pluggy-1.6.0 -- /home/azureuser/uavx-env/bin/python
+rootdir: /home/azureuser/uavx-project
+configfile: pyproject.toml
+plugins: ament_lint-0.20.6, ament_xmllint-0.20.6, ament_copyright-0.20.6, ament_mypy-0.20.6, ament_pep257-0.20.6, ament_flake8-0.20.6, anyio-4.15.1, platformdirs-4.12.3
+collecting ... collected 35 items
+
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_evidence_thresholds_equal_the_flight_code_values PASSED [  2%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_interface_keeps_raw_battery_minus_one_and_landed_state_without_changing_control_values PASSED [  5%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_interface_ignores_extended_sys_state_from_another_sysid PASSED [  8%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_is_valid_and_carries_raw_values_and_both_timestamps PASSED [ 11%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend0-IDENTITY_MISMATCH] PASSED [ 14%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend1-IDENTITY_MISMATCH] PASSED [ 17%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend2-IDENTITY_MISMATCH] PASSED [ 20%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend3-NO_POSITION] PASSED [ 22%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend4-STALE_POSITION] PASSED [ 25%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend5-STALE_HEARTBEAT] PASSED [ 28%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend6-NO_GPS_FIX] PASSED [ 31%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_row_validity_names_every_failure[backend7-NO_GPS_FIX] PASSED [ 34%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_log_never_substitutes_another_vehicle_and_flushes_each_row PASSED [ 37%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_hop_writes_one_independent_log_per_vehicle_covering_every_phase PASSED [ 40%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_hop_summary_has_per_phase_altitude_stats_with_acceptance_verdicts PASSED [ 42%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_stale_link_rows_are_marked_and_excluded_from_statistics PASSED [ 45%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_single_uav_mission_starts_no_fleet_log PASSED [ 48%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_phase_stats_values PASSED [ 51%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_phase_stats_unknown_when_insufficient_or_gappy_or_foreign PASSED [ 54%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_sources_all_true_but_threshold_unapproved_stays_blocked PASSED [ 57%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_sources_permitted_only_when_every_check_true_and_threshold_approved PASSED [ 60%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw0-ardupilot_iris_gimbal_0.mission_fresh] PASSED [ 62%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw1-ardupilot_iris_gimbal_0.probe_fresh] PASSED [ 65%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw2-ardupilot_iris_gimbal_0.probe_fresh] PASSED [ 68%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw3-ardupilot_iris_gimbal_0.sources_agree] PASSED [ 71%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw4-ardupilot_iris_gimbal_0.probe_identity] PASSED [ 74%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw5-ardupilot_iris_gimbal_0.mission_identity] PASSED [ 77%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw6-ardupilot_iris_gimbal_0.mission_gps_fix] PASSED [ 80%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw7-separation_effective_ge_required] PASSED [ 82%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw8-separation_effective_ge_required] PASSED [ 85%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw9-target.in_open_ground_zone] PASSED [ 88%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_check_blocks_on_any_missing_stale_or_failing_condition[kw10-target.in_open_ground_zone] PASSED [ 91%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_two_source_separation_subtracts_drift_from_old_observations PASSED [ 94%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_tlog_isolation_true_false_unknown PASSED [ 97%]
+src/uavx/tests/test_phase2f_1c_a_evidence.py::test_tlog_location_and_discovery PASSED [100%]
+
+============================== 35 passed in 8.37s ==============================

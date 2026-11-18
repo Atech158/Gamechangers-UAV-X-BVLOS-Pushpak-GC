@@ -1,0 +1,13 @@
+tlog messages 14225, span 09:28:24..09:38:51
+COMMAND_LONG (src, cmd): count -> {(255, 410): 6, (255, 176): 2, (255, 400): 1, (255, 22): 3, (255, 178): 7}
+COMMAND_ACK (cmd, result): count -> {(410, 4): 6, (176, 0): 2, (400, 0): 1, (22, 0): 3, (178, 0): 7}
+PARAM_SET: [('09:31:20', 'WP_SPD', 4.8)]
+mode sequence: STABILIZE@09:28:26 -> GUIDED@09:31:21 -> LAND@09:33:12
+MAV_CMD_NAV_RETURN_TO_LAUNCH sent: False ; RTL/SMART_RTL entered: False
+airborne samples 210
+  GUIDED   n=  51 max_h=4.948 max_climb=2.568 max_descent=0.072
+  LAND     n= 159 max_h=4.767 max_climb=-0.074 max_descent=0.574
+overall max_h=4.948; samples >5.0: 0; >5.1: 0; >4.8: 3
+plateau >4.5 n=14 median=4.721 max=4.948
+track x[-356.0,-333.8] y[-15.0,-5.7] max_alt=20.37
+airborne: wall 345.6s, sim 52.2s, RTF 0.151; final ENU (-333.87,-5.78,0.19)

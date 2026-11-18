@@ -1,0 +1,95 @@
+================================================================================
+ UAV-X FLIGHT TELEMETRY & EVENT RECORDER - run
+ Mode: SMOKE_TEST
+ Timezone: Indian Standard Time (IST, UTC+05:30)
+ Started: 08-Nov-2026 02:35:59 PM IST (2026-11-08T14:35:59.095667+05:30)
+================================================================================
+
+[0088.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=39.0m)
+
+--- [T+000.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397607, 8.540878) alt_rel= 18.2m alt_amsl=506.2m bat= 99%
+------------------------------------------------------------
+
+--- [T+002.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397619, 8.540921) alt_rel= 20.4m alt_amsl=508.4m bat= 99%
+------------------------------------------------------------
+[0092.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=26.0m)
+
+--- [T+004.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397652, 8.541037) alt_rel= 20.3m alt_amsl=508.3m bat= 99%
+------------------------------------------------------------
+
+--- [T+006.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397685, 8.541152) alt_rel= 20.2m alt_amsl=508.2m bat= 99%
+------------------------------------------------------------
+[0096.7s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=6.9m)
+
+--- [T+008.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397718, 8.541270) alt_rel= 20.1m alt_amsl=508.1m bat= 99%
+------------------------------------------------------------
+
+--- [T+010.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397740, 8.541349) alt_rel= 20.0m alt_amsl=508.0m bat= 99%
+------------------------------------------------------------
+[0099.0s][ardupilot_iris_gimbal_0] POI_EVENT: VAL_WP_1 (ARRIVED) dist=0.4m, P5, pkts=5 | Arrived in acceptance zone; 3.0s dwell hold engaged
+
+--- [T+012.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397740, 8.541348) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+[0102.0s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_2 @ (47.397877, 8.541752, alt=20.0m) | Navigating to VAL_WP_2 (P4) at 20.0m (dist_3d=34.0m)
+
+--- [T+014.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397741, 8.541351) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+016.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397769, 8.541433) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+[0106.0s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_2 @ (47.397877, 8.541752, alt=20.0m) | Navigating to VAL_WP_2 (P4) at 20.0m (dist_3d=21.2m)
+
+--- [T+018.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397806, 8.541542) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+
+--- [T+020.3s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397845, 8.541657) alt_rel= 19.8m alt_amsl=507.8m bat= 98%
+------------------------------------------------------------
+[0110.0s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_2 @ (47.397877, 8.541752, alt=20.0m) | Navigating to VAL_WP_2 (P4) at 20.0m (dist_3d=2.5m)
+
+--- [T+022.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397875, 8.541747) alt_rel= 20.0m alt_amsl=508.0m bat= 98%
+------------------------------------------------------------
+[0111.2s][ardupilot_iris_gimbal_0] POI_EVENT: VAL_WP_2 (ARRIVED) dist=0.4m, P4, pkts=5 | Arrived in acceptance zone; 3.0s dwell hold engaged
+
+--- [T+024.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397875, 8.541745) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+026.3s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397875, 8.541747) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+--- [T+028.2s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397875, 8.541747) alt_rel= 20.0m alt_amsl=508.0m bat= 97%
+------------------------------------------------------------
+
+================================================================================
+ FLIGHT RUN SUMMARY & EVALUATION METRICS
+ Finished:               08-Nov-2026 02:45:50 PM IST
+================================================================================
+ Total Duration:         29.5 s
+ Completed PoIs:         2 / 2
+ Completion Rate:        100.0 %
+ Priority Weighted Score:100.00 / 100.0
+ Operational Area:       250000 m2 (GCS Standoff: 75.0m)
+ Min Separation:         20.00 m
+ Max Height Observed:    20.38 m
+ Max Speed Observed:     4.96 m/s (Limit: 5.0m/s)
+ Internal Routing Latency: 0.10 s (legacy relay only, NOT detection-to-GCS)
+ Geofence Violations:    0 (No Breach: True)
+ Safety Violations:      0
+ Action Dispatches:      6
+ PoI Lifecycle Events:   2
+ Saved Summary:          /home/azureuser/uavx-project/phase_reports/phase_2E/evidence/gpu_benchmark/runs/C1_main_cpu/run/flight_summary.json
+================================================================================

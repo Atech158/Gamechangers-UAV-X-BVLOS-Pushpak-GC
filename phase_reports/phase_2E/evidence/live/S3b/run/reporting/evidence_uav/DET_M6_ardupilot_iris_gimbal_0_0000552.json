@@ -1,0 +1,35 @@
+{
+  "detection_id": "DET_M6_ardupilot_iris_gimbal_0_0000552",
+  "observation_id": "OBS_ardupilot_iris_gimbal_0_0000552",
+  "sha256": "9cc6cb304653cf279280dcf55bc141cf63ff1774552258b6ce9d3454f12b70b2",
+  "uav_id": "ardupilot_iris_gimbal_0",
+  "marker_id": 6,
+  "frame_seq": 552,
+  "frame_stamp_s": 60.5,
+  "topic": "/ardupilot_iris_gimbal_0/gimbal_cam/image_raw",
+  "estimated_enu": [
+    -298.01,
+    6.16
+  ],
+  "confidence": 0.823,
+  "details": {
+    "frame_seq": 552,
+    "frame_stamp_s": 60.5,
+    "marker_side_px": 23.6,
+    "sightings": 2,
+    "first_sighting_stamp_s": 60.4,
+    "pixel_center": [
+      265.0,
+      23.1
+    ],
+    "uav_enu": [
+      -316.91,
+      -4.52,
+      20.12
+    ],
+    "uav_yaw_deg": 75.0,
+    "pose_age_s": 0.05,
+    "off_nadir_deg": 0.2,
+    "position_steady": true
+  }
+}

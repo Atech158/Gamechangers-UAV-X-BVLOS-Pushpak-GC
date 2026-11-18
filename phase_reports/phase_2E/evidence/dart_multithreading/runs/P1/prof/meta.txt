@@ -1,0 +1,3 @@
+ground gz=23547 hot_tid=23547 1794243408
+air gz=23547 hot_tid=23547 1794243472
+done

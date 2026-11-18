@@ -1,0 +1,725 @@
+=== main
+meitychallenge@pushpak-spot:/workspace/uavsim$
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== gazebo
+y by the ogre2 backend.
+[Wrn] [Ogre2Camera.cc:423] Ogre2Camera::SetVisibilityMask: Mask bits c0000000 ar
+e set but will be ignored as they conflict with the reserved bits used internall
+y by the ogre2 backend.
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_0] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_0/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_0/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_1/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_1/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_2/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_2/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_3/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_3/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_4/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_4/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_5/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_5/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_6/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_6/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_7/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_7/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_2] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 3 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_3] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 3 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_4] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 2 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_1] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 3 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_6] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 2 input frames
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+
+=== poselog
+[INFO] [1794217080.893608178] [rosbag2_storage]: Opened database '/workspace/uav
+sim/uavsim_runs/pushpak_fleet_bench_20261109T093755Z/bag/bag_0.db3' for READ_WRI
+TE.
+poselog: recording /uavsim/poses from world 'rescue' at 10 Hz to /workspace/uavs
+im/uavsim_runs/pushpak_fleet_bench_20261109T093755Z/bag
+poselog: recording 8: ardupilot_iris_gimbal_0, ardupilot_iris_gimbal_1, ardupilo
+t_iris_gimbal_2, ardupilot_iris_gimbal_3, ardupilot_iris_gimbal_4, ardupilot_iri
+s_gimbal_5, ardupilot_iris_gimbal_6, ardupilot_iris_gimbal_7
+poselog: 600 samples, sim t = 63 s, 8 vehicles
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== roi_spawner
+roi_spawner: sim t = 82 s, spawned site_7
+roi_spawner: sim t = 82 s, spawned site_7_plate
+roi_spawner: sim t = 113 s, spawned site_5
+roi_spawner: sim t = 113 s, spawned site_5_plate
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== ardupilot_iris_gimbal_0
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+Flight battery 100 percent
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU1 origin set
+AP: EKF3 IMU0 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -99 to -30
+AP: Arming motors
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+Flight battery 100 percent
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU1 is using GPS
+AP: EKF3 IMU0 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+Flight battery 100 percent
+AP: Disarming motors
+DISARMED
+
+=== ardupilot_iris_gimbal_1
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+Flight battery 100 percent
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU1 origin set
+AP: EKF3 IMU0 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -98 to -30
+AP: Arming motors
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+Flight battery 100 percent
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU1 is using GPS
+AP: EKF3 IMU0 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+Flight battery 100 percent
+AP: Disarming motors
+DISARMED
+
+=== ardupilot_iris_gimbal_2
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+Flight battery 100 percent
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU1 origin set
+AP: EKF3 IMU0 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -97 to -30
+AP: Arming motors
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+Flight battery 100 percent
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU0 is using GPS
+AP: EKF3 IMU1 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+AP: Disarming motors
+Flight battery 100 percent
+DISARMED
+
+=== ardupilot_iris_gimbal_3
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+Flight battery 100 percent
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU1 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU0 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+Flight battery 100 percent
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -97 to -30
+AP: Arming motors
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+Flight battery 100 percent
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU0 is using GPS
+AP: EKF3 IMU1 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+AP: Disarming motors
+Flight battery 100 percent
+DISARMED
+
+=== ardupilot_iris_gimbal_4
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU0 origin set
+AP: EKF3 IMU1 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -98 to -30
+AP: Arming motors
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+Flight battery 100 percent
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU0 is using GPS
+AP: EKF3 IMU1 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+AP: Disarming motors
+Flight battery 100 percent
+DISARMED
+
+=== ardupilot_iris_gimbal_5
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU1 origin set
+AP: EKF3 IMU0 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -100 to -30
+AP: Arming motors
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+Flight battery 100 percent
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU1 is using GPS
+AP: EKF3 IMU0 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+AP: Disarming motors
+DISARMED
+
+=== ardupilot_iris_gimbal_6
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+Flight battery 100 percent
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU0 origin set
+AP: EKF3 IMU1 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -99 to -30
+AP: Arming motors
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+Flight battery 100 percent
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU1 is using GPS
+AP: EKF3 IMU0 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+AP: Disarming motors
+DISARMED
+
+=== ardupilot_iris_gimbal_7
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+AP: EKF3 IMU0 origin set
+AP: EKF3 IMU1 origin set
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+AP: Terrain: clamping offset -98 to -30
+AP: Arming motors
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: ACCEPTED
+ARMED
+Got COMMAND_ACK: NAV_TAKEOFF: ACCEPTED
+AP: EKF3 IMU0 MAG0 in-flight yaw alignment complete
+AP: EKF3 IMU1 MAG0 in-flight yaw alignment complete
+Flight battery 100 percent
+height 15
+Flight battery 100 percent
+AP: EKF3 IMU0 is using GPS
+AP: EKF3 IMU1 is using GPS
+Flight battery 100 percent
+Flight battery 100 percent
+Flight battery 100 percent
+LAND> Mode LAND
+Flight battery 100 percent
+height 5
+AP: Disarming motors
+DISARMED
+
+=== ros_gz_bridge
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_3/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794217138.856326815] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_3/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_3/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.856610163] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_3/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_3/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.856903379] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_3/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_3/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.857196766] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_4/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_4/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794217138.857525050] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_4/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_4/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.857861260] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_4/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_4/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.858156340] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_4/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_4/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.858435329] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_5/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_5/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794217138.858926708] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_5/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_5/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.859229874] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_5/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_5/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.859515125] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_5/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_5/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.860056592] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_6/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_6/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794217138.860454521] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_6/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_6/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.860759300] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_6/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_6/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.861092333] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_6/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_6/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.861394717] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_7/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_7/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794217138.861702803] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_7/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_7/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.862023783] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_7/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_7/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794217138.862316438] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_7/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_7/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+

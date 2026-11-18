@@ -1,0 +1,3 @@
+2026-11-04T18:47:40Z start L3_link_loss config=/home/azureuser/uavx-project/phase_reports/phase_2D_FIX/evidence/live/configs/nominal.yaml fault=link
+mission pid 23962
+2026-11-04T18:56:04Z mission rc=0

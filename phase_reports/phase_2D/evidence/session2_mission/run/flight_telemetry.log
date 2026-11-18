@@ -1,0 +1,41 @@
+================================================================================
+ UAV-X FLIGHT TELEMETRY & EVENT RECORDER - run
+ Mode: SMOKE_TEST
+ Timezone: Indian Standard Time (IST, UTC+05:30)
+ Started: 04-Nov-2026 03:01:12 PM IST (2026-11-04T15:01:12.257736+05:30)
+================================================================================
+
+[0087.0s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=39.0m)
+
+--- [T+000.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397607, 8.540878) alt_rel= 18.2m alt_amsl=506.2m bat= 99%
+------------------------------------------------------------
+
+--- [T+002.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397619, 8.540918) alt_rel= 20.4m alt_amsl=508.4m bat= 99%
+------------------------------------------------------------
+[0091.0s][ardupilot_iris_gimbal_0][SURVEYOR] ACTION: GOTO -> POI=VAL_WP_1 @ (47.397742, 8.541355, alt=20.0m) | Navigating to VAL_WP_1 (P5) at 20.0m (dist_3d=27.4m)
+
+--- [T+004.0s] FLEET SPATIAL TELEMETRY SNAPSHOT ---
+  ardupilot_iris_gimbal_0 [SURVEYOR] ARMED    AIR mode=GUIDED     pos=(47.397651, 8.541034) alt_rel= 20.3m alt_amsl=508.3m bat= 99%
+------------------------------------------------------------
+
+================================================================================
+ FLIGHT RUN SUMMARY & EVALUATION METRICS
+ Finished:               04-Nov-2026 03:03:13 PM IST
+================================================================================
+ Total Duration:         5.0 s
+ Completed PoIs:         0 / 2
+ Completion Rate:        0.0 %
+ Priority Weighted Score:0.00 / 100.0
+ Operational Area:       1000000 m2 (GCS Standoff: 75.0m)
+ Min Separation:         20.00 m
+ Max Height Observed:    20.37 m
+ Max Speed Observed:     4.95 m/s (Limit: 5.0m/s)
+ Max POI Report Latency: 0.00 s (Limit: 10.0s)
+ Geofence Violations:    0 (No Breach: True)
+ Safety Violations:      0
+ Action Dispatches:      2
+ PoI Lifecycle Events:   0
+ Saved Summary:          /home/azureuser/uavx-project/phase_reports/phase_2D/evidence/session2_mission/run/flight_summary.json
+================================================================================

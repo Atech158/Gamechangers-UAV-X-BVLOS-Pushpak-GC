@@ -1,0 +1,725 @@
+=== main
+meitychallenge@pushpak-spot:/workspace/uavsim$
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== gazebo
+y by the ogre2 backend.
+[Wrn] [Ogre2Camera.cc:423] Ogre2Camera::SetVisibilityMask: Mask bits c0000000 ar
+e set but will be ignored as they conflict with the reserved bits used internall
+y by the ogre2 backend.
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_0] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_0/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_0/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_1/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_1/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_2/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_2/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_3/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_3/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_4/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_4/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_5/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_5/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_6/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_6/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Msg] GstCameraPlugin: image topic [world/rescue/model/ardupilot_iris_gimbal_7/m
+odel/gimbal_cam/link/pitch_link/sensor/camera/image]
+[Msg] GstCameraPlugin: enable topic [world/rescue/model/ardupilot_iris_gimbal_7/
+model/gimbal_cam/link/pitch_link/sensor/camera/image/enable_streaming]
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_0] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_1] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_2] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 2 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_4] Drained n packets: 4
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 5 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_6] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 3 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_3] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 2 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_2] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 2 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_6] Drained n packets: 2
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 3 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_3] Drained n packets: 12
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 13 input frames
+[Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_2] Drained n packets: 1
+[Wrn] [ArduPilotPlugin.cc:1620] Missed 2 input frames
+
+=== poselog
+[INFO] [1794243185.814327796] [rosbag2_storage]: Opened database '/workspace/uav
+sim/uavsim_runs/pushpak_fleet_bench_20261109T165250Z/bag/bag_0.db3' for READ_WRI
+TE.
+poselog: recording /uavsim/poses from world 'rescue' at 10 Hz to /workspace/uavs
+im/uavsim_runs/pushpak_fleet_bench_20261109T165250Z/bag
+poselog: recording 8: ardupilot_iris_gimbal_0, ardupilot_iris_gimbal_1, ardupilo
+t_iris_gimbal_2, ardupilot_iris_gimbal_3, ardupilot_iris_gimbal_4, ardupilot_iri
+s_gimbal_5, ardupilot_iris_gimbal_6, ardupilot_iris_gimbal_7
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== roi_spawner
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== ardupilot_iris_gimbal_0
+STABILIZE> Mode STABILIZE
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 466039ae4d5943df9db0487320b50d3b
+AP: Frame:
+Received 1410 parameters (ftp)
+Saved 1410 parameters to mav_0_1.parm
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 466039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+no link
+link 1 OK
+heartbeat OK
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+no link
+link 1 down
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+link 1 OK
+fence present
+AP: Field Elevation Set: 580m
+Flight battery warning
+heartbeat OK
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ardupilot_iris_gimbal_1
+AP: 566039ae4d5943df9db0487320b50d3b
+AP: Frame:
+Received 1410 parameters (ftp)
+Saved 1410 parameters to mav_0_1.parm
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 566039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_2_1.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+no link
+no link
+link 1 OK
+heartbeat OK
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+no link
+link 1 down
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+AP: Field Elevation Set: 580m
+no link
+link 1 OK
+fence present
+heartbeat OK
+Flight battery 100 percent
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ardupilot_iris_gimbal_2
+Waiting for heartbeat from tcp:127.0.0.1:5780
+MAV> Detected vehicle 3:1 on link 0
+online system 3
+STABILIZE> Mode STABILIZE
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 666039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_3_1.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+no link
+no link
+link 1 OK
+heartbeat OK
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+AP: Initialising ArduPilot
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+no link
+link 1 down
+AP: Field Elevation Set: 580m
+link 1 OK
+fence present
+heartbeat OK
+Flight battery 100 percent
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ardupilot_iris_gimbal_3
+Waiting for heartbeat from tcp:127.0.0.1:5790
+MAV> Detected vehicle 4:1 on link 0
+online system 4
+STABILIZE> Mode STABILIZE
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 766039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_4_1.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+no link
+no link
+link 1 OK
+heartbeat OK
+AP: Initialising ArduPilot
+no link
+link 1 down
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+link 1 OK
+fence present
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+AP: Field Elevation Set: 580m
+Flight battery warning
+heartbeat OK
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ardupilot_iris_gimbal_4
+Telemetry log: mav.tlog
+Waiting for heartbeat from tcp:127.0.0.1:5800
+MAV> Detected vehicle 5:1 on link 0
+online system 5
+STABILIZE> Mode STABILIZE
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 866039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_5_1.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+no link
+link 1 OK
+heartbeat OK
+AP: Initialising ArduPilot
+no link
+link 1 down
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+AP: Field Elevation Set: 580m
+link 1 OK
+fence present
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+heartbeat OK
+Flight battery 100 percent
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ardupilot_iris_gimbal_5
+Telemetry log: mav.tlog
+Waiting for heartbeat from tcp:127.0.0.1:5810
+MAV> Detected vehicle 6:1 on link 0
+online system 6
+STABILIZE> Mode STABILIZE
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 966039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_6_1.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+no link
+link 1 OK
+heartbeat OK
+AP: Initialising ArduPilot
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+no link
+link 1 down
+AP: Field Elevation Set: 580m
+link 1 OK
+fence present
+heartbeat OK
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+Flight battery 100 percent
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Flight battery 100 percent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ardupilot_iris_gimbal_6
+Waiting for heartbeat from tcp:127.0.0.1:5820
+MAV> Detected vehicle 7:1 on link 0
+online system 7
+STABILIZE> Mode STABILIZE
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: :66039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_7_1.parm
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+no link
+link 1 down
+AP: Initialising ArduPilot
+no link
+link 1 OK
+heartbeat OK
+no link
+link 1 down
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+AP: Field Elevation Set: 580m
+no link
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+link 1 OK
+heartbeat OK
+fence present
+Flight battery 100 percent
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+Flight battery 100 percent
+
+=== ardupilot_iris_gimbal_7
+Connect tcp:127.0.0.1:5830 source_system=255
+Log Directory:
+Telemetry log: mav.tlog
+Waiting for heartbeat from tcp:127.0.0.1:5830
+MAV> Detected vehicle 8:1 on link 0
+online system 8
+STABILIZE> Mode STABILIZE
+AP: RCInput: decoding UDP (Pulses)
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: ;66039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav_8_1.parm
+AP: Initialising ArduPilot
+no link
+link 1 down
+no link
+link 1 OK
+heartbeat OK
+no link
+link 1 down
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+AP: Field Elevation Set: 580m
+no link
+link 1 OK
+heartbeat OK
+fence present
+Flight battery 100 percent
+AP: EKF3 IMU0 initialised
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+Flight battery 100 percent
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+GUIDED> Mode GUIDED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Accels inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+Got COMMAND_ACK: COMPONENT_ARM_DISARM: FAILED
+AP: Arm: Gyros inconsistent
+LAND> Mode LAND
+
+=== ros_gz_bridge
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_3/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794243234.746405256] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_3/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_3/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.746692061] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_3/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_3/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.746962916] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_3/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_3/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.747228281] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_4/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_4/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794243234.747571864] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_4/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_4/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.747899217] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_4/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_4/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.748170533] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_4/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_4/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.748467658] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_5/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_5/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794243234.748803857] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_5/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_5/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.749075223] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_5/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_5/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.749377067] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_5/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_5/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.749659274] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_6/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_6/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794243234.749983921] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_6/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_6/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.750288851] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_6/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_6/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.750575867] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_6/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_6/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.750861430] [ros_gz_bridge]: Creating GZ->ROS Bridge: [/world/
+rescue/model/ardupilot_iris_gimbal_7/model/gimbal_cam/link/pitch_link/sensor/cam
+era/image (gz.msgs.Image) -> /ardupilot_iris_gimbal_7/gimbal_cam/image_raw (sens
+or_msgs/msg/Image)] (Lazy 0)
+[INFO] [1794243234.751201307] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_7/gimbal_cam/cmd_roll (std_msgs/msg/Float64) -> /ardupilot_iris_
+gimbal_7/gimbal_cam/cmd_roll (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.751517588] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_7/gimbal_cam/cmd_pitch (std_msgs/msg/Float64) -> /ardupilot_iris
+_gimbal_7/gimbal_cam/cmd_pitch (gz.msgs.Double)] (Lazy 0)
+[INFO] [1794243234.751810385] [ros_gz_bridge]: Creating ROS->GZ Bridge: [/ardupi
+lot_iris_gimbal_7/gimbal_cam/cmd_yaw (std_msgs/msg/Float64) -> /ardupilot_iris_g
+imbal_7/gimbal_cam/cmd_yaw (gz.msgs.Double)] (Lazy 0)
+

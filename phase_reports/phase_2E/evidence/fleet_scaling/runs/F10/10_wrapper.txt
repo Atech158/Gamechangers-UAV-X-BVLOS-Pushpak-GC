@@ -1,0 +1,8 @@
+N=10 mode=affinity start=2026-11-09T09:49:05Z t0=1794217745
+14:    count: 10
+17:  count: 10
+up rc=0 at 77s
+gz_pid=97788 arducopter_pids=97948,97985,98040,98092,98152,98262,98312,98374,98431,98492 count=10
+controller ended at 200s
+down rc=0 at 216s
+RESULT=FAILED end=2026-11-09T09:52:41Z elapsed_s=216

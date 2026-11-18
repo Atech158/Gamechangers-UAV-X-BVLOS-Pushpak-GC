@@ -1,0 +1,9 @@
+
+ Performance counter stats for process id '161553':
+
+          17493.59 msec task-clock                       #    1.749 CPUs utilized             
+            327641      context-switches                 #   18.729 K/sec                     
+            103815      cpu-migrations                   #    5.934 K/sec                     
+
+      10.004404497 seconds time elapsed
+

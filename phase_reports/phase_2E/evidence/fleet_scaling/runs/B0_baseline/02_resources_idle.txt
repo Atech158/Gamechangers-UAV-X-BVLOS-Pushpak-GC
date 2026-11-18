@@ -1,0 +1,57 @@
+# 2026-11-08T17:19:09Z over 20s; host: 8 vCPU, load 1.21 0.60 0.26
+top - 17:19:29 up 6 min,  0 users,  load average: 1.23, 0.64, 0.29
+Tasks:  20 total,   1 running,  17 sleeping,   0 stopped,   2 zombie
+%Cpu(s): 17.6 us,  3.4 sy,  0.0 ni, 77.9 id,  0.2 wa,  0.0 hi,  0.9 si,  0.0 st
+MiB Mem :  56239.5 total,  52080.1 free,   2677.2 used,   1482.2 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52978.8 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+    567 meitych+  20   0 4347088   2.0g 526656 S 139.5   3.6   2:07.91 ruby
+    717 meitych+  20   0  733812 109416  40896 S   8.3   0.2   0:08.26 mavproxy.py
+    722 meitych+  20   0  167276   8520   7220 S   7.0   0.0   0:05.81 arducopter
+    789 meitych+  20   0  585504  49656  34664 S   5.2   0.1   0:04.20 parameter_bridg
+    638 meitych+  20   0  757252  68184  37044 S   2.6   0.1   0:03.36 python3
+    648 meitych+  20   0  354868  35068  17048 S   1.7   0.1   0:01.78 python3
+      1 meitych+  20   0    1136    804    756 S   0.0   0.0   0:00.06 docker-init
+     51 meitych+  20   0    3212   1756   1648 S   0.0   0.0   0:00.01 sleep
+    550 meitych+  20   0    6084   3644   2736 S   0.0   0.0   0:00.01 tmux: server
+    551 meitych+  20   0    5180   4144   3348 S   0.0   0.0   0:00.00 bash
+    699 meitych+  20   0  391816  30888  12924 S   0.0   0.1   0:00.81 python3
+    716 meitych+  20   0       0      0      0 Z   0.0   0.0   0:00.00 bash
+    720 meitych+  20   0    4588   3412   2840 S   0.0   0.0   0:00.00 screen
+    721 meitych+  20   0    2892   1672   1568 S   0.0   0.0   0:00.00 ritw-2026110817
+    763 meitych+  20   0   35896  24800  10916 S   0.0   0.0   0:00.18 ros2
+# gz sim threads (busiest), same window
+top - 17:19:50 up 6 min,  0 users,  load average: 1.24, 0.68, 0.31
+Threads:  26 total,   4 running,  22 sleeping,   0 stopped,   0 zombie
+%Cpu(s): 17.8 us,  3.5 sy,  0.0 ni, 77.6 id,  0.1 wa,  0.0 hi,  0.9 si,  0.0 st
+MiB Mem :  56239.5 total,  52063.3 free,   2692.9 used,   1483.4 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52963.0 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+    567 meitych+  20   0 4347088   2.0g 526656 R  84.6   3.6   1:32.13 ruby
+    622 meitych+  20   0 4347088   2.0g 526656 S  13.5   3.6   0:19.60 ruby
+    672 meitych+  20   0 4347088   2.0g 526656 R  12.8   3.6   0:13.10 ruby
+    679 meitych+  20   0 4347088   2.0g 526656 S   3.7   3.6   0:03.87 ruby
+    674 meitych+  20   0 4347088   2.0g 526656 S   2.9   3.6   0:02.97 ruby
+    673 meitych+  20   0 4347088   2.0g 526656 S   2.5   3.6   0:02.68 ruby
+    583 meitych+  20   0 4347088   2.0g 526656 S   2.5   3.6   0:02.50 ZMQbg/IO/0
+    678 meitych+  20   0 4347088   2.0g 526656 R   1.9   3.6   0:01.97 ruby
+    677 meitych+  20   0 4347088   2.0g 526656 S   1.6   3.6   0:01.70 ruby
+    587 meitych+  20   0 4347088   2.0g 526656 S   1.5   3.6   0:01.61 ruby
+    676 meitych+  20   0 4347088   2.0g 526656 S   1.5   3.6   0:01.64 ruby
+    675 meitych+  20   0 4347088   2.0g 526656 S   1.5   3.6   0:01.55 ruby
+    680 meitych+  20   0 4347088   2.0g 526656 R   1.4   3.6   0:01.50 ruby
+    586 meitych+  20   0 4347088   2.0g 526656 S   0.9   3.6   0:01.08 ruby
+    682 meitych+  20   0 4347088   2.0g 526656 S   0.8   3.6   0:00.85 ruby
+# OpenGL renderer
+DISPLAY=:0
+LIBGL_ALWAYS_SOFTWARE=0
+card0
+renderD128
+1669 bash -lc cat /proc/$(pgrep -f 'gz sim' | head -1)/environ 2>/dev/null | tr 
+1684 bash -lc cat /proc/$(pgrep -f 'gz sim' | head -1)/environ 2>/dev/null | tr 
+# host
+               total        used        free      shared  buff/cache   available
+Mem:           56239        2698       52057           4        1483       52956
+GPU 0: Tesla T4 (UUID: GPU-6f6b95af-d1af-1c33-6280-b806c147be7f)

@@ -1,0 +1,38 @@
+2026-11-03T18:14:55Z
+
+=== UAVSim manifest binding ===
+world            : rescue (schema v4)
+vehicles listed  : ardupilot_iris_gimbal_0(sysid 1)
+selected vehicle : ardupilot_iris_gimbal_0
+sysid            : 1
+mavlink endpoint : udp:127.0.0.1:14650
+spawn ENU        : (-356.00, -15.00, 0.195)
+camera topic     : /ardupilot_iris_gimbal_0/gimbal_cam/image_raw
+gcs pose ENU     : [-365, 0, 0, 0, 0, 0]
+
+Connecting to udp:127.0.0.1:14650 (timeout 30s)...
+2026-11-03 18:14:55,953 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connecting to udpin:127.0.0.1:14650 (sysid 1)...
+2026-11-03 18:14:57,313 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] Connected: sysid=1, mode=STABILIZE, armed=False
+2026-11-03 18:14:57,314 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend connected (sysid 1, endpoint udp:127.0.0.1:14650)
+Connected; sysid verified = 1. Streaming telemetry for 15s:
+  mode=STABILIZE armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+2026-11-03 18:14:58,116 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 tilt alignment complete
+2026-11-03 18:14:58,117 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0 STATUSTEXT] EKF3 IMU0 MAG0 initial yaw alignment complete
+  mode=STABILIZE armed=False in_air=False ENU=(    0.00,     0.00,   0.00) dist_to_spawn=356.32 m batt=100.0% gps=NONE/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+  mode=STABILIZE armed=False in_air=False ENU=( -356.00,   -14.99,   0.19) dist_to_spawn=  0.01 m batt=100.0% gps=FIX_0/0
+RESULT: telemetry OK (no commands sent)
+2026-11-03 18:15:12,329 [INFO] uavx.flight.ardupilot_interface: [ardupilot_iris_gimbal_0] MAVLink connection closed.
+2026-11-03 18:15:12,329 [INFO] uavx.flight.ardupilot_async_backend: [ardupilot_iris_gimbal_0] ArduPilot backend disconnected.
+rc=0
