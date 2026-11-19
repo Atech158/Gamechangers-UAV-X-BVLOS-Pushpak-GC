@@ -1,0 +1,5 @@
+grep: /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261119T160152Z/mission_console.txt: No such file or directory
+no exit file
+no mission process
+/home/azureuser/uavx-env/bin/python: can't open file '/home/azureuser/gpu_worker/uavx-project/scripts/check_mission_liveness.py': [Errno 2] No such file or directory
+liveness exit 2

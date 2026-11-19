@@ -1,0 +1,6 @@
+User authorization (verbatim, from the task brief "Execute Phase 2F Appendix A", received 2026-11-19, chat):
+"The user has authorized **Appendix A disarmed simulator validation only**.
+No arming, takeoff, movement, waypoint mission or autonomous flight is authorized."
+"Do not issue ARM, TAKEOFF, waypoint, movement or LAND commands."
+Bound by the operator (assistant) to run 2F1c_20261119T160152Z, both vehicles disarmed, no mission.
+NOTE: step 4's documented command is 'mode LAND'; the authorization prohibits LAND commands, so step 4 is NOT executed.

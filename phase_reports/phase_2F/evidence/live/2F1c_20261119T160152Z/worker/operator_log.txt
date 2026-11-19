@@ -3,3 +3,7 @@
 2026-11-19T16:05:57Z T0+144s J2 evidence snapshot 1795104336 (frozen in /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261119T160152Z/70_snapshot_1795104336)
 2026-11-19T16:06:42Z T0+189s CLEANUP REFUSED (never-armed): see $RUN/13_cleanup_gate.txt. Gazebo, Docker and the worker stay running.
 2026-11-19T16:06:56Z T0+203s J2 evidence snapshot 1795104415 (frozen in /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261119T160152Z/70_snapshot_1795104415)
+2026-11-19T16:17:24Z T0+831s Phase 1 step 4: passive rev-8 probe 'state' (listen only, sends nothing) to obtain independent telemetry before teardown
+2026-11-19T16:18:02Z T0+869s J2 evidence snapshot 1795105081 (frozen in /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261119T160152Z/70_snapshot_1795105081)
+2026-11-19T16:18:13Z T0+880s AUTHORIZED SIMULATOR TEARDOWN started (see SHUTDOWN_AUTHORIZATION.txt)
+2026-11-19T16:18:39Z T0+906s J2 evidence snapshot 1795105118 (frozen in /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261119T160152Z/70_snapshot_1795105118)

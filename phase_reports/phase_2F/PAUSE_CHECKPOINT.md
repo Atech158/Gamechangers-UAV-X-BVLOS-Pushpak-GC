@@ -350,3 +350,10 @@ Then stop. Step C needs the user's go-ahead.
 - **On resume:**
   - J5 teardown needs the user's verbatim simulator-only authorization for this `RUN_ID`. The worker is Spot and accrues cost.
   - Then revision 8: a list-tolerant `extra_out` in the §7 script and the probe, with tests. Decide the A4 command. Re-run Appendix A.
+
+## Run 2F1c_20261119T160152Z CLOSED and runbook revision 8, 2026-11-19 (Appendix A still BLOCKED)
+
+- J5 simulator-only teardown done 16:18 UTC with the user's verbatim authorization: gate PERMITTED, `uavsim down` rc 0, 0 simulator processes, container idle, worker NOT deallocated. The run outcome is FAIL/BLOCKED.
+- **Live evidence (passive rev-8 probe, 15 s):** both vehicles disarmed (fresh HEARTBEAT), STABILIZE, relative altitude 0.0 m, within 0.4 m of their pads, fix 6, battery 100%. **No EXTENDED_SYS_STATE on extra_out**, so on-ground is UNKNOWN and the gates can never PERMIT. This needs a design decision.
+- Rev 8: `extra_out` list parsing (one shared parser); non-mutating A4 (`long REQUEST_MESSAGE 148` plus `route`); allow-list in the send block and the gate.
+- Report: `reports/PHASE_2F_APPENDIX_A_BLOCKER_RESOLUTION.md`.

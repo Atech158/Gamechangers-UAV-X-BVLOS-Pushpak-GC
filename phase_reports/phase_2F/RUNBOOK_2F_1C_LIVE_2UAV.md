@@ -7,7 +7,13 @@
 
 Nothing in this runbook has been run.
 
-**Revision:** 7 (2026-11-19). It closes the revision 6 re-review findings, all in runbook-embedded helpers and gates, with regression tests in `tests/test_phase2f_runbook_safety_gates.py`; no flight code changed:
+**Revision:** 8 (2026-11-19). It fixes two Appendix A blockers found live in run `2F1c_20261119T160152Z`:
+- **Manifest format:** the official manifest gives `endpoints.extra_out` as a **list**. The probe's `parse_extra_out` accepts exactly one loopback `host:port` from a string or a one-element list, and refuses empty, multiple, malformed or out-of-range entries and endpoint/sysid mismatches. The §7 identity check imports the same parser, and the cleanup gates use it through the probe.
+- **Command routing:** step 4 now uses the non-mutating `long REQUEST_MESSAGE 148` plus the offline `vehicle_probe.py route` verdict. The recorder logs `COMMAND_ACK` in two trailing CSV columns. An allow-list is enforced by the send block and by `cleanup_gate.sh`.
+
+Tests: `tests/test_phase2f_probe_manifest_and_routing.py`.
+
+**Revision 7** (2026-11-19). It closes the revision 6 re-review findings, all in runbook-embedded helpers and gates, with regression tests in `tests/test_phase2f_runbook_safety_gates.py`; no flight code changed:
 - **RV6-1:** each J2 snapshot is frozen and bound to its run; the teardown gates accept only a copy-back receipt for the latest snapshot of this run (§1 helpers, J2, J5).
 - **RV6-2:** every Appendix A command attempt is a `MANUAL_CMD` record of this run, and the cleanup gate verifies those records (Appendix A step 4, `cleanup_gate.sh`).
 - **RV6-3:** no simulator start while any mission controller process exists (§4.0, §5).
@@ -57,7 +63,7 @@ No code, configuration, parameter or overlay changed. The two embedded tools are
 
 | Label | Meaning |
 |---|---|
-| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1103 passed, 1 xfailed** (rev 7; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1153 passed, 1 xfailed** (rev 8; 1103 at rev 7; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
 | VERIFIED (local) | Checked on the main VM only: syntax, loopback logic tests with synthetic MAVLink packets, a local UDP experiment. **Not against a vehicle or simulator** |
 | REPORTED | From earlier live runs |
 | PLANNED | Intended, not yet done |
@@ -117,14 +123,14 @@ One named operator is responsible for the run from §5 to §13.
 - [ ] The independent review of revision 5 is complete (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`, 2026-11-18). Its findings R1–R4 are addressed in this revision 6 (`reports/PHASE_2F_RUNBOOK_REV6_VALIDATION.md`). **A re-review of revision 6 is complete**, preferably after Appendix A, and its findings are resolved.
 - [x] The §19 decisions E-D1 to E-D5 have been answered by the user (2026-11-18). None of the answers changes code or parameters.
 - [ ] The user has separately authorized 2F-1c live testing.
-- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1103 passed, 1 xfailed** (rev 7: the step E result, 1068, plus 35 runbook-gate regression tests in `tests/test_phase2f_runbook_safety_gates.py`). Any other count means STOP.
+- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1153 passed, 1 xfailed** (rev 8: step E 1068 + 41 runbook-gate tests + 44 probe/manifest/routing tests). Any other count means STOP.
 
   ```bash
   # [MAIN VM], after §1 has defined LOCAL_EV
   cd /home/azureuser/uavx-project
   git rev-parse HEAD > $LOCAL_EV/00_head.txt; git status --short | sha256sum >> $LOCAL_EV/00_head.txt
   PYTHONDONTWRITEBYTECODE=1 ~/uavx-env/bin/python -m pytest -p no:cacheprovider -q > $LOCAL_EV/00_pytest_full.txt 2>&1; echo "rc=$?" >> $LOCAL_EV/00_pytest_full.txt
-  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1103 passed, 1 xfailed ... rc=0
+  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1153 passed, 1 xfailed ... rc=0
   sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py src/uavx/perception/camera_router.py \
     src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py scripts/run_swarm_mission.py \
     config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py src/uavx/flight/recovery_supervisor.py \
@@ -356,7 +362,7 @@ diff <(sed 's/^  count: 2$/  count: 1/' $SRC_SCENARIO) $P/phase_reports/phase_2E
 cat > $LOCAL_EV/assets/vehicle_probe.py <<'__VEHICLE_PROBE_PY__'
 #!/usr/bin/env python3
 """
-UAV-X 2F-1c passive extra_out probe (runbook revision 4). UNVERIFIED against a live vehicle.
+UAV-X 2F-1c passive extra_out probe (runbook revision 8). UNVERIFIED against a live vehicle.
 
 READ-ONLY. It binds the two MAVProxy extra_out UDP ports named in the manifest EXCLUSIVELY (no SO_REUSEADDR, so a
 second listener on the same port is refused instead of silently stealing datagrams) and never sends a byte.
@@ -364,6 +370,8 @@ second listener on the same port is refused instead of silently stealing datagra
   state   --seconds S                  both vehicles: fail-closed verdicts. Exit 0 only if BOTH landed_and_disarmed TRUE
   gate    --seconds S --target 0|1     probe-side evidence for a manual LAND of one vehicle (L1 probe side, L2)
   record  --out CSV [--max-seconds S]  time series until SIGTERM/SIGINT or max; every row flushed at once
+                                       (rev 8: COMMAND_ACK rows carry ack_command/ack_result in two trailing columns)
+  route   --csv CSV --target 1|2 --since EPOCH [--window S]   rev 8, offline: Appendix A routing verdict from a CSV
   analyze --csv CSV --console LOG --t0 FILE --tz +HHMM   airborne RTF, clock agreement, altitude-hold error
 
 Exit codes: 0 condition met; 1 condition NOT met or UNKNOWN; 2 BLOCKED (ports in use, bad manifest, bad input).
@@ -395,7 +403,10 @@ ALT_HOLD_ASSUMED_M = 1.0  # fleet_safety.FleetSafetyConfig.altitude_hold_error_m
 RTF_MIN = 0.20         # Phase 2F progression rule: airborne RTF >= 0.20 before the next fleet size
 RTF_AGREE = 0.01       # Phase 2F clock requirement: < 1 % difference between vehicles
 ON_GROUND, LANDED_STATES = 1, {0: "UNDEFINED", 1: "ON_GROUND", 2: "IN_AIR", 3: "TAKEOFF", 4: "LANDING"}
-WANTED = ("HEARTBEAT", "GLOBAL_POSITION_INT", "EXTENDED_SYS_STATE", "SYS_STATUS", "GPS_RAW_INT", "SYSTEM_TIME")
+WANTED = ("HEARTBEAT", "GLOBAL_POSITION_INT", "EXTENDED_SYS_STATE", "SYS_STATUS", "GPS_RAW_INT", "SYSTEM_TIME",
+          "COMMAND_ACK")   # rev 8: COMMAND_ACK only for the Appendix A routing check; never used for a verdict
+REQUEST_MESSAGE_CMD = 512    # MAV_CMD_REQUEST_MESSAGE (pymavlink ardupilotmega dialect)
+EXTRA_OUT_RE = re.compile(r"(127\.0\.0\.1):([0-9]{1,5})")
 EXPECTED = (("ardupilot_iris_gimbal_0", 1), ("ardupilot_iris_gimbal_1", 2))
 
 
@@ -408,21 +419,50 @@ def die(code, verdict, **detail):
     sys.exit(code)
 
 
+def parse_extra_out(value, name):
+    """
+    rev 8. The official UAVSim manifest gives endpoints.extra_out as a LIST of "host:port" strings (observed live
+    2026-11-19: ["127.0.0.1:14750"]); older manifests gave one string. Exactly ONE loopback endpoint is accepted.
+    An empty list, several entries (never silently pick one), a non-string entry, another host, a malformed
+    address or a port outside 1024..65535 raises ValueError. Returns (host, port).
+    """
+    if isinstance(value, str):
+        items = [value]
+    elif isinstance(value, list) and all(isinstance(x, str) for x in value):
+        items = value
+    else:
+        raise ValueError(f"{name}: extra_out must be a string or a list of strings, got {type(value).__name__}")
+    if len(items) != 1:
+        raise ValueError(f"{name}: extra_out has {len(items)} entries; exactly one is required (none is chosen)")
+    hit = EXTRA_OUT_RE.fullmatch(items[0])
+    if hit is None:
+        raise ValueError(f"{name}: extra_out {items[0]!r} is not 127.0.0.1:<port>")
+    port = int(hit.group(2))
+    if not 1024 <= port <= 65535:
+        raise ValueError(f"{name}: extra_out port {port} outside 1024..65535")
+    return hit.group(1), port
+
+
 def load_manifest(path):
     try:
         m = json.load(open(path))
-        vehicles = [(v["name"], int(v["sysid"]), v["endpoints"]["extra_out"]) for v in m["vehicles"]]
+        vehicles = [(v["name"], int(v["sysid"]), v["endpoints"]) for v in m["vehicles"]]
         o = m["world"]["origin"]
         xmin, _xmax, ymin, ymax = m["roi"]["mission_extent_enu"]
         gcs_x = m["gcs"]["pose_enu"][0]
     except Exception as exc:  # noqa: BLE001
         die(2, "BLOCKED_BAD_MANIFEST", error=repr(exc))
     if [(n, s) for n, s, _ in vehicles] != list(EXPECTED):
-        die(2, "BLOCKED_UNEXPECTED_FLEET", vehicles=vehicles)
+        die(2, "BLOCKED_UNEXPECTED_FLEET", vehicles=[(n, s) for n, s, _ in vehicles])
     ports = {}
-    for name, sysid, ep in vehicles:
-        host, port = ep.rsplit(":", 1)
-        ports[sysid] = (name, host, int(port))
+    for name, sysid, eps in vehicles:
+        if "sysid" in eps and eps["sysid"] != sysid:           # rev 8: endpoint block must belong to this vehicle
+            die(2, "BLOCKED_ENDPOINT_SYSID_MISMATCH", vehicle=name, sysid=sysid, endpoint_sysid=eps["sysid"])
+        try:
+            host, port = parse_extra_out(eps.get("extra_out"), name)
+        except ValueError as exc:
+            die(2, "BLOCKED_BAD_EXTRA_OUT", error=str(exc))
+        ports[sysid] = (name, host, port)
     if len({p for _, _, p in ports.values()}) != 2:
         die(2, "BLOCKED_PORTS_NOT_UNIQUE", ports=ports)
     zone = (float(gcs_x), float(xmin) - 10.0, float(ymin), float(ymax))   # guarded_rts.safe_zone_from_manifest
@@ -615,7 +655,7 @@ def cmd_record(args, ports, lat0, lon0, zone):
     listener = Listener(ports)
     cols = ["wall_epoch", "wall_utc", "mono", "port_sysid", "src_sysid", "src_comp", "type", "time_boot_ms",
             "relative_alt_m", "lat_e7", "lon_e7", "vx_cms", "vy_cms", "armed", "custom_mode", "landed_state",
-            "battery_remaining", "fix_type", "time_unix_usec"]
+            "battery_remaining", "fix_type", "time_unix_usec", "ack_command", "ack_result"]
     with open(args.out, "w", newline="", buffering=1) as fh:
         w = csv.writer(fh)
         fh.write(f"# vehicle_probe record start {utc(time.time())} ports {json.dumps(ports)}\n")
@@ -631,7 +671,9 @@ def cmd_record(args, ports, lat0, lon0, zone):
                         d.get("vx", ""), d.get("vy", ""),
                         int(bool(d["base_mode"] & 128)) if mtype == "HEARTBEAT" else "",
                         d.get("custom_mode", ""), d.get("landed_state", ""), d.get("battery_remaining", ""),
-                        d.get("fix_type", ""), d.get("time_unix_usec", "")])
+                        d.get("fix_type", ""), d.get("time_unix_usec", ""),
+                        d.get("command", "") if mtype == "COMMAND_ACK" else "",
+                        d.get("result", "") if mtype == "COMMAND_ACK" else ""])
         end = time.monotonic() + args.max_seconds
         while stop["reason"] is None and time.monotonic() < end:
             listener.poll(0.5, on_msg)
@@ -723,6 +765,48 @@ def cmd_analyze(args):
     sys.exit(0 if ok else 1)
 
 
+def cmd_route(args):
+    """
+    rev 8, offline. Appendix A command-routing verdict from a recorder CSV. PASS only if, in [since, since+window]:
+    the TARGET sysid (own port, component 1) sent COMMAND_ACK for MAV_CMD_REQUEST_MESSAGE with result 0; the OTHER
+    sysid sent none; both vehicles had a HEARTBEAT within 5 s before `since` and at least one in the window; every
+    such HEARTBEAT is disarmed; and each vehicle's custom_mode never differs from its value before `since`.
+    """
+    try:
+        rows = [r for r in csv.DictReader(line for line in open(args.csv) if not line.startswith("#"))]
+    except Exception as exc:  # noqa: BLE001
+        die(2, "BLOCKED_BAD_INPUT", error=repr(exc))
+    t0, t1 = args.since, args.since + args.window
+    target, other = args.target, 3 - args.target
+
+    def own(s):
+        return [r for r in rows if r.get("port_sysid") == str(s) and r.get("src_sysid") == str(s)
+                and r.get("src_comp") == "1"]
+
+    def acks(s):
+        return [r for r in own(s) if r["type"] == "COMMAND_ACK" and r.get("ack_command") == str(REQUEST_MESSAGE_CMD)
+                and t0 <= float(r["wall_epoch"]) <= t1]
+    checks = {"csv_has_ack_columns": bool(rows) and "ack_command" in rows[0] and "ack_result" in rows[0]}
+    checks["target_ack_accepted"] = checks["csv_has_ack_columns"] and any(r["ack_result"] == "0" for r in acks(target))
+    checks["other_vehicle_no_ack"] = checks["csv_has_ack_columns"] and not acks(other)
+    for s in (1, 2):
+        hb = [r for r in own(s) if r["type"] == "HEARTBEAT"]
+        before = [r for r in hb if t0 - 5.0 <= float(r["wall_epoch"]) < t0]
+        during = [r for r in hb if t0 <= float(r["wall_epoch"]) <= t1]
+        ref = before[-1]["custom_mode"] if before else None
+        checks[f"sysid{s}_heartbeat_before_and_during"] = bool(before) and bool(during)
+        checks[f"sysid{s}_disarmed_throughout"] = bool(before) and bool(during) and all(
+            r["armed"] == "0" for r in before[-1:] + during)
+        checks[f"sysid{s}_mode_unchanged"] = ref is not None and bool(during) and all(
+            r["custom_mode"] == ref for r in during)
+    out = {"target_sysid": target, "since_utc": utc(t0), "window_s": args.window, "checks": checks,
+           "target_acks": len(acks(target)) if checks["csv_has_ack_columns"] else None,
+           "other_acks": len(acks(other)) if checks["csv_has_ack_columns"] else None,
+           "verdict": "PASS" if all(checks.values()) else "FAIL"}
+    print(json.dumps(out))
+    sys.exit(0 if out["verdict"] == "PASS" else 1)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -741,9 +825,16 @@ def main():
     an.add_argument("--t0", required=True)
     an.add_argument("--tz", required=True, help="worker UTC offset at T0, e.g. +0000 (from `date +%%z`)")
     an.add_argument("--layers", default="1=20,2=25")
+    ro = sub.add_parser("route")
+    ro.add_argument("--csv", required=True)
+    ro.add_argument("--target", type=int, choices=(1, 2), required=True, help="target sysid")
+    ro.add_argument("--since", type=float, required=True, help="epoch of the ATTEMPT record")
+    ro.add_argument("--window", type=float, default=15.0)
     args = ap.parse_args()
     if args.cmd == "analyze":
         cmd_analyze(args)
+    if args.cmd == "route":
+        cmd_route(args)
     ports, lat0, lon0, zone = load_manifest(args.manifest)
     {"state": cmd_state, "gate": cmd_gate, "record": cmd_record}[args.cmd](args, ports, lat0, lon0, zone)
 
@@ -759,7 +850,7 @@ __VEHICLE_PROBE_PY__
 # [MAIN VM]
 cat > $LOCAL_EV/assets/cleanup_gate.sh <<'__CLEANUP_GATE_SH__'
 #!/usr/bin/env bash
-# UAV-X 2F-1c cleanup gate (runbook revision 7: + manual-command records, RV6-2). FAIL-CLOSED and READ-ONLY: it changes nothing.
+# UAV-X 2F-1c cleanup gate (runbook revision 8: + manual-command records RV6-2, Appendix A command allow-list). FAIL-CLOSED and READ-ONLY: it changes nothing.
 # Exit 0 ONLY when every condition of the chosen path is positively confirmed; anything missing, contradictory,
 # stale or UNKNOWN exits 1. §13 runs cleanup commands only inside `if bash $A/cleanup_gate.sh <path>; then ... fi`.
 # usage: cleanup_gate.sh normal|never-armed        (RUN, A, PY, PRJ come from env.sh)
@@ -822,9 +913,11 @@ for n, l in enumerate(recs, 1):
     if (kv["vehicle"], kv["sysid"]) not in (("0", "1"), ("1", "2")):
         fail(f"record {n}: vehicle/sysid inconsistent")
     try:
-        base64.b64decode(kv["cmd_b64"], validate=True)
-    except (binascii.Error, ValueError):
+        cmd = base64.b64decode(kv["cmd_b64"], validate=True).decode()
+    except (binascii.Error, ValueError, UnicodeDecodeError):
         fail(f"record {n}: command encoding invalid")
+    if cmd != "long REQUEST_MESSAGE 148":                     # rev 8: Appendix A allow-list (non-mutating only)
+        fail(f"record {n}: command {cmd!r} is not the allow-listed non-mutating Appendix A command")
     by_id.setdefault(kv["id"], []).append(kv)
 for k, rs in by_id.items():
     phases = [r["phase"] for r in rs]
@@ -911,7 +1004,7 @@ Check the tools, then stage everything:
 ```bash
 # [MAIN VM]
 ~/uavx-env/bin/python -I -m py_compile $LOCAL_EV/assets/vehicle_probe.py && bash -n $LOCAL_EV/assets/cleanup_gate.sh && echo "tools: syntax OK"
-sha256sum $LOCAL_EV/assets/vehicle_probe.py $LOCAL_EV/assets/cleanup_gate.sh    # must equal the shas in the revision notes (rev 7)
+sha256sum $LOCAL_EV/assets/vehicle_probe.py $LOCAL_EV/assets/cleanup_gate.sh    # must equal the shas in the revision notes (rev 8)
 rsync -a $LOCAL_EV/assets/ pushpak-spot:gpu_worker/bench/2f1c/assets/             # no delete flag
 ssh pushpak-spot 'source ~/gpu_worker/bench/2f1c/env.sh && cd $A && sha256sum official_2uav.yaml gazebo-iris-gimbal.official.parm affinity_keeper.sh 04_start_gpu_container.sh vehicle_probe.py cleanup_gate.sh' \
   | tee $LOCAL_EV/02_worker_assets.txt                                              # must equal the main-VM shas
@@ -1078,12 +1171,16 @@ Pass condition: main thread list `2` with `psr` 2; all other Gazebo threads and 
 ```bash
 # [WORKER]
 source ~/gpu_worker/bench/2f1c/env.sh
-$PY -I - $RUN/manifest.json <<'EOF' | tee $RUN/probes/20_manifest_identity.txt
-import json, sys; m = json.load(open(sys.argv[1]))
-v = [(x["name"], x["sysid"], x["endpoints"]["mavlink"], x["endpoints"]["extra_out"]) for x in m["vehicles"]]
+$PY -I - $RUN/manifest.json $A <<'EOF' | tee $RUN/probes/20_manifest_identity.txt
+import json, sys
+sys.path.insert(0, sys.argv[2]); from vehicle_probe import parse_extra_out   # rev 8: the probe's own parser
+m = json.load(open(sys.argv[1]))
+v = [(x["name"], x["sysid"], x["endpoints"]["mavlink"], parse_extra_out(x["endpoints"]["extra_out"], x["name"]),
+      x["endpoints"].get("sysid", x["sysid"])) for x in m["vehicles"]]
 print(v)
 assert [x[0] for x in v] == ["ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_1"], "names"
 assert [x[1] for x in v] == [1, 2], "sysids"
+assert all(x[4] == x[1] for x in v), "endpoint sysid differs from vehicle sysid"
 assert len({x[2] for x in v}) == 2 and len({x[3] for x in v}) == 2, "endpoints not unique"
 print("IDENTITY OK")
 EOF
@@ -2059,24 +2156,27 @@ Related items:
 
    Measure each message's receive interval from a 60 s `record` CSV, so the freshness values in Appendix B can be compared with the real rates.
 3. **Positions:** each probe position is within 2 m of its pad; foreign map `{}`.
-4. **Command delivery (the only commands in this test, to disarmed vehicles).** Rev 6 (R4): every injection goes through the capture-verify-send block below. The pane is identified, captured, checked and sent to **in the same pasted block**, by its tmux **pane id** (`%N`, unique and stable while the pane exists), so the verified pane is exactly the pane that receives the keys.
+4. **Command routing (the only command in this test, to disarmed vehicles).** **Rev 8: the command is the non-mutating MAVProxy request `long REQUEST_MESSAGE 148`.** It sends one `COMMAND_LONG` `MAV_CMD_REQUEST_MESSAGE` (512) asking for `AUTOPILOT_VERSION` (148) to that pane's own target system (VERIFIED from the MAVProxy 1.8.75 source in the official image, `mavproxy_cmdlong.py` `cmd_long`). It does not arm, move, land or change mode. Routing is proven by the independent recorder: the **target** sysid answers with `COMMAND_ACK` 512 and the **other** sysid does not. `mode LAND` is no longer used. The block refuses any other command (allow-list), and the cleanup gate refuses any record of another command. Rev 6 (R4): every injection goes through the capture-verify-send block below. The pane is identified, captured, checked and sent to **in the same pasted block**, by its tmux **pane id** (`%N`, unique and stable while the pane exists), so the verified pane is exactly the pane that receives the keys.
    1. Before step 4, record the user's written Appendix A authorization verbatim in `$RUN/APPENDIX_A_AUTHORIZATION.txt`. It must contain the `RUN_ID`, `Appendix A` and `disarmed`. Without it, every attempt is recorded as `UNAUTHORIZED` and nothing is sent (rev 7, RV6-2). Then start `record` (it owns the ports for the whole of step 4).
-   2. For each send, paste the block with `V`, `EXP_MASTER`, `EXP_SYSID` and `CMD` set. The first send is vehicle 0, `mode LAND`. The block refuses to send (**NO SEND**) unless all of these hold:
+   2. For each send, paste the block with `V`, `EXP_MASTER` and `EXP_SYSID` set; `CMD` stays `long REQUEST_MESSAGE 148`. The first send is vehicle 0. The block refuses to send (**NO SEND**) unless all of these hold:
       - the window `ardupilot_iris_gimbal_$V` exists exactly once in session `uavsim-rescue` and has exactly one pane;
       - that pane's capture, taken in the same block, shows `EXP_MASTER` and the sysid pattern;
       - the capture is at most 5 s old at the moment of sending;
       - the recorder CSV shows, for **both** sysids, a HEARTBEAT from component 1 at most 5 s old with `armed` = 0.
-   3. Within 10 s, the recorder CSV must show sysid `$EXP_SYSID` HEARTBEAT `custom_mode` 9 (LAND), while the other sysid keeps its previous `custom_mode` and both stay disarmed.
-   4. Restore the vehicle's previous mode with the same block (`CMD='mode <previous>'`; the previous `custom_mode` is printed by the block before each send). Then repeat for vehicle 1 (`V=1`, `EXP_MASTER=tcp:127.0.0.1:5770`, `EXP_SYSID=2`).
+   3. Wait 15 s, then run the offline routing verdict on the recorder CSV, with `--since` = the epoch of this send's ATTEMPT record:
+      `SINCE=$(date -d "$(grep ' phase=ATTEMPT ' $RUN/manual_commands.log | tail -1 | sed 's/.* utc=//')" +%s); $PY -I $A/vehicle_probe.py route --csv $RUN/probes/30_record.csv --target $EXP_SYSID --since $SINCE --window 15 | tee -a $RUN/probes/A4_route_$EXP_SYSID.json`
+      PASS requires all of these: the target's `COMMAND_ACK` 512 accepted; none from the other sysid; both vehicles' HEARTBEATs present before and during the window, all disarmed, with `custom_mode` unchanged.
+   4. Nothing needs restoring, because no state changed. Repeat for vehicle 1 (`V=1`, `EXP_MASTER=tcp:127.0.0.1:5770`, `EXP_SYSID=2`).
    5. Any NO SEND: stop step 4. The attempt and its reason are already recorded (`manual_commands.log`). Do not retry with a different target or a hand-typed `send-keys`; an unrecorded command makes every cleanup gate refuse.
-   6. Any mode change on the wrong vehicle, or any arming, is a FAIL: stop and record.
+   6. A `route` FAIL is recorded as is, never retried with another command. In particular, any mode change, any arming, or an ACK from the other vehicle: stop and record. Note that `route` FAIL with `target_ack_accepted` false can also mean that MAVProxy does not relay `COMMAND_ACK` to extra_out. That is UNVERIFIED until this step runs; record it as UNKNOWN routing, not PASS.
 
    The block is printed at the left margin below this list, so that its heredoc terminator works when pasted.
 
 ```bash
-# [WORKER] Appendix A step 4 (rev 7: R4 + RV6-2): ONE command to ONE DISARMED vehicle, recorded against this run. Paste as one block.
+# [WORKER] Appendix A step 4 (rev 8: R4 + RV6-2 + non-mutating command): ONE request to ONE DISARMED vehicle, recorded against this run. Paste as one block.
 source ~/gpu_worker/bench/2f1c/env.sh
-V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='mode LAND'     # vehicle 1: V=1 EXP_MASTER=tcp:127.0.0.1:5770 EXP_SYSID=2
+V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='long REQUEST_MESSAGE 148'   # vehicle 1: V=1 EXP_MASTER=tcp:127.0.0.1:5770 EXP_SYSID=2
+A4_ALLOWED='long REQUEST_MESSAGE 148'   # rev 8: the ONLY Appendix A command (non-mutating request for AUTOPILOT_VERSION)
 mrec() {   # $1 phase, $2 reason. One MANUAL_CMD line, identical in manual_commands.log and operator_log.txt
   local rs=- line
   [ -n "$2" ] && rs=$(printf '%s' "$2" | base64 -w0)
@@ -2090,6 +2190,7 @@ send_verified() {
     && grep -qi 'appendix a' "$RUN/APPENDIX_A_AUTHORIZATION.txt" && grep -qi 'disarmed' "$RUN/APPENDIX_A_AUTHORIZATION.txt" || cls=UNAUTHORIZED
   mrec ATTEMPT ""                                                    # every attempt is recorded before any check
   if [ "$cls" != APPENDIX_A_DISARMED ]; then reason="no APPENDIX_A_AUTHORIZATION.txt naming $RUN_ID, Appendix A and disarmed"
+  elif [ "$CMD" != "$A4_ALLOWED" ]; then reason="command is not the Appendix A allow-listed non-mutating command"
   elif [ -e "$RUN/mission.pid" ]; then reason="a mission was started in this run; Appendix A runs without a mission"
   else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac; fi
   if [ -z "$reason" ]; then
@@ -2132,7 +2233,7 @@ EOF
 send_verified; echo "send_verified rc=$?"
 ```
 
-- The expected master strings (`tcp:127.0.0.1:5760` and `5770`) and the sysid pattern come from revision 4's Appendix A. They are **UNVERIFIED**: no one has yet seen what the MAVProxy pane prints.
+- The expected master strings (`tcp:127.0.0.1:5760` and `5770`) and the sysid pattern come from revision 4's Appendix A. **Rev 8:** both were seen in the live panes on 2026-11-19 (`--master tcp:127.0.0.1:5760`, `"--sysid" "1"`; run `2F1c_20261119T160152Z`, J2 pane captures).
   - If the pane does not show them, the block refuses. That is the correct outcome.
   - The patterns may be changed only in a reviewed runbook revision, from a recorded capture. Never ad hoc during the test.
 - `uavsim-rescue:=$win` uses tmux's exact-name match (`=`), so a prefix such as `ardupilot_iris_gimbal_1` never matches `…_10`. The window-count check also guards this.

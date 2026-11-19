@@ -1,0 +1,7 @@
+User's words, verbatim (task brief "Close Blocked Simulator Run, Fix Appendix A, Push to GitHub", received 2026-11-19 via chat, after the J3 escalation in reports/PHASE_2F_APPENDIX_A_LIVE_VALIDATION.md):
+"The user has requested simulator-only teardown of the blocked Appendix A run:
+
+Run ID: 2F1c_20261119T160152Z
+
+This is authorization to attempt the documented, gated simulator-only teardown of this exact run, after verifying its identity, current state and evidence."
+Operator (assistant, Claude Code): recorded verbatim; no phrase was composed for the user. Scope: this RUN_ID only; J5 only.

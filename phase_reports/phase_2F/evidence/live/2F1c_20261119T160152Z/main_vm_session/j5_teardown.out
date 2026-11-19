@@ -1,0 +1,6 @@
+TEARDOWN_PERMITTED 2026-11-19T16:18:13Z
+2026-11-19T16:18:13Z T0+880s AUTHORIZED SIMULATOR TEARDOWN started (see SHUTDOWN_AUTHORIZATION.txt)
+down rc=0 at T0+892s
+remaining simulator processes: 0
+authorized simulator teardown done at T0+892s; the run outcome remains FAIL/BLOCKED
+ssh rc=0
