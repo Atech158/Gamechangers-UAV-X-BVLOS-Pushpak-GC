@@ -357,3 +357,11 @@ Then stop. Step C needs the user's go-ahead.
 - **Live evidence (passive rev-8 probe, 15 s):** both vehicles disarmed (fresh HEARTBEAT), STABILIZE, relative altitude 0.0 m, within 0.4 m of their pads, fix 6, battery 100%. **No EXTENDED_SYS_STATE on extra_out**, so on-ground is UNKNOWN and the gates can never PERMIT. This needs a design decision.
 - Rev 8: `extra_out` list parsing (one shared parser); non-mutating A4 (`long REQUEST_MESSAGE 148` plus `route`); allow-list in the send block and the gate.
 - Report: `reports/PHASE_2F_APPENDIX_A_BLOCKER_RESOLUTION.md`.
+
+## Runbook revision 9, 2026-11-19: EXTENDED_SYS_STATE resolved offline (Appendix A ready for a separately authorized rerun)
+
+- Root cause VERIFIED: ArduCopter 4.7.1 does not stream msg 245 by default (source, plus 0 in the run tlogs).
+- Fix: Appendix A step 0, an allow-listed `long SET_MESSAGE_INTERVAL 245 1000000` per vehicle, verified by `route --command 511`. The probe and gates are unchanged and passive.
+- Tests: 23 new, plus the updated gate and probe tests. The full suite result is in `reports/PHASE_2F_EXTENDED_SYS_STATE_RESOLUTION.md`.
+- The worker is still running, with the container idle.
+- Next: the user authorizes the Appendix A rerun (order: §1–§6, step 0, §7, steps 1–7, §13).
