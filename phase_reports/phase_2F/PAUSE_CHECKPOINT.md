@@ -337,3 +337,16 @@ Then stop. Step C needs the user's go-ahead.
 - Tests: `tests/test_phase2f_runbook_safety_gates.py`, 35 cases, local stubs and dummy processes. The full suite is in `reports/PHASE_2F_FINAL_SAFETY_FIXES.md`.
 - No flight code, configuration, parameter or overlay changed. No simulator, Docker, worker or Azure action. Appendix A not run.
 - Next milestone, each step needing authorization: Appendix A (disarmed), then the first-UAV simulator validation.
+
+## Appendix A live attempt, 2026-11-19 16:01–16:07 UTC: BLOCKED at §7 (simulator LEFT RUNNING under §11 J hold)
+
+- Run `2F1c_20261119T160152Z`.
+- Passed: §1, §2 and §4.0 (`PRESTART_OK`, RV6-3 live OK); §4; §5 (`uavsim up` rc 0, sysids 1 and 2); §6.
+- **§7 failed** on a tool defect: the official manifest gives `endpoints.extra_out` as a LIST. Both the §7 assertion and `vehicle_probe.py load_manifest` expect a string and crash before binding ports, so there is no probe verdict.
+- A4 was not run: the authorization forbids LAND commands.
+- The NEVER-ARMED gate refused (BLOCKED non-empty). Two J2 snapshots were copied back with verified receipts (RV6-1 live OK).
+- No vehicle command was sent, nothing was armed, no mission ran.
+- Report: `reports/PHASE_2F_APPENDIX_A_LIVE_VALIDATION.md`.
+- **On resume:**
+  - J5 teardown needs the user's verbatim simulator-only authorization for this `RUN_ID`. The worker is Spot and accrues cost.
+  - Then revision 8: a list-tolerant `extra_out` in the §7 script and the probe, with tests. Decide the A4 command. Re-run Appendix A.

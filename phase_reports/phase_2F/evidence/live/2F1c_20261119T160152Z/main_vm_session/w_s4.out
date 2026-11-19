@@ -1,0 +1,14 @@
+meity_uav_challenge Exited (143) 9 days ago
+container meity_uav_challenge: exited
+simulator processes host-wide: '0'
+PRESTART_OK 2026-11-19T16:02:34Z
+/home/azureuser/gpu_worker/bench/2f1c/assets/04_start_gpu_container.sh: OK
+meity_uav_challenge
+b9c5fee51ec843a319188837a18ce537e8fbe951a8f1a34dbef0a75613c35f8c
+[100%] Built target ArduPilotPlugin
+=== [postCreate] Setup complete ===
+meity_uav_challenge Up 32 seconds
+name, memory.used [MiB]
+Tesla T4, 0 MiB
+0
+ssh rc=1
