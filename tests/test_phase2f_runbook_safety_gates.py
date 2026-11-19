@@ -41,9 +41,12 @@ GATE = _heredoc("__CLEANUP_GATE_SH__")
 PRESTART = _function("prestart_check")
 TEARDOWN = _function("teardown_gate")
 TEARDOWN_U = _function("teardown_gate_unresponsive")
-A4_START = TEXT.index("# [WORKER] Appendix A step 4 (rev 7")
-MREC = _function("mrec", "# [WORKER] Appendix A step 4 (rev 7")
-SEND = _function("send_verified", "# [WORKER] Appendix A step 4 (rev 7")
+A4_START = TEXT.index("# [WORKER] Appendix A step 4 (rev 8")
+MREC = _function("mrec", "# [WORKER] Appendix A step 4 (rev 8")
+SEND = _function("send_verified", "# [WORKER] Appendix A step 4 (rev 8")
+_a4 = TEXT.index("\nA4_ALLOWED=", A4_START) + 1
+A4_ALLOWED_LINE = TEXT[_a4:TEXT.index("\n", _a4)] + "\n"
+ALLOWED_CMD = "long REQUEST_MESSAGE 148"
 _j2 = TEXT.index('S=$RUN/70_snapshot_$E; mkdir "$S"')
 J2_FREEZE = TEXT[_j2:TEXT.index("\n```", _j2)] + "\n"
 
@@ -223,9 +226,9 @@ def recorder_csv(R: Path, armed=("0", "0")) -> None:
     (R / "probes" / "30_record.csv").write_text("# start\n" + hdr + "\n" + "\n".join(rows) + "\n")
 
 
-def send(run, cmd="mode LAND") -> subprocess.CompletedProcess:
-    script = HELPERS + COMMON + STUB_DOCKER + f"V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='{cmd}'\n" \
-        + MREC + SEND + "send_verified"
+def send(run, cmd=ALLOWED_CMD) -> subprocess.CompletedProcess:
+    script = HELPERS + COMMON + STUB_DOCKER + A4_ALLOWED_LINE \
+        + f"V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='{cmd}'\n" + MREC + SEND + "send_verified"
     return bash(script, run["env"])
 
 
@@ -249,7 +252,7 @@ def test_rv62_authorized_disarmed_command_recorded_and_gate_permits(run):
     assert all(f"run={run['rid']}" in l and "class=APPENDIX_A_DISARMED" in l for l in log)
     ops = (run["R"] / "operator_log.txt").read_text().splitlines()
     assert set(log) <= set(ops)  # mirrored byte-identically
-    assert "send-keys -t %3 mode LAND Enter" in (run["W"] / "bench" / "2f1c" / "runs" / "sent_keys.txt").read_text()
+    assert "send-keys -t %3 long REQUEST_MESSAGE 148 Enter" in (run["W"] / "bench" / "2f1c" / "runs" / "sent_keys.txt").read_text()
     g = gate(run)
     assert g.returncode == 0, g.stdout + g.stderr
     assert "1 authorized Appendix A disarmed command" in g.stdout
@@ -478,3 +481,36 @@ def test_r2_pid_verification_unchanged(run, procs):
     (R / "mission.pid").write_text("1\n")
     r = bash(HELPERS + COMMON + "mission_sigint", run["env"])
     assert r.returncode != 0 and not (R / "SIGINT_SENT").exists() and p.poll() is None
+
+
+# ------------------------------------------------------------- rev 8: Appendix A command allow-list (non-mutating)
+def test_rev8_allow_list_line_is_the_non_mutating_request():
+    assert A4_ALLOWED_LINE.startswith("A4_ALLOWED='long REQUEST_MESSAGE 148'")
+    assert "CMD='mode LAND'" not in TEXT[A4_START:TEXT.index("send_verified; echo", A4_START)]
+
+
+@pytest.mark.parametrize("cmd", ["mode LAND", "arm throttle", "long REQUEST_MESSAGE 148 1", "mode GUIDED"])
+def test_rev8_send_block_refuses_any_other_command(run, cmd):
+    authorize(run)
+    recorder_csv(run["R"])
+    r = send(run, cmd)
+    assert r.returncode != 0 and "allow-listed" in r.stdout
+    assert not (run["W"] / "bench" / "2f1c" / "runs" / "sent_keys.txt").exists()
+    log = (run["R"] / "manual_commands.log").read_text()
+    assert "phase=ATTEMPT" in log and "phase=NO_SEND" in log      # the refused attempt is still recorded
+    g = gate(run)                                                   # and the gate refuses a non-allow-listed record
+    assert g.returncode != 0 and "not the allow-listed" in g.stdout + g.stderr
+
+
+def test_rev8_gate_refuses_record_rewritten_to_another_command(run):
+    import base64
+    authorize(run)
+    recorder_csv(run["R"])
+    assert send(run).returncode == 0
+    good = base64.b64encode(ALLOWED_CMD.encode()).decode()
+    bad = base64.b64encode(b"mode LAND").decode()
+    for name in ("manual_commands.log", "operator_log.txt"):
+        p = run["R"] / name
+        p.write_text(p.read_text().replace(f"cmd_b64={good}", f"cmd_b64={bad}"))
+    g = gate(run)
+    assert g.returncode != 0 and "not the allow-listed" in g.stdout + g.stderr

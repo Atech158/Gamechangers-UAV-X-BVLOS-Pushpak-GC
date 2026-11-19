@@ -1,5 +1,27 @@
 # 2F-1c runbook: revision notes
 
+## Revision 8 (2026-11-19): Appendix A live blockers (manifest format, non-mutating routing)
+
+Source: live Appendix A run `2F1c_20261119T160152Z` (`reports/PHASE_2F_APPENDIX_A_LIVE_VALIDATION.md`). That run was torn down under J5 with the user's verbatim authorization. Resolution report: `reports/PHASE_2F_APPENDIX_A_BLOCKER_RESOLUTION.md`.
+
+| Change | Detail |
+|---|---|
+| `vehicle_probe.py` `parse_extra_out` | Accepts a string or a list with **exactly one** `127.0.0.1:<1024..65535>` entry. Refuses empty or multiple entries (never picks one), non-strings, other hosts, malformed addresses, bad ports. `load_manifest` also refuses an `endpoints.sysid` that differs from the vehicle sysid. Errors are JSON verdicts (`BLOCKED_BAD_EXTRA_OUT`, `BLOCKED_ENDPOINT_SYSID_MISMATCH`), exit 2 |
+| §7 identity check | Imports `parse_extra_out` from the staged probe (one parser), and asserts that the endpoint sysid equals the vehicle sysid. The §13 gates use the same parser through the probe |
+| Recorder | Also records `COMMAND_ACK` in two **trailing** columns `ack_command`, `ack_result`; columns 0–18 are unchanged |
+| `vehicle_probe.py route` | Offline routing verdict. PASS needs all of: the target's `COMMAND_ACK` 512 accepted; none from the other sysid; both disarmed before and during the window; `custom_mode` unchanged |
+| Appendix A step 4 | The command is `long REQUEST_MESSAGE 148` (non-mutating; MAVProxy 1.8.75 source verified in the official image). `mode LAND` and the restore step are removed. The send block allow-list refuses any other command (the attempt is still recorded). `cleanup_gate.sh` refuses any record of another command |
+| Tests | New `tests/test_phase2f_probe_manifest_and_routing.py` (44, including a loopback end-to-end recorder→route test); `tests/test_phase2f_runbook_safety_gates.py` updated (41) |
+
+**Embedded file checksums (rev 8):**
+- `vehicle_probe.py` `452fd5f1…bdcd3`;
+- `cleanup_gate.sh` `309e7125…d1f8`;
+- `helpers.sh` `8a9ba4a8…638cf1`, unchanged.
+
+**New live finding (not fixed; design decision):** in 15 s of listening, the extra_out streams carried no `EXTENDED_SYS_STATE` while the vehicles were disarmed on the ground. Every other required message was fresh. The probe's `landed_and_disarmed` verdict is therefore UNKNOWN, and **the §7 pass condition and both §13 gates can never PERMIT** as designed. Options are in the resolution report. **Appendix A remains BLOCKED on this.**
+
+---
+
 ## Revision 7 (2026-11-19): RV6-1, RV6-2, RV6-3 closed; J5-U (simulator only)
 
 **Scope:**

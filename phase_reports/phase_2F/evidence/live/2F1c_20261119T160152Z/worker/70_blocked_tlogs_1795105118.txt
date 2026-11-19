@@ -1,0 +1,13 @@
+find: ‘/run/sudo’: Permission denied
+2026-11-19T16:18 1531104 /tmp/uavsim/rescue/ardupilot_iris_gimbal_0/mav.tlog
+2026-11-19T16:18 1527883 /tmp/uavsim/rescue/ardupilot_iris_gimbal_1/mav.tlog
+find: ‘/root’: Permission denied
+find: ‘/etc/ppp/peers’: Permission denied
+find: ‘/etc/chatscripts’: Permission denied
+find: ‘/etc/ssl/private’: Permission denied
+find: ‘/var/lib/apt/lists/partial’: Permission denied
+find: ‘/var/lib/private’: Permission denied
+find: ‘/var/log/private’: Permission denied
+find: ‘/var/cache/ldconfig’: Permission denied
+find: ‘/var/cache/apt/archives/partial’: Permission denied
+find: ‘/var/cache/private’: Permission denied
