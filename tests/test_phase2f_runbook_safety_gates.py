@@ -41,11 +41,12 @@ GATE = _heredoc("__CLEANUP_GATE_SH__")
 PRESTART = _function("prestart_check")
 TEARDOWN = _function("teardown_gate")
 TEARDOWN_U = _function("teardown_gate_unresponsive")
-A4_START = TEXT.index("# [WORKER] Appendix A step 4 (rev 8")
-MREC = _function("mrec", "# [WORKER] Appendix A step 4 (rev 8")
-SEND = _function("send_verified", "# [WORKER] Appendix A step 4 (rev 8")
+A4_START = TEXT.index("# [WORKER] Appendix A step 4 (rev 9")
+MREC = _function("mrec", "# [WORKER] Appendix A step 4 (rev 9")
+SEND = _function("send_verified", "# [WORKER] Appendix A step 4 (rev 9")
 _a4 = TEXT.index("\nA4_ALLOWED=", A4_START) + 1
-A4_ALLOWED_LINE = TEXT[_a4:TEXT.index("\n", _a4)] + "\n"
+_a4_end = TEXT.index("\n", TEXT.index("\nREC_CSV=", _a4) + 1)
+A4_ALLOWED_LINE = TEXT[_a4:_a4_end] + "\n"           # allow-list array + REC_CSV default (rev 9)
 ALLOWED_CMD = "long REQUEST_MESSAGE 148"
 _j2 = TEXT.index('S=$RUN/70_snapshot_$E; mkdir "$S"')
 J2_FREEZE = TEXT[_j2:TEXT.index("\n```", _j2)] + "\n"
@@ -485,11 +486,13 @@ def test_r2_pid_verification_unchanged(run, procs):
 
 # ------------------------------------------------------------- rev 8: Appendix A command allow-list (non-mutating)
 def test_rev8_allow_list_line_is_the_non_mutating_request():
-    assert A4_ALLOWED_LINE.startswith("A4_ALLOWED='long REQUEST_MESSAGE 148'")
+    assert A4_ALLOWED_LINE.startswith("A4_ALLOWED=('long REQUEST_MESSAGE 148' 'long SET_MESSAGE_INTERVAL 245 1000000')")
     assert "CMD='mode LAND'" not in TEXT[A4_START:TEXT.index("send_verified; echo", A4_START)]
 
 
-@pytest.mark.parametrize("cmd", ["mode LAND", "arm throttle", "long REQUEST_MESSAGE 148 1", "mode GUIDED"])
+@pytest.mark.parametrize("cmd", ["mode LAND", "arm throttle", "long REQUEST_MESSAGE 148 1", "mode GUIDED",
+                                 "long SET_MESSAGE_INTERVAL 245 0", "long SET_MESSAGE_INTERVAL 999 1000000",
+                                 "long COMPONENT_ARM_DISARM 1", "long NAV_TAKEOFF 0 0 0 0 0 0 10"])
 def test_rev8_send_block_refuses_any_other_command(run, cmd):
     authorize(run)
     recorder_csv(run["R"])

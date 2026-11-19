@@ -7,7 +7,13 @@
 
 Nothing in this runbook has been run.
 
-**Revision:** 8 (2026-11-19). It fixes two Appendix A blockers found live in run `2F1c_20261119T160152Z`:
+**Revision:** 9 (2026-11-19). It resolves the missing `EXTENDED_SYS_STATE` (245):
+- **Cause:** ArduCopter 4.7.1 does not stream message 245 by default. VERIFIED by source and by run tlogs. MAVProxy forwarding and the probe endpoints are not at fault.
+- **Fix:** Appendix A step 0 sends one allow-listed, recorded `long SET_MESSAGE_INTERVAL 245 1000000` per vehicle and verifies it with `vehicle_probe.py route --command 511`. The probe and gates stay passive and unchanged in what they require.
+- **Not covered:** the 2F-1c mission run (§7 onward) does not yet include this step. PLANNED.
+- **Tests:** `tests/test_phase2f_extended_sys_state.py`.
+
+**Revision 8** (2026-11-19). It fixes two Appendix A blockers found live in run `2F1c_20261119T160152Z`:
 - **Manifest format:** the official manifest gives `endpoints.extra_out` as a **list**. The probe's `parse_extra_out` accepts exactly one loopback `host:port` from a string or a one-element list, and refuses empty, multiple, malformed or out-of-range entries and endpoint/sysid mismatches. The §7 identity check imports the same parser, and the cleanup gates use it through the probe.
 - **Command routing:** step 4 now uses the non-mutating `long REQUEST_MESSAGE 148` plus the offline `vehicle_probe.py route` verdict. The recorder logs `COMMAND_ACK` in two trailing CSV columns. An allow-list is enforced by the send block and by `cleanup_gate.sh`.
 
@@ -362,7 +368,7 @@ diff <(sed 's/^  count: 2$/  count: 1/' $SRC_SCENARIO) $P/phase_reports/phase_2E
 cat > $LOCAL_EV/assets/vehicle_probe.py <<'__VEHICLE_PROBE_PY__'
 #!/usr/bin/env python3
 """
-UAV-X 2F-1c passive extra_out probe (runbook revision 8). UNVERIFIED against a live vehicle.
+UAV-X 2F-1c passive extra_out probe (runbook revision 9). UNVERIFIED against a live vehicle.
 
 READ-ONLY. It binds the two MAVProxy extra_out UDP ports named in the manifest EXCLUSIVELY (no SO_REUSEADDR, so a
 second listener on the same port is refused instead of silently stealing datagrams) and never sends a byte.
@@ -371,7 +377,8 @@ second listener on the same port is refused instead of silently stealing datagra
   gate    --seconds S --target 0|1     probe-side evidence for a manual LAND of one vehicle (L1 probe side, L2)
   record  --out CSV [--max-seconds S]  time series until SIGTERM/SIGINT or max; every row flushed at once
                                        (rev 8: COMMAND_ACK rows carry ack_command/ack_result in two trailing columns)
-  route   --csv CSV --target 1|2 --since EPOCH [--window S]   rev 8, offline: Appendix A routing verdict from a CSV
+  route   --csv CSV --target 1|2 --since EPOCH [--window S] [--command 512|511]   offline verdict from a CSV:
+          512 = Appendix A routing (REQUEST_MESSAGE); 511 = rev 9 telemetry request (SET_MESSAGE_INTERVAL 245)
   analyze --csv CSV --console LOG --t0 FILE --tz +HHMM   airborne RTF, clock agreement, altitude-hold error
 
 Exit codes: 0 condition met; 1 condition NOT met or UNKNOWN; 2 BLOCKED (ports in use, bad manifest, bad input).
@@ -406,6 +413,7 @@ ON_GROUND, LANDED_STATES = 1, {0: "UNDEFINED", 1: "ON_GROUND", 2: "IN_AIR", 3: "
 WANTED = ("HEARTBEAT", "GLOBAL_POSITION_INT", "EXTENDED_SYS_STATE", "SYS_STATUS", "GPS_RAW_INT", "SYSTEM_TIME",
           "COMMAND_ACK")   # rev 8: COMMAND_ACK only for the Appendix A routing check; never used for a verdict
 REQUEST_MESSAGE_CMD = 512    # MAV_CMD_REQUEST_MESSAGE (pymavlink ardupilotmega dialect)
+SET_MESSAGE_INTERVAL_CMD = 511   # rev 9: MAV_CMD_SET_MESSAGE_INTERVAL (used only for EXTENDED_SYS_STATE, id 245)
 EXTRA_OUT_RE = re.compile(r"(127\.0\.0\.1):([0-9]{1,5})")
 EXPECTED = (("ardupilot_iris_gimbal_0", 1), ("ardupilot_iris_gimbal_1", 2))
 
@@ -784,7 +792,7 @@ def cmd_route(args):
                 and r.get("src_comp") == "1"]
 
     def acks(s):
-        return [r for r in own(s) if r["type"] == "COMMAND_ACK" and r.get("ack_command") == str(REQUEST_MESSAGE_CMD)
+        return [r for r in own(s) if r["type"] == "COMMAND_ACK" and r.get("ack_command") == str(args.command)
                 and t0 <= float(r["wall_epoch"]) <= t1]
     checks = {"csv_has_ack_columns": bool(rows) and "ack_command" in rows[0] and "ack_result" in rows[0]}
     checks["target_ack_accepted"] = checks["csv_has_ack_columns"] and any(r["ack_result"] == "0" for r in acks(target))
@@ -799,7 +807,11 @@ def cmd_route(args):
             r["armed"] == "0" for r in before[-1:] + during)
         checks[f"sysid{s}_mode_unchanged"] = ref is not None and bool(during) and all(
             r["custom_mode"] == ref for r in during)
-    out = {"target_sysid": target, "since_utc": utc(t0), "window_s": args.window, "checks": checks,
+    if args.command == SET_MESSAGE_INTERVAL_CMD:      # rev 9: the requested stream must now arrive from the TARGET
+        ess = [r for r in own(target) if r["type"] == "EXTENDED_SYS_STATE" and t0 <= float(r["wall_epoch"]) <= t1
+               and r.get("landed_state") in ("1", "2", "3", "4")]
+        checks["target_extended_sys_state_seen"] = len(ess) >= 2
+    out = {"target_sysid": target, "command": args.command, "since_utc": utc(t0), "window_s": args.window, "checks": checks,
            "target_acks": len(acks(target)) if checks["csv_has_ack_columns"] else None,
            "other_acks": len(acks(other)) if checks["csv_has_ack_columns"] else None,
            "verdict": "PASS" if all(checks.values()) else "FAIL"}
@@ -830,6 +842,8 @@ def main():
     ro.add_argument("--target", type=int, choices=(1, 2), required=True, help="target sysid")
     ro.add_argument("--since", type=float, required=True, help="epoch of the ATTEMPT record")
     ro.add_argument("--window", type=float, default=15.0)
+    ro.add_argument("--command", type=int, choices=(512, 511), default=512,
+                    help="512: Appendix A routing check; 511: EXTENDED_SYS_STATE telemetry request check (rev 9)")
     args = ap.parse_args()
     if args.cmd == "analyze":
         cmd_analyze(args)
@@ -916,7 +930,7 @@ for n, l in enumerate(recs, 1):
         cmd = base64.b64decode(kv["cmd_b64"], validate=True).decode()
     except (binascii.Error, ValueError, UnicodeDecodeError):
         fail(f"record {n}: command encoding invalid")
-    if cmd != "long REQUEST_MESSAGE 148":                     # rev 8: Appendix A allow-list (non-mutating only)
+    if cmd not in ("long REQUEST_MESSAGE 148", "long SET_MESSAGE_INTERVAL 245 1000000"):   # rev 8/9 allow-list
         fail(f"record {n}: command {cmd!r} is not the allow-listed non-mutating Appendix A command")
     by_id.setdefault(kv["id"], []).append(kv)
 for k, rs in by_id.items():
@@ -2022,7 +2036,7 @@ Recorded separately:
 | Exit code 3 / `RECOVERY_UNCONFIRMED` | **BLOCKED:** no §13 cleanup. Escalate; §11 J |
 | Link-lost vehicle at recovery | Expected exit code 3. **BLOCKED** |
 | Low battery in the landing queue | No reordering. A VALID reading of 10% or less means **BLOCKED** and escalate. A battery reading of −1, missing or stale is UNKNOWN |
-| EXTENDED_SYS_STATE availability on extra_out | **UNKNOWN** until §7 or Appendix A. If absent, the run stops at §7, because cleanup could never be permitted |
+| EXTENDED_SYS_STATE availability on extra_out | Rev 9: **VERIFIED absent by default** (ArduCopter 4.7.1 source; 0 in run tlogs). **Appendix A step 0** requests it at 1 Hz (telemetry only) and verifies it. Live effect UNVERIFIED until the next authorized Appendix A. The 2F-1c mission procedure does not yet include step 0 (PLANNED); without it, §7 stops |
 | Per-phase (HOLD/LEG/DWELL) altitude statistics | **UNKNOWN:** not logged. Combined window used. (Rev 5 note: step A added per-vehicle phase events and per-phase statistics in code, VERIFIED mock. §15.2 has **not** been revised to use them. That is outside this B–E update and is listed in the revision notes) |
 | Tlog location and content (command isolation) | **UNKNOWN** until located. Without it, isolation is UNKNOWN |
 | Cleanup after a failed `up` with no manifest | **BLOCKED:** the §13 gate cannot check the vehicles. Rev 6: §11 J (user-authorized simulator-only teardown, or `RESOLVED_BY_USER.txt`) |
@@ -2142,9 +2156,43 @@ Related items:
 
 ## Appendix A. Future disarmed SITL validation (needs its own authorization; NOT part of 2F-1c; not run)
 
+**Rev 9 order:** §1–§6, then **step 0** (telemetry request), then §7 (identity and probe; `EXTENDED_SYS_STATE` must now be fresh), then steps 1–7, then §13 NEVER-ARMED.
+
 **Rev 6:** this appendix stays a **separate, explicitly authorized** disarmed simulator validation. Approving revision 6 does not authorize it, and approving it does not authorize 2F-1c. Before it runs, it also needs the §4.0 pre-start check (R1). Its only commands go through the step 4 capture-verify-send block (R4).
 
 **Purpose:** move the UNVERIFIED tool and command-delivery items to VERIFIED, with **both vehicles disarmed on the ground** for the whole test. This means `uavsim up` with the official 2-UAV scenario and parm, **no mission process**, and no arming or takeoff command.
+
+0. **Telemetry request for `EXTENDED_SYS_STATE` (rev 9). Run after §6 and BEFORE §7.**
+   - **Why:** ArduCopter 4.7.1 in the official image never streams message 245 by default. VERIFIED by:
+     - source: `MSG_EXTENDED_SYS_STATE` is in no ArduCopter stream group;
+     - evidence: 0 such messages in MAVProxy's master-link tlogs over about 860 s per vehicle in run `2F1c_20261119T160152Z`, while every other required message arrived about 1,096 times.
+
+     Without it, §7 and both §13 gates can only return UNKNOWN. Details: `reports/PHASE_2F_EXTENDED_SYS_STATE_RESOLUTION.md`.
+   - **Command:** for each vehicle, `long SET_MESSAGE_INTERVAL 245 1000000` (1 Hz), through the step 4 block (recorded, allow-listed, verified pane, both vehicles disarmed by fresh HEARTBEAT). It is a **runtime telemetry-rate request on that MAVProxy's master link only**:
+     - no parameter write, no arming, no mode change, no motion;
+     - it lasts until the autopilot restarts;
+     - MAVProxy's periodic `REQUEST_DATA_STREAM` does not reset it, because 245 is in no stream group (VERIFIED by source);
+     - MAVProxy forwards the stream to extra_out (VERIFIED: `no_fwd_types` = {`BAD_DATA`}).
+   - **Pass, per vehicle:** `vehicle_probe.py route --command 511` PASS. That needs:
+     - the target's `COMMAND_ACK` 511 result 0, and none from the other vehicle;
+     - at least 2 `EXTENDED_SYS_STATE` from the target on its own port;
+     - both vehicles disarmed, with `custom_mode` unchanged.
+   - **Stop:** any FAIL means stop at step 0, record it, then cleanup via §13 NEVER-ARMED; the gate refuses, so §11 J. The probe and the gates are **unchanged and passive**. They simply receive the requested stream.
+
+```bash
+# [WORKER] Appendix A step 0 (rev 9): start the step-0 recorder (it owns the extra_out ports until stopped)
+source ~/gpu_worker/bench/2f1c/env.sh; cd $RUN/probes
+ss -Hlun 'sport = :14750 or sport = :14751'                       # must print nothing
+nohup taskset -c 0,1 $PY -I $A/vehicle_probe.py record --manifest $RUN/manifest.json --out $RUN/probes/30_record_A0.csv \
+  > 30_record_A0_console.txt 2>&1 & echo $! > recorder.pid
+sleep 8; head -2 $RUN/probes/30_record_A0.csv; oplog "step 0 recorder started, pid $(cat recorder.pid)"
+# Then, for V=0 (EXP_MASTER=tcp:127.0.0.1:5760 EXP_SYSID=1) and afterwards V=1 (5770, 2): paste the step 4 block with
+#   REC_CSV=$RUN/probes/30_record_A0.csv and CMD='long SET_MESSAGE_INTERVAL 245 1000000' set first, wait 8 s, then:
+#   SINCE=$(date -d "$(grep ' phase=ATTEMPT ' $RUN/manual_commands.log | tail -1 | sed 's/.* utc=//')" +%s)
+#   $PY -I $A/vehicle_probe.py route --command 511 --csv $RUN/probes/30_record_A0.csv --target $EXP_SYSID --since $SINCE --window 15 \
+#     | tee -a $RUN/probes/A0_telemetry_$EXP_SYSID.json            # must print "verdict": "PASS"
+# Finally stop the recorder with the §12 "Stopping the recorder" block before §7.
+```
 
 1. **Ports:** `ss -Hlun 'sport = :14750 or sport = :14751'` is empty. Start `vehicle_probe.py record`; a second `vehicle_probe.py state` must exit 2 with `BLOCKED_PORT_IN_USE`. Stop the recorder with SIGTERM; it must exit with its end marker, and `ss` must show both ports free.
 2. **Streams:** `state` for 15 s shows, per vehicle and fresh:
@@ -2173,10 +2221,11 @@ Related items:
    The block is printed at the left margin below this list, so that its heredoc terminator works when pasted.
 
 ```bash
-# [WORKER] Appendix A step 4 (rev 8: R4 + RV6-2 + non-mutating command): ONE request to ONE DISARMED vehicle, recorded against this run. Paste as one block.
+# [WORKER] Appendix A step 4 (rev 9: R4 + RV6-2 + allow-listed telemetry requests): ONE request to ONE DISARMED vehicle, recorded against this run. Paste as one block.
 source ~/gpu_worker/bench/2f1c/env.sh
 V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='long REQUEST_MESSAGE 148'   # vehicle 1: V=1 EXP_MASTER=tcp:127.0.0.1:5770 EXP_SYSID=2
-A4_ALLOWED='long REQUEST_MESSAGE 148'   # rev 8: the ONLY Appendix A command (non-mutating request for AUTOPILOT_VERSION)
+A4_ALLOWED=('long REQUEST_MESSAGE 148' 'long SET_MESSAGE_INTERVAL 245 1000000')   # rev 8/9: the ONLY Appendix A commands (telemetry requests, no state change)
+REC_CSV=${REC_CSV:-$RUN/probes/30_record.csv}   # rev 9: step 0 uses 30_record_A0.csv
 mrec() {   # $1 phase, $2 reason. One MANUAL_CMD line, identical in manual_commands.log and operator_log.txt
   local rs=- line
   [ -n "$2" ] && rs=$(printf '%s' "$2" | base64 -w0)
@@ -2190,7 +2239,7 @@ send_verified() {
     && grep -qi 'appendix a' "$RUN/APPENDIX_A_AUTHORIZATION.txt" && grep -qi 'disarmed' "$RUN/APPENDIX_A_AUTHORIZATION.txt" || cls=UNAUTHORIZED
   mrec ATTEMPT ""                                                    # every attempt is recorded before any check
   if [ "$cls" != APPENDIX_A_DISARMED ]; then reason="no APPENDIX_A_AUTHORIZATION.txt naming $RUN_ID, Appendix A and disarmed"
-  elif [ "$CMD" != "$A4_ALLOWED" ]; then reason="command is not the Appendix A allow-listed non-mutating command"
+  elif ! printf '%s\n' "${A4_ALLOWED[@]}" | grep -qxF -- "$CMD"; then reason="command is not on the Appendix A allow-listed non-mutating command list"
   elif [ -e "$RUN/mission.pid" ]; then reason="a mission was started in this run; Appendix A runs without a mission"
   else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac; fi
   if [ -z "$reason" ]; then
@@ -2202,7 +2251,7 @@ send_verified() {
     [ "$(printf '%s\n' "$pane" | grep -c '^%[0-9][0-9]*$')" = 1 ] || { reason="window $win does not have exactly one pane"; pane=-; }
   fi
   if [ -z "$reason" ]; then
-    "$PY" -I - "$RUN/probes/30_record.csv" "$EXP_SYSID" <<'EOF' || reason="both vehicles not confirmed disarmed by a fresh HEARTBEAT"
+    "$PY" -I - "$REC_CSV" "$EXP_SYSID" <<'EOF' || reason="both vehicles not confirmed disarmed by a fresh HEARTBEAT"
 import csv, sys, time
 rows = [r for r in csv.reader(l for l in open(sys.argv[1]) if not l.startswith("#"))][1:]
 last = {}
