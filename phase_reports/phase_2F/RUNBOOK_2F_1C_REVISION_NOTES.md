@@ -1,5 +1,31 @@
 # 2F-1c runbook: revision notes
 
+## Revision 7 (2026-11-19): RV6-1, RV6-2, RV6-3 closed; J5-U (simulator only)
+
+**Scope:**
+- Changed: `RUNBOOK_2F_1C_LIVE_2UAV.md` (embedded `helpers.sh` and `cleanup_gate.sh`, §4.0, §5, §11 J2/J5/J5-U/J6, §16, Appendix A, header), this file and `PAUSE_CHECKPOINT.md`.
+- Added: `tests/test_phase2f_runbook_safety_gates.py` (35 regression tests that extract the code from the runbook); `reports/PHASE_2F_FINAL_SAFETY_FIXES.md`.
+- Backup: `evidence/backup_before_2F_1c_runbook_rev7/`.
+- **No flight code, mission logic, configuration, parameter or overlay changed.** No simulator, Docker, worker, Azure or flight activity. Appendix A not run.
+
+| Finding | Fix |
+|---|---|
+| RV6-1 | J2 freezes each snapshot into `70_snapshot_<E>/` with `RUN_ID` and `SHA256SUMS`. On the main VM, `copyback_receipt` writes a receipt (run, snapshot, manifest sha, `RESULT=VERIFIED`) only if the copied snapshot passes `sha256sum -c`. On the worker, `copyback_verified_latest` accepts only a receipt for the **latest** snapshot of **this** run. J5 and J5-U use it; the free-text `copy-back verified` line is no longer evidence |
+| RV6-2 | The Appendix A send block records every attempt as `MANUAL_CMD` (ATTEMPT first, then exactly one outcome: SENT, NO_SEND or SEND_FAILED), identical in `manual_commands.log` and `operator_log.txt`. Without `APPENDIX_A_AUTHORIZATION.txt` the class is `UNAUTHORIZED` and nothing is sent. `cleanup_gate.sh` (both paths) refuses on: unrecorded manual mentions, malformed records, other run ids, other classes, an unpaired attempt or outcome, a missing authorization, a started mission, or any record on the NORMAL path |
+| RV6-3 | `leftover_mission_check`: a whole-`/proc` scan; identity from the argv (a python interpreter plus an argument ending in `run_swarm_mission.py`). Stopped or hung processes count; zombie python, unreadable cmdline or `hidepid` are UNKNOWN and refuse; old `mission.pid` files are informational (PID reuse). Called in §4.0 and again immediately before `uavsim up` in §5, which now runs inside an `if`. Never signals anything |
+| J5-U | New §11 J5-U gate and teardown. Simulator only; per-run authorization naming `simulator-only` and `mission unresponsive`; verified SIGINT at least 120 s old; no recovery start **or** liveness STALE; a J2 snapshot at least 120 s after the SIGINT with a verified receipt; recorder stopped. The mission is left untouched; the run stays FAIL; physical UAVs stay BLOCKED (D-B1) |
+
+**Defect found while testing (fixed):** a substring match on the joined cmdline flagged any shell whose text mentioned the script, including the check's own `bash -c`. Identity now uses the argv; a regression test covers it.
+
+**Embedded file checksums:**
+- `helpers.sh` `8a9ba4a8…638cf1` (revision 6: `6d901359…`);
+- `cleanup_gate.sh` `648987b0…13ee` (revisions 4–6: `5c772201…`);
+- `vehicle_probe.py` `893764dd…aae92`, unchanged.
+
+**Still open:** everything in runbook §16 and §18 that is UNVERIFIED live. Appendix A needs separate authorization. D-B1 stays unsolved for hardware.
+
+---
+
 ## Revision 6 (2026-11-18): readiness-review findings R1–R4 and decisions E-D1 to E-D5 (documentation only)
 
 **Authorization:** the user approved the recommended Phase 2F decisions of the independent readiness review (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`) and authorized documentation-only preparation of revision 6.

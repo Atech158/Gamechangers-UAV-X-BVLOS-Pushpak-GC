@@ -326,3 +326,14 @@ Then stop. Step C needs the user's go-ahead.
   1. Re-review of revision 6.
   2. Appendix A disarmed validation, under its own authorization.
   3. Then authorization of 2F-1c.
+
+## Runbook revision 7 COMPLETE, 2026-11-19 (RV6-1/2/3 closed, J5-U added; NOT a GO; STOP)
+
+- Fixes are in the runbook-embedded helpers and gates only:
+  - RV6-1: run-bound, latest-snapshot copy-back receipts;
+  - RV6-2: `MANUAL_CMD` records verified by `cleanup_gate.sh`;
+  - RV6-3: `leftover_mission_check` in §4.0 and before `uavsim up`;
+  - J5-U: a simulator-only teardown with the mission left untouched.
+- Tests: `tests/test_phase2f_runbook_safety_gates.py`, 35 cases, local stubs and dummy processes. The full suite is in `reports/PHASE_2F_FINAL_SAFETY_FIXES.md`.
+- No flight code, configuration, parameter or overlay changed. No simulator, Docker, worker or Azure action. Appendix A not run.
+- Next milestone, each step needing authorization: Appendix A (disarmed), then the first-UAV simulator validation.
