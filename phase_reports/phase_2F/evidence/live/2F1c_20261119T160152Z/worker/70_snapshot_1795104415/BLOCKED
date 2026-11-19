@@ -1,0 +1,1 @@
+2026-11-19T16:05:18Z T0+105s BLOCKED: §7 identity/probe failed: manifest endpoints.extra_out is a list (['127.0.0.1:14750']); the §7 assertion script and vehicle_probe.py load_manifest expect a string and crash. Probe produced no verdict; §13 gates would also fail. Appendix A stopped at §7. No vehicle command sent, nothing armed, no mission started.

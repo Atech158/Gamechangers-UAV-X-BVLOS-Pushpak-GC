@@ -1,0 +1,33 @@
+[('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650', ['127.0.0.1:14750']), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660', ['127.0.0.1:14751'])]
+Traceback (most recent call last):
+  File "<stdin>", line 6, in <module>
+TypeError: cannot use 'list' as a set element (unhashable type: 'list')
+Traceback (most recent call last):
+  File "/home/azureuser/gpu_worker/bench/2f1c/assets/vehicle_probe.py", line 396, in <module>
+    main()
+    ~~~~^^
+  File "/home/azureuser/gpu_worker/bench/2f1c/assets/vehicle_probe.py", line 391, in main
+    ports, lat0, lon0, zone = load_manifest(args.manifest)
+                              ~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "/home/azureuser/gpu_worker/bench/2f1c/assets/vehicle_probe.py", line 68, in load_manifest
+    host, port = ep.rsplit(":", 1)
+                 ^^^^^^^^^
+AttributeError: 'list' object has no attribute 'rsplit'
+probe exit 1
+Traceback (most recent call last):
+  File "<stdin>", line 2, in <module>
+  File "/home/azureuser/.local/share/uv/python/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/__init__.py", line 298, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/home/azureuser/.local/share/uv/python/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/__init__.py", line 352, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/home/azureuser/.local/share/uv/python/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/azureuser/.local/share/uv/python/cpython-3.14.10-linux-x86_64-gnu/lib/python3.14/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+ssh rc=0

@@ -1,0 +1,2 @@
+Full offline suite last run on this tree: 1103 passed, 1 xfailed, rc 0 (2026-11-19, before commit 15b8c92; no file changed since).
+Not re-run for Appendix A: Appendix A runs no mission code (runbook Appendix A: no mission process).

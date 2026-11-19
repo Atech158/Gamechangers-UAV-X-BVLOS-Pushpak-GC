@@ -1,0 +1,2 @@
+== cleanup gate 2026-11-19T16:06:42Z path=never-armed
+CLEANUP_REFUSED [never-armed]: unresolved safety condition(s) recorded in $RUN/BLOCKED
