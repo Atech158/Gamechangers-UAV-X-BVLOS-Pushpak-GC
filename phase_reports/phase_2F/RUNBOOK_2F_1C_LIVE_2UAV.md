@@ -1,13 +1,19 @@
 # Runbook: Phase 2F-1c, first live two-UAV test (PREPARED; NOT EXECUTED)
 
-**Status:** PLANNED. **NOT a GO for live use.** Revision 6 does not make the flight GO. It still needs:
+**Status:** PLANNED. **NOT a GO for live use.** Revisions 6 and 7 do not make the flight GO. It still needs:
 - a re-review of revision 6;
 - the Appendix A disarmed SITL validation, under its own separate authorization, passed;
 - then separate user authorization of 2F-1c.
 
 Nothing in this runbook has been run.
 
-**Revision:** 6 (2026-11-18, documentation only). It answers the findings R1–R4 of the independent readiness review (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`) and records the user's decisions on E-D1 to E-D5 (§19):
+**Revision:** 7 (2026-11-19). It closes the revision 6 re-review findings, all in runbook-embedded helpers and gates, with regression tests in `tests/test_phase2f_runbook_safety_gates.py`; no flight code changed:
+- **RV6-1:** each J2 snapshot is frozen and bound to its run; the teardown gates accept only a copy-back receipt for the latest snapshot of this run (§1 helpers, J2, J5).
+- **RV6-2:** every Appendix A command attempt is a `MANUAL_CMD` record of this run, and the cleanup gate verifies those records (Appendix A step 4, `cleanup_gate.sh`).
+- **RV6-3:** no simulator start while any mission controller process exists (§4.0, §5).
+- **J5-U:** a simulator-only teardown for a mission that is alive but unresponsive, leaving the mission process untouched (§11 J).
+
+**Revision 6** (2026-11-18, documentation only). It answers the findings R1–R4 of the independent readiness review (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`) and records the user's decisions on E-D1 to E-D5 (§19):
 - **R1:** a mandatory read-only pre-start check (§4.0) before the container script, which begins with `docker rm -f`;
 - **R2:** verified mission-process identification. The PID is written by the launcher itself, and every signal goes through `mission_sigint` (§1 helpers, §9, §11 B);
 - **R3:** the simulator-only blocked-run procedure (§11 J);
@@ -51,7 +57,7 @@ No code, configuration, parameter or overlay changed. The two embedded tools are
 
 | Label | Meaning |
 |---|---|
-| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1068 passed, 1 xfailed** after step E (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1103 passed, 1 xfailed** (rev 7; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
 | VERIFIED (local) | Checked on the main VM only: syntax, loopback logic tests with synthetic MAVLink packets, a local UDP experiment. **Not against a vehicle or simulator** |
 | REPORTED | From earlier live runs |
 | PLANNED | Intended, not yet done |
@@ -77,7 +83,7 @@ One named operator is responsible for the run from §5 to §13.
 
    The only paths to any of these are:
    - a cleanup gate in §13 that **permits** it;
-   - or, simulator only, a teardown the user has explicitly authorized for this `$RUN_ID` under §11 J.
+   - or, simulator only, a teardown the user has explicitly authorized for this `$RUN_ID` under §11 J5 or J5-U.
 
    **Never run `04_start_gpu_container.sh` (it begins with `docker rm -f`) unless the §4.0 pre-start check has printed `PRESTART_OK` in the same pasted block** (rev 6, R1).
 2. **Never send SIGKILL** (`kill -9`) to the mission, the simulator or MAVProxy. Never escalate a stop beyond one SIGINT.
@@ -111,14 +117,14 @@ One named operator is responsible for the run from §5 to §13.
 - [ ] The independent review of revision 5 is complete (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`, 2026-11-18). Its findings R1–R4 are addressed in this revision 6 (`reports/PHASE_2F_RUNBOOK_REV6_VALIDATION.md`). **A re-review of revision 6 is complete**, preferably after Appendix A, and its findings are resolved.
 - [x] The §19 decisions E-D1 to E-D5 have been answered by the user (2026-11-18). None of the answers changes code or parameters.
 - [ ] The user has separately authorized 2F-1c live testing.
-- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1068 passed, 1 xfailed**, the step E result. Any other count means STOP.
+- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1103 passed, 1 xfailed** (rev 7: the step E result, 1068, plus 35 runbook-gate regression tests in `tests/test_phase2f_runbook_safety_gates.py`). Any other count means STOP.
 
   ```bash
   # [MAIN VM], after §1 has defined LOCAL_EV
   cd /home/azureuser/uavx-project
   git rev-parse HEAD > $LOCAL_EV/00_head.txt; git status --short | sha256sum >> $LOCAL_EV/00_head.txt
   PYTHONDONTWRITEBYTECODE=1 ~/uavx-env/bin/python -m pytest -p no:cacheprovider -q > $LOCAL_EV/00_pytest_full.txt 2>&1; echo "rc=$?" >> $LOCAL_EV/00_pytest_full.txt
-  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1068 passed, 1 xfailed ... rc=0
+  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1103 passed, 1 xfailed ... rc=0
   sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py src/uavx/perception/camera_router.py \
     src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py scripts/run_swarm_mission.py \
     config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py src/uavx/flight/recovery_supervisor.py \
@@ -157,8 +163,9 @@ blocked() { echo "\$(date -u +%FT%TZ) T0+\$(el)s BLOCKED: \$*" | tee -a \$RUN/BL
 . \$W/bench/2f1c/helpers.sh        # rev 6: mission_pid_verified, mission_sigint (R2)
 EOF
 cat > $LOCAL_EV/helpers.sh <<'__HELPERS_SH__'
-# UAV-X 2F-1c runbook helpers (revision 6, finding R2). Sourced by env.sh on the worker.
-# They read /proc, pgrep and one JSON file, and send at most ONE SIGINT to ONE verified PID. No MAVLink, no SIGKILL.
+# UAV-X 2F-1c runbook helpers (revision 7: R2, RV6-1, RV6-3). Sourced by env.sh on the worker; on the main VM it is
+# sourced only for copyback_receipt. They read /proc, pgrep and files, and send at most ONE SIGINT to ONE verified PID.
+# No MAVLink, no SIGKILL; nothing here kills, stops or restarts any process.
 
 # Prints the mission PID only when every independent source agrees on exactly one process; otherwise prints the
 # reason on stderr and returns 1. Sources: (1) $RUN/mission.pid, written by the launcher itself (§9) just before exec;
@@ -200,6 +207,94 @@ mission_sigint() {
     blocked "SIGINT NOT sent: mission process not verified: $(tr '\n' ' ' < "$why"). Do not signal any other PID"
     return 1
   fi
+}
+# ---- rev 7, RV6-3: surviving mission controllers ---------------------------------------------------------------
+# Returns 0 only when the WHOLE process table was readable and NO mission controller exists, from this or any
+# earlier run. Identity is taken from the real argv (NUL-separated): argv[0] is a python interpreter AND one argument
+# is a path ending in run_swarm_mission.py. A shell or editor whose text merely mentions the script does not match. Hung (stopped, D-state) processes count as alive.
+# A zombie python process, an unreadable cmdline or /proc mounted with hidepid make the state UNKNOWN: refuse.
+# Earlier runs' mission.pid files are reported for information only (a PID can be reused); the /proc scan decides.
+# It never signals, kills or restarts anything.
+is_mission_controller() {   # $1 = pid; 0 if its argv is "python ... <path>/run_swarm_mission.py ..."
+  local a0
+  a0=$(tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null | head -1)
+  case "${a0##*/}" in python*) ;; *) return 1;; esac
+  tr '\0' '\n' < "/proc/$1/cmdline" 2>/dev/null | grep -Eq '(^|/)run_swarm_mission\.py$'
+}
+leftover_mission_check() {
+  local p cmd st comm fail=0 f fp
+  if awk '$2=="/proc"{print $4}' /proc/mounts 2>/dev/null | grep -Eq '(^|,)hidepid=([12]|invisible|noaccess)(,|$)'; then
+    echo "STOP: /proc is mounted with hidepid; processes of other users are invisible (state UNKNOWN)"; return 1
+  fi
+  for p in /proc/[0-9]*; do
+    p=${p#/proc/}
+    [ -e "/proc/$p" ] || continue                                      # exited during the scan
+    if ! cmd=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null); then
+      [ -e "/proc/$p" ] && { echo "STOP: pid $p cmdline unreadable: identity cannot be established"; fail=1; }
+      continue
+    fi
+    st=$(sed -E 's/^.*\) ([A-Za-z]).*$/\1/' "/proc/$p/stat" 2>/dev/null)
+    if [ -z "$cmd" ]; then
+      comm=$(cat "/proc/$p/comm" 2>/dev/null)
+      case "$st:$comm" in Z:python*)
+        echo "STOP: zombie python process pid $p (comm $comm): may be a mission controller, identity cannot be established"; fail=1;;
+      esac
+      continue
+    fi
+    if is_mission_controller "$p"; then
+      echo "STOP: mission controller alive: pid $p state $st started '$(ps -o lstart= -p "$p" 2>/dev/null)' cmd: ${cmd:0:220}"; fail=1
+    fi
+  done
+  for f in "$W"/bench/2f1c/runs/*/mission.pid; do
+    [ -s "$f" ] || continue; fp=$(cat "$f")
+    case "$fp" in ''|*[!0-9]*) echo "note: $f does not hold one number";; *)
+      if [ -e "/proc/$fp" ]; then
+        if is_mission_controller "$fp"; then echo "note: $f pid $fp is a live mission controller (refused above)"
+        else echo "note: $f pid $fp now belongs to a non-mission process (PID reused); not a mission controller"; fi
+      else echo "note: $f pid $fp no longer exists"; fi;;
+    esac
+  done
+  [ $fail -eq 0 ] && echo "MISSION_PROCESS_CHECK_OK: no mission controller process found"
+  return $fail
+}
+
+# ---- rev 7, RV6-1: evidence copy-back bound to run and snapshot -------------------------------------------------
+# [MAIN VM] Verify a copied-back J2 snapshot and write its receipt. Usage: copyback_receipt <local copy of $RUN> <RUN_ID> <E>
+copyback_receipt() {
+  local d=$1 id=$2 e=$3 m n
+  case "$e" in ''|*[!0-9]*) echo "RECEIPT REFUSED: snapshot id '$e' is not a number" >&2; return 1;; esac
+  m=$d/70_snapshot_$e/SHA256SUMS
+  [ -s "$m" ] || { echo "RECEIPT REFUSED: $m missing or empty" >&2; return 1; }
+  [ "$(cat "$d/70_snapshot_$e/RUN_ID" 2>/dev/null)" = "$id" ] || { echo "RECEIPT REFUSED: snapshot RUN_ID differs from $id" >&2; return 1; }
+  n=$(grep -c . "$m")
+  (cd "$d/70_snapshot_$e" && sha256sum -c --quiet SHA256SUMS) > /dev/null 2>&1 \
+    || { echo "RECEIPT REFUSED: the copied snapshot fails sha256sum -c" >&2; return 1; }
+  printf 'RUN_ID=%s\nSNAPSHOT=%s\nMANIFEST_SHA256=%s\nFILES=%s\nRESULT=VERIFIED\nVERIFIED_AT=%s\n' \
+    "$id" "$e" "$(sha256sum < "$m" | cut -d' ' -f1)" "$n" "$(date -u +%FT%TZ)" > "$d/70_copyback_receipt_$e.txt"
+  echo "$d/70_copyback_receipt_$e.txt"
+}
+
+# [WORKER] 0 only if the LATEST J2 snapshot of THIS run ($RUN_ID) has a receipt that matches its manifest exactly.
+# Stale receipts (older snapshot), missing receipts, mismatched run ids or manifests, and unfinished snapshots refuse.
+copyback_verified_latest() {
+  local e latest m r f
+  e=$(cat "$RUN/70_blocked_evidence_done" 2>/dev/null)
+  case "$e" in ''|*[!0-9]*) echo "copy-back: no J2 snapshot recorded" >&2; return 1;; esac
+  latest=$(ls -d "$RUN"/70_snapshot_* 2>/dev/null | sed 's/.*_//' | sort -n | tail -1)
+  [ "$latest" = "$e" ] || { echo "copy-back: newest snapshot dir '$latest' is not the recorded snapshot $e" >&2; return 1; }
+  m=$RUN/70_snapshot_$e/SHA256SUMS; r=$RUN/70_copyback_receipt_$e.txt
+  [ -s "$m" ] || { echo "copy-back: manifest of snapshot $e missing" >&2; return 1; }
+  [ -s "$r" ] || { echo "copy-back: no receipt for the latest snapshot $e" >&2; return 1; }
+  for f in RUN_ID SNAPSHOT MANIFEST_SHA256 FILES RESULT VERIFIED_AT; do
+    [ "$(grep -c "^$f=" "$r")" = 1 ] || { echo "copy-back: receipt field $f missing or repeated" >&2; return 1; }
+  done
+  [ "$(grep -c . "$r")" = 6 ] || { echo "copy-back: receipt has unexpected lines" >&2; return 1; }
+  [ "$(cat "$RUN/70_snapshot_$e/RUN_ID" 2>/dev/null)" = "$RUN_ID" ] || { echo "copy-back: snapshot belongs to another run" >&2; return 1; }
+  [ "$(sed -n 's/^RUN_ID=//p' "$r")" = "$RUN_ID" ] || { echo "copy-back: receipt RUN_ID mismatch" >&2; return 1; }
+  [ "$(sed -n 's/^SNAPSHOT=//p' "$r")" = "$e" ] || { echo "copy-back: receipt is for another snapshot" >&2; return 1; }
+  [ "$(sed -n 's/^MANIFEST_SHA256=//p' "$r")" = "$(sha256sum < "$m" | cut -d' ' -f1)" ] || { echo "copy-back: receipt does not match the manifest" >&2; return 1; }
+  [ "$(sed -n 's/^RESULT=//p' "$r")" = VERIFIED ] || { echo "copy-back: receipt result is not VERIFIED" >&2; return 1; }
+  echo "copy-back verified for snapshot $e of $RUN_ID"
 }
 __HELPERS_SH__
 bash -n $LOCAL_EV/helpers.sh && sha256sum $LOCAL_EV/helpers.sh | tee $LOCAL_EV/01_helpers.sha256
@@ -664,7 +759,7 @@ __VEHICLE_PROBE_PY__
 # [MAIN VM]
 cat > $LOCAL_EV/assets/cleanup_gate.sh <<'__CLEANUP_GATE_SH__'
 #!/usr/bin/env bash
-# UAV-X 2F-1c cleanup gate (runbook revision 4). FAIL-CLOSED and READ-ONLY: it changes nothing.
+# UAV-X 2F-1c cleanup gate (runbook revision 7: + manual-command records, RV6-2). FAIL-CLOSED and READ-ONLY: it changes nothing.
 # Exit 0 ONLY when every condition of the chosen path is positively confirmed; anything missing, contradictory,
 # stale or UNKNOWN exits 1. §13 runs cleanup commands only inside `if bash $A/cleanup_gate.sh <path>; then ... fi`.
 # usage: cleanup_gate.sh normal|never-armed        (RUN, A, PY, PRJ come from env.sh)
@@ -689,6 +784,67 @@ if [ -s "$RUN/probes/recorder.pid" ] && kill -0 "$(cat "$RUN/probes/recorder.pid
 fi
 ok "telemetry recorder not running"
 [ -s "$RUN/manifest.json" ] || refuse "no manifest: the vehicles cannot be checked independently"
+
+# --- manual command records (rev 7, RV6-2), both paths -------------------------------------------------------
+# Every manual command must be a well-formed MANUAL_CMD record of THIS run. Only authorized Appendix A commands to
+# disarmed vehicles (class APPENDIX_A_DISARMED, with APPENDIX_A_AUTHORIZATION.txt) are acceptable, and only on the
+# never-armed path of a run that started no mission. Any other manual mention in operator_log.txt refuses.
+"$PY" -I - "$RUN" "${RUN_ID:-}" "$GATE_PATH" <<'EOF' || refuse "manual command records missing, inconsistent or not permitted here (see message above)"
+import base64, binascii, os, re, sys
+run, run_id, path = sys.argv[1:4]
+def fail(msg):
+    sys.exit("manual commands: " + msg)
+def lines(name):
+    p = os.path.join(run, name)
+    return open(p, errors="replace").read().splitlines() if os.path.exists(p) else []
+if not run_id:
+    fail("RUN_ID is not set (source env.sh)")
+recs = lines("manual_commands.log")
+recset = set(recs)
+for l in lines("operator_log.txt"):
+    if re.search(r"(?i)manual|send-keys", l) and l not in recset:
+        fail("operator_log.txt mentions a manual action that is not a MANUAL_CMD record: " + l[:120])
+KEYS = ["v", "run", "id", "phase", "class", "vehicle", "sysid", "pane", "cmd_b64", "reason_b64", "utc"]
+by_id = {}
+for n, l in enumerate(recs, 1):
+    parts = l.split(" ")
+    if parts[0] != "MANUAL_CMD" or any("=" not in x for x in parts[1:]):
+        fail(f"record {n}: malformed")
+    kv = dict(x.split("=", 1) for x in parts[1:])
+    if list(kv) != KEYS or len(parts) != len(KEYS) + 1:
+        fail(f"record {n}: fields differ from {KEYS}")
+    if kv["v"] != "1" or kv["run"] != run_id:
+        fail(f"record {n}: version or run id does not match this run")
+    if kv["class"] != "APPENDIX_A_DISARMED":
+        fail(f"record {n}: class {kv['class']!r} is not an authorized disarmed validation command")
+    if kv["phase"] not in ("ATTEMPT", "SENT", "NO_SEND", "SEND_FAILED"):
+        fail(f"record {n}: unknown phase")
+    if (kv["vehicle"], kv["sysid"]) not in (("0", "1"), ("1", "2")):
+        fail(f"record {n}: vehicle/sysid inconsistent")
+    try:
+        base64.b64decode(kv["cmd_b64"], validate=True)
+    except (binascii.Error, ValueError):
+        fail(f"record {n}: command encoding invalid")
+    by_id.setdefault(kv["id"], []).append(kv)
+for k, rs in by_id.items():
+    phases = [r["phase"] for r in rs]
+    if len(rs) != 2 or phases[0] != "ATTEMPT" or phases[1] == "ATTEMPT":
+        fail(f"id {k}: needs exactly one ATTEMPT followed by one outcome, found {phases}")
+    if any(rs[0][f] != rs[1][f] for f in ("class", "vehicle", "sysid", "cmd_b64")):
+        fail(f"id {k}: outcome does not match its attempt")
+if recs:
+    if path != "never-armed":
+        fail(f"{len(by_id)} manual command(s) recorded: manual commands are prohibited in a mission run")
+    if os.path.exists(os.path.join(run, "mission.pid")):
+        fail("manual commands recorded in a run that started a mission")
+    t = "\n".join(lines("APPENDIX_A_AUTHORIZATION.txt"))
+    if not (run_id in t and re.search(r"(?i)appendix a", t) and re.search(r"(?i)disarmed", t)):
+        fail("no APPENDIX_A_AUTHORIZATION.txt naming this RUN_ID, 'Appendix A' and 'disarmed'")
+    print(f"manual commands: {len(by_id)} authorized Appendix A disarmed command(s); all records consistent")
+else:
+    print("manual commands: none recorded and none mentioned")
+EOF
+ok "manual command records verified"
 
 # --- path-specific evidence --------------------------------------------------------------------------------
 CONSOLE=$RUN/mission_console.txt
@@ -725,9 +881,6 @@ print("summary: recovery_status CONFIRMED_LANDED_DISARMED, nobody airborne, term
 EOF
   ok "summary JSON confirms recovery"
 else   # never-armed
-  if grep -Eqi 'manual|send-keys' "$RUN/operator_log.txt" 2> /dev/null; then
-    refuse "operator log records a manual vehicle action: not a never-armed run"
-  fi
   if [ -e "$RUN/mission.pid" ] || [ -e "$CONSOLE" ]; then
     [ -s "$RUN/mission_exit.txt" ] || refuse "mission was started but has no mission_exit.txt"
     [ -s "$CONSOLE" ] || refuse "mission was started but its console is empty: no positive evidence"
@@ -758,7 +911,7 @@ Check the tools, then stage everything:
 ```bash
 # [MAIN VM]
 ~/uavx-env/bin/python -I -m py_compile $LOCAL_EV/assets/vehicle_probe.py && bash -n $LOCAL_EV/assets/cleanup_gate.sh && echo "tools: syntax OK"
-sha256sum $LOCAL_EV/assets/vehicle_probe.py $LOCAL_EV/assets/cleanup_gate.sh    # must equal the shas in the revision notes (rev 4)
+sha256sum $LOCAL_EV/assets/vehicle_probe.py $LOCAL_EV/assets/cleanup_gate.sh    # must equal the shas in the revision notes (rev 7)
 rsync -a $LOCAL_EV/assets/ pushpak-spot:gpu_worker/bench/2f1c/assets/             # no delete flag
 ssh pushpak-spot 'source ~/gpu_worker/bench/2f1c/env.sh && cd $A && sha256sum official_2uav.yaml gazebo-iris-gimbal.official.parm affinity_keeper.sh 04_start_gpu_container.sh vehicle_probe.py cleanup_gate.sh' \
   | tee $LOCAL_EV/02_worker_assets.txt                                              # must equal the main-VM shas
@@ -810,6 +963,12 @@ The check passes only when **all** of these hold:
    - `RESOLVED_BY_USER.txt` (§11 J step 6).
 
    An unresolved earlier run is a STOP even if its container is gone. For example, after a Spot eviction its outcome still needs the user.
+6. **Rev 7 (RV6-3): no mission controller process exists**, from this or any earlier run (`leftover_mission_check`, §1 helpers). It scans the whole `/proc` table for a Python process running `scripts/run_swarm_mission.py`:
+   - stopped or hung processes count as alive;
+   - an unreadable process, a zombie Python process or `hidepid` make the state UNKNOWN, which is a STOP;
+   - nothing is ever signalled.
+
+   An earlier run's `mission.pid` is reported only, because the PID may have been reused. A hung mission that later recovers must never find a new simulator behind the same sysids and endpoints. §5 repeats the check immediately before `uavsim up`.
 
 ```bash
 # [WORKER] §4.0 + §4: paste as ONE block. The check is read-only; the container script runs only inside the if.
@@ -835,6 +994,8 @@ prestart_check() {
   if ! ss -Hlun > /dev/null 2>&1 || [ -n "$(ss -Hlun 'sport = :14750 or sport = :14751')" ]; then
     echo "STOP: extra_out ports 14750/14751 bound (or ss unavailable)" | tee -a $out; fail=1
   fi
+  if leftover_mission_check > $RUN/04_mission_process_check.txt 2>&1; then cat $RUN/04_mission_process_check.txt >> $out
+  else cat $RUN/04_mission_process_check.txt | tee -a $out; echo "STOP: a mission controller may be alive (RV6-3); nothing is signalled" | tee -a $out; fail=1; fi
   for d in $W/bench/2f1c/runs/*/; do
     d=${d%/}; [ "$d" = "$RUN" ] && continue; [ -e "$d/T0" ] || continue
     [ -e "$d/13_cleanup_done.txt" ] || [ -e "$d/13_authorized_teardown_done.txt" ] || [ -e "$d/RESOLVED_BY_USER.txt" ] && continue
@@ -874,12 +1035,18 @@ docker cp $A/gazebo-iris-gimbal.official.parm $C:$PARM
 docker exec $C sha256sum $SC $PARM | tee $RUN/00_parm_sha.txt
 #   must show 9ff6c3bf… for the scenario and 82fca059… for the parm; otherwise STOP (nothing has started yet)
 docker exec $C grep -n "count:\|official.parm" $SC | tee -a $RUN/00_parm_sha.txt   # fleet count: 2; parm path = $PARM
+if leftover_mission_check > $RUN/05_mission_process_check.txt 2>&1; then      # rev 7 (RV6-3): re-check right before up
 date +%s > $RUN/T0; date +%z > $RUN/T0_tz
 echo "deadline_epoch=$(( $(cat $RUN/T0) + 720 ))  tz=$(cat $RUN/T0_tz)" | tee $RUN/T0_deadline.txt
 timeout 420 docker exec $C bash -lc "source /opt/ros/humble/setup.bash; cd /workspace/uavsim; \
   ./bin/uavsim up $SC --team pushpak_2f1c --seed 1308 2>&1" > $RUN/01_up.txt; echo "up rc=$? at $(el)s" | tee -a $RUN/01_up.txt
 docker cp $C:/tmp/uavsim/rescue/manifest.json $RUN/manifest.json && ls -l $RUN/manifest.json
+else
+  cat $RUN/05_mission_process_check.txt; echo "$(date -u +%FT%TZ) STOP: mission controller check failed before uavsim up (RV6-3); nothing started, nothing signalled" | tee -a $RUN/operator_log.txt
+fi
 ```
+
+- **Rev 7 (RV6-3):** `uavsim up` runs only inside the `if`, after `leftover_mission_check` passes again here. If it fails, T0 is not written and nothing starts. The container is idle, so the NEVER-ARMED gate does not apply: escalate (§11 J for the run that owns the process).
 
 - `T0_tz` is the worker's UTC offset. The mission console prints `HH:MM:SS` in that zone; `vehicle_probe.py analyze` needs it.
 - If `up` fails, or if any later step before the mission STOPs, go to §13, **NEVER-ARMED path**. That path still requires a manifest and a TRUE probe result, so if the manifest is missing, cleanup is refused and the case is BLOCKED.
@@ -1319,7 +1486,7 @@ mission_sigint; echo "mission_sigint rc=$?"
 - The liveness pane (§12) keeps running.
 - `$RUN/BLOCKED` is never edited, truncated or deleted.
 
-**J2. Preserve the evidence.** All of this is read-only. Do it first, then repeat steps (a), (b), (d), (e) and (f) every 15 minutes while blocked.
+**J2. Preserve the evidence.** All of this is read-only. Do it first, then repeat steps (a), (b), (d), (e) and (f) every 15 minutes while blocked. **Rev 7 (RV6-1):** each snapshot is a **frozen copy** `$RUN/70_snapshot_<E>/`, holding the run id and its own `SHA256SUMS`. Only a receipt for the **latest** snapshot of **this** run satisfies the teardown gates.
 
 ```bash
 # [WORKER] J2 evidence snapshot (repeatable; read-only)
@@ -1329,8 +1496,10 @@ source ~/gpu_worker/bench/2f1c/env.sh; E=$(date +%s)
   $PY -I $PRJ/scripts/check_mission_liveness.py $RUN/run/mission_liveness.json; echo "liveness exit $?"; } > $RUN/70_blocked_statecheck_$E.txt 2>&1    # (a) (b)
 docker exec $C bash -lc 'for w in $(tmux list-windows -t uavsim-rescue -F "#W" 2>/dev/null); do echo "=== $w"; tmux capture-pane -p -S -60 -t uavsim-rescue:$w; done' > $RUN/consoles/70_blocked_panes_$E.txt 2>&1   # (d)
 docker exec $C find / -xdev -name '*.tlog' -newer $SC -printf '%TY-%Tm-%TdT%TH:%TM %s %p\n' > $RUN/70_blocked_tlogs_$E.txt 2>&1                  # (d) listing only
-(cd $RUN && find . -type f ! -name '70_blocked_SHA256SUMS_*' -print0 | sort -z | xargs -0 sha256sum) > $RUN/70_blocked_SHA256SUMS_$E.txt   # (e)
-echo $E > $RUN/70_blocked_evidence_done; oplog "J2 evidence snapshot $E"
+S=$RUN/70_snapshot_$E; mkdir "$S" &&                                                                               # (e) rev 7: frozen copy
+rsync -a --exclude '70_snapshot_*' --exclude '70_copyback_receipt_*' "$RUN"/ "$S"/ && echo "$RUN_ID" > "$S/RUN_ID" &&
+(cd "$S" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS) &&
+echo $E > $RUN/70_blocked_evidence_done && oplog "J2 evidence snapshot $E (frozen in $S)" || blocked "J2 snapshot $E failed"
 ```
 
 - **(c) Vehicle state probe.** Only if the mission has exited (S7) or is dead (§11 D):
@@ -1338,8 +1507,26 @@ echo $E > $RUN/70_blocked_evidence_done; oplog "J2 evidence snapshot $E"
   - then run `taskset -c 0,1 $PY -I $A/vehicle_probe.py state --manifest $RUN/manifest.json --seconds 10 > $RUN/probes/70_blocked_state_$E.json`.
 
   While the mission is alive, the recorder stays the only port owner and no probe is run.
-- **(f) Copy back** to the main VM after every snapshot, using the §14 commands (`rsync -a`, no `--delete`). On the main VM, confirm that the copied `70_blocked_SHA256SUMS_<E>.txt` passes `sha256sum -c` inside `$LOCAL_EV/worker/`. Record that on the worker with `oplog "copy-back verified <E>"`.
-  - Lines for files that grew after the snapshot (the console, the recorder CSV) may fail. Note them; they are not a reason to stop.
+- **(f) Copy back and receipt** after every snapshot (rev 7, RV6-1). On the main VM, the copied snapshot must pass `sha256sum -c`. Only then is a receipt written, bound to the `RUN_ID`, the snapshot id and the manifest hash, and returned to the worker. The frozen copy does not change after it is taken, so any failure is real: no receipt, record it, escalate.
+
+```bash
+# [MAIN VM] J2 (f) copy-back with receipt (rev 7, RV6-1). No --delete. Repeat after every snapshot.
+P=/home/azureuser/uavx-project; RUN_ID=$(cat $P/phase_reports/phase_2F/evidence/live/CURRENT_RUN_ID); LOCAL_EV=$P/phase_reports/phase_2F/evidence/live/$RUN_ID
+. $LOCAL_EV/helpers.sh
+rsync -a --exclude '*.tlog*' pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ $LOCAL_EV/worker/
+E=$(cat $LOCAL_EV/worker/70_blocked_evidence_done)
+if REC=$(copyback_receipt $LOCAL_EV/worker "$RUN_ID" "$E"); then
+  rsync -a "$REC" pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ && echo "receipt for snapshot $E delivered to the worker"
+else echo "NO RECEIPT for snapshot $E: copy-back not verified (reason above). Do not proceed to J5 or J5-U"; fi
+```
+
+- The worker checks the receipt with `copyback_verified_latest` (§1 helpers). A receipt is refused if any of these hold:
+  - a newer snapshot exists;
+  - the run id or snapshot id differs;
+  - the manifest hash differs;
+  - a field is missing or repeated;
+  - the result is not `VERIFIED`.
+- The old free-text `oplog "copy-back verified"` line is no longer evidence.
 
 **J3. Escalate to the user** at once. Use this content and record the sending with `oplog "escalated to user"`:
 - `RUN_ID`; T0 and the elapsed time; the full text of `$RUN/BLOCKED`;
@@ -1375,8 +1562,7 @@ echo $E > $RUN/70_blocked_evidence_done; oplog "J2 evidence snapshot $E"
   - the operator's role.
 - The teardown below runs only inside its gate. The gate requires all of these:
   - the authorization file, naming this `RUN_ID` and `simulator-only`;
-  - a J2 snapshot;
-  - an `oplog` line `copy-back verified`;
+  - a J2 snapshot whose copy-back receipt matches the **latest** snapshot of this run (`copyback_verified_latest`, rev 7, RV6-1);
   - **no mission process**;
   - the recorder stopped;
   - no earlier `13_cleanup_done.txt` or `13_authorized_teardown_done.txt`.
@@ -1391,7 +1577,7 @@ teardown_gate() {
   [ -s $RUN/SHUTDOWN_AUTHORIZATION.txt ] && grep -qF "$RUN_ID" $RUN/SHUTDOWN_AUTHORIZATION.txt \
     && grep -qi "simulator-only" $RUN/SHUTDOWN_AUTHORIZATION.txt || { refuse "no authorization naming $RUN_ID and simulator-only"; return 1; }
   [ -s $RUN/70_blocked_evidence_done ] || { refuse "no J2 evidence snapshot"; return 1; }
-  grep -q "copy-back verified" $RUN/operator_log.txt || { refuse "no verified copy-back recorded"; return 1; }
+  copyback_verified_latest >> $out 2>&1 || { refuse "copy-back of the latest snapshot of this run is not verified (see $out)"; return 1; }
   ! pgrep -f -- "--log-dir $RUN/run" > /dev/null || { refuse "mission process still running: J5 never stops it"; return 1; }
   if [ -s $RUN/probes/recorder.pid ] && kill -0 "$(cat $RUN/probes/recorder.pid)" 2> /dev/null; then refuse "recorder still running (§12 handover first)"; return 1; fi
   [ ! -e $RUN/13_cleanup_done.txt ] && [ ! -e $RUN/13_authorized_teardown_done.txt ] || { refuse "already cleaned up or torn down"; return 1; }
@@ -1417,9 +1603,77 @@ fi
 - The container is left idle. `docker rm` and any worker deallocation need a separate user decision.
 - Finish with a J2 snapshot and a copy-back.
 
+**J5-U. Mission alive but unresponsive: authorized SIMULATOR teardown that leaves the mission untouched (rev 7).**
+
+> **Simulator only. Never applicable to physical UAVs.** On hardware, stopping a simulator has no meaning; the hardware answer remains D-B1/E-D1. A J5-U teardown is **never** a successful flight: the run stays FAIL.
+
+**When it applies:** the mission process is alive (J5 therefore refuses) and **unresponsive**, which the gate checks as all of:
+- the single verified SIGINT was sent (`SIGINT_SENT`) **at least 120 s** ago;
+- and **either** no `Executing graceful swarm shutdown` line exists (recovery never started), **or** the liveness checker reports **STALE** (exit 2) now.
+
+Thresholds reuse existing values: 120 s is E-D5, and STALE is 10 s.
+
+**Gate requirements (all; anything missing refuses and nothing is stopped):**
+- `SHUTDOWN_AUTHORIZATION.txt` naming this `RUN_ID`, `simulator-only` **and** `mission unresponsive`, written verbatim from the user. A plain J5 authorization does not cover J5-U.
+- A **J2 snapshot taken at least 120 s after the SIGINT**, so the evidence covers the unresponsive period.
+- Its copy-back receipt verified (`copyback_verified_latest`).
+- The recorder stopped (§12 handover; the recorder is our probe, not the mission).
+- No earlier cleanup or teardown marker.
+
+**What it does:** the J5 simulator teardown (`uavsim down`, then the bracketed `pkill -TERM` fallback once, inside the container only).
+- **The mission process is not signalled, killed or restarted**: no second SIGINT, never SIGKILL.
+- **No vehicle command** of any kind.
+- `13_authorized_teardown_done.txt` records that the mission PID was left running.
+- The §4.0 and §5 mission-process check (RV6-3) then refuses every new simulator start while that process exists, so a recovering mission cannot reach new vehicles. What happens to the leftover process is a separate user decision.
+
+```bash
+# [WORKER] J5-U AUTHORIZED SIMULATOR TEARDOWN, MISSION LEFT RUNNING: paste as ONE block. SIMULATOR ONLY.
+source ~/gpu_worker/bench/2f1c/env.sh
+teardown_gate_unresponsive() {
+  local out=$RUN/70_teardown_gate.txt sig age e lv; echo "== J5-U teardown gate $(date -u +%FT%TZ)" >> $out
+  refuse() { echo "TEARDOWN_REFUSED (J5-U): $*" | tee -a $out; return 1; }
+  [ -s $RUN/SHUTDOWN_AUTHORIZATION.txt ] && grep -qF -- "$RUN_ID" $RUN/SHUTDOWN_AUTHORIZATION.txt \
+    && grep -qi "simulator-only" $RUN/SHUTDOWN_AUTHORIZATION.txt && grep -qi "mission unresponsive" $RUN/SHUTDOWN_AUTHORIZATION.txt \
+    || { refuse "no authorization naming $RUN_ID, simulator-only and mission unresponsive"; return 1; }
+  pgrep -f -- "--log-dir $RUN/run" > /dev/null || { refuse "no mission process: use J5, not J5-U"; return 1; }
+  [ -s $RUN/SIGINT_SENT ] || { refuse "no verified SIGINT was sent (§11 B)"; return 1; }
+  sig=$(stat -c %Y $RUN/SIGINT_SENT); age=$(( $(date +%s) - sig ))
+  [ $age -ge 120 ] || { refuse "SIGINT only ${age}s ago (< 120 s)"; return 1; }
+  if grep -q "Executing graceful swarm shutdown" $RUN/mission_console.txt 2> /dev/null; then
+    "$PY" -I $PRJ/scripts/check_mission_liveness.py $RUN/run/mission_liveness.json > /dev/null 2>&1; lv=$?
+    [ $lv -eq 2 ] || { refuse "recovery started and liveness is not STALE (exit $lv): not shown unresponsive"; return 1; }
+  fi
+  e=$(cat $RUN/70_blocked_evidence_done 2> /dev/null)
+  case "$e" in ''|*[!0-9]*) refuse "no J2 snapshot"; return 1;; esac
+  [ "$e" -ge $(( sig + 120 )) ] || { refuse "latest snapshot $e predates SIGINT+120 s: take a new J2 snapshot"; return 1; }
+  copyback_verified_latest >> $out 2>&1 || { refuse "copy-back of the latest snapshot of this run is not verified (see $out)"; return 1; }
+  if [ -s $RUN/probes/recorder.pid ] && kill -0 "$(cat $RUN/probes/recorder.pid)" 2> /dev/null; then refuse "recorder still running (§12 handover first)"; return 1; fi
+  [ ! -e $RUN/13_cleanup_done.txt ] && [ ! -e $RUN/13_authorized_teardown_done.txt ] || { refuse "already cleaned up or torn down"; return 1; }
+  echo "TEARDOWN_U_PERMITTED $(date -u +%FT%TZ)" | tee -a $out
+}
+if teardown_gate_unresponsive; then
+  MP=$(pgrep -f -- "--log-dir $RUN/run" | tr '\n' ' ')
+  oplog "J5-U AUTHORIZED SIMULATOR TEARDOWN started; mission pid(s) $MP left untouched"
+  kill $(cat $RUN/probes/keeper.pid 2>/dev/null) $(cat $RUN/probes/probes.pids 2>/dev/null) 2>/dev/null
+  docker exec $C bash -lc 'for w in $(tmux list-windows -t uavsim-rescue -F "#W" 2>/dev/null); do echo "=== $w"; tmux capture-pane -p -S -60 -t uavsim-rescue:$w; done' > $RUN/consoles/70_teardown_consoles_tail.txt 2>&1
+  timeout 300 docker exec $C bash -lc "source /opt/ros/humble/setup.bash; cd /workspace/uavsim; ./bin/uavsim down $SC 2>&1" > $RUN/70_teardown_down.txt; echo "down rc=$? at T0+$(el)s" | tee -a $RUN/70_teardown_down.txt
+  N=$(docker exec $C bash -c 'pgrep -fc "[g]z sim|[a]rducopter|[m]avproxy"'); echo "remaining simulator processes: $N" | tee -a $RUN/70_teardown_down.txt
+  if [ "$N" = 0 ]; then
+    echo "J5-U authorized simulator teardown done at T0+$(el)s; MISSION_LEFT_RUNNING pid(s) $MP; run outcome remains FAIL/BLOCKED" | tee $RUN/13_authorized_teardown_done.txt
+  else
+    blocked "J5-U teardown left $N simulator processes"
+  fi
+else
+  oplog "J5-U TEARDOWN REFUSED: see \$RUN/70_teardown_gate.txt. Everything stays running."
+fi
+```
+
+- After J5-U: take a final J2 snapshot and copy-back. Escalate the leftover mission process to the user. The next run's §4.0 refuses while it exists.
+- **Status:** enforced by the gate above. VERIFIED by local tests with dummy processes only; UNVERIFIED live.
+
 **J6. Cleanup restrictions and outcome:**
 - An authorized teardown is **not** a cleanup pass. The run stays a **FAIL** with every BLOCKED record (§15.1). `13_cleanup_done.txt` is never written by J.
-- `70_blocked_*` and `13_authorized_teardown_done.txt` are created only by the blocks above.
+- `70_blocked_*`, `70_snapshot_*`, `13_authorized_teardown_done.txt` (J5 and J5-U) are created only by the blocks above. `70_copyback_receipt_*` is created only by `copyback_receipt` on the main VM (J2 f).
 - The only markers written by hand are `SHUTDOWN_AUTHORIZATION.txt` (J5) and `RESOLVED_BY_USER.txt`, and each only with the user's words verbatim.
   - `RESOLVED_BY_USER.txt` is written only when the user explicitly closes a run without a teardown: for example after an eviction, or when they decide none is needed.
   - It contains the user's words, the UTC time and the `RUN_ID`.
@@ -1676,7 +1930,10 @@ Recorded separately:
 | Tlog location and content (command isolation) | **UNKNOWN** until located. Without it, isolation is UNKNOWN |
 | Cleanup after a failed `up` with no manifest | **BLOCKED:** the §13 gate cannot check the vehicles. Rev 6: §11 J (user-authorized simulator-only teardown, or `RESOLVED_BY_USER.txt`) |
 | Process killed with SIGKILL, process crash, worker eviction | No companion recovery possible. The overlay stays OFF. **BLOCKED**. Rev 6: §11 J; eviction handling in J4 |
-| Mission alive but unresponsive with vehicles possibly airborne | **BLOCKED.** Rev 6: §11 J5 teardown requires *no* mission process and never signals it beyond the single verified SIGINT, so this case has no teardown path. Separate user decision |
+| Mission alive but unresponsive with vehicles possibly airborne | Rev 7: **§11 J5-U**, simulator only, with an explicit per-run authorization naming `mission unresponsive`. The mission process is left untouched and the run stays FAIL. Gate VERIFIED (local tests); UNVERIFIED live. **On physical UAVs: still BLOCKED (D-B1)** |
+| Surviving mission controller from an earlier run | Rev 7 (RV6-3): §4.0 and §5 refuse to start the simulator; nothing is signalled. VERIFIED (local, dummy processes) |
+| Evidence copy-back freshness | Rev 7 (RV6-1): a receipt is bound to `RUN_ID`, snapshot and manifest hash; stale, missing or mismatched receipts refuse. VERIFIED (local) |
+| Manual command records | Rev 7 (RV6-2): `MANUAL_CMD` records verified by both cleanup paths; unrecorded, inconsistent or unauthorized records refuse. VERIFIED (local) |
 | Earlier run unresolved, or a simulator already running, at §4.0 | Rev 6 (R1): `PRESTART` refusal; nothing removed; §11 J for that run |
 | Mission PID not verifiable | Rev 6 (R2): no signal is sent; BLOCKED; §11 J |
 | Command injection via tmux (Appendix A only) | Rev 6 (R4): only after a pane capture verified in the same block, disarmed vehicles only; UNVERIFIED until Appendix A |
@@ -1803,7 +2060,7 @@ Related items:
    Measure each message's receive interval from a 60 s `record` CSV, so the freshness values in Appendix B can be compared with the real rates.
 3. **Positions:** each probe position is within 2 m of its pad; foreign map `{}`.
 4. **Command delivery (the only commands in this test, to disarmed vehicles).** Rev 6 (R4): every injection goes through the capture-verify-send block below. The pane is identified, captured, checked and sent to **in the same pasted block**, by its tmux **pane id** (`%N`, unique and stable while the pane exists), so the verified pane is exactly the pane that receives the keys.
-   1. Start `record` (it owns the ports for the whole of step 4).
+   1. Before step 4, record the user's written Appendix A authorization verbatim in `$RUN/APPENDIX_A_AUTHORIZATION.txt`. It must contain the `RUN_ID`, `Appendix A` and `disarmed`. Without it, every attempt is recorded as `UNAUTHORIZED` and nothing is sent (rev 7, RV6-2). Then start `record` (it owns the ports for the whole of step 4).
    2. For each send, paste the block with `V`, `EXP_MASTER`, `EXP_SYSID` and `CMD` set. The first send is vehicle 0, `mode LAND`. The block refuses to send (**NO SEND**) unless all of these hold:
       - the window `ardupilot_iris_gimbal_$V` exists exactly once in session `uavsim-rescue` and has exactly one pane;
       - that pane's capture, taken in the same block, shows `EXP_MASTER` and the sysid pattern;
@@ -1811,22 +2068,40 @@ Related items:
       - the recorder CSV shows, for **both** sysids, a HEARTBEAT from component 1 at most 5 s old with `armed` = 0.
    3. Within 10 s, the recorder CSV must show sysid `$EXP_SYSID` HEARTBEAT `custom_mode` 9 (LAND), while the other sysid keeps its previous `custom_mode` and both stay disarmed.
    4. Restore the vehicle's previous mode with the same block (`CMD='mode <previous>'`; the previous `custom_mode` is printed by the block before each send). Then repeat for vehicle 1 (`V=1`, `EXP_MASTER=tcp:127.0.0.1:5770`, `EXP_SYSID=2`).
-   5. Any NO SEND: record it and stop step 4. Do not retry with a different target or a hand-typed `send-keys`.
+   5. Any NO SEND: stop step 4. The attempt and its reason are already recorded (`manual_commands.log`). Do not retry with a different target or a hand-typed `send-keys`; an unrecorded command makes every cleanup gate refuse.
    6. Any mode change on the wrong vehicle, or any arming, is a FAIL: stop and record.
 
    The block is printed at the left margin below this list, so that its heredoc terminator works when pasted.
 
 ```bash
-# [WORKER] Appendix A step 4 (rev 6, R4): capture-verify-send for ONE command to ONE DISARMED vehicle. Paste as one block.
+# [WORKER] Appendix A step 4 (rev 7: R4 + RV6-2): ONE command to ONE DISARMED vehicle, recorded against this run. Paste as one block.
 source ~/gpu_worker/bench/2f1c/env.sh
 V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='mode LAND'     # vehicle 1: V=1 EXP_MASTER=tcp:127.0.0.1:5770 EXP_SYSID=2
+mrec() {   # $1 phase, $2 reason. One MANUAL_CMD line, identical in manual_commands.log and operator_log.txt
+  local rs=- line
+  [ -n "$2" ] && rs=$(printf '%s' "$2" | base64 -w0)
+  line="MANUAL_CMD v=1 run=$RUN_ID id=$id phase=$1 class=$cls vehicle=$V sysid=$EXP_SYSID pane=${pane:--} cmd_b64=$(printf '%s' "$CMD" | base64 -w0) reason_b64=$rs utc=$(date -u +%FT%TZ)"
+  echo "$line" | tee -a "$RUN/manual_commands.log" >> "$RUN/operator_log.txt"
+}
 send_verified() {
-  local win=ardupilot_iris_gimbal_$V cap pane n tcap
-  n=$(docker exec $C tmux list-windows -t uavsim-rescue -F '#{window_name}' 2>/dev/null | grep -cx "$win")
-  [ "$n" = 1 ] || { echo "NO SEND: window $win found $n times"; return 1; }
-  pane=$(docker exec $C tmux list-panes -t "uavsim-rescue:=$win" -F '#{pane_id}' 2>/dev/null)
-  [ "$(printf '%s\n' "$pane" | grep -c '^%[0-9][0-9]*$')" = 1 ] || { echo "NO SEND: window $win does not have exactly one pane ('$pane')"; return 1; }
-  "$PY" -I - "$RUN/probes/30_record.csv" "$EXP_SYSID" <<'EOF' || { echo "NO SEND: both vehicles not confirmed disarmed by fresh HEARTBEAT"; return 1; }
+  local win=ardupilot_iris_gimbal_$V cap tcap n reason=""; cls=APPENDIX_A_DISARMED; pane=-
+  n=$(grep -c ' phase=ATTEMPT ' "$RUN/manual_commands.log" 2>/dev/null); id=$(( ${n:-0} + 1 ))
+  [ -s "$RUN/APPENDIX_A_AUTHORIZATION.txt" ] && grep -qF -- "$RUN_ID" "$RUN/APPENDIX_A_AUTHORIZATION.txt" \
+    && grep -qi 'appendix a' "$RUN/APPENDIX_A_AUTHORIZATION.txt" && grep -qi 'disarmed' "$RUN/APPENDIX_A_AUTHORIZATION.txt" || cls=UNAUTHORIZED
+  mrec ATTEMPT ""                                                    # every attempt is recorded before any check
+  if [ "$cls" != APPENDIX_A_DISARMED ]; then reason="no APPENDIX_A_AUTHORIZATION.txt naming $RUN_ID, Appendix A and disarmed"
+  elif [ -e "$RUN/mission.pid" ]; then reason="a mission was started in this run; Appendix A runs without a mission"
+  else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac; fi
+  if [ -z "$reason" ]; then
+    n=$(docker exec $C tmux list-windows -t uavsim-rescue -F '#{window_name}' 2>/dev/null | grep -cx "$win")
+    [ "$n" = 1 ] || reason="window $win found $n times"
+  fi
+  if [ -z "$reason" ]; then
+    pane=$(docker exec $C tmux list-panes -t "uavsim-rescue:=$win" -F '#{pane_id}' 2>/dev/null)
+    [ "$(printf '%s\n' "$pane" | grep -c '^%[0-9][0-9]*$')" = 1 ] || { reason="window $win does not have exactly one pane"; pane=-; }
+  fi
+  if [ -z "$reason" ]; then
+    "$PY" -I - "$RUN/probes/30_record.csv" "$EXP_SYSID" <<'EOF' || reason="both vehicles not confirmed disarmed by a fresh HEARTBEAT"
 import csv, sys, time
 rows = [r for r in csv.reader(l for l in open(sys.argv[1]) if not l.startswith("#"))][1:]
 last = {}
@@ -1842,14 +2117,19 @@ for sysid in ("1", "2"):
 print("previous custom_mode of target sysid", sys.argv[2], "=", last.get(sys.argv[2], [""] * 15)[14])
 sys.exit(0 if ok else 1)
 EOF
-  cap=$RUN/consoles/A4_pre_send_v${V}_$(date +%s).txt; tcap=$(date +%s)
-  docker exec $C tmux capture-pane -p -S -200 -t "$pane" > "$cap" 2>&1 || { echo "NO SEND: capture of $pane failed"; return 1; }
-  grep -qF -- "$EXP_MASTER" "$cap" || { echo "NO SEND: pane $pane does not show master $EXP_MASTER"; return 1; }
-  grep -qiE "(sysid|SYSID_THISMAV)[^0-9]{0,8}$EXP_SYSID([^0-9]|\$)" "$cap" || { echo "NO SEND: pane $pane does not show sysid $EXP_SYSID"; return 1; }
-  [ $(( $(date +%s) - tcap )) -le 5 ] || { echo "NO SEND: capture older than 5 s"; return 1; }
-  docker exec $C tmux send-keys -t "$pane" "$CMD" Enter && echo "$(date -u +%FT%TZ) SENT '$CMD' to pane $pane (window $win, sysid $EXP_SYSID), capture $cap" | tee -a $RUN/operator_log.txt
+  fi
+  if [ -z "$reason" ]; then
+    cap=$RUN/consoles/A4_pre_send_v${V}_id${id}_$(date +%s).txt; tcap=$(date +%s)
+    docker exec $C tmux capture-pane -p -S -200 -t "$pane" > "$cap" 2>&1 || reason="capture of $pane failed"
+  fi
+  [ -z "$reason" ] && { grep -qF -- "$EXP_MASTER" "$cap" || reason="pane $pane does not show master $EXP_MASTER"; }
+  [ -z "$reason" ] && { grep -qiE "(sysid|SYSID_THISMAV)[^0-9]{0,8}$EXP_SYSID([^0-9]|\$)" "$cap" || reason="pane $pane does not show sysid $EXP_SYSID"; }
+  [ -z "$reason" ] && { [ $(( $(date +%s) - tcap )) -le 5 ] || reason="capture older than 5 s"; }
+  if [ -n "$reason" ]; then mrec NO_SEND "$reason"; echo "NO SEND: $reason"; return 1; fi
+  if docker exec $C tmux send-keys -t "$pane" "$CMD" Enter; then mrec SENT ""; echo "SENT '$CMD' to pane $pane (id $id)"; return 0; fi
+  mrec SEND_FAILED "tmux send-keys returned non-zero"; echo "SEND FAILED (id $id)"; return 1
 }
-send_verified || echo "$(date -u +%FT%TZ) NO SEND for window ardupilot_iris_gimbal_$V: '$CMD'" | tee -a $RUN/operator_log.txt
+send_verified; echo "send_verified rc=$?"
 ```
 
 - The expected master strings (`tcp:127.0.0.1:5760` and `5770`) and the sysid pattern come from revision 4's Appendix A. They are **UNVERIFIED**: no one has yet seen what the MAVProxy pane prints.
@@ -1858,7 +2138,10 @@ send_verified || echo "$(date -u +%FT%TZ) NO SEND for window ardupilot_iris_gimb
 - `uavsim-rescue:=$win` uses tmux's exact-name match (`=`), so a prefix such as `ardupilot_iris_gimbal_1` never matches `…_10`. The window-count check also guards this.
 - This block exists **only for Appendix A, with both vehicles disarmed**. It is never a flight procedure. Manual LAND stays prohibited in 2F-1c.
 
-5. **Cleanup gate:** with the vehicles disarmed, `cleanup_gate.sh never-armed` (mission never started) must PERMIT.
+5. **Cleanup gate:** with the vehicles disarmed, `cleanup_gate.sh never-armed` (mission never started) must PERMIT. **Rev 7 (RV6-2):**
+   - The gate now verifies `manual_commands.log`: every record must belong to this `RUN_ID`, be well formed, be class `APPENDIX_A_DISARMED`, and pair one ATTEMPT with exactly one outcome. `APPENDIX_A_AUTHORIZATION.txt` must exist, and no mission may have been started.
+   - Any other manual or `send-keys` mention in `operator_log.txt` refuses.
+   - The NORMAL path refuses any manual command record. Manual commands stay prohibited in 2F-1c.
    - The REFUSE check is made against a **separate test directory**: `RUN=$RUN/gate_test`, holding a copy of `manifest.json` and a `BLOCKED` file with the single line `APPENDIX_A_GATE_TEST`. It must REFUSE.
    - Rev 6: the real run's `BLOCKED` file is never written for a test, so that §4.0 and §11 J6 stay meaningful.
    - The Appendix A run ends through the §13 NEVER-ARMED path, which writes `13_cleanup_done.txt`. If the run is under `$W/bench/2f1c/runs/` and reached T0, the next §4.0 check needs that file.
