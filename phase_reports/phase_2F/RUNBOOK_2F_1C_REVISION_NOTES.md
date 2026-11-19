@@ -1,5 +1,28 @@
 # 2F-1c runbook: revision notes
 
+## Revision 9 (2026-11-19): EXTENDED_SYS_STATE (245) telemetry request, Appendix A step 0
+
+**Root cause (VERIFIED; report `reports/PHASE_2F_EXTENDED_SYS_STATE_RESOLUTION.md`):** ArduCopter V4.7.1 in the official image can send message 245, but it is in none of Copter's stream groups. MAVProxy's master-link tlogs of run `2F1c_20261119T160152Z` hold 0 of them in about 860 s per vehicle. MAVProxy forwarding (`no_fwd_types` = {`BAD_DATA`}) and the probe endpoints are not at fault.
+
+| Change | Detail |
+|---|---|
+| Appendix A step 0 (new; after §6, before §7) | Per vehicle, `long SET_MESSAGE_INTERVAL 245 1000000` (1 Hz, runtime, no parameter write), sent through the step 4 block (recorded, allow-listed, verified pane, both disarmed). A dedicated `30_record_A0.csv` recorder; `route --command 511` must PASS |
+| `vehicle_probe.py route --command 512\|511` | 511 adds `target_extended_sys_state_seen`: at least 2 messages 245 from the target, on its own port, with a defined landed state |
+| Allow-list | Send block `A4_ALLOWED` array and `cleanup_gate.sh` accept exactly `long REQUEST_MESSAGE 148` and `long SET_MESSAGE_INTERVAL 245 1000000`. `REC_CSV` selects the recorder CSV |
+| Unchanged | Probe `state` verdict logic, freshness (5 s), sysid and port rules; both §13 gates; §7 logic |
+| Tests | New `tests/test_phase2f_extended_sys_state.py` (23, loopback telemetry through the real probe and the real gate); `tests/test_phase2f_runbook_safety_gates.py` (45); `tests/test_phase2f_probe_manifest_and_routing.py` (44) |
+
+**Embedded checksums (rev 9):**
+- `vehicle_probe.py` `c3ffdb4c…f89d`;
+- `cleanup_gate.sh` `7f14c16a…ffdf`;
+- `helpers.sh` `8a9ba4a8…638cf1`, unchanged.
+
+**Open:**
+- The live effect is UNVERIFIED until the next authorized Appendix A.
+- The 2F-1c mission procedure does not yet include step 0. PLANNED; without it, §7 stops.
+
+---
+
 ## Revision 8 (2026-11-19): Appendix A live blockers (manifest format, non-mutating routing)
 
 Source: live Appendix A run `2F1c_20261119T160152Z` (`reports/PHASE_2F_APPENDIX_A_LIVE_VALIDATION.md`). That run was torn down under J5 with the user's verbatim authorization. Resolution report: `reports/PHASE_2F_APPENDIX_A_BLOCKER_RESOLUTION.md`.
