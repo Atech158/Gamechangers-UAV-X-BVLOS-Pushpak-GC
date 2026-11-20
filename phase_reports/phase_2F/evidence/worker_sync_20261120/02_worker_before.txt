@@ -1,0 +1,11 @@
+4631a7c6f25dcc21 src/uavx/swarm_orchestrator.py
+MISSING          src/uavx/flight/fleet_safety.py
+MISSING          src/uavx/perception/camera_router.py
+c68f591ae68c81ae src/uavx/flight/uavsim_binding.py
+b9f2e52f4c151cf4 src/uavx/flight/ardupilot_interface.py
+82b5b51df358cdff scripts/run_swarm_mission.py
+MISSING          config/uavsim_2uav_short_hop.yaml
+MISSING          src/uavx/flight/command_delivery.py
+MISSING          src/uavx/flight/recovery_supervisor.py
+e0c1417b448229b8 src/uavx/safety/failsafe_policy.py
+MISSING          scripts/check_mission_liveness.py
