@@ -64,7 +64,7 @@ def run(tmp_path):
     R = tmp_path / "runs" / RID
     for d in ("run", "probes", "consoles"):
         (R / d).mkdir(parents=True)
-    (R / "manifest.json").write_text("{}\n")
+    (R / "manifest.json").write_text((REPO / "phase_reports" / "phase_2F" / "evidence" / "live" / "2F1c_20261120T163226Z" / "worker" / "manifest.json").read_text())   # real 2-vehicle manifest (2F-1s)
     A = tmp_path / "assets"
     A.mkdir()
     (A / "vehicle_probe.py").write_text(   # stub probe for gate tests: both landed and disarmed
@@ -292,7 +292,7 @@ if cmd == "route":
 def s6b(run, fail_target=None):
     (run["A"] / "vehicle_probe.py").write_text(FAKE_PROBE)
     (run["R"] / "FLIGHT_AUTHORIZATION.txt").write_text(FLT.format(rid=RID))
-    env = dict(run["env"])
+    env = dict(run["env"], NV="2")                            # 2F-1s: env.sh exports the fleet size
     if fail_target:
         env["FAKE_ROUTE_FAIL"] = fail_target
     stub = 'taskset() { shift 2; "$@"; }\nss() { return 0; }\n'

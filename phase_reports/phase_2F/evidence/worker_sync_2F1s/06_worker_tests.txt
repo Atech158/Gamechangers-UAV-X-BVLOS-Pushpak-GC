@@ -1,0 +1,13 @@
+........................................................................ [ 73%]
+........................................................................ [ 80%]
+.............................................s.......................... [ 87%]
+........................................................................ [ 93%]
+...................................................................      [100%]
+=========================== short test summary info ============================
+SKIPPED [1] src/uavx/tests/test_phase2d_compliance.py:532: official UAVSim checkout not present
+SKIPPED [1] src/uavx/tests/test_phase2d_fix_competition.py:179: live evidence not present
+SKIPPED [1] src/uavx/tests/test_phase2d_fix_failsafe.py:694: official UAVSim checkout not present
+SKIPPED [1] src/uavx/tests/test_phase2e_targets_and_integration.py:157: official workspace not on this machine
+SKIPPED [1] src/uavx/tests/test_phase2f_1c_d_resilience.py:644: boot dump evidence not present
+1069 passed, 5 skipped, 1 xfailed in 508.29s (0:08:28)
+worker pytest rc=0

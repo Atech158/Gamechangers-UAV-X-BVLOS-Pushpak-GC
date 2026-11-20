@@ -72,7 +72,7 @@ def run(tmp_path):
     (A / "vehicle_probe.py").write_text(  # stub: both vehicles landed and disarmed (only for gate-logic tests)
         'import json\nprint(json.dumps({"verdict": "TRUE", "vehicles": {"1": {"landed_and_disarmed": "TRUE"},'
         ' "2": {"landed_and_disarmed": "TRUE"}}}))\n')
-    (R / "manifest.json").write_text("{}\n")
+    (R / "manifest.json").write_text((REPO / "phase_reports" / "phase_2F" / "evidence" / "live" / "2F1c_20261120T163226Z" / "worker" / "manifest.json").read_text())   # real 2-vehicle manifest (2F-1s)
     env = dict(os.environ, RUN=str(R), RUN_ID=rid, W=str(W), A=str(A), PY=sys.executable, PRJ=str(REPO),
                C="meity_uav_challenge", HOME=str(tmp_path))
     return {"R": R, "W": W, "A": A, "rid": rid, "env": env, "tmp": tmp_path}

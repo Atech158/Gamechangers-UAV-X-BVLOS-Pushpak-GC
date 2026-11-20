@@ -1,5 +1,26 @@
 # 2F-1c runbook: revision notes
 
+## Revision 11 (2026-11-20): single-UAV variant 2F-1s (first autonomous flight)
+
+| Change | Detail |
+|---|---|
+| Flight code (minimal) | `swarm_orchestrator.py`: an **explicit** fleet selection now uses the hardened fleet path for any size, including one vehicle (`if multi_sel is not None`, previously `len > 1`). `_fleet_diagnostics` keys on `altitude_plan`. No selection: the legacy single-UAV path is unchanged (existing test still passes) |
+| Mission | `config/uavsim_1uav_short_hop.yaml` = the approved 2-UAV config with only `uavsim_vehicles: "1"` and the name changed: 20 m layer, hold 10 s, one 40 m east waypoint, dwell 20 s, return to pad, land, confirm |
+| Fleet size | `NV` (1 or 2) is chosen before §1 and written into `env.sh` (default 2). §2 stages `official_1uav.yaml` (`198d1dee…`). §5 uses `official_${NV}uav.yaml`. §9 uses `uavsim_${NV}uav_short_hop.yaml`. §12 analyze layers per `NV`. §6b loops over `NV` vehicles and **refuses if `NV` is not 1 or 2** (an unset `NV` used to mean zero iterations, which is fail-open; fixed). §7 requires exactly `NV` manifest vehicles with the identity prefix |
+| Probe | Fleet of 1 or 2 with strict prefix identity (gimbal_0/sysid 1, then gimbal_1/sysid 2); port uniqueness per vehicle; `state` TRUE only if every vehicle is TRUE; `gate` (manual LAND) needs 2 vehicles; `route --fleet 1\|2` (target must be in the fleet) |
+| Cleanup gate | The vehicle count comes from the run manifest (1 or 2) and must equal the probe's report |
+| `send_verified` | The disarmed check covers the manifest's vehicles; the target sysid must be in the manifest |
+| §1 | A pre-set `RUN_ID` is kept, so the user can authorize an exact ID in advance |
+| Template | `FLIGHT_AUTHORIZATION_TEMPLATE_2F1s.md` (proposed `RUN_ID` `2F1s_FIRST_FLIGHT_01`) |
+| Defects found by the new tests and fixed | §7 endpoint-uniqueness hard-coded `== 2`; §6b fail-open on unset `NV`; a bash quoting bug in `send_verified` (an apostrophe inside `${…:-…}`) |
+| Tests | `src/uavx/tests/test_phase2f_1s_single_uav.py` (13, real orchestrator); `tests/test_phase2f_1s_tools.py` (25); fixtures of the existing runbook tests now use the real manifest |
+
+**Not changed:** limits, geofence, timeouts, layers, deadline, gates' strictness, §6c RTF rule, J5/J5-U, the overlay.
+
+**Known non-blocking limitation:** §12 `analyze` clock agreement needs 2 vehicles (§15.2 scaling criterion only).
+
+---
+
 ## Revision 10 (2026-11-20): flight-procedure telemetry init, send-path and recorder fixes, RTF rule
 
 Sources:
