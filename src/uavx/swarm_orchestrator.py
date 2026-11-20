@@ -184,8 +184,11 @@ class SwarmOrchestrator:
                 self.uavsim_vehicles = [self.uavsim_vehicle]
                 config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicle)
             config.flight_backend.backend = FLIGHT_BACKEND_ARDUPILOT
-            if len(self.uavsim_vehicles) > 1:
+            if multi_sel is not None:
                 # Phase 2F-1b: per-vehicle layers from verified identity; invalid plans are rejected here, pre-takeoff.
+                # 2F-1s: an EXPLICIT fleet selection uses this hardened path for any size, including a fleet of one
+                # (deadline, climb monitor, command gate, recovery supervisor, confirmation). No selection keeps the
+                # legacy single-UAV path unchanged.
                 self.fleet_safety_cfg = FleetSafetyConfig.from_dict(getattr(fb_cfg, "fleet_safety", None))
                 self.fleet_identities = identities_from_vehicles(self.uavsim_vehicles)
                 selected = {v.name for v in self.uavsim_vehicles}
@@ -2619,7 +2622,7 @@ class SwarmOrchestrator:
                 self.altitude_by_phase[name] = {"error": repr(exc), "altitude_hold_verdict": "UNKNOWN"}
 
     def _fleet_diagnostics(self) -> Optional[Dict[str, Any]]:
-        if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or len(self.uavsim_vehicles) <= 1:
+        if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or self.altitude_plan is None:   # 2F-1s: fleet of one too
             return None
         per_vehicle = {}
         for u_id in [v.name for v in self.uavsim_vehicles]:

@@ -7,7 +7,30 @@
 
 Nothing in this runbook has been run.
 
-**Revision:** 10 (2026-11-20). Changes:
+**Revision:** 11 (2026-11-20): **single-UAV variant 2F-1s** (below). The tools are fleet-size aware (1 or 2 vehicles, strict identity prefix gimbal_0/sysid 1, then gimbal_1/sysid 2). An explicit fleet selection of one uses the hardened fleet path in `swarm_orchestrator.py`. Tests: `src/uavx/tests/test_phase2f_1s_single_uav.py`, `tests/test_phase2f_1s_tools.py`.
+
+### Single-UAV variant 2F-1s (first autonomous flight)
+
+- **Fleet size:** set `NV=1` in the main-VM shell **before §1**. §1 writes it into `env.sh` (default `NV=2`). Every later block uses it:
+  - §5 stages the official 1-UAV scenario (`official_1uav.yaml`, sha `198d1dee…`; the organizers' headless scenario also uses `fleet: count: 1`);
+  - §6b requests telemetry for sysid 1 only;
+  - §7 requires exactly 1 manifest vehicle;
+  - §9 runs `config/uavsim_1uav_short_hop.yaml`.
+- **Mission:** `config/uavsim_1uav_short_hop.yaml` is the approved 2-UAV short-hop config with **only** `uavsim_vehicles: "1"` and the name changed.
+  - preflight;
+  - takeoff to the **20 m** base layer;
+  - hold 10 s simulated;
+  - **one 40 m east waypoint** to (−316, −15);
+  - dwell 20 s;
+  - return to its own pad and land;
+  - strict landed-and-disarmed confirmation.
+
+  Geofence (ceiling 40 m), speed limits, timeouts, deadline (T0+720 s), climb monitor, command gate, recovery supervisor and exit codes are unchanged.
+- **Authorization:** the user's verbatim flight authorization naming the `RUN_ID` is recorded in `$RUN/FLIGHT_AUTHORIZATION.txt` before §6b (template: `phase_reports/phase_2F/FLIGHT_AUTHORIZATION_TEMPLATE_2F1s.md`).
+- **RTF:** §6c applies unchanged. One UAV measured 0.52–0.54 on the ground in Phase 2E (marginal against 0.50) and 0.84 airborne.
+- **Everything else is identical:** §0–§4, §6, §6c, §8, §10–§16, §11 J. A 2-UAV run keeps `NV=2`.
+
+**Revision 10** (2026-11-20). Changes:
 - **§6b:** `EXTENDED_SYS_STATE` telemetry init added to the flight procedure (class `TELEMETRY_INIT`, `FLIGHT_AUTHORIZATION.txt`; both cleanup paths accept it).
 - **D1:** `send_verified` moved into the §1 helpers with explicit arguments, so no leftover `CMD` or `V`.
 - **D2:** the recorder-stop block reads `recorder.csv_path`.
@@ -77,7 +100,7 @@ No code, configuration, parameter or overlay changed. The two embedded tools are
 
 | Label | Meaning |
 |---|---|
-| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1207 passed, 1 xfailed** (rev 10; 1180 at rev 9; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1245 passed, 1 xfailed** (rev 11; 1207 at rev 10; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
 | VERIFIED (local) | Checked on the main VM only: syntax, loopback logic tests with synthetic MAVLink packets, a local UDP experiment. **Not against a vehicle or simulator** |
 | REPORTED | From earlier live runs |
 | PLANNED | Intended, not yet done |
@@ -137,18 +160,18 @@ One named operator is responsible for the run from §5 to §13.
 - [ ] The independent review of revision 5 is complete (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`, 2026-11-18). Its findings R1–R4 are addressed in this revision 6 (`reports/PHASE_2F_RUNBOOK_REV6_VALIDATION.md`). **A re-review of revision 6 is complete**, preferably after Appendix A, and its findings are resolved.
 - [x] The §19 decisions E-D1 to E-D5 have been answered by the user (2026-11-18). None of the answers changes code or parameters.
 - [ ] The user has separately authorized 2F-1c live testing.
-- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1207 passed, 1 xfailed** (rev 10: step E 1068 + 45 runbook-gate + 44 probe/manifest/routing + 23 EXTENDED_SYS_STATE + 27 rev-10 tests). Any other count means STOP.
+- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1245 passed, 1 xfailed** (rev 11: step E 1068 + 45 runbook-gate + 44 probe/manifest/routing + 23 EXTENDED_SYS_STATE + 27 rev-10 + 13 single-UAV controller + 25 single-UAV tooling tests). Any other count means STOP.
 
   ```bash
   # [MAIN VM], after §1 has defined LOCAL_EV
   cd /home/azureuser/uavx-project
   git rev-parse HEAD > $LOCAL_EV/00_head.txt; git status --short | sha256sum >> $LOCAL_EV/00_head.txt
   PYTHONDONTWRITEBYTECODE=1 ~/uavx-env/bin/python -m pytest -p no:cacheprovider -q > $LOCAL_EV/00_pytest_full.txt 2>&1; echo "rc=$?" >> $LOCAL_EV/00_pytest_full.txt
-  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1207 passed, 1 xfailed ... rc=0
+  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1245 passed, 1 xfailed ... rc=0
   sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py src/uavx/perception/camera_router.py \
     src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py scripts/run_swarm_mission.py \
     config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py src/uavx/flight/recovery_supervisor.py \
-    src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py > $LOCAL_EV/00_main_sha.txt   # rev 5: + 4 files from steps D, E
+    src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py config/uavsim_1uav_short_hop.yaml > $LOCAL_EV/00_main_sha.txt   # rev 5: + 4 files from steps D, E
   sha256sum -c phase_reports/phase_2F/evidence/step_2F_1c_E/SHA256SUMS_after_2F_1c_E   # must be all OK (or STOP and explain)
   ```
 - [ ] Appendix A (the disarmed SITL validation) has been run and passed under its own separate authorization. Until it has, the items it covers stay UNVERIFIED.
@@ -163,7 +186,7 @@ One named operator is responsible for the run from §5 to §13.
 ```bash
 # [MAIN VM]
 P=/home/azureuser/uavx-project
-RUN_ID=2F1c_$(date -u +%Y%m%dT%H%M%SZ)
+RUN_ID=${RUN_ID:-2F1c_$(date -u +%Y%m%dT%H%M%SZ)}     # 2F-1s: a pre-authorized RUN_ID (e.g. 2F1s_FIRST_FLIGHT_01) may be set first
 LOCAL_EV=$P/phase_reports/phase_2F/evidence/live/$RUN_ID
 mkdir -p $LOCAL_EV
 echo "$RUN_ID" > $P/phase_reports/phase_2F/evidence/live/CURRENT_RUN_ID
@@ -175,7 +198,8 @@ export RUN=\$W/bench/2f1c/runs/$RUN_ID
 export PRJ=\$W/uavx-project
 export PY=\$HOME/uavx-env/bin/python
 export C=meity_uav_challenge
-export SC=/tmp/uavx_phase2e/official_2uav.yaml
+export NV=${NV:-2}
+export SC=/tmp/uavx_phase2e/official_\${NV}uav.yaml
 export PARM=/tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm
 el() { echo \$(( \$(date +%s) - \$(cat \$RUN/T0) )); }
 oplog() { echo "\$(date -u +%FT%TZ) T0+\$(el)s \$*" | tee -a \$RUN/operator_log.txt; }
@@ -346,7 +370,9 @@ send_verified() {   # usage: send_verified <V 0|1> <EXP_MASTER> <EXP_SYSID 1|2> 
   if [ "$cls" = UNAUTHORIZED ]; then reason="no authorization for this command (APPENDIX_A_AUTHORIZATION.txt naming $RUN_ID, Appendix A and disarmed; or, for telemetry init only, FLIGHT_AUTHORIZATION.txt naming $RUN_ID)"
   elif ! printf '%s\n' "${A4_ALLOWED[@]}" | grep -qxF -- "$CMD"; then reason="command is not on the Appendix A allow-listed non-mutating command list"
   elif [ -e "$RUN/mission.pid" ]; then reason="a mission was started in this run; Appendix A commands and telemetry init must precede any mission"
-  else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac; fi
+  else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac
+    [ -n "$reason" ] || "$PY" -I -c 'import json,sys; v=[x["sysid"] for x in json.load(open(sys.argv[1]))["vehicles"]]; sys.exit(0 if int(sys.argv[2]) in v else 1)' "$RUN/manifest.json" "$EXP_SYSID" 2>/dev/null \
+      || reason="sysid $EXP_SYSID is not a vehicle in the run manifest"; fi
   if [ -z "$reason" ]; then
     n=$(docker exec $C tmux list-windows -t uavsim-rescue -F '#{window_name}' 2>/dev/null | grep -cx "$win")
     [ "$n" = 1 ] || reason="window $win found $n times"
@@ -356,21 +382,22 @@ send_verified() {   # usage: send_verified <V 0|1> <EXP_MASTER> <EXP_SYSID 1|2> 
     [ "$(printf '%s\n' "$pane" | grep -c '^%[0-9][0-9]*$')" = 1 ] || { reason="window $win does not have exactly one pane"; pane=-; }
   fi
   if [ -z "$reason" ]; then
-    "$PY" -I - "$REC_CSV" "$EXP_SYSID" <<'EOF' || reason="both vehicles not confirmed disarmed by a fresh HEARTBEAT"
-import csv, sys, time
+    "$PY" -I - "$REC_CSV" "$EXP_SYSID" "$RUN/manifest.json" <<'EOF' || reason="every vehicle not confirmed disarmed by a fresh HEARTBEAT"
+import csv, json, sys, time
 rows = [r for r in csv.reader(l for l in open(sys.argv[1]) if not l.startswith("#"))][1:]
+fleet = [str(v["sysid"]) for v in json.load(open(sys.argv[3]))["vehicles"]]   # 2F-1s: 1 or 2 vehicles
 last = {}
 for r in rows:
     if r[6] == "HEARTBEAT" and r[5] == "1":
         last[r[4]] = r
 now = time.time(); ok = True
-for sysid in ("1", "2"):
+for sysid in fleet:
     r = last.get(sysid)
     fresh = r is not None and now - float(r[0]) <= 5.0
     print(f"sysid {sysid}: heartbeat age {now - float(r[0]):.1f}s armed {r[13]} custom_mode {r[14]}" if r else f"sysid {sysid}: no HEARTBEAT")
     ok = ok and fresh and r[13] == "0"
 print("previous custom_mode of target sysid", sys.argv[2], "=", last.get(sys.argv[2], [""] * 15)[14])
-sys.exit(0 if ok else 1)
+sys.exit(0 if ok and 1 <= len(fleet) <= 2 else 1)
 EOF
   fi
   if [ -z "$reason" ]; then
@@ -416,20 +443,22 @@ Do **not** use `~/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm`. 
 ```bash
 # [MAIN VM]
 SRC_SCENARIO=$P/phase_reports/phase_2E/evidence/live/scenarios/official_2uav.yaml     # official 1-UAV file, only fleet count 1 -> 2
+SRC_SCENARIO1=$P/phase_reports/phase_2E/evidence/live/scenarios/official_1uav.yaml    # 2F-1s: official 1-UAV scenario
 SRC_PARM=$P/phase_reports/phase_2D/evidence/gazebo-iris-gimbal.official.parm
 SRC_KEEPER=$P/phase_reports/phase_2E/evidence/fleet_scaling/scripts/affinity_keeper.sh
 SRC_START=$P/phase_reports/phase_2E/evidence/gpu_benchmark/scripts/04_start_gpu_container.sh   # rev 6 (R1): reviewed copy
 cat > $LOCAL_EV/02_assets.sha256 <<'EOF'
 9ff6c3bfdcfe08da231fdf451f86da6cc522380ad680d7c4f60b8818b3bff55e  official_2uav.yaml
+198d1dee2604a0d4c1bc8f6922505b1b3b4a2c341f323cf353eb2afe8f63ddfd  official_1uav.yaml
 82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  gazebo-iris-gimbal.official.parm
 43bbb45ad193e9e5132639908536e4ac4ea61ca168187af0f140e83e81c08b1e  affinity_keeper.sh
 138510c27d19bcff6adafd9b0ef9bd7013fb4087492f9fd69e996ad36fd7a585  04_start_gpu_container.sh
 EOF
 mkdir -p $LOCAL_EV/assets
-for f in $SRC_SCENARIO $SRC_PARM $SRC_KEEPER $SRC_START; do
+for f in $SRC_SCENARIO $SRC_SCENARIO1 $SRC_PARM $SRC_KEEPER $SRC_START; do
   [ -s "$f" ] && cp -p "$f" $LOCAL_EV/assets/ || echo "STOP: missing or empty $f"
 done
-(cd $LOCAL_EV/assets && sha256sum -c ../02_assets.sha256)            # all four must print OK; otherwise STOP
+(cd $LOCAL_EV/assets && sha256sum -c ../02_assets.sha256)            # all five must print OK; otherwise STOP
 diff <(sed 's/^  count: 2$/  count: 1/' $SRC_SCENARIO) $P/phase_reports/phase_2E/evidence/live/scenarios/official_1uav.yaml && echo "only fleet count differs"
 ```
 
@@ -536,7 +565,8 @@ def load_manifest(path):
         gcs_x = m["gcs"]["pose_enu"][0]
     except Exception as exc:  # noqa: BLE001
         die(2, "BLOCKED_BAD_MANIFEST", error=repr(exc))
-    if [(n, s) for n, s, _ in vehicles] != list(EXPECTED):
+    if not 1 <= len(vehicles) <= len(EXPECTED) or [(n, s) for n, s, _ in vehicles] != list(EXPECTED[:len(vehicles)]):
+        # 2F-1s: a fleet of ONE (gimbal_0 / sysid 1) or TWO (+ gimbal_1 / sysid 2); anything else is refused
         die(2, "BLOCKED_UNEXPECTED_FLEET", vehicles=[(n, s) for n, s, _ in vehicles])
     ports = {}
     for name, sysid, eps in vehicles:
@@ -547,7 +577,7 @@ def load_manifest(path):
         except ValueError as exc:
             die(2, "BLOCKED_BAD_EXTRA_OUT", error=str(exc))
         ports[sysid] = (name, host, port)
-    if len({p for _, _, p in ports.values()}) != 2:
+    if len({p for _, _, p in ports.values()}) != len(ports):
         die(2, "BLOCKED_PORTS_NOT_UNIQUE", ports=ports)
     zone = (float(gcs_x), float(xmin) - 10.0, float(ymin), float(ymax))   # guarded_rts.safe_zone_from_manifest
     return ports, float(o["latitude_deg"]), float(o["longitude_deg"]), zone
@@ -685,7 +715,7 @@ def cmd_state(args, ports, lat0, lon0, zone):
               "foreign_by_sysid_comp_type": listener.foreign, "own_other_components": listener.other_comp}
     listener.close()
     verdicts = [v["landed_and_disarmed"] for v in report["vehicles"].values()]
-    both = "TRUE" if verdicts == ["TRUE", "TRUE"] else ("FALSE" if "FALSE" in verdicts else "UNKNOWN")
+    both = "TRUE" if verdicts and verdicts == ["TRUE"] * len(verdicts) else ("FALSE" if "FALSE" in verdicts else "UNKNOWN")
     report["both_landed_and_disarmed"] = both
     report["verdict"] = both
     print(json.dumps(report, default=str))
@@ -696,6 +726,8 @@ def cmd_gate(args, ports, lat0, lon0, zone):
     listener = Listener(ports)
     listener.listen(args.seconds)
     now = time.monotonic()
+    if len(ports) != 2:                                       # 2F-1s: the manual-LAND gate needs two vehicles
+        die(2, "BLOCKED_GATE_NEEDS_TWO_VEHICLES", vehicles=len(ports))
     target = EXPECTED[args.target][1]
     other = EXPECTED[1 - args.target][1]
     t = vehicle_report(listener, target, lat0, lon0, zone, now)
@@ -862,6 +894,9 @@ def cmd_route(args):
         die(2, "BLOCKED_BAD_INPUT", error=repr(exc))
     t0, t1 = args.since, args.since + args.window
     target, other = args.target, 3 - args.target
+    fleet = range(1, args.fleet + 1)                          # 2F-1s: sysids that must be present (1, or 1 and 2)
+    if target not in fleet:
+        die(2, "BLOCKED_TARGET_NOT_IN_FLEET", target=target, fleet=args.fleet)
 
     def own(s):
         return [r for r in rows if r.get("port_sysid") == str(s) and r.get("src_sysid") == str(s)
@@ -872,8 +907,8 @@ def cmd_route(args):
                 and t0 <= float(r["wall_epoch"]) <= t1]
     checks = {"csv_has_ack_columns": bool(rows) and "ack_command" in rows[0] and "ack_result" in rows[0]}
     checks["target_ack_accepted"] = checks["csv_has_ack_columns"] and any(r["ack_result"] == "0" for r in acks(target))
-    checks["other_vehicle_no_ack"] = checks["csv_has_ack_columns"] and not acks(other)
-    for s in (1, 2):
+    checks["other_vehicle_no_ack"] = checks["csv_has_ack_columns"] and not acks(other)   # absent vehicle: none
+    for s in fleet:
         hb = [r for r in own(s) if r["type"] == "HEARTBEAT"]
         before = [r for r in hb if t0 - 5.0 <= float(r["wall_epoch"]) < t0]
         during = [r for r in hb if t0 <= float(r["wall_epoch"]) <= t1]
@@ -918,6 +953,7 @@ def main():
     ro.add_argument("--target", type=int, choices=(1, 2), required=True, help="target sysid")
     ro.add_argument("--since", type=float, required=True, help="epoch of the ATTEMPT record")
     ro.add_argument("--window", type=float, default=15.0)
+    ro.add_argument("--fleet", type=int, choices=(1, 2), default=2, help="number of vehicles in the run (2F-1s)")
     ro.add_argument("--command", type=int, choices=(512, 511), default=512,
                     help="512: Appendix A routing check; 511: EXTENDED_SYS_STATE telemetry request check (rev 9)")
     args = ap.parse_args()
@@ -1090,8 +1126,8 @@ fi
 "$PY" -I "$A/vehicle_probe.py" state --manifest "$RUN/manifest.json" --seconds 10 > "$RUN/probes/50_state_gate_$GATE_PATH.json"
 rc=$?
 [ $rc -eq 0 ] || refuse "independent probe did not confirm both vehicles landed and disarmed (exit $rc; verdict $(sed -n 's/.*"verdict": "\([A-Z_]*\)".*/\1/p' "$RUN/probes/50_state_gate_$GATE_PATH.json" | tail -1))"
-"$PY" -I -c 'import json,sys; r=json.load(open(sys.argv[1])); sys.exit(0 if r.get("verdict")=="TRUE" and all(v["landed_and_disarmed"]=="TRUE" for v in r["vehicles"].values()) and len(r["vehicles"])==2 else 1)' \
-  "$RUN/probes/50_state_gate_$GATE_PATH.json" || refuse "probe report is not TRUE for both vehicles"
+"$PY" -I -c 'import json,sys; r=json.load(open(sys.argv[1])); n=len(json.load(open(sys.argv[2]))["vehicles"]); sys.exit(0 if r.get("verdict")=="TRUE" and all(v["landed_and_disarmed"]=="TRUE" for v in r["vehicles"].values()) and 1 <= n <= 2 and len(r["vehicles"])==n else 1)' \
+  "$RUN/probes/50_state_gate_$GATE_PATH.json" "$RUN/manifest.json" || refuse "probe report is not TRUE for every manifest vehicle"
 ok "independent probe: both vehicles landed and disarmed, telemetry fresh"
 echo "CLEANUP_PERMITTED [$GATE_PATH] $(date -u +%FT%TZ)" | tee -a "$LOG"
 exit 0
@@ -1105,7 +1141,7 @@ Check the tools, then stage everything:
 ~/uavx-env/bin/python -I -m py_compile $LOCAL_EV/assets/vehicle_probe.py && bash -n $LOCAL_EV/assets/cleanup_gate.sh && echo "tools: syntax OK"
 sha256sum $LOCAL_EV/assets/vehicle_probe.py $LOCAL_EV/assets/cleanup_gate.sh    # must equal the shas in the revision notes (rev 8)
 rsync -a $LOCAL_EV/assets/ pushpak-spot:gpu_worker/bench/2f1c/assets/             # no delete flag
-ssh pushpak-spot 'source ~/gpu_worker/bench/2f1c/env.sh && cd $A && sha256sum official_2uav.yaml gazebo-iris-gimbal.official.parm affinity_keeper.sh 04_start_gpu_container.sh vehicle_probe.py cleanup_gate.sh' \
+ssh pushpak-spot 'source ~/gpu_worker/bench/2f1c/env.sh && cd $A && sha256sum official_2uav.yaml official_1uav.yaml gazebo-iris-gimbal.official.parm affinity_keeper.sh 04_start_gpu_container.sh vehicle_probe.py cleanup_gate.sh' \
   | tee $LOCAL_EV/02_worker_assets.txt                                              # must equal the main-VM shas
 ssh pushpak-spot 'sha256sum ~/gpu_worker/bench/scripts/04_start_gpu_container.sh 2>&1' | tee -a $LOCAL_EV/02_worker_assets.txt   # rev 6: recorded only; §4 runs the staged copy
 ```
@@ -1131,7 +1167,7 @@ for d in src scripts config; do eval $SYNC $d/ pushpak-spot:gpu_worker/uavx-proj
 ssh pushpak-spot 'cd ~/gpu_worker/uavx-project && sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py \
   src/uavx/perception/camera_router.py src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py \
   scripts/run_swarm_mission.py config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py \
-  src/uavx/flight/recovery_supervisor.py src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py' > $LOCAL_EV/03_worker_sha.txt
+  src/uavx/flight/recovery_supervisor.py src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py config/uavsim_1uav_short_hop.yaml' > $LOCAL_EV/03_worker_sha.txt
 diff $LOCAL_EV/00_main_sha.txt $LOCAL_EV/03_worker_sha.txt && echo "worker source == main VM source"   # otherwise STOP
 ssh pushpak-spot 'cd ~/gpu_worker/uavx-project && ~/uavx-env/bin/python scripts/run_swarm_mission.py --help | grep -c -- --deadline-epoch'   # must print 1 or more (2 on the main VM)
 ```
@@ -1220,12 +1256,12 @@ Proceed only after `=== [postCreate] Setup complete ===` and with zero simulator
 ```bash
 # [WORKER]
 source ~/gpu_worker/bench/2f1c/env.sh
-for f in $A/official_2uav.yaml $A/gazebo-iris-gimbal.official.parm; do [ -s "$f" ] || echo "STOP: missing $f"; done
+for f in $A/official_${NV}uav.yaml $A/gazebo-iris-gimbal.official.parm; do [ -s "$f" ] || echo "STOP: missing $f"; done
 docker exec $C mkdir -p /tmp/uavx_phase2e
-docker cp $A/official_2uav.yaml $C:$SC
+docker cp $A/official_${NV}uav.yaml $C:$SC                          # 2F-1s: NV=1 stages the official 1-UAV scenario
 docker cp $A/gazebo-iris-gimbal.official.parm $C:$PARM
 docker exec $C sha256sum $SC $PARM | tee $RUN/00_parm_sha.txt
-#   must show 9ff6c3bf… for the scenario and 82fca059… for the parm; otherwise STOP (nothing has started yet)
+#   must show 9ff6c3bf… (NV=2) or 198d1dee… (NV=1) for the scenario and 82fca059… for the parm; otherwise STOP
 docker exec $C grep -n "count:\|official.parm" $SC | tee -a $RUN/00_parm_sha.txt   # fleet count: 2; parm path = $PARM
 if leftover_mission_check > $RUN/05_mission_process_check.txt 2>&1; then      # rev 7 (RV6-3): re-check right before up
 date +%s > $RUN/T0; date +%z > $RUN/T0_tz
@@ -1277,19 +1313,20 @@ ArduCopter 4.7.1 does not stream `EXTENDED_SYS_STATE` (245) by default. Without 
 source ~/gpu_worker/bench/2f1c/env.sh; cd $RUN/probes
 telemetry_init() {
   local CSV=$RUN/probes/30_record_T0.csv v s since
+  case "${NV:-}" in 1|2) ;; *) echo "STOP: NV (fleet size) is '${NV:-}', not 1 or 2 (source env.sh)"; return 1;; esac   # never pass with zero vehicles
   [ -z "$(ss -Hlun 'sport = :14750 or sport = :14751')" ] || { echo "STOP: extra_out ports busy"; return 1; }
   nohup taskset -c 0,1 $PY -I $A/vehicle_probe.py record --manifest $RUN/manifest.json --out $CSV > 30_record_T0_console.txt 2>&1 &
   echo $! > recorder.pid; echo $CSV > recorder.csv_path; sleep 8
-  for v in 0 1; do
+  for v in $(seq 0 $((NV - 1))); do                       # 2F-1s: NV vehicles (1 or 2)
     s=$((v + 1))
     send_verified $v tcp:127.0.0.1:57$((6 + v))0 $s "$TELEMETRY_INIT_CMD" $CSV || return 1
     sleep 8
     since=$(date -d "$(grep ' phase=ATTEMPT ' $RUN/manual_commands.log | tail -1 | sed 's/.* utc=//')" +%s)
-    $PY -I $A/vehicle_probe.py route --command 511 --csv $CSV --target $s --since $since --window 15 | tee -a $RUN/probes/T0_telemetry_$s.json
+    $PY -I $A/vehicle_probe.py route --command 511 --fleet $NV --csv $CSV --target $s --since $since --window 15 | tee -a $RUN/probes/T0_telemetry_$s.json
     [ "${PIPESTATUS[0]}" -eq 0 ] || return 1
   done
 }
-if telemetry_init; then oplog "§6b telemetry init PASS (both vehicles)"; else blocked "§6b telemetry init FAILED: see probes/T0_telemetry_*.json; do not continue to §7"; fi
+if telemetry_init; then oplog "§6b telemetry init PASS ($NV vehicle(s))"; else blocked "§6b telemetry init FAILED: see probes/T0_telemetry_*.json; do not continue to §7"; fi
 # then: §12 "Stopping the recorder" block (it reads recorder.csv_path)
 ```
 
@@ -1331,10 +1368,13 @@ m = json.load(open(sys.argv[1]))
 v = [(x["name"], x["sysid"], x["endpoints"]["mavlink"], parse_extra_out(x["endpoints"]["extra_out"], x["name"]),
       x["endpoints"].get("sysid", x["sysid"])) for x in m["vehicles"]]
 print(v)
-assert [x[0] for x in v] == ["ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_1"], "names"
-assert [x[1] for x in v] == [1, 2], "sysids"
+import os
+nv = int(os.environ["NV"])                                    # 2F-1s: the run's declared fleet size (env.sh)
+assert nv in (1, 2) and len(v) == nv, f"manifest has {len(v)} vehicle(s), run declared NV={nv}"
+assert [x[0] for x in v] == ["ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_1"][:nv], "names"
+assert [x[1] for x in v] == [1, 2][:nv], "sysids"
 assert all(x[4] == x[1] for x in v), "endpoint sysid differs from vehicle sysid"
-assert len({x[2] for x in v}) == 2 and len({x[3] for x in v}) == 2, "endpoints not unique"
+assert len({x[2] for x in v}) == nv and len({x[3] for x in v}) == nv, "endpoints not unique"   # 2F-1s: per vehicle
 print("IDENTITY OK")
 EOF
 taskset -c 0,1 $PY -I $A/vehicle_probe.py state --manifest $RUN/manifest.json --seconds 15 > $RUN/probes/21_state_pretakeoff.json; echo "probe exit $?"
@@ -1390,7 +1430,7 @@ source ~/gpu_worker/bench/2f1c/env.sh; cd $PRJ
 DEADLINE=$(( $(cat $RUN/T0) + 720 ))                         # T0 + 720 s, T0 taken before `uavsim up` (§5)
 if [ -e $RUN/mission.pid ]; then echo "STOP: $RUN/mission.pid already exists; a mission was already started for this run"; else
 ( PYTHONDONTWRITEBYTECODE=1 bash -c 'echo $$ > "$1/mission.pid"; exec taskset -c 0,1 "$2" -u scripts/run_swarm_mission.py \
-    --config config/uavsim_2uav_short_hop.yaml --sim-mode sitl --flight-backend ardupilot \
+    --config config/uavsim_${NV}uav_short_hop.yaml --sim-mode sitl --flight-backend ardupilot \
     --uavsim-manifest "$1/manifest.json" --duration 600 --smoke-test --log-dir "$1/run" \
     --deadline-epoch "$3"' launcher "$RUN" "$PY" "$DEADLINE" > $RUN/mission_console.txt 2>&1
   echo "exit=$? at $(date -u +%FT%TZ)" > $RUN/mission_exit.txt ) &
@@ -2025,10 +2065,10 @@ Once S7 has been reached, stop the recorder as above. Then:
 # [WORKER] landed-and-disarmed evidence (fail-closed; recorded, used again by the §13 gate)
 source ~/gpu_worker/bench/2f1c/env.sh
 taskset -c 0,1 $PY -I $A/vehicle_probe.py state --manifest $RUN/manifest.json --seconds 10 > $RUN/probes/50_state.json; echo "state exit $?"
-for i in 0 1; do echo "== v$i"; docker exec $C tmux capture-pane -p -S -20 -t uavsim-rescue:ardupilot_iris_gimbal_$i; done > $RUN/consoles/50_panes_after_landing.txt
+for i in $(seq 0 $((NV - 1))); do echo "== v$i"; docker exec $C tmux capture-pane -p -S -20 -t uavsim-rescue:ardupilot_iris_gimbal_$i; done > $RUN/consoles/50_panes_after_landing.txt
 # acceptance analysis (window: Launch complete .. Executing graceful swarm shutdown)
 $PY -I $A/vehicle_probe.py analyze --csv $RUN/probes/30_record.csv --console $RUN/mission_console.txt \
-  --t0 $RUN/T0 --tz $(cat $RUN/T0_tz) --layers 1=20,2=25 | tee $RUN/probes/60_analysis.json
+  --t0 $RUN/T0 --tz $(cat $RUN/T0_tz) --layers $([ "$NV" = 1 ] && echo 1=20 || echo 1=20,2=25) | tee $RUN/probes/60_analysis.json
 ```
 
 **Command isolation (§15)** needs all three of:
@@ -2091,7 +2131,7 @@ rsync -a --exclude '*.tlog*' pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ $L
 ssh pushpak-spot 'cd ~/gpu_worker/uavx-project && sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py \
   src/uavx/perception/camera_router.py src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py \
   scripts/run_swarm_mission.py config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py \
-  src/uavx/flight/recovery_supervisor.py src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py' \
+  src/uavx/flight/recovery_supervisor.py src/uavx/safety/failsafe_policy.py scripts/check_mission_liveness.py config/uavsim_1uav_short_hop.yaml' \
   | diff $LOCAL_EV/00_main_sha.txt - && echo "worker source unchanged"
 ```
 

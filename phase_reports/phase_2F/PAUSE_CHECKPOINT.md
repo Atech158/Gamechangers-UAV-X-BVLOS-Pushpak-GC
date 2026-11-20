@@ -380,3 +380,11 @@ Then stop. Step C needs the user's go-ahead.
 - Worker `pushpak-spot` synced with runbook §3 (0 deletions; all 167 src/scripts/config files identical).
 - Report: `reports/FIRST_UAV_FLIGHT_READINESS_RTF.md`.
 - **Decision needed:** 2-UAV ground RTF is about 0.33 < 0.50, so the pre-takeoff RTF rule blocks a 2-UAV flight.
+
+## Revision 11: single-UAV first-flight path (2F-1s), 2026-11-20 (flight NOT started; needs the user's authorization)
+
+- An explicit fleet selection of one uses the hardened fleet path (2-line orchestrator change).
+- New: `config/uavsim_1uav_short_hop.yaml`; NV-aware tools; template `FLIGHT_AUTHORIZATION_TEMPLATE_2F1s.md` (`RUN_ID` `2F1s_FIRST_FLIGHT_01`).
+- The worker is synced (169 files identical).
+- Report: `reports/FIRST_SINGLE_UAV_FLIGHT_READINESS.md`.
+- Next: the user's verbatim authorization, then the run with NV=1: §1 → §13.

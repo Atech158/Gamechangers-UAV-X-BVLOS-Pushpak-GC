@@ -133,7 +133,7 @@ def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, ve
 # --------------------------------------------------------------------------------------- §7 identity check
 def identity(probe_dir, manifest):
     return subprocess.run([sys.executable, "-I", "-", str(manifest), str(probe_dir)], input=IDENTITY_SCRIPT,
-                          capture_output=True, text=True, timeout=30)
+                          capture_output=True, text=True, timeout=30, env=dict(os.environ, NV="2"))   # 2F-1s: declared size
 
 
 def test_section7_identity_accepts_live_manifest(probe_dir):
