@@ -1,0 +1,64 @@
+SIM_VEHICLE: Start
+SIM_VEHICLE: Killing tasks
+SIM_VEHICLE: Starting up at [-35.389138, 149.219188, 580.0, 0.0]
+SIM_VEHICLE: Using defaults from (../../../../home/meitychallenge/ardupilot/Tool
+s/autotest/default_params/copter.parm,../../../../home/meitychallenge/ardupilot/
+Tools/autotest/default_params/gazebo-iris.parm)
+SIM_VEHICLE: Adding parameters from (/tmp/uavx_phase2e/gazebo-iris-gimbal.offici
+al.parm)
+SIM_VEHICLE: Run ArduCopter
+SIM_VEHICLE: "/home/meitychallenge/ardupilot/Tools/autotest/run_in_terminal_wind
+ow.sh" "ArduCopter" "/home/meitychallenge/ardupilot/build/sitl/bin/arducopter" "
+-w" "--model" "JSON" "--speedup" "1" "--sysid" "1" "--slave" "0" "--defaults" ".
+./../../../home/meitychallenge/ardupilot/Tools/autotest/default_params/copter.pa
+rm,../../../../home/meitychallenge/ardupilot/Tools/autotest/default_params/gazeb
+o-iris.parm,/tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm" "--sim-address=1
+27.0.0.1" "-I0" "--home" "-35.389138,149.21918800000003,580.0,0.0"
+SIM_VEHICLE: Run MavProxy
+SIM_VEHICLE: "mavproxy.py" "--retries" "5" "--master" "tcp:127.0.0.1:5760" "--si
+tl" "127.0.0.1:5501" "--out" "127.0.0.1:14650" "--out" "127.0.0.1:14750"
+RiTW: Starting ArduCopter : /home/meitychallenge/ardupilot/build/sitl/bin/arduco
+pter -w --model JSON --speedup 1 --sysid 1 --slave 0 --defaults ../../../../home
+/meitychallenge/ardupilot/Tools/autotest/default_params/copter.parm,../../../../
+home/meitychallenge/ardupilot/Tools/autotest/default_params/gazebo-iris.parm,/tm
+p/uavx_phase2e/gazebo-iris-gimbal.official.parm --sim-address=127.0.0.1 -I0 --ho
+me -35.389138,149.21918800000003,580.0,0.0
+Connect tcp:127.0.0.1:5760 source_system=255
+Log Directory:
+Telemetry log: mav.tlog
+Waiting for heartbeat from tcp:127.0.0.1:5760
+MAV> link 1 down
+Detected vehicle 1:1 on link 0
+link 1 OK
+online system 1
+STABILIZE> Mode STABILIZE
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 466039ae4d5943df9db0487320b50d3b
+AP: Frame:
+Received 1410 parameters (ftp)
+Saved 1410 parameters to mav_0_1.parm
+AP: RCInput: decoding UDP (Pulses)
+AP_IRLock_SITL::init()
+AP: Calibrating barometer
+AP: ArduCopter V4.7.1 (dbe79216)
+AP: 466039ae4d5943df9db0487320b50d3b
+AP: Frame: QUAD/X
+Received 1423 parameters (ftp)
+Saved 1423 parameters to mav.parm
+AP: Barometer 1 calibration complete
+AP: Barometer 2 calibration complete
+AP: ArduPilot Ready
+AP: Field Elevation Set: 580m
+Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
+ in position 0: invalid start byte
+fence present
+AP: EKF3 IMU0 initialised
+Flight battery 100 percent
+AP: EKF3 IMU1 initialised
+AP: EKF3 IMU0 tilt alignment complete
+AP: EKF3 IMU1 tilt alignment complete
+AP: EKF3 IMU0 MAG0 initial yaw alignment complete
+AP: EKF3 IMU1 MAG0 initial yaw alignment complete
+AP: GPS 1: probing for u-blox at 230400 baud
+AP: GPS 1: detected u-blox
+

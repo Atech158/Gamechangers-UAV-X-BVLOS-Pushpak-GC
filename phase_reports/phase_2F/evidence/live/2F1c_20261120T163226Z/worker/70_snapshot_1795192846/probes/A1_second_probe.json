@@ -1,0 +1,1 @@
+{"verdict": "BLOCKED_PORT_IN_USE", "port": 14750, "error": "Address already in use", "detail": "another process owns this extra_out port; stop it and confirm the port is free"}

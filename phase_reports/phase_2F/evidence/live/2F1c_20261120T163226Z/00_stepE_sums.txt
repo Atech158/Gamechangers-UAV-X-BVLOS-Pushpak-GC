@@ -1,0 +1,10 @@
+src/uavx/swarm_orchestrator.py: OK
+src/uavx/flight/fleet_safety.py: OK
+src/uavx/flight/recovery_supervisor.py: OK
+scripts/check_mission_liveness.py: OK
+src/uavx/tests/test_phase2f_1c_e_recovery_supervisor.py: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/step_2F_1c_E.patch: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_baseline_before_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_full_after_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/mutation_results.txt: OK
+phase_reports/phase_2F/STEP_2F_1C_E_REPORT.md: OK

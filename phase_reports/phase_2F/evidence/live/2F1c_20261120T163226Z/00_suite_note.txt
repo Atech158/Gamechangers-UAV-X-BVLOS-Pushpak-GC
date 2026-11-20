@@ -1,0 +1,1 @@
+Full offline suite on this tree (commit 4a304ce): 1180 passed, 1 xfailed, rc 0 (2026-11-19). Not re-run: Appendix A runs no mission code.

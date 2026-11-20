@@ -1,0 +1,14 @@
+sysid 1: 360 own rows; foreign rows on port: 0
+   HEARTBEAT            n= 20 median_gap=2.9969 max_gap=3.0369 armed values ['0'] custom_mode ['0']
+   EXTENDED_SYS_STATE   n= 20 median_gap=3.0030 max_gap=3.0329 landed_state values ['1']
+   GLOBAL_POSITION_INT  n= 80 median_gap=0.7420 max_gap=0.8069
+   GPS_RAW_INT          n= 80 median_gap=0.7420 max_gap=0.8070 fix ['6']
+   SYS_STATUS           n= 80 median_gap=0.7410 max_gap=0.8079 battery ['100']
+   SYSTEM_TIME          n= 80 median_gap=0.7419 max_gap=0.8070
+sysid 2: 360 own rows; foreign rows on port: 0
+   HEARTBEAT            n= 20 median_gap=2.9960 max_gap=3.0369 armed values ['0'] custom_mode ['0']
+   EXTENDED_SYS_STATE   n= 20 median_gap=3.0030 max_gap=3.0320 landed_state values ['1']
+   GLOBAL_POSITION_INT  n= 80 median_gap=0.7439 max_gap=0.8050
+   GPS_RAW_INT          n= 80 median_gap=0.7439 max_gap=0.8059 fix ['6']
+   SYS_STATUS           n= 80 median_gap=0.7439 max_gap=0.8059 battery ['100']
+   SYSTEM_TIME          n= 80 median_gap=0.7439 max_gap=0.8059

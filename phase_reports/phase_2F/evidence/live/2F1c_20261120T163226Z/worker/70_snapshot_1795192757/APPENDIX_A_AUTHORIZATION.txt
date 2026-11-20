@@ -1,0 +1,5 @@
+User authorization (verbatim, task brief "Live Appendix A Revision-9 Validation", received 2026-11-20 via chat):
+"The user explicitly authorizes ONE live Appendix A revision-9 disarmed-only validation run on the existing Azure Spot worker."
+"Send only the runbook's allow-listed telemetry requests."
+"Not authorized: ARM or TAKEOFF. LAND or flight-mode changes. Waypoint movement or mission execution. Running autonomous flight controllers. Modifying the official simulator image. Starting additional simulator runs. Bypassing any failed safety or cleanup gate. Starting, resizing or deallocating Azure VMs."
+Bound by the operator (assistant) to run 2F1c_20261120T163226Z: Appendix A, both vehicles disarmed, no mission.

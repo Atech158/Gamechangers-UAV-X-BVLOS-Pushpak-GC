@@ -1,0 +1,8 @@
+== cleanup gate 2026-11-20T16:40:10Z path=never-armed
+ok [never-armed]: no unresolved safety condition in $RUN/BLOCKED
+ok [never-armed]: no mission process for this run
+ok [never-armed]: telemetry recorder not running
+ok [never-armed]: manual command records verified
+ok [never-armed]: mission never started (no mission.pid, no console)
+ok [never-armed]: independent probe: both vehicles landed and disarmed, telemetry fresh
+CLEANUP_PERMITTED [never-armed] 2026-11-20T16:40:20Z
