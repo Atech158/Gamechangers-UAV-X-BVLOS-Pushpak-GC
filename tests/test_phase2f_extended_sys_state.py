@@ -285,8 +285,9 @@ def test_10_allow_list_is_exactly_two_telemetry_requests():
     for cmd in A4_ALLOWED:
         assert not re.search(r"(?i)\b(arm|disarm|land|takeoff|mode|guided|rtl|param set|COMPONENT_ARM|NAV_|DO_)",
                              cmd), cmd
-    allowed_in_gate = re.search(r'if cmd not in \(([^)]*)\)', GATE_SRC).group(1)
-    assert re.findall(r'"([^"]+)"', allowed_in_gate) == A4_ALLOWED      # send block and gate agree exactly
+    gate_expr = GATE_SRC[GATE_SRC.index("if cmd not in ("):GATE_SRC.index("# rev 8/9/10 allow-list")]
+    assert sorted(set(re.findall(r'"(long [^"]+)"', gate_expr))) == sorted(A4_ALLOWED)   # gate and send path agree
+    assert '"TELEMETRY_INIT": ("long SET_MESSAGE_INTERVAL 245 1000000",)' in gate_expr  # telemetry init: 245 only
 
 
 def test_10_probe_never_transmits():
@@ -297,5 +298,7 @@ def test_10_probe_never_transmits():
 def test_10_step0_is_before_section7_and_uses_route_511():
     a = TEXT.index("## Appendix A.")
     app = TEXT[a:TEXT.index("## Appendix B.", a)]
-    assert "then **step 0** (telemetry request), then §7" in app
-    assert "route --command 511" in app and "CMD='long SET_MESSAGE_INTERVAL 245 1000000'" in app
+    assert "then **step 0 = §6b** (telemetry request), then §7" in app                 # rev 10
+    s6b = TEXT[TEXT.index("## 6b. Telemetry initialization"):TEXT.index("## 7. Identity")]
+    assert "route --command 511" in s6b and '"$TELEMETRY_INIT_CMD"' in s6b
+    assert TEXT.index("## 6b. Telemetry initialization") < TEXT.index("## 7. Identity")

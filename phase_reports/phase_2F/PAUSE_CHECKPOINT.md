@@ -373,3 +373,10 @@ Then stop. Step C needs the user's go-ahead.
 - Report: `reports/PHASE_2F_APPENDIX_A_REV9_LIVE_RESULTS.md`.
 - Next, revision 10 (documentation): add step 0 to the 2F-1c mission procedure; fix D1 (`CMD` parameter line) and D2 (recorder-stop file name); note RTF about 0.33 and freshness margin. Then the worker §3 sync. Then the first controlled flight, only with separate authorization.
 - The worker is still running; container idle.
+
+## Revision 10 and worker sync, 2026-11-20 (flight NOT started)
+
+- Runbook rev 10: §6b telemetry init in the flight procedure (`TELEMETRY_INIT` class, `FLIGHT_AUTHORIZATION.txt`); D1 `send_verified` with explicit args in the helpers; D2 `recorder.csv_path`; D4 tlog copy-back; §6c RTF monitor (`scripts/rtf_monitor.py`) and the flight RTF rule.
+- Worker `pushpak-spot` synced with runbook §3 (0 deletions; all 167 src/scripts/config files identical).
+- Report: `reports/FIRST_UAV_FLIGHT_READINESS_RTF.md`.
+- **Decision needed:** 2-UAV ground RTF is about 0.33 < 0.50, so the pre-takeoff RTF rule blocks a 2-UAV flight.

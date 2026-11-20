@@ -1,5 +1,33 @@
 # 2F-1c runbook: revision notes
 
+## Revision 10 (2026-11-20): flight-procedure telemetry init, send-path and recorder fixes, RTF rule
+
+Sources:
+- the live Appendix A run `2F1c_20261120T163226Z` (deviations D1–D4 in `reports/PHASE_2F_APPENDIX_A_REV9_LIVE_RESULTS.md`);
+- the user's flight RTF rule (2026-11-20).
+
+Report: `reports/FIRST_UAV_FLIGHT_READINESS_RTF.md`.
+
+| Change | Detail |
+|---|---|
+| **§6b (new)** Telemetry init in the flight procedure | The step validated live in Appendix A, as one block: a recorder (`30_record_T0.csv`, path saved in `recorder.csv_path`), then `send_verified` of `long SET_MESSAGE_INTERVAL 245 1000000` to each vehicle, then `route --command 511` per vehicle. Any failure records BLOCKED and §7 is not reached. Appendix A step 0 now means §6b |
+| Class `TELEMETRY_INIT` | Only `SET_MESSAGE_INTERVAL 245 1000000`. Authorized by `APPENDIX_A_AUTHORIZATION.txt` or `FLIGHT_AUTHORIZATION.txt` naming the `RUN_ID`; refused after a mission start. **Both** §13 gate paths accept it. `APPENDIX_A_DISARMED` records are still refused on the NORMAL path |
+| D1 | `mrec` and `send_verified` moved into the §1 `helpers.sh` with **explicit arguments** (`send_verified V EXP_MASTER EXP_SYSID 'CMD' [REC_CSV]`). Leftover shell variables cannot change the target or command. The Appendix A step 4 block is now one call |
+| D2 | Every recorder start writes `recorder.csv_path`. The §12 stop block checks the end marker in that file (fallback `30_record.csv`) |
+| D4 | The J2 (f) copy-back also copies `*.tlog` separately, before the receipt |
+| **§6c (new)** RTF | `scripts/rtf_monitor.py` reads Gazebo `/stats` (`gz.msgs.WorldStatistics`; gz-sim 8 VERIFIED) and computes **global** RTF as Δsim_time / host Δt, plus CPU, GPU, RAM and UAV count. Gate: 5-s rolling RTF < 0.50 for 15 s gives FAIL (latched), `PERFORMANCE_GATE FAIL` and a fail file. Flight rule: pre-takeoff 15-s average < 0.50 means do not arm; in flight, report, send nothing, await the user. Read-only |
+| Unchanged | Probe (`c3ffdb4c…`); §7 logic; freshness, sysid and port rules; J5 and J5-U |
+| Tests | New `tests/test_phase2f_rev10.py` (27). Updated `test_phase2f_runbook_safety_gates.py` (45) and `test_phase2f_extended_sys_state.py` (23) for the new layout |
+
+**Embedded checksums (rev 10):**
+- `helpers.sh` `d87f1369…be1f8c`;
+- `cleanup_gate.sh` `83948404…a9bd46`;
+- `vehicle_probe.py` `c3ffdb4c…f89d`, unchanged.
+
+**Readiness note:** with 2 UAVs on the ground, RTF is about 0.33 (VERIFIED twice), so the pre-takeoff RTF rule will stop a 2-UAV flight. Needs a user decision.
+
+---
+
 ## Revision 9 (2026-11-19): EXTENDED_SYS_STATE (245) telemetry request, Appendix A step 0
 
 **Root cause (VERIFIED; report `reports/PHASE_2F_EXTENDED_SYS_STATE_RESOLUTION.md`):** ArduCopter V4.7.1 in the official image can send message 245, but it is in none of Copter's stream groups. MAVProxy's master-link tlogs of run `2F1c_20261119T160152Z` hold 0 of them in about 860 s per vehicle. MAVProxy forwarding (`no_fwd_types` = {`BAD_DATA`}) and the probe endpoints are not at fault.

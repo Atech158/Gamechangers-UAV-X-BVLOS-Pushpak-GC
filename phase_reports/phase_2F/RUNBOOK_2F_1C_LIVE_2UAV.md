@@ -7,7 +7,15 @@
 
 Nothing in this runbook has been run.
 
-**Revision:** 9 (2026-11-19). It resolves the missing `EXTENDED_SYS_STATE` (245):
+**Revision:** 10 (2026-11-20). Changes:
+- **§6b:** `EXTENDED_SYS_STATE` telemetry init added to the flight procedure (class `TELEMETRY_INIT`, `FLIGHT_AUTHORIZATION.txt`; both cleanup paths accept it).
+- **D1:** `send_verified` moved into the §1 helpers with explicit arguments, so no leftover `CMD` or `V`.
+- **D2:** the recorder-stop block reads `recorder.csv_path`.
+- **D4:** the copy-back also copies tlogs.
+- **§6c:** RTF monitor (`scripts/rtf_monitor.py`) and the user's flight RTF rule.
+- **Tests:** `tests/test_phase2f_rev10.py`.
+
+**Revision 9** (2026-11-19). It resolves the missing `EXTENDED_SYS_STATE` (245):
 - **Cause:** ArduCopter 4.7.1 does not stream message 245 by default. VERIFIED by source and by run tlogs. MAVProxy forwarding and the probe endpoints are not at fault.
 - **Fix:** Appendix A step 0 sends one allow-listed, recorded `long SET_MESSAGE_INTERVAL 245 1000000` per vehicle and verifies it with `vehicle_probe.py route --command 511`. The probe and gates stay passive and unchanged in what they require.
 - **Not covered:** the 2F-1c mission run (§7 onward) does not yet include this step. PLANNED.
@@ -69,7 +77,7 @@ No code, configuration, parameter or overlay changed. The two embedded tools are
 
 | Label | Meaning |
 |---|---|
-| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1180 passed, 1 xfailed** (rev 9; 1153 at rev 8; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1207 passed, 1 xfailed** (rev 10; 1180 at rev 9; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
 | VERIFIED (local) | Checked on the main VM only: syntax, loopback logic tests with synthetic MAVLink packets, a local UDP experiment. **Not against a vehicle or simulator** |
 | REPORTED | From earlier live runs |
 | PLANNED | Intended, not yet done |
@@ -129,14 +137,14 @@ One named operator is responsible for the run from §5 to §13.
 - [ ] The independent review of revision 5 is complete (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`, 2026-11-18). Its findings R1–R4 are addressed in this revision 6 (`reports/PHASE_2F_RUNBOOK_REV6_VALIDATION.md`). **A re-review of revision 6 is complete**, preferably after Appendix A, and its findings are resolved.
 - [x] The §19 decisions E-D1 to E-D5 have been answered by the user (2026-11-18). None of the answers changes code or parameters.
 - [ ] The user has separately authorized 2F-1c live testing.
-- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1180 passed, 1 xfailed** (rev 9: step E 1068 + 45 runbook-gate + 44 probe/manifest/routing + 23 EXTENDED_SYS_STATE tests). Any other count means STOP.
+- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1207 passed, 1 xfailed** (rev 10: step E 1068 + 45 runbook-gate + 44 probe/manifest/routing + 23 EXTENDED_SYS_STATE + 27 rev-10 tests). Any other count means STOP.
 
   ```bash
   # [MAIN VM], after §1 has defined LOCAL_EV
   cd /home/azureuser/uavx-project
   git rev-parse HEAD > $LOCAL_EV/00_head.txt; git status --short | sha256sum >> $LOCAL_EV/00_head.txt
   PYTHONDONTWRITEBYTECODE=1 ~/uavx-env/bin/python -m pytest -p no:cacheprovider -q > $LOCAL_EV/00_pytest_full.txt 2>&1; echo "rc=$?" >> $LOCAL_EV/00_pytest_full.txt
-  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1180 passed, 1 xfailed ... rc=0
+  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1207 passed, 1 xfailed ... rc=0
   sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py src/uavx/perception/camera_router.py \
     src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py scripts/run_swarm_mission.py \
     config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py src/uavx/flight/recovery_supervisor.py \
@@ -175,7 +183,7 @@ blocked() { echo "\$(date -u +%FT%TZ) T0+\$(el)s BLOCKED: \$*" | tee -a \$RUN/BL
 . \$W/bench/2f1c/helpers.sh        # rev 6: mission_pid_verified, mission_sigint (R2)
 EOF
 cat > $LOCAL_EV/helpers.sh <<'__HELPERS_SH__'
-# UAV-X 2F-1c runbook helpers (revision 7: R2, RV6-1, RV6-3). Sourced by env.sh on the worker; on the main VM it is
+# UAV-X 2F-1c runbook helpers (revision 10: R2, RV6-1, RV6-3, send path). Sourced by env.sh on the worker; on the main VM it is
 # sourced only for copyback_receipt. They read /proc, pgrep and files, and send at most ONE SIGINT to ONE verified PID.
 # No MAVLink, no SIGKILL; nothing here kills, stops or restarts any process.
 
@@ -307,6 +315,74 @@ copyback_verified_latest() {
   [ "$(sed -n 's/^MANIFEST_SHA256=//p' "$r")" = "$(sha256sum < "$m" | cut -d' ' -f1)" ] || { echo "copy-back: receipt does not match the manifest" >&2; return 1; }
   [ "$(sed -n 's/^RESULT=//p' "$r")" = VERIFIED ] || { echo "copy-back: receipt result is not VERIFIED" >&2; return 1; }
   echo "copy-back verified for snapshot $e of $RUN_ID"
+}
+
+# ---- rev 10: Appendix A / §6b command path (moved here from the Appendix A block; explicit arguments) -----------
+# Only these commands can ever be sent, and only to a DISARMED vehicle through its own verified MAVProxy pane:
+A4_ALLOWED=('long REQUEST_MESSAGE 148' 'long SET_MESSAGE_INTERVAL 245 1000000')
+TELEMETRY_INIT_CMD='long SET_MESSAGE_INTERVAL 245 1000000'   # §6b: EXTENDED_SYS_STATE at 1 Hz (telemetry only)
+mrec() {   # $1 phase, $2 reason. One MANUAL_CMD line, identical in manual_commands.log and operator_log.txt (uses the caller's V, EXP_SYSID, CMD, id, cls, pane)
+  local rs=- line
+  [ -n "$2" ] && rs=$(printf '%s' "$2" | base64 -w0)
+  line="MANUAL_CMD v=1 run=$RUN_ID id=$id phase=$1 class=$cls vehicle=$V sysid=$EXP_SYSID pane=${pane:--} cmd_b64=$(printf '%s' "$CMD" | base64 -w0) reason_b64=$rs utc=$(date -u +%FT%TZ)"
+  echo "$line" | tee -a "$RUN/manual_commands.log" >> "$RUN/operator_log.txt"
+}
+send_verified() {   # usage: send_verified <V 0|1> <EXP_MASTER> <EXP_SYSID 1|2> '<CMD>' [REC_CSV]   (rev 10: explicit args)
+  if [ $# -ne 4 ] && [ $# -ne 5 ]; then
+    echo "usage: send_verified V EXP_MASTER EXP_SYSID 'CMD' [REC_CSV]  (nothing recorded, nothing sent)"; return 2
+  fi
+  local V=$1 EXP_MASTER=$2 EXP_SYSID=$3 CMD=$4 REC_CSV=${5:-$RUN/probes/30_record.csv}
+  local win=ardupilot_iris_gimbal_$1 cap tcap n reason="" cls pane=- id apx=no flt=no
+  n=$(grep -c ' phase=ATTEMPT ' "$RUN/manual_commands.log" 2>/dev/null); id=$(( ${n:-0} + 1 ))
+  [ -s "$RUN/APPENDIX_A_AUTHORIZATION.txt" ] && grep -qF -- "$RUN_ID" "$RUN/APPENDIX_A_AUTHORIZATION.txt" \
+    && grep -qi 'appendix a' "$RUN/APPENDIX_A_AUTHORIZATION.txt" && grep -qi 'disarmed' "$RUN/APPENDIX_A_AUTHORIZATION.txt" && apx=yes
+  [ -s "$RUN/FLIGHT_AUTHORIZATION.txt" ] && grep -qF -- "$RUN_ID" "$RUN/FLIGHT_AUTHORIZATION.txt" && flt=yes
+  if [ "$CMD" = "$TELEMETRY_INIT_CMD" ]; then     # rev 10: §6b telemetry init, valid in Appendix A and flight runs
+    cls=TELEMETRY_INIT; { [ $apx = yes ] || [ $flt = yes ]; } || cls=UNAUTHORIZED
+  else
+    cls=APPENDIX_A_DISARMED; [ $apx = yes ] || cls=UNAUTHORIZED
+  fi
+  mrec ATTEMPT ""                                                    # every attempt is recorded before any check
+  if [ "$cls" = UNAUTHORIZED ]; then reason="no authorization for this command (APPENDIX_A_AUTHORIZATION.txt naming $RUN_ID, Appendix A and disarmed; or, for telemetry init only, FLIGHT_AUTHORIZATION.txt naming $RUN_ID)"
+  elif ! printf '%s\n' "${A4_ALLOWED[@]}" | grep -qxF -- "$CMD"; then reason="command is not on the Appendix A allow-listed non-mutating command list"
+  elif [ -e "$RUN/mission.pid" ]; then reason="a mission was started in this run; Appendix A commands and telemetry init must precede any mission"
+  else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac; fi
+  if [ -z "$reason" ]; then
+    n=$(docker exec $C tmux list-windows -t uavsim-rescue -F '#{window_name}' 2>/dev/null | grep -cx "$win")
+    [ "$n" = 1 ] || reason="window $win found $n times"
+  fi
+  if [ -z "$reason" ]; then
+    pane=$(docker exec $C tmux list-panes -t "uavsim-rescue:=$win" -F '#{pane_id}' 2>/dev/null)
+    [ "$(printf '%s\n' "$pane" | grep -c '^%[0-9][0-9]*$')" = 1 ] || { reason="window $win does not have exactly one pane"; pane=-; }
+  fi
+  if [ -z "$reason" ]; then
+    "$PY" -I - "$REC_CSV" "$EXP_SYSID" <<'EOF' || reason="both vehicles not confirmed disarmed by a fresh HEARTBEAT"
+import csv, sys, time
+rows = [r for r in csv.reader(l for l in open(sys.argv[1]) if not l.startswith("#"))][1:]
+last = {}
+for r in rows:
+    if r[6] == "HEARTBEAT" and r[5] == "1":
+        last[r[4]] = r
+now = time.time(); ok = True
+for sysid in ("1", "2"):
+    r = last.get(sysid)
+    fresh = r is not None and now - float(r[0]) <= 5.0
+    print(f"sysid {sysid}: heartbeat age {now - float(r[0]):.1f}s armed {r[13]} custom_mode {r[14]}" if r else f"sysid {sysid}: no HEARTBEAT")
+    ok = ok and fresh and r[13] == "0"
+print("previous custom_mode of target sysid", sys.argv[2], "=", last.get(sys.argv[2], [""] * 15)[14])
+sys.exit(0 if ok else 1)
+EOF
+  fi
+  if [ -z "$reason" ]; then
+    cap=$RUN/consoles/A4_pre_send_v${V}_id${id}_$(date +%s).txt; tcap=$(date +%s)
+    docker exec $C tmux capture-pane -p -S -200 -t "$pane" > "$cap" 2>&1 || reason="capture of $pane failed"
+  fi
+  [ -z "$reason" ] && { grep -qF -- "$EXP_MASTER" "$cap" || reason="pane $pane does not show master $EXP_MASTER"; }
+  [ -z "$reason" ] && { grep -qiE "(sysid|SYSID_THISMAV)[^0-9]{0,8}$EXP_SYSID([^0-9]|\$)" "$cap" || reason="pane $pane does not show sysid $EXP_SYSID"; }
+  [ -z "$reason" ] && { [ $(( $(date +%s) - tcap )) -le 5 ] || reason="capture older than 5 s"; }
+  if [ -n "$reason" ]; then mrec NO_SEND "$reason"; echo "NO SEND: $reason"; return 1; fi
+  if docker exec $C tmux send-keys -t "$pane" "$CMD" Enter; then mrec SENT ""; echo "SENT '$CMD' to pane $pane (id $id)"; return 0; fi
+  mrec SEND_FAILED "tmux send-keys returned non-zero"; echo "SEND FAILED (id $id)"; return 1
 }
 __HELPERS_SH__
 bash -n $LOCAL_EV/helpers.sh && sha256sum $LOCAL_EV/helpers.sh | tee $LOCAL_EV/01_helpers.sha256
@@ -864,7 +940,7 @@ __VEHICLE_PROBE_PY__
 # [MAIN VM]
 cat > $LOCAL_EV/assets/cleanup_gate.sh <<'__CLEANUP_GATE_SH__'
 #!/usr/bin/env bash
-# UAV-X 2F-1c cleanup gate (runbook revision 8: + manual-command records RV6-2, Appendix A command allow-list). FAIL-CLOSED and READ-ONLY: it changes nothing.
+# UAV-X 2F-1c cleanup gate (runbook revision 10: + manual-command records RV6-2, allow-list, TELEMETRY_INIT class). FAIL-CLOSED and READ-ONLY: it changes nothing.
 # Exit 0 ONLY when every condition of the chosen path is positively confirmed; anything missing, contradictory,
 # stale or UNKNOWN exits 1. §13 runs cleanup commands only inside `if bash $A/cleanup_gate.sh <path>; then ... fi`.
 # usage: cleanup_gate.sh normal|never-armed        (RUN, A, PY, PRJ come from env.sh)
@@ -920,7 +996,7 @@ for n, l in enumerate(recs, 1):
         fail(f"record {n}: fields differ from {KEYS}")
     if kv["v"] != "1" or kv["run"] != run_id:
         fail(f"record {n}: version or run id does not match this run")
-    if kv["class"] != "APPENDIX_A_DISARMED":
+    if kv["class"] not in ("APPENDIX_A_DISARMED", "TELEMETRY_INIT"):          # rev 10: + §6b telemetry init
         fail(f"record {n}: class {kv['class']!r} is not an authorized disarmed validation command")
     if kv["phase"] not in ("ATTEMPT", "SENT", "NO_SEND", "SEND_FAILED"):
         fail(f"record {n}: unknown phase")
@@ -930,7 +1006,8 @@ for n, l in enumerate(recs, 1):
         cmd = base64.b64decode(kv["cmd_b64"], validate=True).decode()
     except (binascii.Error, ValueError, UnicodeDecodeError):
         fail(f"record {n}: command encoding invalid")
-    if cmd not in ("long REQUEST_MESSAGE 148", "long SET_MESSAGE_INTERVAL 245 1000000"):   # rev 8/9 allow-list
+    if cmd not in ({"TELEMETRY_INIT": ("long SET_MESSAGE_INTERVAL 245 1000000",)}.get(kv["class"]) or
+                   ("long REQUEST_MESSAGE 148", "long SET_MESSAGE_INTERVAL 245 1000000")):   # rev 8/9/10 allow-list
         fail(f"record {n}: command {cmd!r} is not the allow-listed non-mutating Appendix A command")
     by_id.setdefault(kv["id"], []).append(kv)
 for k, rs in by_id.items():
@@ -940,14 +1017,22 @@ for k, rs in by_id.items():
     if any(rs[0][f] != rs[1][f] for f in ("class", "vehicle", "sysid", "cmd_b64")):
         fail(f"id {k}: outcome does not match its attempt")
 if recs:
-    if path != "never-armed":
-        fail(f"{len(by_id)} manual command(s) recorded: manual commands are prohibited in a mission run")
-    if os.path.exists(os.path.join(run, "mission.pid")):
-        fail("manual commands recorded in a run that started a mission")
     t = "\n".join(lines("APPENDIX_A_AUTHORIZATION.txt"))
-    if not (run_id in t and re.search(r"(?i)appendix a", t) and re.search(r"(?i)disarmed", t)):
-        fail("no APPENDIX_A_AUTHORIZATION.txt naming this RUN_ID, 'Appendix A' and 'disarmed'")
-    print(f"manual commands: {len(by_id)} authorized Appendix A disarmed command(s); all records consistent")
+    apx_ok = bool(run_id in t and re.search(r"(?i)appendix a", t) and re.search(r"(?i)disarmed", t))
+    flt_ok = run_id in "\n".join(lines("FLIGHT_AUTHORIZATION.txt"))
+    n_apx = sum(1 for rs in by_id.values() if rs[0]["class"] == "APPENDIX_A_DISARMED")
+    n_ti = len(by_id) - n_apx
+    if n_apx:
+        if path != "never-armed":
+            fail(f"{n_apx} manual command(s) recorded: manual commands are prohibited in a mission run")
+        if os.path.exists(os.path.join(run, "mission.pid")):
+            fail("manual commands recorded in a run that started a mission")
+        if not apx_ok:
+            fail("no APPENDIX_A_AUTHORIZATION.txt naming this RUN_ID, 'Appendix A' and 'disarmed'")
+    if n_ti and not (apx_ok or flt_ok):                    # rev 10: telemetry init needs a run authorization
+        fail("telemetry-init records without APPENDIX_A_AUTHORIZATION.txt or FLIGHT_AUTHORIZATION.txt naming this RUN_ID")
+    print(f"manual commands: {n_apx} authorized Appendix A disarmed command(s), {n_ti} telemetry-init request(s); "
+          f"all records consistent")
 else:
     print("manual commands: none recorded and none mentioned")
 EOF
@@ -1180,7 +1265,61 @@ GZ=$(pgrep -f '^gz sim' | head -1)
 
 Pass condition: main thread list `2` with `psr` 2; all other Gazebo threads and every arducopter process `3-7`; the keeper log names the same TID. Otherwise STOP and go to §13, NEVER-ARMED path.
 
+## 6b. Telemetry initialization: EXTENDED_SYS_STATE (rev 10; mandatory before §7)
+
+ArduCopter 4.7.1 does not stream `EXTENDED_SYS_STATE` (245) by default. Without it, §7 and both §13 gates can only return UNKNOWN. This was VERIFIED live: 0 messages before the request in run `2F1c_20261120T163226Z`. Appendix A run `2F1c_20261120T163226Z` **validated this step live** (PASS on both vehicles).
+- **What it sends:** per vehicle, one recorded, allow-listed `long SET_MESSAGE_INTERVAL 245 1000000` (class `TELEMETRY_INIT`, telemetry rate only), through `send_verified`. The verified pane, both vehicles disarmed by fresh HEARTBEAT, and the record before sending all still apply.
+- **Authorization:** for a flight run, the user's verbatim authorization goes in `$RUN/FLIGHT_AUTHORIZATION.txt` (it must name the `RUN_ID`) **before** this step. For Appendix A, `APPENDIX_A_AUTHORIZATION.txt` covers it.
+- **Pass criterion:** `route --command 511` PASS for both vehicles. Any failure records BLOCKED; do not continue to §7 (§11 J). Then stop the recorder with the §12 block.
+
+```bash
+# [WORKER] §6b telemetry initialization (rev 10). Paste as ONE block. Telemetry requests only; no mission is running.
+source ~/gpu_worker/bench/2f1c/env.sh; cd $RUN/probes
+telemetry_init() {
+  local CSV=$RUN/probes/30_record_T0.csv v s since
+  [ -z "$(ss -Hlun 'sport = :14750 or sport = :14751')" ] || { echo "STOP: extra_out ports busy"; return 1; }
+  nohup taskset -c 0,1 $PY -I $A/vehicle_probe.py record --manifest $RUN/manifest.json --out $CSV > 30_record_T0_console.txt 2>&1 &
+  echo $! > recorder.pid; echo $CSV > recorder.csv_path; sleep 8
+  for v in 0 1; do
+    s=$((v + 1))
+    send_verified $v tcp:127.0.0.1:57$((6 + v))0 $s "$TELEMETRY_INIT_CMD" $CSV || return 1
+    sleep 8
+    since=$(date -d "$(grep ' phase=ATTEMPT ' $RUN/manual_commands.log | tail -1 | sed 's/.* utc=//')" +%s)
+    $PY -I $A/vehicle_probe.py route --command 511 --csv $CSV --target $s --since $since --window 15 | tee -a $RUN/probes/T0_telemetry_$s.json
+    [ "${PIPESTATUS[0]}" -eq 0 ] || return 1
+  done
+}
+if telemetry_init; then oplog "§6b telemetry init PASS (both vehicles)"; else blocked "§6b telemetry init FAILED: see probes/T0_telemetry_*.json; do not continue to §7"; fi
+# then: §12 "Stopping the recorder" block (it reads recorder.csv_path)
+```
+
+## 6c. Simulator RTF monitoring and the flight RTF rule (rev 10; mandatory for flight runs)
+
+**RTF definition:** global simulator time progress, Δ`sim_time` of Gazebo's `/stats` (`gz.msgs.WorldStatistics`; VERIFIED present in gz-sim 8 of the official image) divided by the host's monotonic Δt. It is **not** a vehicle message rate. Earlier phases measured the same quantity from the SITL lockstep clock (`SYSTEM_TIME.time_boot_ms`); both are global.
+
+```bash
+# [WORKER] start once after §5 "up rc=0"; runs until §13. Read-only: it never sends anything.
+source ~/gpu_worker/bench/2f1c/env.sh
+nohup bash -c "docker exec $C bash -lc 'gz topic -e -t /stats' | $PY -I $PRJ/scripts/rtf_monitor.py --out $RUN/probes/80_rtf.csv \
+  --status $RUN/probes/80_rtf_status.json --fail-file $RUN/probes/80_RTF_GATE_FAIL.json" > $RUN/probes/80_rtf_console.txt 2>&1 &
+echo $! >> $RUN/probes/probes.pids; sleep 20; cat $RUN/probes/80_rtf_status.json; echo
+```
+
+**Flight RTF rule (user rule, 2026-11-20):**
+1. **Before takeoff.** Immediately before §9, read `80_rtf_status.json`.
+   - If `rtf_avg_15s` < 0.50, or the gate is FAIL: **do not start the mission and do not arm.** Report the current RTF, the 15-s average, the minimum, the UAV count, CPU and GPU, then wait for the user.
+   - Known: with 2 UAVs **on the ground** this worker measured 0.331 (Phase 2E F2) and 0.334 (Appendix A rev 9), so this check is **expected to fail for 2 UAVs**. One UAV measured 0.52–0.54 on the ground; airborne RTF is higher (1 UAV 0.84, 2 UAVs 0.63). The user decides how to proceed.
+2. **During flight.** `rtf_monitor.py` prints `PERFORMANCE_GATE FAIL` and writes `80_RTF_GATE_FAIL.json` when the 5-s rolling RTF stays below 0.50 for 15 s. The operator then:
+   - starts no further test or phase, and **sends no vehicle command**;
+   - reports immediately: current RTF, 15-s average, minimum, UAV count, CPU and GPU, each vehicle's phase and armed state (§10 state check and the liveness record);
+   - waits for user instructions.
+
+   The mission's own automatic safety logic (deadline, recovery) continues. The single verified `mission_sigint` (§11 B) is used only where §10 or §11 already require it, or when the user instructs it. Recovery via SIGINT is UNVERIFIED live.
+3. **Never** freeze the simulator, stop containers or kill processes because of RTF. If no safe procedure applies, preserve the environment and escalate (§11 J).
+
 ## 7. Identity and pre-takeoff probe (nothing is armed yet)
+
+**Rev 10:** §6b must have PASSED (otherwise `EXTENDED_SYS_STATE` is absent and this step returns UNKNOWN).
 
 ```bash
 # [WORKER]
@@ -1287,7 +1426,7 @@ oplog "mission started, pid file $(cat $RUN/mission.pid), verified '${MPID:-NO}'
 source ~/gpu_worker/bench/2f1c/env.sh; cd $RUN/probes
 ss -Hlun 'sport = :14750 or sport = :14751'                       # must print nothing (the §7 probe has exited)
 nohup taskset -c 0,1 $PY -I $A/vehicle_probe.py record --manifest $RUN/manifest.json --out $RUN/probes/30_record.csv \
-  > 30_record_console.txt 2>&1 & echo $! > recorder.pid
+  > 30_record_console.txt 2>&1 & echo $! > recorder.pid; echo $RUN/probes/30_record.csv > recorder.csv_path   # rev 10
 sleep 2; ps -o pid=,comm=,args= -p $(cat recorder.pid) | cut -c1-120; head -2 30_record.csv   # python; header line present
 GZ=$(pgrep -f '^gz sim' | head -1)
 nohup mpstat -P ALL 5 > 31_mpstat.txt 2>&1 & echo $! >> probes.pids
@@ -1625,6 +1764,7 @@ echo $E > $RUN/70_blocked_evidence_done && oplog "J2 evidence snapshot $E (froze
 P=/home/azureuser/uavx-project; RUN_ID=$(cat $P/phase_reports/phase_2F/evidence/live/CURRENT_RUN_ID); LOCAL_EV=$P/phase_reports/phase_2F/evidence/live/$RUN_ID
 . $LOCAL_EV/helpers.sh
 rsync -a --exclude '*.tlog*' pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ $LOCAL_EV/worker/
+rsync -a --include '*/' --include '*.tlog' --exclude '*' pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ $LOCAL_EV/worker/   # rev 10 (D4): tlogs separately
 E=$(cat $LOCAL_EV/worker/70_blocked_evidence_done)
 if REC=$(copyback_receipt $LOCAL_EV/worker "$RUN_ID" "$E"); then
   rsync -a "$REC" pushpak-spot:gpu_worker/bench/2f1c/runs/$RUN_ID/ && echo "receipt for snapshot $E delivered to the worker"
@@ -1865,7 +2005,7 @@ R=$(cat $RUN/probes/recorder.pid); kill -TERM $R
 for i in $(seq 1 30); do kill -0 $R 2>/dev/null || break; sleep 1; done
 if kill -0 $R 2>/dev/null; then
   blocked "recorder pid $R did not exit after SIGTERM; probes cannot take the ports"     # never SIGKILL; escalate
-elif ! tail -1 $RUN/probes/30_record.csv | grep -q "^# vehicle_probe record end .* reason SIGTERM"; then
+elif ! tail -1 "$(cat $RUN/probes/recorder.csv_path 2>/dev/null || echo $RUN/probes/30_record.csv)" | grep -q "^# vehicle_probe record end .* reason SIGTERM"; then   # rev 10: the CSV this recorder wrote
   blocked "recorder exited without its end marker; recording integrity unknown"
 elif [ -n "$(ss -Hlun 'sport = :14750 or sport = :14751')" ] || ! ss -Hlun > /dev/null; then
   blocked "extra_out ports still bound (or ss unavailable) after the recorder exited"
@@ -2156,43 +2296,13 @@ Related items:
 
 ## Appendix A. Future disarmed SITL validation (needs its own authorization; NOT part of 2F-1c; not run)
 
-**Rev 9 order:** §1–§6, then **step 0** (telemetry request), then §7 (identity and probe; `EXTENDED_SYS_STATE` must now be fresh), then steps 1–7, then §13 NEVER-ARMED.
+**Rev 9/10 order:** §1–§6, then **step 0 = §6b** (telemetry request), then §7 (identity and probe; `EXTENDED_SYS_STATE` must now be fresh), then steps 1–7, then §13 NEVER-ARMED.
 
 **Rev 6:** this appendix stays a **separate, explicitly authorized** disarmed simulator validation. Approving revision 6 does not authorize it, and approving it does not authorize 2F-1c. Before it runs, it also needs the §4.0 pre-start check (R1). Its only commands go through the step 4 capture-verify-send block (R4).
 
 **Purpose:** move the UNVERIFIED tool and command-delivery items to VERIFIED, with **both vehicles disarmed on the ground** for the whole test. This means `uavsim up` with the official 2-UAV scenario and parm, **no mission process**, and no arming or takeoff command.
 
-0. **Telemetry request for `EXTENDED_SYS_STATE` (rev 9). Run after §6 and BEFORE §7.**
-   - **Why:** ArduCopter 4.7.1 in the official image never streams message 245 by default. VERIFIED by:
-     - source: `MSG_EXTENDED_SYS_STATE` is in no ArduCopter stream group;
-     - evidence: 0 such messages in MAVProxy's master-link tlogs over about 860 s per vehicle in run `2F1c_20261119T160152Z`, while every other required message arrived about 1,096 times.
-
-     Without it, §7 and both §13 gates can only return UNKNOWN. Details: `reports/PHASE_2F_EXTENDED_SYS_STATE_RESOLUTION.md`.
-   - **Command:** for each vehicle, `long SET_MESSAGE_INTERVAL 245 1000000` (1 Hz), through the step 4 block (recorded, allow-listed, verified pane, both vehicles disarmed by fresh HEARTBEAT). It is a **runtime telemetry-rate request on that MAVProxy's master link only**:
-     - no parameter write, no arming, no mode change, no motion;
-     - it lasts until the autopilot restarts;
-     - MAVProxy's periodic `REQUEST_DATA_STREAM` does not reset it, because 245 is in no stream group (VERIFIED by source);
-     - MAVProxy forwards the stream to extra_out (VERIFIED: `no_fwd_types` = {`BAD_DATA`}).
-   - **Pass, per vehicle:** `vehicle_probe.py route --command 511` PASS. That needs:
-     - the target's `COMMAND_ACK` 511 result 0, and none from the other vehicle;
-     - at least 2 `EXTENDED_SYS_STATE` from the target on its own port;
-     - both vehicles disarmed, with `custom_mode` unchanged.
-   - **Stop:** any FAIL means stop at step 0, record it, then cleanup via §13 NEVER-ARMED; the gate refuses, so §11 J. The probe and the gates are **unchanged and passive**. They simply receive the requested stream.
-
-```bash
-# [WORKER] Appendix A step 0 (rev 9): start the step-0 recorder (it owns the extra_out ports until stopped)
-source ~/gpu_worker/bench/2f1c/env.sh; cd $RUN/probes
-ss -Hlun 'sport = :14750 or sport = :14751'                       # must print nothing
-nohup taskset -c 0,1 $PY -I $A/vehicle_probe.py record --manifest $RUN/manifest.json --out $RUN/probes/30_record_A0.csv \
-  > 30_record_A0_console.txt 2>&1 & echo $! > recorder.pid
-sleep 8; head -2 $RUN/probes/30_record_A0.csv; oplog "step 0 recorder started, pid $(cat recorder.pid)"
-# Then, for V=0 (EXP_MASTER=tcp:127.0.0.1:5760 EXP_SYSID=1) and afterwards V=1 (5770, 2): paste the step 4 block with
-#   REC_CSV=$RUN/probes/30_record_A0.csv and CMD='long SET_MESSAGE_INTERVAL 245 1000000' set first, wait 8 s, then:
-#   SINCE=$(date -d "$(grep ' phase=ATTEMPT ' $RUN/manual_commands.log | tail -1 | sed 's/.* utc=//')" +%s)
-#   $PY -I $A/vehicle_probe.py route --command 511 --csv $RUN/probes/30_record_A0.csv --target $EXP_SYSID --since $SINCE --window 15 \
-#     | tee -a $RUN/probes/A0_telemetry_$EXP_SYSID.json            # must print "verdict": "PASS"
-# Finally stop the recorder with the §12 "Stopping the recorder" block before §7.
-```
+0. **Telemetry request for `EXTENDED_SYS_STATE`: run §6b** (rev 10: identical step for Appendix A and flight runs; validated live in run `2F1c_20261120T163226Z`). Then stop the recorder with the §12 block.
 
 1. **Ports:** `ss -Hlun 'sport = :14750 or sport = :14751'` is empty. Start `vehicle_probe.py record`; a second `vehicle_probe.py state` must exit 2 with `BLOCKED_PORT_IN_USE`. Stop the recorder with SIGTERM; it must exit with its end marker, and `ss` must show both ports free.
 2. **Streams:** `state` for 15 s shows, per vehicle and fresh:
@@ -2221,65 +2331,10 @@ sleep 8; head -2 $RUN/probes/30_record_A0.csv; oplog "step 0 recorder started, p
    The block is printed at the left margin below this list, so that its heredoc terminator works when pasted.
 
 ```bash
-# [WORKER] Appendix A step 4 (rev 9: R4 + RV6-2 + allow-listed telemetry requests): ONE request to ONE DISARMED vehicle, recorded against this run. Paste as one block.
+# [WORKER] Appendix A step 4 (rev 10: R4 + RV6-2 + allow-list; send_verified is in the §1 helpers): ONE request to ONE DISARMED vehicle.
 source ~/gpu_worker/bench/2f1c/env.sh
-V=0; EXP_MASTER=tcp:127.0.0.1:5760; EXP_SYSID=1; CMD='long REQUEST_MESSAGE 148'   # vehicle 1: V=1 EXP_MASTER=tcp:127.0.0.1:5770 EXP_SYSID=2
-A4_ALLOWED=('long REQUEST_MESSAGE 148' 'long SET_MESSAGE_INTERVAL 245 1000000')   # rev 8/9: the ONLY Appendix A commands (telemetry requests, no state change)
-REC_CSV=${REC_CSV:-$RUN/probes/30_record.csv}   # rev 9: step 0 uses 30_record_A0.csv
-mrec() {   # $1 phase, $2 reason. One MANUAL_CMD line, identical in manual_commands.log and operator_log.txt
-  local rs=- line
-  [ -n "$2" ] && rs=$(printf '%s' "$2" | base64 -w0)
-  line="MANUAL_CMD v=1 run=$RUN_ID id=$id phase=$1 class=$cls vehicle=$V sysid=$EXP_SYSID pane=${pane:--} cmd_b64=$(printf '%s' "$CMD" | base64 -w0) reason_b64=$rs utc=$(date -u +%FT%TZ)"
-  echo "$line" | tee -a "$RUN/manual_commands.log" >> "$RUN/operator_log.txt"
-}
-send_verified() {
-  local win=ardupilot_iris_gimbal_$V cap tcap n reason=""; cls=APPENDIX_A_DISARMED; pane=-
-  n=$(grep -c ' phase=ATTEMPT ' "$RUN/manual_commands.log" 2>/dev/null); id=$(( ${n:-0} + 1 ))
-  [ -s "$RUN/APPENDIX_A_AUTHORIZATION.txt" ] && grep -qF -- "$RUN_ID" "$RUN/APPENDIX_A_AUTHORIZATION.txt" \
-    && grep -qi 'appendix a' "$RUN/APPENDIX_A_AUTHORIZATION.txt" && grep -qi 'disarmed' "$RUN/APPENDIX_A_AUTHORIZATION.txt" || cls=UNAUTHORIZED
-  mrec ATTEMPT ""                                                    # every attempt is recorded before any check
-  if [ "$cls" != APPENDIX_A_DISARMED ]; then reason="no APPENDIX_A_AUTHORIZATION.txt naming $RUN_ID, Appendix A and disarmed"
-  elif ! printf '%s\n' "${A4_ALLOWED[@]}" | grep -qxF -- "$CMD"; then reason="command is not on the Appendix A allow-listed non-mutating command list"
-  elif [ -e "$RUN/mission.pid" ]; then reason="a mission was started in this run; Appendix A runs without a mission"
-  else case "$V:$EXP_SYSID" in 0:1|1:2) ;; *) reason="vehicle $V and sysid $EXP_SYSID do not belong together";; esac; fi
-  if [ -z "$reason" ]; then
-    n=$(docker exec $C tmux list-windows -t uavsim-rescue -F '#{window_name}' 2>/dev/null | grep -cx "$win")
-    [ "$n" = 1 ] || reason="window $win found $n times"
-  fi
-  if [ -z "$reason" ]; then
-    pane=$(docker exec $C tmux list-panes -t "uavsim-rescue:=$win" -F '#{pane_id}' 2>/dev/null)
-    [ "$(printf '%s\n' "$pane" | grep -c '^%[0-9][0-9]*$')" = 1 ] || { reason="window $win does not have exactly one pane"; pane=-; }
-  fi
-  if [ -z "$reason" ]; then
-    "$PY" -I - "$REC_CSV" "$EXP_SYSID" <<'EOF' || reason="both vehicles not confirmed disarmed by a fresh HEARTBEAT"
-import csv, sys, time
-rows = [r for r in csv.reader(l for l in open(sys.argv[1]) if not l.startswith("#"))][1:]
-last = {}
-for r in rows:
-    if r[6] == "HEARTBEAT" and r[5] == "1":
-        last[r[4]] = r
-now = time.time(); ok = True
-for sysid in ("1", "2"):
-    r = last.get(sysid)
-    fresh = r is not None and now - float(r[0]) <= 5.0
-    print(f"sysid {sysid}: heartbeat age {now - float(r[0]):.1f}s armed {r[13]} custom_mode {r[14]}" if r else f"sysid {sysid}: no HEARTBEAT")
-    ok = ok and fresh and r[13] == "0"
-print("previous custom_mode of target sysid", sys.argv[2], "=", last.get(sys.argv[2], [""] * 15)[14])
-sys.exit(0 if ok else 1)
-EOF
-  fi
-  if [ -z "$reason" ]; then
-    cap=$RUN/consoles/A4_pre_send_v${V}_id${id}_$(date +%s).txt; tcap=$(date +%s)
-    docker exec $C tmux capture-pane -p -S -200 -t "$pane" > "$cap" 2>&1 || reason="capture of $pane failed"
-  fi
-  [ -z "$reason" ] && { grep -qF -- "$EXP_MASTER" "$cap" || reason="pane $pane does not show master $EXP_MASTER"; }
-  [ -z "$reason" ] && { grep -qiE "(sysid|SYSID_THISMAV)[^0-9]{0,8}$EXP_SYSID([^0-9]|\$)" "$cap" || reason="pane $pane does not show sysid $EXP_SYSID"; }
-  [ -z "$reason" ] && { [ $(( $(date +%s) - tcap )) -le 5 ] || reason="capture older than 5 s"; }
-  if [ -n "$reason" ]; then mrec NO_SEND "$reason"; echo "NO SEND: $reason"; return 1; fi
-  if docker exec $C tmux send-keys -t "$pane" "$CMD" Enter; then mrec SENT ""; echo "SENT '$CMD' to pane $pane (id $id)"; return 0; fi
-  mrec SEND_FAILED "tmux send-keys returned non-zero"; echo "SEND FAILED (id $id)"; return 1
-}
-send_verified; echo "send_verified rc=$?"
+send_verified 0 tcp:127.0.0.1:5760 1 'long REQUEST_MESSAGE 148'; echo "send_verified rc=$?"
+# vehicle 2:  send_verified 1 tcp:127.0.0.1:5770 2 'long REQUEST_MESSAGE 148'
 ```
 
 - The expected master strings (`tcp:127.0.0.1:5760` and `5770`) and the sysid pattern come from revision 4's Appendix A. **Rev 8:** both were seen in the live panes on 2026-11-19 (`--master tcp:127.0.0.1:5760`, `"--sysid" "1"`; run `2F1c_20261119T160152Z`, J2 pane captures).
