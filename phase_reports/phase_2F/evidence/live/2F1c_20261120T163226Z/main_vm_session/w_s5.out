@@ -1,0 +1,9 @@
+9ff6c3bfdcfe08da231fdf451f86da6cc522380ad680d7c4f60b8818b3bff55e  /tmp/uavx_phase2e/official_2uav.yaml
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  /tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm
+14:    count: 10
+17:  count: 2
+20:    - /tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm
+deadline_epoch=1795193136  tz=+0000
+up rc=0 at 30s
+-rw-r--r-- 1 azureuser azureuser 7355 Nov 20 16:34 /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261120T163226Z/manifest.json
+ssh rc=0

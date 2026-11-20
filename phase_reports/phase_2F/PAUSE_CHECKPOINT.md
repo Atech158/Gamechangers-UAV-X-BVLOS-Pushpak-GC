@@ -365,3 +365,11 @@ Then stop. Step C needs the user's go-ahead.
 - Tests: 23 new, plus the updated gate and probe tests. The full suite result is in `reports/PHASE_2F_EXTENDED_SYS_STATE_RESOLUTION.md`.
 - The worker is still running, with the container idle.
 - Next: the user authorizes the Appendix A rerun (order: §1–§6, step 0, §7, steps 1–7, §13).
+
+## Appendix A revision 9 LIVE: PASS, 2026-11-20 (run 2F1c_20261120T163226Z)
+
+- Passed: step 0 (`SET_MESSAGE_INTERVAL 245` per vehicle, ACK 511 accepted by the target only, ON_GROUND stream); §7 probe TRUE; A1–A6 (`REQUEST_MESSAGE 148` routing ACKed by the target only; tlog command isolation).
+- The §13 NEVER-ARMED gate PERMITTED; `uavsim down` rc 0. Only 4 allow-listed telemetry requests were sent; no arming, mode change or motion (0.000 m).
+- Report: `reports/PHASE_2F_APPENDIX_A_REV9_LIVE_RESULTS.md`.
+- Next, revision 10 (documentation): add step 0 to the 2F-1c mission procedure; fix D1 (`CMD` parameter line) and D2 (recorder-stop file name); note RTF about 0.33 and freshness margin. Then the worker §3 sync. Then the first controlled flight, only with separate authorization.
+- The worker is still running; container idle.

@@ -1,0 +1,14 @@
+ok [never-armed]: no unresolved safety condition in $RUN/BLOCKED
+ok [never-armed]: no mission process for this run
+ok [never-armed]: telemetry recorder not running
+manual commands: 4 authorized Appendix A disarmed command(s); all records consistent
+ok [never-armed]: manual command records verified
+ok [never-armed]: mission never started (no mission.pid, no console)
+ok [never-armed]: independent probe: both vehicles landed and disarmed, telemetry fresh
+CLEANUP_PERMITTED [never-armed] 2026-11-20T16:40:20Z
+2026-11-20T16:40:20Z T0+404s cleanup gate PERMITTED (never-armed)
+cat: /home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261120T163226Z/probes/probes.pids: No such file or directory
+down rc=0 at T0+415s
+0
+cleanup done at T0+415s
+ssh rc=0

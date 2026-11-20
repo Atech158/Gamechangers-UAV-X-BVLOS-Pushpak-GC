@@ -1,0 +1,6 @@
+[('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650', ('127.0.0.1', 14750), 1), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660', ('127.0.0.1', 14751), 2)]
+IDENTITY OK
+probe exit 0
+1 ardupilot_iris_gimbal_0 landed_and_disarmed TRUE | battery VALID 100 | position valid True within 2 m of pad True | ages {'HEARTBEAT': 1.707, 'EXTENDED_SYS_STATE': 1.147, 'GLOBAL_POSITION_INT': 0.439, 'GPS_RAW_INT': 0.435, 'SYS_STATUS': 0.439}
+2 ardupilot_iris_gimbal_1 landed_and_disarmed TRUE | battery VALID 100 | position valid True within 2 m of pad True | ages {'HEARTBEAT': 1.707, 'EXTENDED_SYS_STATE': 1.147, 'GLOBAL_POSITION_INT': 0.585, 'GPS_RAW_INT': 0.578, 'SYS_STATUS': 0.585}
+foreign {} | verdict TRUE

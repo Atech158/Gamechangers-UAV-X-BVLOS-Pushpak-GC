@@ -1,0 +1,20 @@
+8a9ba4a8d0377145f46184fcdacbef682022c33e30ecefaf9d0e3c9a3a638cf1  /home/azureuser/uavx-project/phase_reports/phase_2F/evidence/live/2F1c_20261120T163226Z/helpers.sh
+/home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261120T163226Z/consoles
+/home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261120T163226Z/probes
+/home/azureuser/gpu_worker/bench/2f1c/runs/2F1c_20261120T163226Z/run
+8a9ba4a8d0377145f46184fcdacbef682022c33e30ecefaf9d0e3c9a3a638cf1  /home/azureuser/gpu_worker/bench/2f1c/helpers.sh
+official_2uav.yaml: OK
+gazebo-iris-gimbal.official.parm: OK
+affinity_keeper.sh: OK
+04_start_gpu_container.sh: OK
+only fleet count differs
+tools: syntax OK
+c3ffdb4cb6de090d167eeee01d0fa1c5f1c37afad174d7ac83d25a75e5e3f89d  /home/azureuser/uavx-project/phase_reports/phase_2F/evidence/live/2F1c_20261120T163226Z/assets/vehicle_probe.py
+7f14c16ac3c2d0ce7b072bd4d8aa73d095ea1ab2c9a01600baf9cec16238ffdf  /home/azureuser/uavx-project/phase_reports/phase_2F/evidence/live/2F1c_20261120T163226Z/assets/cleanup_gate.sh
+9ff6c3bfdcfe08da231fdf451f86da6cc522380ad680d7c4f60b8818b3bff55e  official_2uav.yaml
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  gazebo-iris-gimbal.official.parm
+43bbb45ad193e9e5132639908536e4ac4ea61ca168187af0f140e83e81c08b1e  affinity_keeper.sh
+138510c27d19bcff6adafd9b0ef9bd7013fb4087492f9fd69e996ad36fd7a585  04_start_gpu_container.sh
+c3ffdb4cb6de090d167eeee01d0fa1c5f1c37afad174d7ac83d25a75e5e3f89d  vehicle_probe.py
+7f14c16ac3c2d0ce7b072bd4d8aa73d095ea1ab2c9a01600baf9cec16238ffdf  cleanup_gate.sh
+138510c27d19bcff6adafd9b0ef9bd7013fb4087492f9fd69e996ad36fd7a585  /home/azureuser/gpu_worker/bench/scripts/04_start_gpu_container.sh
