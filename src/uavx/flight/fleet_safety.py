@@ -86,8 +86,10 @@ class VehicleIdentity:
 
 
 def identities_from_vehicles(vehicles: Iterable[Any]) -> List[VehicleIdentity]:
+    # 2G-1 fix: the manifest parser stores the topic as UAVSimVehicle.camera_ros_topic; reading only `camera_topic` gave
+    # None for every real manifest vehicle, so a camera-enabled fleet preflight could never pass.
     return [VehicleIdentity(v.name, int(v.sysid), (float(v.spawn_enu[0]), float(v.spawn_enu[1])),
-                            getattr(v, "camera_topic", None)) for v in vehicles]
+                            getattr(v, "camera_topic", None) or getattr(v, "camera_ros_topic", None)) for v in vehicles]
 
 
 def _dist(a: XY, b: XY) -> float:

@@ -173,7 +173,10 @@ def test_preflight_fails_closed_with_no_takeoff(cfg, tmp_path, fleet_fake, mutat
 
 
 def test_preflight_requires_attributable_camera_topics_when_camera_enabled(cfg, tmp_path, fleet_fake):
-    orch = make_orch(cfg, tmp_path, n=2)                  # synthetic manifest has no camera sensors
+    # 2G-1: the parser derives /<name>/gimbal_cam/image_raw when a manifest lists no camera sensor, so this test now uses
+    # an explicit manifest topic that does NOT name its vehicle (before the 2G-1 fix it passed only through the bug).
+    orch = make_orch(cfg, tmp_path, n=2, manifest=fleet_manifest(overrides={1: {"capabilities": {"sensors": [
+        {"id": "camera", "ros": {"topic": "/ardupilot_iris_gimbal_0/gimbal_cam/image_raw"}}]}}}))
     orch.perception_config.camera_pipeline_enabled = True
     assert asyncio.run(orch.initialize()) is True
     asyncio.run(orch.takeoff_fleet())
