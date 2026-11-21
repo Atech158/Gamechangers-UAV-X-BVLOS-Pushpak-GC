@@ -18,6 +18,17 @@ Plan:
   * The sweep starts at the strip's corner nearest to the vehicle's pad and alternates direction (boustrophedon).
   * Every waypoint must lie inside the geofence (x/y) with `geofence_margin_m`, otherwise the plan is rejected before
     any movement.
+
+Phase 2G-2, dynamic targets (rescue sites can appear up to t = 1800 s, after a lane was already searched):
+  * `CoverageTracker` records, per lane of a vehicle's strip, the SIMULATED time it was last flown end to end.
+  * After the first full pass, `plan_revisit` picks lanes whose last visit is at least `min_revisit_interval_sim_s` old
+    (no pointless repeats), oldest first, and keeps a lane only if the whole round plus the return to the pad still fits
+    BOTH the remaining search budget and the endurance less its reserve and a landing reserve. The chosen lanes are flown
+    nearest-first, entering each at its nearer end. Only lanes of the vehicle's own, already geofence-validated strip are
+    used, at its own layer, so geofence and altitude separation are preserved by construction.
+  * Deterministic: ties break on lane index; no clocks or randomness inside. Lanes carry a stable `lane_id`
+    (strip index, lane index) so a future allocator can move lanes between vehicles.
+  * Hidden target positions are never an input; a re-seen marker is not re-reported (camera_pipeline keeps detected ids).
 """
 
 from __future__ import annotations
@@ -54,6 +65,14 @@ class SearchSweep:
     max_lanes: float = 40.0
     extent: Optional[Tuple[float, float, float, float]] = None   # xmin, xmax, ymin, ymax; None -> manifest ROI
     # Shared with ShortHop (same meaning, used by the same orchestrator machinery):
+    # Phase 2G-2: revisits after the first full pass (off unless enabled)
+    revisit: float = 0.0                    # 1 = plan revisit rounds after the first pass, 0 = end after one pass
+    min_revisit_interval_sim_s: float = 120.0
+    endurance_sim_s: float = 0.0            # 0 = use safety.battery.uav_max_flight_time_s from the mission config
+    endurance_reserve_fraction: float = 0.25
+    landing_reserve_sim_s: float = 60.0
+    takeoff_allowance_sim_s: float = 30.0   # flight time spent before the search clock starts (climb)
+    max_revisit_rounds: float = 20.0
     deadline_wall_s: float = 2400.0
     safety_tick_wall_s: float = 0.5
     recovery_confirm_wall_s: float = 120.0
@@ -77,6 +96,11 @@ class SearchSweep:
         if min(s.cruise_mps, s.max_search_sim_s, s.arrive_tolerance_m, s.min_leg_timeout_wall_s,
                s.leg_timeout_rtf_floor, s.wait_timeout_wall_s, s.deadline_wall_s, s.safety_tick_wall_s, s.max_lanes) <= 0:
             raise ValueError("search_sweep speeds, budgets, tolerances, timeouts and max_lanes must be positive")
+        if not 0.0 <= s.endurance_reserve_fraction < 1.0 or s.revisit not in (0.0, 1.0):
+            raise ValueError("search_sweep endurance_reserve_fraction must be in [0, 1) and revisit 0 or 1")
+        if min(s.min_revisit_interval_sim_s, s.endurance_sim_s, s.landing_reserve_sim_s, s.takeoff_allowance_sim_s,
+               s.max_revisit_rounds) < 0:
+            raise ValueError("search_sweep revisit settings must be non-negative")
         if s.hold_sim_s < 0 or s.recovery_confirm_wall_s < 0 or s.geofence_margin_m < 0:
             raise ValueError("search_sweep hold, recovery confirmation and geofence margin must be non-negative")
         return s
@@ -137,7 +161,7 @@ class SearchSweep:
         except ValueError as exc:
             return plans, [str(exc)]
         order = sorted(fleet, key=lambda v: (float(v.pad[0]), int(v.sysid)))
-        for v, strip in zip(order, self.strips(area, len(order))):
+        for strip_index, (v, strip) in enumerate(zip(order, self.strips(area, len(order)))):
             alt = float(altitude_of[v.name])
             try:
                 wps = self.lanes(strip, alt, (float(v.pad[0]), float(v.pad[1])))
@@ -154,7 +178,8 @@ class SearchSweep:
                 if not (geofence.min_x_m + m <= x <= geofence.max_x_m - m and geofence.min_y_m + m <= y <= geofence.max_y_m - m):
                     problems.append(f"{v.name}: waypoint ({x:.1f}, {y:.1f}) is outside the geofence less {m:.0f} m")
                     break
-            plans[v.name] = {"strip": strip, "altitude_m": alt, "lane_spacing_m": round(self.lane_spacing_m(alt), 2),
+            plans[v.name] = {"strip": strip, "strip_index": strip_index, "pad": (float(v.pad[0]), float(v.pad[1])),
+                             "altitude_m": alt, "lane_spacing_m": round(self.lane_spacing_m(alt), 2),
                              "footprint_m": tuple(round(f, 2) for f in footprint_m(alt)), "waypoints": wps,
                              "path_m": round(length, 1), "est_sim_s": round(length / self.cruise_mps, 1)}
         return plans, problems
@@ -169,3 +194,106 @@ class SearchSweep:
         if lanes == 0:
             return 0.0
         return min(lanes, reached // 2) / lanes
+
+
+# ---------------------------------------------------------------------------------------- Phase 2G-2: revisits
+@dataclass
+class Lane:
+    lane_id: Tuple[int, int]                 # (strip index, lane index): stable across reassignment
+    a: XY
+    b: XY
+    last_visit_sim_s: Optional[float] = None
+    visits: int = 0
+
+    @property
+    def length_m(self) -> float:
+        return math.dist(self.a, self.b)
+
+
+@dataclass
+class RevisitPlan:
+    route: List[Tuple[Tuple[int, int], XY, XY]]   # (lane_id, entry point, exit point), in flying order
+    est_sim_s: float                              # route plus return to the pad
+    reason: str                                   # PLANNED, NONE_DUE, INSUFFICIENT_TIME, INSUFFICIENT_ENDURANCE, NO_LANES
+    budget_sim_s: float = 0.0
+    candidates: int = 0
+
+
+class CoverageTracker:
+    """Last-visit record of one vehicle's lanes (pairs of consecutive sweep waypoints)."""
+
+    def __init__(self, waypoints: Sequence[XY], strip_index: int = 0):
+        pts = list(waypoints)
+        if len(pts) % 2:
+            raise ValueError("sweep waypoints must come in lane pairs")
+        self.lanes: List[Lane] = [Lane((strip_index, k), pts[2 * k], pts[2 * k + 1]) for k in range(len(pts) // 2)]
+
+    def mark(self, lane_index: int, sim_s: float) -> None:
+        lane = self.lanes[lane_index]
+        lane.last_visit_sim_s = float(sim_s)
+        lane.visits += 1
+
+    def mark_by_id(self, lane_id: Tuple[int, int], sim_s: float) -> None:
+        for k, lane in enumerate(self.lanes):
+            if lane.lane_id == lane_id:
+                self.mark(k, sim_s)
+                return
+        raise KeyError(lane_id)
+
+    def all_visited(self) -> bool:
+        return bool(self.lanes) and all(l.last_visit_sim_s is not None for l in self.lanes)
+
+    def oldest_age_s(self, now_s: float) -> Optional[float]:
+        ages = [now_s - l.last_visit_sim_s for l in self.lanes if l.last_visit_sim_s is not None]
+        return max(ages) if ages else None
+
+    @staticmethod
+    def _route_cost_s(order: Sequence[Lane], start: XY, pad: XY, cruise: float) -> Tuple[float, List[Tuple[Tuple[int, int], XY, XY]]]:
+        pos, dist, legs = start, 0.0, []
+        for lane in order:
+            entry, exit_ = (lane.a, lane.b) if math.dist(pos, lane.a) <= math.dist(pos, lane.b) else (lane.b, lane.a)
+            dist += math.dist(pos, entry) + lane.length_m
+            legs.append((lane.lane_id, entry, exit_))
+            pos = exit_
+        dist += math.dist(pos, pad)
+        return dist / cruise, legs
+
+    @staticmethod
+    def _nearest_first(lanes: Sequence[Lane], start: XY) -> List[Lane]:
+        left, order, pos = list(lanes), [], start
+        while left:
+            nxt = min(left, key=lambda l: (min(math.dist(pos, l.a), math.dist(pos, l.b)), l.lane_id))
+            order.append(nxt)
+            left.remove(nxt)
+            pos = nxt.b if math.dist(pos, nxt.a) <= math.dist(pos, nxt.b) else nxt.a
+        return order
+
+    def plan_revisit(self, cfg: "SearchSweep", now_s: float, position: XY, pad: XY, search_elapsed_s: float,
+                     flight_elapsed_s: float, endurance_s: float) -> RevisitPlan:
+        """
+        Choose the next revisit round. Time budget = min(remaining search budget,
+        endurance x (1 - reserve) - flight time already used - landing reserve). The round INCLUDING the flight back
+        to the pad must fit it. Lanes become candidates only when their last visit is >= min_revisit_interval_sim_s
+        old; candidates are taken oldest first and a lane is skipped if adding it would exceed the budget.
+        """
+        if not self.lanes:
+            return RevisitPlan([], 0.0, "NO_LANES")
+        time_left = cfg.max_search_sim_s - search_elapsed_s
+        endurance_left = endurance_s * (1.0 - cfg.endurance_reserve_fraction) - flight_elapsed_s - cfg.landing_reserve_sim_s
+        budget = min(time_left, endurance_left)
+        due = sorted((l for l in self.lanes if l.last_visit_sim_s is not None
+                      and now_s - l.last_visit_sim_s >= cfg.min_revisit_interval_sim_s),
+                     key=lambda l: (l.last_visit_sim_s, l.lane_id))
+        if not due:
+            return RevisitPlan([], 0.0, "NONE_DUE", budget, 0)
+        chosen: List[Lane] = []
+        cost, legs = 0.0, []
+        for lane in due:
+            trial = self._nearest_first(chosen + [lane], position)
+            c, l = self._route_cost_s(trial, position, pad, cfg.cruise_mps)
+            if c <= budget:
+                chosen, cost, legs = chosen + [lane], c, l
+        if not chosen:
+            reason = "INSUFFICIENT_ENDURANCE" if endurance_left <= time_left else "INSUFFICIENT_TIME"
+            return RevisitPlan([], 0.0, reason, budget, len(due))
+        return RevisitPlan(legs, round(cost, 1), "PLANNED", round(budget, 1), len(due))
