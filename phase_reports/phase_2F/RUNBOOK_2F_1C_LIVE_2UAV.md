@@ -100,7 +100,7 @@ No code, configuration, parameter or overlay changed. The two embedded tools are
 
 | Label | Meaning |
 |---|---|
-| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1245 passed, 1 xfailed** (rev 11; 1207 at rev 10; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
+| VERIFIED (code/mock) | Checked by reading the code or by mocked tests with fake vehicles and mocked MAVLink. The full suite is now **1274 passed, 1 xfailed** (2026-11-21, after step 2G-1; rev 11: 1245; 1207 at rev 10; 1068 after step E) (it was 764 at revision 4). **Not SITL- or flight-validated** (§18) |
 | VERIFIED (local) | Checked on the main VM only: syntax, loopback logic tests with synthetic MAVLink packets, a local UDP experiment. **Not against a vehicle or simulator** |
 | REPORTED | From earlier live runs |
 | PLANNED | Intended, not yet done |
@@ -160,14 +160,14 @@ One named operator is responsible for the run from §5 to §13.
 - [ ] The independent review of revision 5 is complete (`reports/PHASE_2F_INDEPENDENT_FLIGHT_READINESS_REVIEW.md`, 2026-11-18). Its findings R1–R4 are addressed in this revision 6 (`reports/PHASE_2F_RUNBOOK_REV6_VALIDATION.md`). **A re-review of revision 6 is complete**, preferably after Appendix A, and its findings are resolved.
 - [x] The §19 decisions E-D1 to E-D5 have been answered by the user (2026-11-18). None of the answers changes code or parameters.
 - [ ] The user has separately authorized 2F-1c live testing.
-- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1245 passed, 1 xfailed** (rev 11: step E 1068 + 45 runbook-gate + 44 probe/manifest/routing + 23 EXTENDED_SYS_STATE + 27 rev-10 + 13 single-UAV controller + 25 single-UAV tooling tests). Any other count means STOP.
+- [ ] Run the full suite at the current HEAD and working tree on the main VM. Expected: **1274 passed, 1 xfailed** (rev 11: step E 1068 + 45 runbook-gate + 44 probe/manifest/routing + 23 EXTENDED_SYS_STATE + 27 rev-10 + 13 single-UAV controller + 25 single-UAV tooling tests = 1245; + 29 step 2G-1 search-sweep tests, `phase_reports/phase_2G/STEP_2G_1_SEARCH_SWEEP_REPORT.md`). Any other count means STOP.
 
   ```bash
   # [MAIN VM], after §1 has defined LOCAL_EV
   cd /home/azureuser/uavx-project
   git rev-parse HEAD > $LOCAL_EV/00_head.txt; git status --short | sha256sum >> $LOCAL_EV/00_head.txt
   PYTHONDONTWRITEBYTECODE=1 ~/uavx-env/bin/python -m pytest -p no:cacheprovider -q > $LOCAL_EV/00_pytest_full.txt 2>&1; echo "rc=$?" >> $LOCAL_EV/00_pytest_full.txt
-  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1245 passed, 1 xfailed ... rc=0
+  tail -2 $LOCAL_EV/00_pytest_full.txt          # must read: 1274 passed, 1 xfailed ... rc=0
   sha256sum src/uavx/swarm_orchestrator.py src/uavx/flight/fleet_safety.py src/uavx/perception/camera_router.py \
     src/uavx/flight/uavsim_binding.py src/uavx/flight/ardupilot_interface.py scripts/run_swarm_mission.py \
     config/uavsim_2uav_short_hop.yaml src/uavx/flight/command_delivery.py src/uavx/flight/recovery_supervisor.py \

@@ -64,6 +64,7 @@ from uavx.telemetry.flight_run_logger import FlightRunLogger
 from uavx.logging.flight_recorder import FlightRecorder
 from uavx.telemetry.voice_announcer import VoiceAnnouncer
 from uavx.flight.relay_controller import RelayController
+from uavx.flight.search_sweep import SearchSweep
 from uavx.network.los_calculator import load_obstacles_from_sdf
 from uavx.fault.fault_injector import FaultInjector
 from uavx.relay.role_reallocator import RoleReallocator
@@ -165,6 +166,9 @@ class SwarmOrchestrator:
         self.camera_router: Optional[FleetCameraRouter] = None
         self.short_hop: Optional[ShortHop] = None
         self.short_hop_result: Dict[str, Any] = {}
+        # Phase 2G-1: autonomous ROI search profile on the same hardened fleet path (flight/search_sweep.py)
+        self.search_sweep: Optional[SearchSweep] = None
+        self.search_result: Dict[str, Any] = {}
         if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT:
             fb_cfg = config.flight_backend
             self.uavsim_manifest = load_uavsim_manifest(
@@ -198,6 +202,10 @@ class SwarmOrchestrator:
                                                   ceiling_m=self._altitude_ceiling(config))
                 if getattr(fb_cfg, "short_hop", None):
                     self.short_hop = ShortHop.from_dict(fb_cfg.short_hop)
+                if getattr(fb_cfg, "search_sweep", None):
+                    if self.short_hop is not None:
+                        raise ValueError("flight_backend: short_hop and search_sweep are mutually exclusive profiles")
+                    self.search_sweep = SearchSweep.from_dict(fb_cfg.search_sweep)
             for warning in validate_pois_in_geofence(config):
                 logger.warning("[UAVSim binding] %s", warning)
             num_uavs = None  # the fleet is exactly the selected manifest vehicle(s)
@@ -229,9 +237,9 @@ class SwarmOrchestrator:
         self._shutdown_started: bool = False
         self._shutdown_result: Optional[Any] = None
         deadline_source = "CLI_DEADLINE_EPOCH" if deadline_epoch_s is not None else None
-        if deadline_epoch_s is None and self.short_hop is not None:
-            deadline_epoch_s = time.time() + self.short_hop.deadline_wall_s
-            deadline_source = f"PROCESS_START+{self.short_hop.deadline_wall_s:.0f}s"
+        if deadline_epoch_s is None and self.flight_profile is not None:
+            deadline_epoch_s = time.time() + self.flight_profile.deadline_wall_s
+            deadline_source = f"PROCESS_START+{self.flight_profile.deadline_wall_s:.0f}s"
         self._deadline_epoch_s: Optional[float] = float(deadline_epoch_s) if deadline_epoch_s is not None else None
         self.safety_timeline: Dict[str, Any] = {
             "deadline_epoch_s": self._deadline_epoch_s, "deadline_source": deadline_source,
@@ -700,8 +708,14 @@ class SwarmOrchestrator:
                       "INTERRUPTED_OPERATOR", "INTERRUPTED_DELIVERY_UNKNOWN")
     climb_abort_extra_s: float = 1.0      # added to ABORT_GRACE_S while waiting for a cooperative climb abort
 
+    @property
+    def flight_profile(self) -> Any:
+        """The active fleet-path profile (ShortHop or SearchSweep) or None. Both carry deadline_wall_s,
+        safety_tick_wall_s, wait_timeout_wall_s and recovery_confirm_wall_s with the same meaning."""
+        return self.short_hop if self.short_hop is not None else getattr(self, "search_sweep", None)
+
     def _tick_s(self) -> float:
-        return self.short_hop.safety_tick_wall_s if self.short_hop else 0.5
+        return self.flight_profile.safety_tick_wall_s if self.flight_profile else 0.5
 
     @staticmethod
     def _telemetry_capable(drone: Any) -> bool:
@@ -2335,6 +2349,127 @@ class SwarmOrchestrator:
         all_arrived = all(v["outcome"] == "ARRIVED" for v in res["legs"].values())
         self._termination_reason = "SHORT_HOP_COMPLETE" if all_arrived else "SHORT_HOP_PARTIAL"
 
+    # ------------------------------------------------------------------ Phase 2G-1: autonomous ROI search sweep
+    def _search_summary(self) -> Optional[Dict[str, Any]]:
+        if not self.search_result:
+            return None
+        out = {k: v for k, v in self.search_result.items() if k != "plans"}
+        out["plans"] = {u: {k: v for k, v in p.items() if k != "waypoints"} | {"n_waypoints": len(p["waypoints"])}
+                        for u, p in self.search_result.get("plans", {}).items()}
+        return out
+
+    async def _run_search_sweep(self) -> None:
+        """
+        Phase 2G-1: each vehicle sweeps its own strip of the search area at its own layer (flight/search_sweep.py),
+        one waypoint at a time through the command gate. Camera detection and GCS reporting run independently
+        (_reporting_loop) for the whole flight. Any stop request, safety event, leg timeout, undelivered command or the
+        simulated sweep budget ends progression; shutdown() then recovers every airborne vehicle to its own pad.
+        Mission guidance is withdrawn from a vehicle with a safety event or an isolation, exactly as in the short hop.
+        """
+        sweep, res = self.search_sweep, self.search_result
+        active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
+        self._mission_phase = "CHECK"
+        alts = {v.name: self.altitude_plan.altitude(v.name) for v in active}
+        plans, problems = sweep.plan(active, alts, getattr(self.uavsim_manifest, "roi", None), self.config.safety.geofence)
+        res.update(vehicles=[v.name for v in active], plan_problems=problems, plans=plans, legs={}, phase="CHECK",
+                   budget_sim_s=sweep.max_search_sim_s)
+        self.mission_clock = self._build_mission_clock()
+        self.mission_clock.start()
+        self._start_hop_safety()
+        if problems:
+            self._termination_reason = "SEARCH_PLAN_REJECTED"
+            logger.error("Search sweep rejected before any movement: %s", problems)
+            return
+        for u, p in plans.items():
+            logger.info("[%s] Search strip x[%.0f, %.0f] y[%.0f, %.0f] at %.1f m: %d lanes, spacing %.1f m, %.0f m, "
+                        "about %.0f sim-s", u, *p["strip"], p["altitude_m"], len(p["waypoints"]) // 2,
+                        p["lane_spacing_m"], p["path_m"], p["est_sim_s"])
+        res["phase"] = self._mission_phase = "HOLD"
+        if not self._progress_stopped() and not await self._wait_sim(sweep.hold_sim_s, sweep.wait_timeout_wall_s):
+            self._termination_reason = self._stop_request or "SEARCH_HOLD_TIMEOUT"
+            return
+        if self._progress_stopped():
+            self._termination_reason = self._stop_request
+            return
+        res["phase"] = self._mission_phase = "SEARCH"
+        clock = self.mission_clock
+        clock.update()
+        sweep_start_sim = clock.sim_elapsed_s
+        budget_hit: Set[str] = set()
+
+        def withdrawn(u_id: str) -> Optional[str]:
+            if u_id in self.vehicle_outcomes:
+                return "ISOLATED"
+            if u_id in self._hop_recovery_required or u_id in self._guidance_suspended:
+                return "SUSPENDED"
+            return None
+
+        def budget_used() -> bool:
+            clock.update()
+            return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
+
+        async def sweep_vehicle(u_id: str) -> str:
+            plan = plans[u_id]
+            drone = self.drones[u_id]
+            leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plan["waypoints"]), "outcome": None})
+            alt = plan["altitude_m"]
+            st = drone.state
+            prev = (st.local_x_m, st.local_y_m)
+            for (x, y) in plan["waypoints"]:
+                if withdrawn(u_id):
+                    return withdrawn(u_id)
+                if self._progress_stopped():
+                    return "STOPPED"
+                if budget_used():
+                    budget_hit.add(u_id)
+                    return "BUDGET_EXHAUSTED"
+                lat, lon = local_xy_to_gps(x, y)
+                if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
+                    return "NOT_SENT"
+                deadline = time.monotonic() + sweep.leg_timeout_wall_s(math.dist(prev, (x, y)))
+                while True:
+                    if withdrawn(u_id):
+                        return withdrawn(u_id)
+                    if self._progress_stopped():
+                        return "STOPPED"
+                    if budget_used():
+                        budget_hit.add(u_id)
+                        return "BUDGET_EXHAUSTED"
+                    st = drone.state
+                    if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
+                        break
+                    if time.monotonic() >= deadline:
+                        return "LEG_TIMEOUT"
+                    await asyncio.sleep(0.2)
+                leg["reached"] += 1
+                prev = (x, y)
+            return "COMPLETE"
+
+        ids = [v.name for v in active]
+        outcomes = await asyncio.gather(*(sweep_vehicle(u) for u in ids), return_exceptions=True)
+        for u_id, out in zip(ids, outcomes):
+            leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plans[u_id]["waypoints"])})
+            leg["outcome"] = out if isinstance(out, str) else repr(out)
+            leg["coverage_fraction"] = round(SearchSweep.coverage_fraction(plans[u_id]["waypoints"], leg["reached"]), 3)
+            if leg["outcome"] in ("COMPLETE", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
+                continue
+            await self._dispatch(u_id, "hold", Owner.MISSION)   # this vehicle only; recovered with the others
+        clock.update()
+        res["sweep_sim_s"] = round(clock.sim_elapsed_s - sweep_start_sim, 1)
+        if self._progress_stopped():
+            self._termination_reason = self._stop_request
+            return
+        res["phase"] = self._mission_phase = "DONE"
+        outs = [v["outcome"] for v in res["legs"].values()]
+        if all(o == "COMPLETE" for o in outs):
+            self._termination_reason = "SEARCH_COMPLETE"
+        elif budget_hit and all(o in ("COMPLETE", "BUDGET_EXHAUSTED") for o in outs):
+            self._termination_reason = "SEARCH_BUDGET_EXHAUSTED"
+        else:
+            self._termination_reason = "SEARCH_PARTIAL"
+        logger.info("Search sweep finished: %s %s", self._termination_reason,
+                    {u: (v["outcome"], v["coverage_fraction"]) for u, v in res["legs"].items()})
+
     async def _hop_wait(self, phase: str, sim_s: float) -> bool:
         self.short_hop_result["phase"] = self._mission_phase = phase
         if not self._progress_stopped() and await self._wait_sim(sim_s, self.short_hop.wait_timeout_wall_s):
@@ -2421,7 +2556,7 @@ class SwarmOrchestrator:
             self._hop_safety_task = None
 
     async def _hop_safety_loop(self) -> None:
-        period = self.short_hop.safety_tick_wall_s if self.short_hop else 0.5
+        period = self.flight_profile.safety_tick_wall_s if self.flight_profile else 0.5
         while not self._hop_safety_stop.is_set():
             try:
                 await self._hop_safety_tick()
@@ -2544,7 +2679,7 @@ class SwarmOrchestrator:
             self._termination_reason = "RECOVERY_UNCONFIRMED"
             logger.critical("RECOVERY NOT CONFIRMED: %s still armed or airborne. BLOCKED: do NOT stop the simulator; "
                             "operator action per runbook. Mission outcome before recovery: %s", left,
-                            self.short_hop_result.get("phase"))
+                            self.short_hop_result.get("phase") or self.search_result.get("phase"))
         elif tl.get("operator_interventions"):
             # 2F-1c-C: everything is down, but a safety decision could not be made automatically: not a success.
             tl["recovery_status"] = "LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED"
@@ -2597,7 +2732,7 @@ class SwarmOrchestrator:
                 or self.telemetry_log is not None):
             return
         vehicles = {v.name: int(v.sysid) for v in self.fleet_identities}
-        period = self.short_hop.safety_tick_wall_s if self.short_hop else 0.5
+        period = self.flight_profile.safety_tick_wall_s if self.flight_profile else 0.5
         self.telemetry_log = FleetTelemetryLog(
             os.path.join(str(self.flight_logger.run_dir), "fleet_telemetry"), vehicles,
             backends=lambda: self.drones, fleet_phase=lambda: self._mission_phase,
@@ -2639,6 +2774,7 @@ class SwarmOrchestrator:
             "launch_waves": [list(w) for w in self.launch_waves],
             "recovery": self.landing_scheduler.summary() if self.landing_scheduler else None,
             "short_hop": dict(self.short_hop_result) or None,
+            "search": self._search_summary(),
             "safety_timeline": self.safety_timeline,
             "telemetry_log": self.telemetry_log.summary() if self.telemetry_log else None,
             "altitude_by_phase": self.altitude_by_phase or None,
@@ -2689,6 +2825,9 @@ class SwarmOrchestrator:
         if self.short_hop is not None:
             await self._run_short_hop()
             return await self.shutdown()  # staggered recovery of every airborne vehicle to its own pad
+        if self.search_sweep is not None:
+            await self._run_search_sweep()
+            return await self.shutdown()  # same staggered recovery: return to own pad, land, confirm
 
         if max_duration_s is not None:
             self.max_duration_s = max_duration_s
@@ -3086,7 +3225,8 @@ class SwarmOrchestrator:
         if len(self.uavsim_vehicles) > 1:
             # Phase 2F-1b: one bridge per vehicle into the same receiver; frames are accepted only from the declared
             # vehicle's own manifest camera topic (FleetCameraRouter). Single-UAV routing is unchanged.
-            self.camera_router = FleetCameraRouter({v.name: v.camera_topic for v in self.uavsim_vehicles})
+            # 2G-1 fix: identities carry the manifest topic (UAVSimVehicle has camera_ros_topic, not camera_topic).
+            self.camera_router = FleetCameraRouter({v.name: v.camera_topic for v in self.fleet_identities})
         self._reporting_task = asyncio.create_task(self._reporting_loop())
 
     def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:
@@ -3257,7 +3397,7 @@ class SwarmOrchestrator:
                 await monitor
             if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and self.altitude_plan is not None:
                 # 2F-1c0: hop safety keeps running through recovery; confirm landed+disarmed before any success.
-                await self._confirm_fleet_recovery(self.short_hop.recovery_confirm_wall_s if self.short_hop else 0.0)
+                await self._confirm_fleet_recovery(self.flight_profile.recovery_confirm_wall_s if self.flight_profile else 0.0)
                 await self._stop_liveness()                # 2F-1c-E: final record, with the confirmed status
                 await self._stop_fleet_telemetry_log()     # 2F-1c-A: final sample after confirmation, links still open
                 await self._stop_hop_safety()
