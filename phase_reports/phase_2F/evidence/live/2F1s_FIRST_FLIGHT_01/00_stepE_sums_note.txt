@@ -1,0 +1,4 @@
+§0 sha256sum -c SHA256SUMS_after_2F_1c_E: 9 of 10 OK; src/uavx/swarm_orchestrator.py differs (expected).
+Explanation (verified 2026-11-21): the step-E sha 29609949… equals swarm_orchestrator.py at aa461cf~1. The only change since
+is the reviewed revision 11 two-line 2F-1s change in commit aa461cf (fleet path on explicit selection, incl. a fleet of one),
+saved in 00_stepE_sums_deviation.diff. Current sha: 29db769d8b9e3d54…; full suite at HEAD: 1245 passed, 1 xfailed, rc 0.

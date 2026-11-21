@@ -1,0 +1,2 @@
+[('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650', ('127.0.0.1', 14750), 1)]
+IDENTITY OK

@@ -1,0 +1,41 @@
+bef522e716064a76013d0443fd6253bb3763c39f08d740c0a56c090d72382157  /home/azureuser/uavx-project/phase_reports/phase_2F/evidence/live/2F1s_FIRST_FLIGHT_01/helpers.sh
+/home/azureuser/gpu_worker/bench/2f1c/runs/2F1s_FIRST_FLIGHT_01/consoles
+/home/azureuser/gpu_worker/bench/2f1c/runs/2F1s_FIRST_FLIGHT_01/probes
+/home/azureuser/gpu_worker/bench/2f1c/runs/2F1s_FIRST_FLIGHT_01/run
+bef522e716064a76013d0443fd6253bb3763c39f08d740c0a56c090d72382157  /home/azureuser/gpu_worker/bench/2f1c/helpers.sh
+=== S0
+1245 passed, 1 xfailed in 701.94s (0:11:41)
+rc=0
+src/uavx/swarm_orchestrator.py: FAILED
+src/uavx/flight/fleet_safety.py: OK
+src/uavx/flight/recovery_supervisor.py: OK
+scripts/check_mission_liveness.py: OK
+src/uavx/tests/test_phase2f_1c_e_recovery_supervisor.py: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/step_2F_1c_E.patch: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_baseline_before_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/pytest_full_after_E.txt: OK
+phase_reports/phase_2F/evidence/step_2F_1c_E/mutation_results.txt: OK
+phase_reports/phase_2F/STEP_2F_1C_E_REPORT.md: OK
+sha256sum: WARNING: 1 computed checksum did NOT match
+=== S2
+official_2uav.yaml: OK
+official_1uav.yaml: OK
+gazebo-iris-gimbal.official.parm: OK
+affinity_keeper.sh: OK
+04_start_gpu_container.sh: OK
+only fleet count differs
+tools: syntax OK
+987d7e8704f17539654e28f060670e072b4d1b95df9970c3429822a6119ba9f2  /home/azureuser/uavx-project/phase_reports/phase_2F/evidence/live/2F1s_FIRST_FLIGHT_01/assets/vehicle_probe.py
+1f510121570b13478f0fec6badcb38501e37b7306d954375f6e2f2469e709d17  /home/azureuser/uavx-project/phase_reports/phase_2F/evidence/live/2F1s_FIRST_FLIGHT_01/assets/cleanup_gate.sh
+9ff6c3bfdcfe08da231fdf451f86da6cc522380ad680d7c4f60b8818b3bff55e  official_2uav.yaml
+198d1dee2604a0d4c1bc8f6922505b1b3b4a2c341f323cf353eb2afe8f63ddfd  official_1uav.yaml
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  gazebo-iris-gimbal.official.parm
+43bbb45ad193e9e5132639908536e4ac4ea61ca168187af0f140e83e81c08b1e  affinity_keeper.sh
+138510c27d19bcff6adafd9b0ef9bd7013fb4087492f9fd69e996ad36fd7a585  04_start_gpu_container.sh
+987d7e8704f17539654e28f060670e072b4d1b95df9970c3429822a6119ba9f2  vehicle_probe.py
+1f510121570b13478f0fec6badcb38501e37b7306d954375f6e2f2469e709d17  cleanup_gate.sh
+138510c27d19bcff6adafd9b0ef9bd7013fb4087492f9fd69e996ad36fd7a585  /home/azureuser/gpu_worker/bench/scripts/04_start_gpu_container.sh
+=== S3
+0
+worker source == main VM source
+2

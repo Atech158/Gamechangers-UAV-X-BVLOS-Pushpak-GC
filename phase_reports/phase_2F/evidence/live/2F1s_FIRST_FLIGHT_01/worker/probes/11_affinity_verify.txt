@@ -1,0 +1,11 @@
+== gz main thread (TID == PID 6052)
+pid 6052's current affinity list: 2
+main thread tid=6052 running on cpu 2
+== other gz threads (expect 3-7 only)
+     25 3-7
+== arducopter (expect 3-7)
+pid 6336's current affinity list: 3-7
+== keeper log
+2026-11-21T07:16:41Z keeper start phys=2 sim=3-7 period=5 cgroup=/sys/fs/cgroup/system.slice/docker-1d885315605dd06c4684ecf8296827449a8bc005f11c6444261c3f861aee8178.scope/cgroup.procs
+2026-11-21T07:16:42Z set 72 threads (gz main tid=6052)
+2026-11-21T07:16:47Z set 17 threads (gz main tid=6052)

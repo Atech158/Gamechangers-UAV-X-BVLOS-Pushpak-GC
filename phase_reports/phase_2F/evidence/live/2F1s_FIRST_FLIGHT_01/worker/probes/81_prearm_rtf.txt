@@ -1,0 +1,3 @@
+{"wall_utc": "2026-11-21T07:17:46.189+00:00", "sim_time_s": "34.566", "rtf_instant": "0.458", "rtf_rolling": "0.483", "rtf_avg_15s": "0.480", "rtf_min": "0.466", "gz_real_time_factor": "0.435", "cpu_pct": "37.8", "gpu_util_pct": "6", "gpu_mem_mib": "252", "ram_used_mib": "3327", "ram_avail_mib": "52912", "active_uavs": 1, "gate": "FAIL"}
+status age 0.7s rtf_avg_15s 0.48 gate FAIL fail_file True
+PREARM_RTF FAIL: do not start the mission and do not arm

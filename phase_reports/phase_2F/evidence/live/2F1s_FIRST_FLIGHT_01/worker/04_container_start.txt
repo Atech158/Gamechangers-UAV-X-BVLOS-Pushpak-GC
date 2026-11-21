@@ -1,0 +1,7 @@
+meity_uav_challenge
+1d885315605dd06c4684ecf8296827449a8bc005f11c6444261c3f861aee8178
+[100%] Built target ArduPilotPlugin
+=== [postCreate] Setup complete ===
+meity_uav_challenge Up 32 seconds
+name, memory.used [MiB]
+Tesla T4, 0 MiB
