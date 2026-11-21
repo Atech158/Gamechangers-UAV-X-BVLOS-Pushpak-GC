@@ -39,6 +39,15 @@ flight_backend:
     wait_timeout_wall_s: 300.0
     geofence_margin_m: 10.0
     deadline_wall_s: 1800.0       # whole-flight wall deadline from process start (or --deadline-epoch)
+    # Phase 2G-2 revisits for late-appearing sites: OFF for the first live search (one pass, fewest unknowns).
+    # Enabling = revisit: 1; rounds then stay within max_search_sim_s and endurance x (1 - reserve) - landing reserve.
+    revisit: 0
+    min_revisit_interval_sim_s: 120.0
+    endurance_sim_s: 0.0          # 0 = safety.battery.uav_max_flight_time_s (1200 s)
+    endurance_reserve_fraction: 0.25
+    landing_reserve_sim_s: 60.0
+    takeoff_allowance_sim_s: 30.0
+    max_revisit_rounds: 20.0
 gcs:
   id: GCS_0
   latitude_deg: 47.397742

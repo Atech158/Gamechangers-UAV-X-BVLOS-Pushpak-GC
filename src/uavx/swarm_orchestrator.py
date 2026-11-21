@@ -64,7 +64,7 @@ from uavx.telemetry.flight_run_logger import FlightRunLogger
 from uavx.logging.flight_recorder import FlightRecorder
 from uavx.telemetry.voice_announcer import VoiceAnnouncer
 from uavx.flight.relay_controller import RelayController
-from uavx.flight.search_sweep import SearchSweep
+from uavx.flight.search_sweep import CoverageTracker, SearchSweep
 from uavx.network.los_calculator import load_obstacles_from_sdf
 from uavx.fault.fault_injector import FaultInjector
 from uavx.relay.role_reallocator import RoleReallocator
@@ -2408,14 +2408,25 @@ class SwarmOrchestrator:
             clock.update()
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
-        async def sweep_vehicle(u_id: str) -> str:
-            plan = plans[u_id]
+        endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
+        trackers = {u: CoverageTracker(p["waypoints"], p["strip_index"]) for u, p in plans.items()}
+        res["coverage"] = {}
+
+        async def fly_to(u_id: str, x: float, y: float, alt: float, prev: Tuple[float, float]) -> Optional[str]:
+            """One gated goto and wait. None on arrival, else the reason this vehicle's search ends."""
+            if withdrawn(u_id):
+                return withdrawn(u_id)
+            if self._progress_stopped():
+                return "STOPPED"
+            if budget_used():
+                budget_hit.add(u_id)
+                return "BUDGET_EXHAUSTED"
+            lat, lon = local_xy_to_gps(x, y)
+            if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
+                return "NOT_SENT"
             drone = self.drones[u_id]
-            leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plan["waypoints"]), "outcome": None})
-            alt = plan["altitude_m"]
-            st = drone.state
-            prev = (st.local_x_m, st.local_y_m)
-            for (x, y) in plan["waypoints"]:
+            deadline = time.monotonic() + sweep.leg_timeout_wall_s(math.dist(prev, (x, y)))
+            while True:
                 if withdrawn(u_id):
                     return withdrawn(u_id)
                 if self._progress_stopped():
@@ -2423,26 +2434,70 @@ class SwarmOrchestrator:
                 if budget_used():
                     budget_hit.add(u_id)
                     return "BUDGET_EXHAUSTED"
-                lat, lon = local_xy_to_gps(x, y)
-                if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
-                    return "NOT_SENT"
-                deadline = time.monotonic() + sweep.leg_timeout_wall_s(math.dist(prev, (x, y)))
-                while True:
-                    if withdrawn(u_id):
-                        return withdrawn(u_id)
-                    if self._progress_stopped():
-                        return "STOPPED"
-                    if budget_used():
-                        budget_hit.add(u_id)
-                        return "BUDGET_EXHAUSTED"
-                    st = drone.state
-                    if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
-                        break
-                    if time.monotonic() >= deadline:
-                        return "LEG_TIMEOUT"
-                    await asyncio.sleep(0.2)
+                st = drone.state
+                if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
+                    return None
+                if time.monotonic() >= deadline:
+                    return "LEG_TIMEOUT"
+                await asyncio.sleep(0.2)
+
+        def now_s() -> float:
+            clock.update()
+            return clock.sim_elapsed_s
+
+        async def sweep_vehicle(u_id: str) -> str:
+            plan, tracker = plans[u_id], trackers[u_id]
+            leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plan["waypoints"]), "outcome": None,
+                                                "revisit_rounds": 0, "revisit_lanes": 0, "revisit_end": None})
+            alt = plan["altitude_m"]
+            st = self.drones[u_id].state
+            prev = (st.local_x_m, st.local_y_m)
+            for i, (x, y) in enumerate(plan["waypoints"]):
+                out = await fly_to(u_id, x, y, alt, prev)
+                if out:
+                    return out
                 leg["reached"] += 1
                 prev = (x, y)
+                if i % 2 == 1:
+                    tracker.mark(i // 2, now_s())     # a lane counts as searched when its far end is reached
+            if not sweep.revisit:
+                return "COMPLETE"
+            # Phase 2G-2: revisit rounds for targets that appear after first coverage (budget- and endurance-bounded)
+            waits = 0
+            while leg["revisit_rounds"] < sweep.max_revisit_rounds:
+                t = now_s()
+                rp = tracker.plan_revisit(sweep, t, prev, plan["pad"], t - sweep_start_sim,
+                                          t + sweep.takeoff_allowance_sim_s, endurance_s)
+                res.setdefault("revisit_plans", []).append(
+                    {"uav": u_id, "sim_s": round(t, 1), "reason": rp.reason, "lanes": [r[0] for r in rp.route],
+                     "est_sim_s": rp.est_sim_s, "budget_sim_s": round(rp.budget_sim_s, 1), "candidates": rp.candidates})
+                leg["revisit_end"] = rp.reason
+                if rp.reason == "NONE_DUE":
+                    due_in = min(sweep.min_revisit_interval_sim_s - (t - l.last_visit_sim_s) for l in tracker.lanes)
+                    home_s = math.dist(prev, plan["pad"]) / sweep.cruise_mps
+                    if waits >= sweep.max_revisit_rounds or due_in + home_s > rp.budget_sim_s:
+                        return "COMPLETE"
+                    waits += 1
+                    if not await self._wait_sim(max(due_in, 0.0) + 0.5, sweep.wait_timeout_wall_s):
+                        leg["revisit_end"] = "STOPPED" if self._progress_stopped() else "WAIT_TIMEOUT"
+                        return "STOPPED" if self._progress_stopped() else "COMPLETE"
+                    continue
+                if rp.reason != "PLANNED":
+                    return "COMPLETE"
+                leg["revisit_rounds"] += 1
+                for lane_id, entry, exit_ in rp.route:
+                    for (x, y) in (entry, exit_):
+                        out = await fly_to(u_id, x, y, alt, prev)
+                        if out == "BUDGET_EXHAUSTED":
+                            leg["revisit_end"] = out
+                            return "COMPLETE"             # first coverage was complete; the budget ended the revisits
+                        if out:
+                            leg["revisit_end"] = out
+                            return out
+                        prev = (x, y)
+                    tracker.mark_by_id(lane_id, now_s())
+                    leg["revisit_lanes"] += 1
+            leg["revisit_end"] = "MAX_ROUNDS"
             return "COMPLETE"
 
         ids = [v.name for v in active]
@@ -2451,6 +2506,8 @@ class SwarmOrchestrator:
             leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plans[u_id]["waypoints"])})
             leg["outcome"] = out if isinstance(out, str) else repr(out)
             leg["coverage_fraction"] = round(SearchSweep.coverage_fraction(plans[u_id]["waypoints"], leg["reached"]), 3)
+            res["coverage"][u_id] = [{"lane_id": l.lane_id, "last_visit_sim_s": l.last_visit_sim_s, "visits": l.visits}
+                                     for l in trackers[u_id].lanes]
             if leg["outcome"] in ("COMPLETE", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
                 continue
             await self._dispatch(u_id, "hold", Owner.MISSION)   # this vehicle only; recovered with the others
