@@ -281,9 +281,10 @@ class CoverageTracker:
         time_left = cfg.max_search_sim_s - search_elapsed_s
         endurance_left = endurance_s * (1.0 - cfg.endurance_reserve_fraction) - flight_elapsed_s - cfg.landing_reserve_sim_s
         budget = min(time_left, endurance_left)
-        due = sorted((l for l in self.lanes if l.last_visit_sim_s is not None
-                      and now_s - l.last_visit_sim_s >= cfg.min_revisit_interval_sim_s),
-                     key=lambda l: (l.last_visit_sim_s, l.lane_id))
+        # A lane never imaged (e.g. flown inside a camera gap, 2G-3) is due at once and comes first.
+        due = sorted((l for l in self.lanes if l.last_visit_sim_s is None
+                      or now_s - l.last_visit_sim_s >= cfg.min_revisit_interval_sim_s),
+                     key=lambda l: (-math.inf if l.last_visit_sim_s is None else l.last_visit_sim_s, l.lane_id))
         if not due:
             return RevisitPlan([], 0.0, "NONE_DUE", budget, 0)
         chosen: List[Lane] = []

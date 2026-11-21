@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Revision | 1 (2026-11-21) |
+| Revision | 2 (2026-11-21). Rev 2 (step 2G-3): camera-gap handling in G7/G8/G10; radio-range expectation for G8/G10; first-flight checklist `FIRST_SEARCH_FLIGHT_ACCEPTANCE_CHECKLIST.md`; checksums regenerated. Rev 1: initial |
 | Base procedure | `phase_reports/phase_2F/RUNBOOK_2F_1C_LIVE_2UAV.md` **revision 11 with `NV=1`** (the validated 2F-1s path). Every 2F gate, helper and embedded tool is reused **unchanged**. This runbook only adds or replaces the steps marked **G** |
 | Mission | `config/uavsim_1uav_search_sweep.yaml`. One UAV (sysid 1), layer 20 m. Search area `[-250, -130, -100, 100]` ENU: 4 north-south lanes, 37.4 m apart, 1,038 m, about 208 sim-s at 5 m/s. Revisits **off** (`revisit: 0`). Camera pipeline **on** (ArUco detection and GCS reporting). Then the existing staggered return to its own pad, landing and confirmed disarm |
 | Pre-arm RTF gate | **0.50, unchanged** (2F §6c). The last measured 1-UAV ground RTF was 0.451–0.483, so **as things stand this run stops before arming**, by design |
@@ -14,7 +14,7 @@ Labels: VERIFIED (offline, this commit), PLANNED, UNVERIFIED (never live), BLOCK
 
 - [ ] The user's verbatim authorization (§G-AUTH) naming the `RUN_ID`, written to `$RUN/FLIGHT_AUTHORIZATION.txt` before 2F §6b.
 - [ ] The worker is reachable, and the simulator lock is free and taken by this run (§G1).
-- [ ] Full offline suite at this commit: **1304 passed, 1 xfailed** (2F rev 11 count 1245 + 29 step 2G-1 + 30 step 2G-2). Any other count means STOP.
+- [ ] Full offline suite at this commit: **1317 passed, 1 xfailed** (2F rev 11 count 1245 + 29 step 2G-1 + 30 step 2G-2 + 13 step 2G-3). Any other count means STOP.
 - [ ] File checksums match `phase_reports/phase_2G/evidence/SHA256SUMS_2G_L1`:
   ```bash
   # [MAIN VM]
@@ -139,7 +139,7 @@ oplog "search mission started, pid file $(cat $RUN/mission.pid), verified '${MPI
 
   At the deadline, progression stops and recovery follows. Recovery is never cut short (2F §10).
 - Start the recorder, samplers, console pane and liveness pane exactly as 2F §9 and §12.
-- Add these console patterns: `Search strip`, `Search sweep finished`, `Search sweep rejected`, `SEARCH_`.
+- Add these console patterns: `Search strip`, `Search sweep finished`, `Search sweep rejected`, `SEARCH_`, `CAMERA_STALE`, `CAMERA_RESUMED`, `CAMERA_FIRST_FRAME`. A `CAMERA_STALE` line calls for no action. Record it with `oplog`; the flight continues by design.
 - **Every 2F §10 decision-table time shifts by +13 min:** T0+12:00 → T0+25:00, T0+12:30 → T0+25:30, T0+16:30 → T0+29:30. The S1–S7 states and actions are unchanged.
 
 **Expected wall bounds** (VERIFIED code): each leg times out after max(60 s, distance / (5 m/s × 0.25)); a 200 m lane is about 160 s wall. A leg timeout, an undelivered command or the 600 sim-s budget ends the sweep with a `hold`, then recovery.
@@ -150,7 +150,7 @@ oplog "search mission started, pid file $(cat $RUN/mission.pid), verified '${MPI
 |---|---|---|
 | CHECK | Plan as in G4; a rejected plan sends no waypoint | `SEARCH_PLAN_REJECTED` → recovery |
 | HOLD | 5 sim-s at 20 m over the pad | — |
-| SEARCH | 8 waypoints through the command gate; each lane is recorded when its far end is reached. Detection and reporting run in parallel | all reached: `SEARCH_COMPLETE`; budget: `SEARCH_BUDGET_EXHAUSTED`; timeout or undelivered command: `SEARCH_PARTIAL`; deadline, signal or safety event: that reason |
+| SEARCH | 8 waypoints through the command gate; a lane counts as searched only if it was **imaged**: a frame arrived within 3 sim-s of its far end and no camera gap overlaps it (step 2G-3). A camera gap (no frame for 3 sim-s) logs `CAMERA_STALE` and **never stops the flight**. Detection and reporting run in parallel | all reached and imaged: `SEARCH_COMPLETE`; all reached but some flown blind: `SEARCH_INCOMPLETE_IMAGING`; budget: `SEARCH_BUDGET_EXHAUSTED`; timeout or undelivered command: `SEARCH_PARTIAL`; deadline, signal or safety event: that reason |
 | RECOVERY | Existing staggered return to its own pad, descent, strict confirmation (disarmed, ≤ 0.5 m, fresh data) | exit 0 / 3 / 4 as in 2F |
 
 The safety tick runs throughout: geofence, battery (20% return, 10% critical), failsafe supervisor, deadline. Revisits are off; enabling them is a separate, later authorization.
@@ -168,7 +168,10 @@ grep -c "frames_received\|Camera frame receiver listening" $RUN/mission_console.
 
 What to record:
 - reports created;
-- per-report latency status under the hop model (assumed 250 kB/s; **not a radio measurement**);
+- camera events from `fleet_diagnostics.search.camera_events` in the summary JSON (expected: one `CAMERA_FIRST_FRAME`, no `CAMERA_STALE`) and `lanes_not_imaged` (expected `[]`);
+- per-report latency status under the hop model (assumed 250 kB/s; **not a radio measurement**).
+  - **Expected LATE:** the search area is 115–235 m from the GCS at (−365, 0), beyond the 100 m radio range (official file: 50 m). A lone UAV holds its reports and delivers them over its pad on return. This is VERIFIED offline (`test_phase2g_3_camera_e2e.py`: delivered with identical evidence, about 30 s, LATE).
+  - Meeting the 10 s requirement needs a relay vehicle. That is not a defect of this run;
 - UAV evidence equal to GCS evidence, byte for byte;
 - camera frames received and accepted.
 
@@ -199,10 +202,10 @@ All of these are required:
 1. G3 camera check PASS and G4 plan check PASS.
 2. Pre-arm RTF ≥ 0.50 (unchanged rule).
 3. Armed on sysid 1 only; 0 commands to any other sysid (command ledger).
-4. `SEARCH_COMPLETE`, all 8 waypoints reached, coverage fraction 1.0.
+4. `SEARCH_COMPLETE`: all 8 waypoints reached, coverage fraction 1.0, `lanes_not_imaged` `[]`, no `CAMERA_STALE`.
 5. No geofence, speed or altitude violation in `safety_timeline`.
 6. Camera frames received throughout SEARCH.
-7. Every created report has matching UAV/GCS evidence.
+7. Every created report reached the GCS with matching UAV/GCS evidence and no integrity failure. LATE is expected out of radio range (G8); 0 reports is valid if no site was in the 4 lanes.
 8. Exit 0, `CONFIRMED_LANDED_DISARMED`, landing within 1 m of its own pad.
 9. Cleanup through the NORMAL gate; bridge stopped; lock released; evidence copied back.
 
