@@ -1,0 +1,5 @@
+198d1dee2604a0d4c1bc8f6922505b1b3b4a2c341f323cf353eb2afe8f63ddfd  /tmp/uavx_phase2e/official_1uav.yaml
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  /tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm
+14:    count: 10
+17:  count: 1
+20:    - /tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm

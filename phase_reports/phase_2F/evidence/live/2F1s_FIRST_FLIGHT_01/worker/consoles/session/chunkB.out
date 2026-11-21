@@ -1,0 +1,43 @@
+=== S5 07:16:13
+198d1dee2604a0d4c1bc8f6922505b1b3b4a2c341f323cf353eb2afe8f63ddfd  /tmp/uavx_phase2e/official_1uav.yaml
+82fca0591f45c5b559aa1b109878b07a5ea332877d15139db90af1047e26282f  /tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm
+14:    count: 10
+17:  count: 1
+20:    - /tmp/uavx_phase2e/gazebo-iris-gimbal.official.parm
+deadline_epoch=1795246094  tz=+0000
+up rc=0 at 27s
+-rw-r--r-- 1 azureuser azureuser 4524 Nov 21 07:16 /home/azureuser/gpu_worker/bench/2f1c/runs/2F1s_FIRST_FLIGHT_01/manifest.json
+=== S6 07:16:41
+gz_count=1 gz_pid=6052
+== gz main thread (TID == PID 6052)
+pid 6052's current affinity list: 2
+main thread tid=6052 running on cpu 2
+== other gz threads (expect 3-7 only)
+     25 3-7
+== arducopter (expect 3-7)
+pid 6336's current affinity list: 3-7
+== keeper log
+2026-11-21T07:16:41Z keeper start phys=2 sim=3-7 period=5 cgroup=/sys/fs/cgroup/system.slice/docker-1d885315605dd06c4684ecf8296827449a8bc005f11c6444261c3f861aee8178.scope/cgroup.procs
+2026-11-21T07:16:42Z set 72 threads (gz main tid=6052)
+2026-11-21T07:16:47Z set 17 threads (gz main tid=6052)
+=== S6c 07:16:53
+{"wall_utc": "2026-11-21T07:17:13.152+00:00", "sim_time_s": "18.742", "rtf_instant": "0.493", "rtf_rolling": "0.496", "rtf_avg_15s": "0.501", "rtf_min": "0.492", "gz_real_time_factor": "0.541", "cpu_pct": "29.3", "gpu_util_pct": "6", "gpu_mem_mib": "252", "ram_used_mib": "3264", "ram_avail_mib": "52974", "active_uavs": 1, "gate": "BELOW_THRESHOLD"}
+=== S6b 07:17:13
+sysid 1: heartbeat age 0.7s armed 0 custom_mode 0
+previous custom_mode of target sysid 1 = 0
+SENT 'long SET_MESSAGE_INTERVAL 245 1000000' to pane %4 (id 1)
+{"target_sysid": 1, "command": 511, "since_utc": "2026-11-21T07:17:21.000+00:00", "window_s": 15.0, "checks": {"csv_has_ack_columns": true, "target_ack_accepted": true, "other_vehicle_no_ack": true, "sysid1_heartbeat_before_and_during": true, "sysid1_disarmed_throughout": true, "sysid1_mode_unchanged": true, "target_extended_sys_state_seen": true}, "target_acks": 1, "other_acks": 0, "verdict": "PASS"}
+2026-11-21T07:17:30Z T0+76s §6b telemetry init PASS (1 vehicle(s))
+=== S12 stop recorder 07:17:30
+2026-11-21T07:17:31Z T0+77s recorder stopped cleanly; ports 14750/14751 free
+=== S7 07:17:31
+[('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650', ('127.0.0.1', 14750), 1)]
+IDENTITY OK
+probe exit 0
+1 ardupilot_iris_gimbal_0 landed_and_disarmed TRUE | battery VALID 100 | position valid True within 2 m of pad True | ages {'HEARTBEAT': 0.337, 'EXTENDED_SYS_STATE': 1.705, 'GLOBAL_POSITION_INT': 0.43, 'GPS_RAW_INT': 0.426, 'SYS_STATUS': 0.43}
+foreign {} | verdict TRUE
+=== PREARM RTF 07:17:46 T0+92s
+{"wall_utc": "2026-11-21T07:17:46.189+00:00", "sim_time_s": "34.566", "rtf_instant": "0.458", "rtf_rolling": "0.483", "rtf_avg_15s": "0.480", "rtf_min": "0.466", "gz_real_time_factor": "0.435", "cpu_pct": "37.8", "gpu_util_pct": "6", "gpu_mem_mib": "252", "ram_used_mib": "3327", "ram_avail_mib": "52912", "active_uavs": 1, "gate": "FAIL"}
+status age 0.7s rtf_avg_15s 0.48 gate FAIL fail_file True
+PREARM_RTF FAIL: do not start the mission and do not arm
+CHUNK_B_END

@@ -1,0 +1,1 @@
+{"wall_utc": "2026-11-21T07:19:31.312+00:00", "sim_time_s": "84.760", "rtf_instant": "0.463", "rtf_rolling": "0.473", "rtf_avg_15s": "0.469", "rtf_min": "0.451", "gz_real_time_factor": "0.410", "cpu_pct": "39.5", "gpu_util_pct": "3", "gpu_mem_mib": "252", "ram_used_mib": "3312", "ram_avail_mib": "52926", "active_uavs": 1, "gate": "FAIL"}

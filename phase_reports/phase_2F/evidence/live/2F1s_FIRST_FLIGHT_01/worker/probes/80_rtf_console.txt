@@ -1,0 +1,1 @@
+PERFORMANCE_GATE FAIL 2026-11-21T07:17:27.170+00:00: rolling RTF below 0.5 for 15 s; current 0.487, 15 s avg 0.481, min 0.466, UAVs 1, CPU 33.5 %, GPU 6 %

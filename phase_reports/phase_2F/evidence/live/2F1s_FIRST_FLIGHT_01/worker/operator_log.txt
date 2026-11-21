@@ -1,0 +1,7 @@
+MANUAL_CMD v=1 run=2F1s_FIRST_FLIGHT_01 id=1 phase=ATTEMPT class=TELEMETRY_INIT vehicle=0 sysid=1 pane=- cmd_b64=bG9uZyBTRVRfTUVTU0FHRV9JTlRFUlZBTCAyNDUgMTAwMDAwMA== reason_b64=- utc=2026-11-21T07:17:21Z
+MANUAL_CMD v=1 run=2F1s_FIRST_FLIGHT_01 id=1 phase=SENT class=TELEMETRY_INIT vehicle=0 sysid=1 pane=%4 cmd_b64=bG9uZyBTRVRfTUVTU0FHRV9JTlRFUlZBTCAyNDUgMTAwMDAwMA== reason_b64=- utc=2026-11-21T07:17:22Z
+2026-11-21T07:17:30Z T0+76s §6b telemetry init PASS (1 vehicle(s))
+2026-11-21T07:17:31Z T0+77s recorder stopped cleanly; ports 14750/14751 free
+2026-11-21T07:18:09Z T0+115s §6c PRE-ARM RTF FAIL (15-s avg 0.480 < 0.50, gate FAIL latched): mission NOT started, vehicle NOT armed. Per §5/§6c: STOP before the mission; §13 NEVER-ARMED path
+2026-11-21T07:19:31Z T0+197s cleanup gate PERMITTED (never-armed)
+2026-11-21T07:20:26Z T0+252s post-cleanup: RTF monitor pipeline (pids 7634 docker-exec client, 7635 rtf_monitor.py) outlived the §13 kill of probes.pids (only the bash wrapper was listed); stopped with one SIGTERM. Read-only monitor; finding for the runbook
