@@ -164,6 +164,12 @@ class SwarmOrchestrator:
         self.launch_waves: List[List[str]] = []
         self.landing_scheduler: Optional[LandingScheduler] = None
         self.camera_router: Optional[FleetCameraRouter] = None
+        # Phase 2G-3: camera stream health during SEARCH (mission-clock seconds). A gap never stops the flight; lanes
+        # flown inside a gap are recorded as not imaged (and, with revisits on, are flown again first).
+        self.camera_events: List[Dict[str, Any]] = []
+        self._camera_last_sim: Dict[str, float] = {}
+        self._camera_gaps: Dict[str, List[List[Optional[float]]]] = {}
+        self._camera_watch_from: Optional[float] = None
         self.short_hop: Optional[ShortHop] = None
         self.short_hop_result: Dict[str, Any] = {}
         # Phase 2G-1: autonomous ROI search profile on the same hardened fleet path (flight/search_sweep.py)
@@ -2395,6 +2401,8 @@ class SwarmOrchestrator:
         clock = self.mission_clock
         clock.update()
         sweep_start_sim = clock.sim_elapsed_s
+        if self.reporting is not None:
+            self._camera_watch_from = sweep_start_sim            # 2G-3: camera health is watched from here
         budget_hit: Set[str] = set()
 
         def withdrawn(u_id: str) -> Optional[str]:
@@ -2448,24 +2456,35 @@ class SwarmOrchestrator:
         async def sweep_vehicle(u_id: str) -> str:
             plan, tracker = plans[u_id], trackers[u_id]
             leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plan["waypoints"]), "outcome": None,
-                                                "revisit_rounds": 0, "revisit_lanes": 0, "revisit_end": None})
+                                                "revisit_rounds": 0, "revisit_lanes": 0, "revisit_end": None,
+                                                "lanes_not_imaged": []})
             alt = plan["altitude_m"]
             st = self.drones[u_id].state
             prev = (st.local_x_m, st.local_y_m)
+            lane_start = now_s()
             for i, (x, y) in enumerate(plan["waypoints"]):
                 out = await fly_to(u_id, x, y, alt, prev)
                 if out:
                     return out
                 leg["reached"] += 1
                 prev = (x, y)
-                if i % 2 == 1:
-                    tracker.mark(i // 2, now_s())     # a lane counts as searched when its far end is reached
+                if i % 2 == 0:
+                    lane_start = now_s()              # the lane's near end: imaging of this lane starts here
+                else:
+                    t_end = now_s()
+                    if self._camera_ok_between(u_id, lane_start, t_end):
+                        tracker.mark(i // 2, t_end)   # a lane counts as searched when its far end is reached
+                    else:                             # 2G-3: flown inside a camera gap: NOT searched
+                        leg["lanes_not_imaged"].append(tracker.lanes[i // 2].lane_id)
             if not sweep.revisit:
                 return "COMPLETE"
             # Phase 2G-2: revisit rounds for targets that appear after first coverage (budget- and endurance-bounded)
             waits = 0
             while leg["revisit_rounds"] < sweep.max_revisit_rounds:
                 t = now_s()
+                if self._camera_stale_now(u_id):
+                    leg["revisit_end"] = "CAMERA_STALE"         # revisiting blind finds nothing: go home instead
+                    return "COMPLETE"
                 rp = tracker.plan_revisit(sweep, t, prev, plan["pad"], t - sweep_start_sim,
                                           t + sweep.takeoff_allowance_sim_s, endurance_s)
                 res.setdefault("revisit_plans", []).append(
@@ -2486,6 +2505,7 @@ class SwarmOrchestrator:
                     return "COMPLETE"
                 leg["revisit_rounds"] += 1
                 for lane_id, entry, exit_ in rp.route:
+                    lane_start = now_s()
                     for (x, y) in (entry, exit_):
                         out = await fly_to(u_id, x, y, alt, prev)
                         if out == "BUDGET_EXHAUSTED":
@@ -2495,7 +2515,13 @@ class SwarmOrchestrator:
                             leg["revisit_end"] = out
                             return out
                         prev = (x, y)
-                    tracker.mark_by_id(lane_id, now_s())
+                    t_end = now_s()
+                    if self._camera_ok_between(u_id, lane_start, t_end):
+                        tracker.mark_by_id(lane_id, t_end)
+                        if lane_id in leg["lanes_not_imaged"]:
+                            leg["lanes_not_imaged"].remove(lane_id)
+                    elif lane_id not in leg["lanes_not_imaged"]:
+                        leg["lanes_not_imaged"].append(lane_id)
                     leg["revisit_lanes"] += 1
             leg["revisit_end"] = "MAX_ROUNDS"
             return "COMPLETE"
@@ -2518,7 +2544,10 @@ class SwarmOrchestrator:
             return
         res["phase"] = self._mission_phase = "DONE"
         outs = [v["outcome"] for v in res["legs"].values()]
-        if all(o == "COMPLETE" for o in outs):
+        res["camera_events"] = list(self.camera_events)
+        if all(o == "COMPLETE" for o in outs) and any(v.get("lanes_not_imaged") for v in res["legs"].values()):
+            self._termination_reason = "SEARCH_INCOMPLETE_IMAGING"   # every lane flown, but some flown blind
+        elif all(o == "COMPLETE" for o in outs):
             self._termination_reason = "SEARCH_COMPLETE"
         elif budget_hit and all(o in ("COMPLETE", "BUDGET_EXHAUSTED") for o in outs):
             self._termination_reason = "SEARCH_BUDGET_EXHAUSTED"
@@ -3286,6 +3315,55 @@ class SwarmOrchestrator:
             self.camera_router = FleetCameraRouter({v.name: v.camera_topic for v in self.fleet_identities})
         self._reporting_task = asyncio.create_task(self._reporting_loop())
 
+    CAMERA_STALE_SIM_S = 3.0      # 10 Hz camera: 3 simulated seconds without a frame is a gap
+
+    def _camera_health(self, frames: Sequence[Any]) -> None:
+        """Phase 2G-3: per-vehicle frame arrival on the mission clock while SEARCH is being watched. Detection only."""
+        if self._camera_watch_from is None or self.mission_clock is None:
+            return
+        now = self.mission_clock.sim_elapsed_s
+        arrived = {getattr(f, "uav_id", None) for f in frames}
+        for u_id in list(self.drones):
+            gaps = self._camera_gaps.setdefault(u_id, [])
+            if u_id in arrived:
+                first = u_id not in self._camera_last_sim
+                self._camera_last_sim[u_id] = now
+                if gaps and gaps[-1][1] is None:
+                    gaps[-1][1] = now
+                    self._camera_event(u_id, "CAMERA_RESUMED", now)
+                elif first:
+                    self._camera_event(u_id, "CAMERA_FIRST_FRAME", now)
+                continue
+            last = self._camera_last_sim.get(u_id, self._camera_watch_from)
+            if now - last > self.CAMERA_STALE_SIM_S and not (gaps and gaps[-1][1] is None):
+                gaps.append([last, None])
+                self._camera_event(u_id, "CAMERA_STALE", now, f"no frame for {now - last:.1f} sim-s")
+
+    def _camera_event(self, u_id: str, kind: str, sim_s: float, detail: str = "") -> None:
+        self.camera_events.append({"uav": u_id, "event": kind, "sim_s": round(sim_s, 2), "detail": detail,
+                                   "epoch_s": round(time.time(), 3)})
+        (logger.warning if kind == "CAMERA_STALE" else logger.info)(
+            "[%s] %s at mission t=%.1f s %s%s", u_id, kind, sim_s, detail,
+            " (flight continues; lanes flown now count as NOT imaged)" if kind == "CAMERA_STALE" else "")
+
+    def _camera_ok_between(self, u_id: str, a: float, b: float) -> bool:
+        """
+        True if the lane flown over [a, b] (mission clock) was imaged: no recorded camera gap overlaps it AND a frame
+        arrived within CAMERA_STALE_SIM_S of its end (a gap is only recorded after that delay, so the freshness test
+        catches a stream that died during the lane). Always True when no camera is in use. Granularity: the last
+        CAMERA_STALE_SIM_S of a lane can still be blind if the stream dies right at its end.
+        """
+        if self.reporting is None or self._camera_watch_from is None:
+            return True
+        if any(g[0] < b and (g[1] is None or g[1] > a) for g in self._camera_gaps.get(u_id, [])):
+            return False
+        last = self._camera_last_sim.get(u_id)
+        return last is not None and last >= max(a, b - self.CAMERA_STALE_SIM_S)
+
+    def _camera_stale_now(self, u_id: str) -> bool:
+        gaps = self._camera_gaps.get(u_id, [])
+        return self.reporting is not None and bool(gaps) and gaps[-1][1] is None
+
     def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:
         return {u: (t.local_x_m, t.local_y_m, t.relative_altitude_m) for u, t in self.telemetry_map.items()
                 if u not in self.failed_nodes and all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m))}
@@ -3318,6 +3396,7 @@ class SwarmOrchestrator:
             self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
                                                           state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
         frames = self.frame_receiver.drain()
+        self._camera_health(frames)
         if self.camera_router is not None:
             for u_id in self.vehicle_outcomes:
                 self.camera_router.isolate(u_id)

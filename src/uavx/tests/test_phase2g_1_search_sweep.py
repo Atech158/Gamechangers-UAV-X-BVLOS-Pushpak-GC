@@ -260,7 +260,9 @@ def test_detection_reporting_runs_during_the_search(safe, tmp_path):
                                                     receiver=o.frame_receiver is not None))
     run(orch)
     assert seen == {"reporting": True, "receiver": True}
-    assert orch._termination_reason == "SEARCH_COMPLETE"
+    # 2G-3: no bridge sends frames here, so every lane is flown blind: honestly NOT a complete search
+    assert orch._termination_reason == "SEARCH_INCOMPLETE_IMAGING"
+    assert len(orch.search_result["legs"][V0]["lanes_not_imaged"]) == 4
 
 
 # ------------------------------------------------------------------------------------------------ 2G-1 camera-topic fix
@@ -296,7 +298,8 @@ def test_camera_enabled_fleet_preflight_passes_with_real_manifest_topics(safe, t
     at_phase(orch, "SEARCH", lambda o: routed.update(
         {u: h.expected_topic for u, h in o.camera_router.health.items()} if o.camera_router else {"single": None}))
     run(orch)
-    assert orch.preflight_failures == [] and orch._termination_reason == "SEARCH_COMPLETE"
+    # 2G-3: no frames are sent in this test, so the lanes are not imaged; the point here is the preflight passing
+    assert orch.preflight_failures == [] and orch._termination_reason == "SEARCH_INCOMPLETE_IMAGING"
     if n == 2:                                    # one bridge per vehicle, routed by its own manifest topic
         assert routed == {f"ardupilot_iris_gimbal_{i}": f"/ardupilot_iris_gimbal_{i}/gimbal_cam/image_raw" for i in range(2)}
     else:
