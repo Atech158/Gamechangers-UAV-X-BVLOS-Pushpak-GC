@@ -1,0 +1,14 @@
+# Phase 2H-4 mission campaign settings (src/uavx/mission_campaign.py). IMPLEMENTED / UNTESTED, never flown.
+# Organizer clarifications (user-reported 2026-11-22): POI spawning ends at 30 min (1800 s); the mission does NOT end at
+# 30 min; recharging is permitted (never instant). Endurance always comes from the mission (T_MAX_BATTERY).
+campaign:
+  marker_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # UAVSim MANUAL §1: one ArUco id per site
+  last_poi_spawn_s: 1800.0      # completion needs every marker delivered AND sim time >= this
+  max_campaign_sim_s: 3600.0    # TEAM safety bound (no official end time); raise deliberately if needed
+  max_waves: 6
+  wave_size: 2                  # vehicles per wave; waves never overlap
+  min_sortie_usable_s: 300.0    # do not launch a vehicle with less usable airtime than this
+  recharge_full_s: 0.0          # 0 = no recharge modelled (fly while energy lasts). Set the REAL full-charge time
+                                # (sim s) once known; e.g. a typical LiPo ~3600 s. Never 0 < x < realistic
+  turnaround_s: 120.0           # landed -> ready overhead (sim s)
+  max_wait_sim_s: 7200.0

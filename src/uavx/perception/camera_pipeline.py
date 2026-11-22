@@ -16,7 +16,7 @@ import hashlib
 import logging
 import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -294,7 +294,8 @@ class CameraPipeline:
 
     def __init__(self, detector: Any, poses: PoseHistory, clock: SimClockTracker,
                  hfov_rad: float = CAMERA_HFOV_RAD, confirm_frames: int = 2, confirm_window_s: float = 3.0,
-                 on_sighting: Optional[Callable[[int, str, Tuple[float, float], float, bool], None]] = None):
+                 on_sighting: Optional[Callable[[int, str, Tuple[float, float], float, bool], None]] = None,
+                 known_reported_marker_ids: Iterable[int] = ()):
         self.detector = detector
         self.poses = poses
         self.clock = clock
@@ -305,6 +306,11 @@ class CameraPipeline:
         self.reference = ClockSource.WORLD_SIM
         self._sightings: Dict[Tuple[str, int], _Sighting] = {}
         self._detected: Dict[int, TargetDetection] = {}
+        # Phase 2H-4 (campaign): markers whose report a PREVIOUS wave already delivered to the GCS with verified evidence.
+        # They are never detected or reported again (no duplicate target report across waves); sightings are still
+        # passed to on_sighting, so the registry keeps refining their position.
+        self.known_reported: frozenset = frozenset(int(m) for m in known_reported_marker_ids)
+        self.suppressed_known_sightings = 0
         self._last_stamp: Dict[str, float] = {}
         self.frames_in = 0
         self.frames_rejected: Dict[str, int] = {}
@@ -375,6 +381,9 @@ class CameraPipeline:
             self.on_sighting(marker_id, raw.uav_id, (x, y), raw.stamp_s, steady)
         if marker_id in self._detected:
             return None
+        if marker_id in self.known_reported:
+            self.suppressed_known_sightings += 1
+            return None
 
         key = (raw.uav_id, marker_id)
         sighting = self._sightings.get(key)
@@ -409,4 +418,6 @@ class CameraPipeline:
     def stats(self) -> Dict[str, Any]:
         return {"frames_in": self.frames_in, "observations": self.observations,
                 "frames_rejected": dict(self.frames_rejected), "detections": len(self._detected),
-                "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings}
+                "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings,
+                "known_reported_marker_ids": sorted(self.known_reported),
+                "suppressed_known_sightings": self.suppressed_known_sightings}

@@ -11,7 +11,7 @@ import math
 import time
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from uavx.competition import OFFICIAL_LIMITS
 from uavx.perception.aruco_detector import ArUcoDetector
@@ -31,7 +31,8 @@ class DetectionReportingService:
                  output_dir: str | Path, search_extent: Tuple[float, float, float, float],
                  link_config: Optional[ReportLinkConfig] = None, hfov_rad: float = CAMERA_HFOV_RAD,
                  deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s, detector: Optional[Any] = None,
-                 confirm_frames: int = 2, message_filter: Optional[Callable] = None, coverage_cell_m: float = 25.0):
+                 confirm_frames: int = 2, message_filter: Optional[Callable] = None, coverage_cell_m: float = 25.0,
+                 known_reported_marker_ids: Iterable[int] = ()):
         self.reference = ClockSource.WORLD_SIM
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -44,7 +45,8 @@ class DetectionReportingService:
         self.detector = detector or ArUcoDetector(hfov_deg=math.degrees(hfov_rad), tuned_for_small_markers=True,
                                                   candidate_verification_enabled=False)
         self.pipeline = CameraPipeline(self.detector, self.poses, self.clock, hfov_rad, confirm_frames,
-                                       on_sighting=self._on_sighting)
+                                       on_sighting=self._on_sighting,
+                                       known_reported_marker_ids=known_reported_marker_ids)
         self.evidence = EvidenceStore(self.output_dir / "evidence_uav")
         self.gcs = GcsReportReceiver(self.reference, self.output_dir / "evidence_gcs", relay.gcs_id, deadline_s,
                                      event_sink=self._log_event)
