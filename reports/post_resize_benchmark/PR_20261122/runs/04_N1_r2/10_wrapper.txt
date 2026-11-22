@@ -1,0 +1,10 @@
+N=1 start=2026-11-22T09:55:35Z t0=1795341335 mono0=1562.55
+14:    count: 10
+17:  count: 1
+up rc=0 at 13s
+gz_pid=23433 gz_all=23433, arducopter_pids=23574 count=1
+FLEET_COUNT_OK 1
+controller ended rc=3 at 49s
+camera rc=0 at 90s
+down rc=0 at 100s
+RESULT=INCOMPLETE_SIGNAL end=2026-11-22T09:57:15Z elapsed_s=100

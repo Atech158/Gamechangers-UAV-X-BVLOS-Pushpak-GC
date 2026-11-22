@@ -1,0 +1,11 @@
+
+ Performance counter stats for process id '14481':
+
+          14651.11 msec task-clock                       #    1.465 CPUs utilized             
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+            221452      context-switches                 #   15.115 K/sec                     
+             93662      cpu-migrations                   #    6.393 K/sec                     
+
+      10.002084477 seconds time elapsed
+

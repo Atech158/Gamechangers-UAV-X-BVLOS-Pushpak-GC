@@ -1,0 +1,60 @@
+{
+ "N": 1,
+ "passive": true,
+ "stop_reason": null,
+ "steady_partial": false,
+ "min_steady_sim_s": 120.0,
+ "max_steady_wall_s": 420.0,
+ "heartbeat": 1,
+ "fix": 1,
+ "armed_observed": [],
+ "per_vehicle": {
+  "0": {
+   "sysid": 1,
+   "hb": true,
+   "fix": true,
+   "samples": 596,
+   "max_system_time_gap_wall_s": 0.95,
+   "foreign_src": {},
+   "notable_texts": [
+    "EKF3 IMU0 initialised",
+    "EKF3 IMU1 initialised",
+    "EKF3 IMU0 tilt alignment complete",
+    "EKF3 IMU1 tilt alignment complete",
+    "EKF3 IMU1 MAG0 initial yaw alignment complete",
+    "EKF3 IMU0 MAG0 initial yaw alignment complete",
+    "EKF3 IMU0 origin set",
+    "EKF3 IMU1 origin set",
+    "EKF3 IMU1 is using GPS",
+    "EKF3 IMU0 is using GPS"
+   ]
+  }
+ },
+ "baseline_rtf": {
+  "wall_s": 60.0,
+  "per_vehicle": [
+   0.5871928794173596
+  ],
+  "mean": 0.5872
+ },
+ "steady_rtf": {
+  "wall_s": 201.8,
+  "sim_s_v0": 120.0,
+  "per_vehicle": [
+   0.5946286283926169
+  ],
+  "mean": 0.5946,
+  "v0_10s_windows": {
+   "n": 20,
+   "mean": 0.5936,
+   "median": 0.5934,
+   "min": 0.5891,
+   "max": 0.5984
+  }
+ },
+ "v0_first_boot_s": 10.277,
+ "v0_last_boot_s": 159.029,
+ "t_hb_offset_s": 1.7,
+ "t_hb_mono": 1302.952,
+ "result": "COMPLETED"
+}

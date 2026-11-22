@@ -1,0 +1,8 @@
+== pid 10817 gz sim -v3 -r -s --headless-rendering /workspace/uavsim/build/worlds/rescue.sdf               
+libEGL.so.1.1.0 libEGL_mesa.so.0.0.0 libGLX.so.0.0.0 libGLdispatch.so.0.0.0 libLLVM-15.so.1 swrast_dri.so 
+
+LIBGL_ALWAYS_SOFTWARE=1
+10:36:25: GL_VERSION = 4.5 (Core Profile) Mesa 23.2.1-1ubuntu3.1~22.04.4
+10:36:25: GL_VENDOR = Mesa
+10:36:25: GL_RENDERER = llvmpipe (LLVM 15.0.7, 256 bits)
+10:36:25: GPU Vendor: unknown

@@ -1,0 +1,11 @@
+
+ Performance counter stats for process id '2727':
+
+          14764.29 msec task-clock                       #    1.476 CPUs utilized             
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+            261614      context-switches                 #   17.719 K/sec                     
+            108935      cpu-migrations                   #    7.378 K/sec                     
+
+      10.001560276 seconds time elapsed
+

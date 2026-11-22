@@ -1,0 +1,82 @@
+{
+ "N": 2,
+ "passive": true,
+ "stop_reason": null,
+ "steady_partial": false,
+ "min_steady_sim_s": 120.0,
+ "max_steady_wall_s": 420.0,
+ "heartbeat": 2,
+ "fix": 2,
+ "armed_observed": [],
+ "per_vehicle": {
+  "0": {
+   "sysid": 1,
+   "hb": true,
+   "fix": true,
+   "samples": 586,
+   "max_system_time_gap_wall_s": 0.7,
+   "foreign_src": {},
+   "notable_texts": [
+    "EKF3 IMU0 initialised",
+    "EKF3 IMU1 initialised",
+    "EKF3 IMU1 tilt alignment complete",
+    "EKF3 IMU0 tilt alignment complete",
+    "EKF3 IMU0 MAG0 initial yaw alignment complete",
+    "EKF3 IMU1 MAG0 initial yaw alignment complete",
+    "EKF3 IMU0 origin set",
+    "EKF3 IMU1 origin set",
+    "EKF3 IMU0 is using GPS",
+    "EKF3 IMU1 is using GPS"
+   ]
+  },
+  "1": {
+   "sysid": 2,
+   "hb": true,
+   "fix": true,
+   "samples": 602,
+   "max_system_time_gap_wall_s": 0.7,
+   "foreign_src": {},
+   "notable_texts": [
+    "EKF3 IMU0 initialised",
+    "EKF3 IMU1 initialised",
+    "EKF3 IMU1 tilt alignment complete",
+    "EKF3 IMU0 tilt alignment complete",
+    "EKF3 IMU1 MAG0 initial yaw alignment complete",
+    "EKF3 IMU0 MAG0 initial yaw alignment complete",
+    "EKF3 IMU0 origin set",
+    "EKF3 IMU1 origin set",
+    "EKF3 IMU0 is using GPS",
+    "EKF3 IMU1 is using GPS"
+   ]
+  }
+ },
+ "baseline_rtf": {
+  "wall_s": 60.0,
+  "per_vehicle": [
+   0.4864047682586728,
+   0.4868118260029283
+  ],
+  "mean": 0.4866
+ },
+ "steady_rtf": {
+  "wall_s": 246.1,
+  "sim_s_v0": 120.2,
+  "per_vehicle": [
+   0.48868474929750866,
+   0.4886764728817851
+  ],
+  "mean": 0.4887,
+  "v0_10s_windows": {
+   "n": 24,
+   "mean": 0.4893,
+   "median": 0.4888,
+   "min": 0.4833,
+   "max": 0.497
+  }
+ },
+ "v0_first_boot_s": 10.785,
+ "v0_last_boot_s": 157.035,
+ "t_hb_offset_s": 2.0,
+ "t_hb_mono": 591.156,
+ "result": "COMPLETED"
+}

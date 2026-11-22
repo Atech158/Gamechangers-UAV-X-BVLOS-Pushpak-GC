@@ -1,0 +1,43 @@
+{
+ "N": 1,
+ "passive": true,
+ "stop_reason": "SIGNAL",
+ "steady_partial": false,
+ "min_steady_sim_s": 120.0,
+ "max_steady_wall_s": 420.0,
+ "heartbeat": 1,
+ "fix": 1,
+ "armed_observed": [],
+ "per_vehicle": {
+  "0": {
+   "sysid": 1,
+   "hb": true,
+   "fix": true,
+   "samples": 66,
+   "max_system_time_gap_wall_s": 0.35,
+   "foreign_src": {},
+   "notable_texts": [
+    "EKF3 IMU0 initialised",
+    "EKF3 IMU1 initialised",
+    "EKF3 IMU1 tilt alignment complete",
+    "EKF3 IMU0 tilt alignment complete",
+    "EKF3 IMU0 MAG0 initial yaw alignment complete",
+    "EKF3 IMU1 MAG0 initial yaw alignment complete",
+    "EKF3 IMU0 origin set",
+    "EKF3 IMU1 origin set"
+   ]
+  }
+ },
+ "baseline_rtf": {
+  "wall_s": 34.3,
+  "per_vehicle": [
+   0.7558860415837473
+  ],
+  "mean": 0.7559
+ },
+ "v0_first_boot_s": 15.035,
+ "v0_last_boot_s": 31.287,
+ "t_hb_offset_s": 0.4,
+ "t_hb_mono": 1576.417,
+ "result": "INCOMPLETE_SIGNAL"
+}

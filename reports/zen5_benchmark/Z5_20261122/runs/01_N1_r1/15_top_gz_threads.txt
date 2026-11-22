@@ -1,0 +1,24 @@
+top - 10:38:14 up 23 min,  1 user,  load average: 2.92, 2.92, 2.45
+Threads:  67 total,   5 running,  62 sleeping,   0 stopped,   0 zombie
+%Cpu(s): 19.6 us,  2.0 sy,  0.0 ni, 78.3 id,  0.0 wa,  0.0 hi,  0.2 si,  0.0 st 
+MiB Mem :  64290.8 total,  41762.0 free,   3579.1 used,  19661.6 buff/cache     
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  60711.7 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+  11085 azureus+  20   0 7163076   2.0g 167568 R  83.5   3.2   1:30.25 ruby
+  10817 azureus+  20   0 7163076   2.0g 167568 R  55.6   3.2   0:59.67 ruby
+  11178 azureus+  20   0 7163076   2.0g 167568 S  10.7   3.2   0:11.11 llvmpipe-1
+  11177 azureus+  20   0 7163076   2.0g 167568 S  10.4   3.2   0:10.90 llvmpipe-0
+  11179 azureus+  20   0 7163076   2.0g 167568 S  10.3   3.2   0:11.19 llvmpipe-2
+  11181 azureus+  20   0 7163076   2.0g 167568 S  10.3   3.2   0:10.88 llvmpipe-4
+  11183 azureus+  20   0 7163076   2.0g 167568 S  10.1   3.2   0:10.82 llvmpipe-6
+  11182 azureus+  20   0 7163076   2.0g 167568 S  10.0   3.2   0:11.04 llvmpipe-5
+  11185 azureus+  20   0 7163076   2.0g 167568 S   9.9   3.2   0:10.60 llvmpipe-8
+  11184 azureus+  20   0 7163076   2.0g 167568 S   9.8   3.2   0:10.62 llvmpipe-7
+  11180 azureus+  20   0 7163076   2.0g 167568 S   9.7   3.2   0:11.00 llvmpipe-3
+  11187 azureus+  20   0 7163076   2.0g 167568 S   9.7   3.2   0:10.33 llvmpipe-10
+  11188 azureus+  20   0 7163076   2.0g 167568 S   9.7   3.2   0:09.82 llvmpipe-11
+  11192 azureus+  20   0 7163076   2.0g 167568 S   9.7   3.2   0:10.58 llvmpipe-15
+  11186 azureus+  20   0 7163076   2.0g 167568 S   9.4   3.2   0:10.46 llvmpipe-9
+  11189 azureus+  20   0 7163076   2.0g 167568 S   9.1   3.2   0:09.67 llvmpipe-12
+  11190 azureus+  20   0 7163076   2.0g 167568 S   8.9   3.2   0:09.41 llvmpipe-13

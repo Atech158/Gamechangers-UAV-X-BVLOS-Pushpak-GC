@@ -1,0 +1,11 @@
+
+ Performance counter stats for process id '10817':
+
+          32051.74 msec task-clock                                                            
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+            276049      context-switches                                                      
+             23269      cpu-migrations                                                        
+
+      10.003681749 seconds time elapsed
+

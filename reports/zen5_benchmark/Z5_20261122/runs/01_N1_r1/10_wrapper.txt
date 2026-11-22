@@ -1,0 +1,10 @@
+N=1 start=2026-11-22T10:36:16Z t0=1795343776 mono0=1285.71
+14:    count: 10
+17:  count: 1
+up rc=0 at 15s
+gz_pid=10817 gz_all=10817, arducopter_pids=11281 count=1 bridge_mavproxy_pids=11276,11298,11444,11471
+FLEET_COUNT_OK 1
+controller ended rc=0 at 280s
+camera rc=0 at 321s
+down rc=0 at 329s
+RESULT=COMPLETED end=2026-11-22T10:41:46Z elapsed_s=330

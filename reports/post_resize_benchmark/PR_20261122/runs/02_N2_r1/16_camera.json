@@ -1,0 +1,42 @@
+{
+ "wall_s": 40.0,
+ "expected_hz_sim": 10.0,
+ "vehicles": {
+  "0": {
+   "frames": 152,
+   "width": 640,
+   "height": 480,
+   "encoding": "rgb8",
+   "step": 1920,
+   "bytes": 921600,
+   "size_ok": true,
+   "sim_span_s": 19.2,
+   "wall_span_s": 39.65,
+   "fps_sim": 7.865,
+   "fps_wall": 3.808,
+   "expected_frames_in_span": 193,
+   "missing_frames_est": 41,
+   "gaps_gt_0p15s": 34,
+   "max_gap_s": 0.4,
+   "dup_or_decreasing": 0
+  },
+  "1": {
+   "frames": 185,
+   "width": 640,
+   "height": 480,
+   "encoding": "rgb8",
+   "step": 1920,
+   "bytes": 921600,
+   "size_ok": true,
+   "sim_span_s": 19.2,
+   "wall_span_s": 39.65,
+   "fps_sim": 9.583,
+   "fps_wall": 4.641,
+   "expected_frames_in_span": 193,
+   "missing_frames_est": 8,
+   "gaps_gt_0p15s": 8,
+   "max_gap_s": 0.2,
+   "dup_or_decreasing": 0
+  }
+ }
+}

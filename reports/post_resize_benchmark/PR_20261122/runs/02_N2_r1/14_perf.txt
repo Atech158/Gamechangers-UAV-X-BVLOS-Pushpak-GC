@@ -1,0 +1,11 @@
+
+ Performance counter stats for process id '8126':
+
+          14817.07 msec task-clock                       #    1.481 CPUs utilized             
+   <not supported>      cycles                                                                
+   <not supported>      instructions                                                          
+            243215      context-switches                 #   16.415 K/sec                     
+            106249      cpu-migrations                   #    7.171 K/sec                     
+
+      10.001536080 seconds time elapsed
+
