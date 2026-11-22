@@ -17,7 +17,7 @@ import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from uavx.config import (
     MissionConfig,
@@ -66,6 +66,7 @@ from uavx.telemetry.voice_announcer import VoiceAnnouncer
 from uavx.flight.relay_controller import RelayController
 from uavx.flight.search_sweep import CoverageTracker, SearchSweep, footprint_m
 from uavx.coverage_history import CoverageHistory, CoverageHistoryError
+from uavx.connectivity_monitor import ConnectivityConfig, ConnectivityMonitor, VehicleSample
 from uavx.flight.relay_plan import plan_search_with_relays, relay_summary
 from uavx.flight.rotation_plan import (Vehicle as RotationVehicle, plan_rotation, rotation_config_for_mission,
                                       rotation_report, slots_from_search_plan)
@@ -2414,6 +2415,15 @@ class SwarmOrchestrator:
             sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
             lane_last_seen=lane_seen)
         problems = history_problems + problems
+        # Phase 2H-6: report-network monitor (passive, always on) and optional relay recovery (default off).
+        monitor: Optional[ConnectivityMonitor] = None
+        try:
+            monitor = ConnectivityMonitor(
+                ConnectivityConfig.from_dict(getattr(self.config.flight_backend, "connectivity", None),
+                                             sweep.relay_comm_range_m or float(self.config.comms.max_range_m)),
+                (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)))
+        except ValueError as exc:
+            problems = problems + [f"connectivity settings rejected: {exc}"]
         if history is not None:
             res_history = history.stats()
         else:
@@ -2488,11 +2498,16 @@ class SwarmOrchestrator:
             self._camera_watch_from = sweep_start_sim            # 2G-3: camera health is watched from here
         budget_hit: Set[str] = set()
 
+        reassign_to: Dict[str, int] = {}      # Phase 2H-6: searcher -> relay station it must take over
+        relay_role: Set[str] = set()          # reassigned vehicles that have started holding their station
+
         def withdrawn(u_id: str) -> Optional[str]:
             if u_id in self.vehicle_outcomes:
                 return "ISOLATED"
             if u_id in self._hop_recovery_required or u_id in self._guidance_suspended:
                 return "SUSPENDED"
+            if u_id in reassign_to and u_id not in relay_role:
+                return "REASSIGNED"           # ends its sweep through the normal path; it then holds the station
             return None
 
         def budget_used() -> bool:
@@ -2612,17 +2627,18 @@ class SwarmOrchestrator:
             return "COMPLETE"
 
         searchers_done = asyncio.Event()
+        searching: Set[str] = set()
 
-        async def hold_station(u_id: str) -> str:
-            """Phase 2H-1: a relay flies to its station at its own layer and holds there until the searchers finish."""
-            st = relay_plan.stations[relay_plan.relay_of[u_id]]
+        async def hold_at(u_id: str, idx: int, keep_holding: Callable[[], bool]) -> str:
+            """Fly to relay station idx at the vehicle's OWN layer and hold while keep_holding() (2H-1 / 2H-6)."""
+            st = relay_plan.stations[idx]
             leg = res["relay"]["legs"].setdefault(u_id, {"station": st.index, "on_station_sim_s": None, "outcome": None})
             s0 = self.drones[u_id].state
             out = await fly_to(u_id, st.position[0], st.position[1], alts[u_id], (s0.local_x_m, s0.local_y_m))
             if out:
                 return out
             leg["on_station_sim_s"] = round(now_s(), 1)
-            while not searchers_done.is_set():
+            while keep_holding():
                 if withdrawn(u_id):
                     return withdrawn(u_id)
                 if self._progress_stopped():
@@ -2630,15 +2646,85 @@ class SwarmOrchestrator:
                 await asyncio.sleep(0.5)
             return "ON_STATION"
 
+        async def hold_station(u_id: str) -> str:
+            """Phase 2H-1: a planned relay holds its station until every searcher has finished."""
+            return await hold_at(u_id, relay_plan.relay_of[u_id], lambda: not searchers_done.is_set())
+
+        async def search_or_relay(u_id: str) -> str:
+            """Sweep; if the connectivity monitor reassigned this searcher (2H-6), then hold the failed relay's station
+            while any OTHER vehicle is still searching (its own coroutine is part of the gather: no deadlock)."""
+            try:
+                out = await sweep_vehicle(u_id)
+            finally:
+                searching.discard(u_id)
+            if out == "REASSIGNED" and u_id in reassign_to and relay_plan is not None:
+                relay_role.add(u_id)
+                held = await hold_at(u_id, reassign_to[u_id], lambda: bool(searching))
+                return f"REASSIGNED_RELAY_{held}"
+            return out
+
         async def run_searchers() -> List[Any]:
             try:
-                return await asyncio.gather(*(sweep_vehicle(u) for u in ids), return_exceptions=True)
+                return await asyncio.gather(*(search_or_relay(u) for u in ids), return_exceptions=True)
             finally:
                 searchers_done.set()          # relays stop holding as soon as no searcher needs them
 
+        async def monitor_loop() -> None:
+            """Phase 2H-6: passive report-network monitor; relay recovery only if configured (default none)."""
+            station_of = dict(relay_plan.relay_of) if relay_plan is not None else {}
+            while not searchers_done.is_set():
+                samples: Dict[str, VehicleSample] = {}
+                for v in active:
+                    drone = self.drones[v.name]
+                    st = drone.state
+                    if self._telemetry_capable(drone):          # same freshness source as the command gate
+                        rx = drone.rx_age_s("position")
+                        age = float(rx) if isinstance(rx, (int, float)) else math.inf
+                    else:                                       # simple stand-ins: the state's own stamp
+                        upd = getattr(st, "last_position_update_s", None)
+                        age = (time.time() - float(upd)) if isinstance(upd, (int, float)) else math.inf
+                    if v.name in station_of:
+                        idx = station_of[v.name]
+                    elif v.name in relay_role:
+                        idx = reassign_to.get(v.name)
+                    else:
+                        idx = None
+                    station = relay_plan.stations[idx].position if (relay_plan is not None and idx is not None
+                                                                    and idx < len(relay_plan.stations)) else None
+                    samples[v.name] = VehicleSample(
+                        (float(st.local_x_m), float(st.local_y_m), float(getattr(st, "relative_altitude_m", 0.0) or 0.0)),
+                        age, "relay" if idx is not None else "searcher",
+                        withdrawn(v.name) in (None, "REASSIGNED"), station)
+                t = now_s()
+                for ev in monitor.update(t, samples):
+                    (logger.warning if ev.state in ("TELEMETRY_LOST", "FAILED", "OFF_STATION") else logger.info)(
+                        "[%s] connectivity %s -> %s %s", ev.vehicle, ev.kind, ev.state, ev.detail)
+                if station_of:
+                    for veh, idx, failed in monitor.relay_recovery(t, samples, station_of,
+                                                                   sorted(searching - set(reassign_to))):
+                        reassign_to[veh] = idx
+                        res.setdefault("relay_reassignments", []).append(
+                            {"vehicle": veh, "station": idx, "replacing": failed, "sim_s": round(t, 1)})
+                        logger.warning("[%s] reassigned to relay station %d replacing failed relay %s", veh, idx, failed)
+                await asyncio.sleep(sweep.safety_tick_wall_s)
+
         ids = [v.name for v in searchers]
+        searching.update(ids)
         relay_ids = list(relay_plan.relay_of) if relay_plan is not None else []
-        results = await asyncio.gather(run_searchers(), *(hold_station(r) for r in relay_ids), return_exceptions=True)
+        monitor_task = asyncio.create_task(monitor_loop(), name="connectivity-monitor") if monitor is not None else None
+        try:
+            results = await asyncio.gather(run_searchers(), *(hold_station(r) for r in relay_ids), return_exceptions=True)
+        finally:
+            if monitor_task is not None:
+                monitor_task.cancel()
+                try:
+                    await monitor_task
+                except asyncio.CancelledError:
+                    pass
+                except Exception as exc:                        # noqa: BLE001 - the monitor never decides the outcome
+                    logger.error("Connectivity monitor failed (no effect on flight): %r", exc)
+                    res["connectivity_monitor_error"] = repr(exc)
+                res["connectivity"] = monitor.summary()
         outcomes = results[0] if isinstance(results[0], list) else [results[0]] * len(ids)
         for r_id, r_out in zip(relay_ids, results[1:]):
             leg = res["relay"]["legs"].setdefault(r_id, {"station": relay_plan.relay_of[r_id], "on_station_sim_s": None})
