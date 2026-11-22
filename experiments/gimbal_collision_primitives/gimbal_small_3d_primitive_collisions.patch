@@ -1,0 +1,87 @@
+--- a/uavsim/models/gimbal_small_3d/model.sdf
++++ b/uavsim/models/gimbal_small_3d/model.sdf
+@@ -60,11 +60,23 @@
+           <specular>0.01 0.01 0.01 1.0</specular>
+         </material>
+       </visual>
+-      <collision name="yaw_collision">
++      <!-- EXPERIMENTAL / UNTESTED (UAV-X): yaw_collision mesh collision (yaw_arm.dae) replaced by 2 fitted boxes.
++           Envelope: union of the axis-aligned bounds of a 2-means split of the mesh vertices, rounded outward to 1 mm.
++           See experiments/gimbal_collision_primitives/README.md. Visual mesh, inertia and joints unchanged. -->
++      <collision name="yaw_collision_0">
++        <pose>0.0095 0.009 -0.051 0 0 0</pose>
+         <geometry>
+-          <mesh>
+-            <uri>model://gimbal_small_3d/meshes/yaw_arm.dae</uri>
+-          </mesh>
++          <box>
++            <size>0.035 0.048 0.028</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="yaw_collision_1">
++        <pose>0.0105 0.0615 -0.0035 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.041 0.021 0.043</size>
++          </box>
+         </geometry>
+       </collision>
+     </link>
+@@ -108,11 +120,23 @@
+           <specular>0.01 0.01 0.01 1.0</specular>
+         </material>
+       </visual>
+-      <collision name="roll_collision">
++      <!-- EXPERIMENTAL / UNTESTED (UAV-X): roll_collision mesh collision (roll_arm.dae) replaced by 2 fitted boxes.
++           Envelope: union of the axis-aligned bounds of a 2-means split of the mesh vertices, rounded outward to 1 mm.
++           See experiments/gimbal_collision_primitives/README.md. Visual mesh, inertia and joints unchanged. -->
++      <collision name="roll_collision_0">
++        <pose>0.0535 0.0025 0.006 0 0 0</pose>
+         <geometry>
+-          <mesh>
+-            <uri>model://gimbal_small_3d/meshes/roll_arm.dae</uri>
+-          </mesh>
++          <box>
++            <size>0.015 0.029 0.056</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="roll_collision_1">
++        <pose>0.012 0.0025 -0.0425 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.034 0.029 0.031</size>
++          </box>
+         </geometry>
+       </collision>
+     </link>
+@@ -157,12 +181,23 @@
+           <specular>0.1 0.1 0.1 1.0</specular>
+         </material>
+       </visual>
+-      <collision name="pitch_collision">
+-        <pose>0 0 0 0 0 0</pose>
++      <!-- EXPERIMENTAL / UNTESTED (UAV-X): pitch_collision mesh collision (camera_enclosure.dae) replaced by 2 fitted boxes.
++           Envelope: union of the axis-aligned bounds of a 2-means split of the mesh vertices, rounded outward to 1 mm.
++           See experiments/gimbal_collision_primitives/README.md. Visual mesh, inertia and joints unchanged. -->
++      <collision name="pitch_collision_0">
++        <pose>0.035 0.005 0.0175 0 0 0</pose>
+         <geometry>
+-          <mesh>
+-            <uri>model://gimbal_small_3d/meshes/camera_enclosure.dae</uri>
+-          </mesh>
++          <box>
++            <size>0.04 0.034 0.059</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="pitch_collision_1">
++        <pose>0.007 0.0235 0.0175 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.05 0.035 0.059</size>
++          </box>
+         </geometry>
+       </collision>
+       <visual name="camera_visual">

@@ -1,0 +1,14 @@
+F1 1 0.5231 0.8373
+F1r 1 0.5378 0.8659
+F2 2 0.3307 0.633
+F4 4 0.1923 0.4217
+F6 6 0.1317 0.3043
+F8b 8 0.1006 0.2471
+F10 10 0.0821 None
+T4 ground: wall_s_per_sim_s = 0.717 + 1.147 N (max residual 0.104) points [(1, 1.912), (2, 3.024), (4, 5.2), (6, 7.593), (8, 9.94), (10, 12.18)]
+T4 airborne: wall_s_per_sim_s = 0.764 + 0.412 N (max residual 0.048) points [(1, 1.194), (2, 1.58), (4, 2.371), (6, 3.286), (8, 4.047)]
+A10 ground steady: wall_s_per_sim_s = 0.608 + 0.729 N (max residual 0.021)
+ratios T4/A10: fixed 1.18, per-UAV 1.57
+T4 ground extrapolated N=10: 0.082 RTF; speedup needed for 0.70: 8.53x
+T4 air extrapolated N=10: 0.205 RTF; speedup needed for 0.70: 3.42x
+A10 ground extrapolated N=10: 0.127 RTF; speedup needed for 0.70: 5.53x

@@ -1,0 +1,38 @@
+{
+ "yaw": {
+  "vertices": 9998,
+  "vertex_coverage_pct": 100.0,
+  "boxes": 2,
+  "box_union_volume_cm3_upper_bound": 84.1,
+  "mesh_aabb_volume_cm3": 279.9,
+  "max_box_overshoot_beyond_mesh_mm": 15.9,
+  "median_box_overshoot_mm": 6.1,
+  "lowest_point_iris_frame_mesh_m": -0.1393,
+  "lowest_point_iris_frame_boxes_m": -0.1399,
+  "ground_clearance_boxes_mm": 55.1
+ },
+ "roll": {
+  "vertices": 9272,
+  "vertex_coverage_pct": 100.0,
+  "boxes": 2,
+  "box_union_volume_cm3_upper_bound": 54.9,
+  "mesh_aabb_volume_cm3": 164.6,
+  "max_box_overshoot_beyond_mesh_mm": 13.7,
+  "median_box_overshoot_mm": 5.5,
+  "lowest_point_iris_frame_mesh_m": -0.1576,
+  "lowest_point_iris_frame_boxes_m": -0.1606,
+  "ground_clearance_boxes_mm": 34.4
+ },
+ "pitch": {
+  "vertices": 6122,
+  "vertex_coverage_pct": 100.0,
+  "boxes": 2,
+  "box_union_volume_cm3_upper_bound": 183.5,
+  "mesh_aabb_volume_cm3": 218.0,
+  "max_box_overshoot_beyond_mesh_mm": 24.5,
+  "median_box_overshoot_mm": 9.4,
+  "lowest_point_iris_frame_mesh_m": -0.1647,
+  "lowest_point_iris_frame_boxes_m": -0.1801,
+  "ground_clearance_boxes_mm": 14.9
+ }
+}
