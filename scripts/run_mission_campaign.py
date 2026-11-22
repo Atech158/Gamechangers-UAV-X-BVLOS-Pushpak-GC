@@ -34,8 +34,9 @@ import yaml  # noqa: E402
 
 from uavx.config import load_mission_config  # noqa: E402
 from uavx.flight.uavsim_binding import load_uavsim_manifest, parse_vehicle_selection, select_uavsim_vehicles  # noqa: E402
-from uavx.mission_campaign import (CampaignConfig, MissionCampaign, WaveRequest, WaveResult,  # noqa: E402
-                                   wave_result_from_summary)
+from uavx.flight.search_sweep import SearchSweep  # noqa: E402
+from uavx.mission_campaign import (CampaignConfig, CampaignResumeError, MissionCampaign, WaveRequest,  # noqa: E402
+                                   WaveResult, resume_campaign, wave_result_from_summary)
 from uavx.swarm_orchestrator import SwarmOrchestrator  # noqa: E402
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] (%(name)s) %(message)s", datefmt="%H:%M:%S")
@@ -81,6 +82,9 @@ def main(argv=None) -> int:
     ap.add_argument("--log-root", required=True)
     ap.add_argument("--evaluation-params", default=None)
     ap.add_argument("--wave-duration", type=float, default=None, help="max_duration_s per wave (default: config)")
+    ap.add_argument("--resume", action="store_true",
+                    help="Continue from <log-root>/campaign_record.json after a restart. Refused if the record is corrupt, "
+                         "ended unsafe or inconsistent, or its last wave did not recover safely. Never automatic.")
     a = ap.parse_args(argv)
 
     base = load_mission_config(a.config)
@@ -104,14 +108,29 @@ def main(argv=None) -> int:
         orch = SwarmOrchestrator(config=wave_cfg, sim_mode="sitl", custom_log_dir=str(log_root / f"wave_{req.index}"),
                                  flight_backend="ardupilot", uavsim_manifest=a.uavsim_manifest,
                                  uavsim_vehicles=",".join(req.vehicles),
-                                 known_reported_marker_ids=req.known_reported_marker_ids)
+                                 known_reported_marker_ids=req.known_reported_marker_ids,
+                                 coverage_history=req.coverage_history)
         summary = await orch.run(max_duration_s=a.wave_duration)
         return wave_result_from_summary(summary, req.vehicles)
 
     probe_ep = next((e for e in endpoints.values() if e), None)
-    campaign = MissionCampaign(cfg, [(v.name, int(v.sysid)) for v in fleet], run_wave,
-                               sim_now=passive_sim_now(probe_ep) if probe_ep else None,
-                               record_path=log_root / "campaign_record.json")
+    extent = SearchSweep.from_dict(base.flight_backend.search_sweep).area(getattr(manifest, "roi", None))
+    common = dict(sim_now=passive_sim_now(probe_ep) if probe_ep else None,
+                  record_path=log_root / "campaign_record.json", search_extent=extent)
+    fleet_ids = [(v.name, int(v.sysid)) for v in fleet]
+    if a.resume:
+        try:
+            campaign = resume_campaign(log_root / "campaign_record.json", cfg, fleet_ids, run_wave, **common)
+        except CampaignResumeError as exc:
+            logger.error("Resume refused: %s", exc)
+            return 3
+        logger.warning("Resuming campaign after wave %d (operator-requested)", len(campaign.state.waves) - 1)
+    else:
+        if (log_root / "campaign_record.json").exists():
+            logger.error("%s exists: use --resume or a new --log-root (never overwrite a campaign record)",
+                         log_root / "campaign_record.json")
+            return 3
+        campaign = MissionCampaign(cfg, fleet_ids, run_wave, **common)
     record = asyncio.run(campaign.run())
     print(json.dumps({k: record[k] for k in ("verdict", "detail", "delivered_marker_ids", "missing_marker_ids")},
                      indent=1))

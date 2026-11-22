@@ -34,8 +34,12 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
+from uavx.coverage_history import CoverageHistory, CoverageHistoryError
+from uavx.flight.search_sweep import footprint_m
+
 logger = logging.getLogger(__name__)
 
+RECORD_SCHEMA = 2                              # 2: adds coverage history, unresolved detections (Phase 2H-5)
 SAFE_RECOVERY = "CONFIRMED_LANDED_DISARMED"
 STOP_TERMINATIONS_PREFIX = ("OPERATOR_",)       # SIGINT/SIGTERM during a wave: the operator wants it over
 DELIVERED_STATES = ("GCS_CONFIRMED", "LATE")    # the GCS holds the report AND verified evidence
@@ -56,6 +60,8 @@ class CampaignConfig:
     turnaround_s: float = 120.0                      # landed -> chargeable/ready overhead (sim s)
     max_wait_sim_s: float = 7200.0                   # longest wait for a vehicle to become ready before giving up
     wait_poll_wall_s: float = 5.0
+    coverage_cell_m: float = 25.0                    # Phase 2H-5 coverage grid cell
+    clock_tolerance_s: float = 5.0                   # allowed backwards jitter of the sim-time lower bound
 
     @classmethod
     def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "CampaignConfig":
@@ -80,8 +86,8 @@ class CampaignConfig:
             problems.append("max_campaign_sim_s must not end the campaign before the last POI can spawn")
         if not 0.0 <= c.reserve_fraction < 1.0:
             problems.append("reserve_fraction must be in [0, 1)")
-        if min(c.endurance_s, c.min_sortie_usable_s) <= 0 or min(c.landing_reserve_s, c.recharge_full_s,
-                                                                    c.turnaround_s, c.max_wait_sim_s) < 0:
+        if min(c.endurance_s, c.min_sortie_usable_s, c.coverage_cell_m) <= 0 or min(
+                c.landing_reserve_s, c.recharge_full_s, c.turnaround_s, c.max_wait_sim_s, c.clock_tolerance_s) < 0:
             problems.append("endurance and minimum sortie must be positive; times non-negative")
         if c.usable_per_charge_s < c.min_sortie_usable_s:
             problems.append("a full charge does not even give one minimum sortie")
@@ -114,6 +120,7 @@ class WaveRequest:
     vehicles: List[str]
     known_reported_marker_ids: List[int]
     sim_now_s: float
+    coverage_history: Optional[Dict[str, Any]] = None    # Phase 2H-5: CoverageHistory.to_dict() for lane ordering
 
 
 @dataclass
@@ -125,6 +132,8 @@ class WaveResult:
     sim_end_s: Optional[float]                      # lower bound on world sim time at the end of the wave
     flown_s: Dict[str, float]                       # per vehicle airtime this wave (sim s), best estimate
     vehicle_outcomes: Dict[str, str] = field(default_factory=dict)   # non-ACTIVE outcomes (isolated, etc.)
+    observed_lanes: List[Dict[str, Any]] = field(default_factory=list)   # lanes that passed the imaging rule (2H-5)
+    unresolved: List[Dict[str, Any]] = field(default_factory=list)       # detected, NOT delivered: id, position, time
 
 
 @dataclass
@@ -135,6 +144,8 @@ class CampaignState:
     waves: List[Dict[str, Any]] = field(default_factory=list)
     verdict: Optional[str] = None
     detail: str = ""
+    coverage: Optional[CoverageHistory] = None
+    unresolved: Dict[int, Dict[str, Any]] = field(default_factory=dict)  # marker id -> last estimate, never forgotten
 
 
 # ----------------------------------------------------------------------------------------------- pure decisions
@@ -198,8 +209,14 @@ def evaluate(cfg: CampaignConfig, state: CampaignState) -> Tuple[str, str]:
 
 def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res: WaveResult) -> Optional[str]:
     """Fold a wave into the campaign. Returns a hard-stop reason, or None to go on."""
+    before = state.sim_now_s
+    clock_problem = None
     if res.sim_end_s is not None:
-        state.sim_now_s = max(state.sim_now_s, float(res.sim_end_s))
+        if not math.isfinite(float(res.sim_end_s)) or float(res.sim_end_s) < before - cfg.clock_tolerance_s:
+            clock_problem = (f"wave {req.index} sim end {res.sim_end_s} is before the campaign's {before:.1f} s "
+                             "(simulator restart or clock fault): coverage not merged")
+        else:
+            state.sim_now_s = max(state.sim_now_s, float(res.sim_end_s))
     for m in res.delivered_marker_ids:
         if int(m) in cfg.marker_ids and int(m) not in state.delivered:
             state.delivered.append(int(m))
@@ -222,12 +239,47 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
         outcome = res.vehicle_outcomes.get(name)
         if outcome and outcome != "ACTIVE":
             v.retired = f"wave {req.index}: {outcome}"     # isolated/failed vehicles never fly again here
+    merged = rejected = 0
+    if state.coverage is not None and clock_problem is None:
+        hi = state.sim_now_s + cfg.clock_tolerance_s
+        lo = before - cfg.clock_tolerance_s
+        for lane in res.observed_lanes:
+            try:
+                t0, t1 = float(lane["t_start_abs"]), float(lane["t_end_abs"])
+                ok = (lane.get("uav") in req.vehicles and math.isfinite(t0) and math.isfinite(t1) and t0 <= t1
+                      and lo <= t0 and (res.sim_end_s is None or t1 <= hi) and float(lane["alt"]) > 0)
+            except (KeyError, TypeError, ValueError):
+                ok = False
+            if not ok:
+                rejected += 1
+                continue
+            hw = min(footprint_m(float(lane["alt"]))) / 2.0
+            # credit with the lane's START time: the conservative (older) end of the observation
+            if state.coverage.credit_lane(float(lane["x"]), float(lane["y0"]), float(lane["y1"]), hw, t0):
+                merged += 1
+    for u in res.unresolved:
+        try:
+            m = int(u["marker_id"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if m in state.delivered:
+            continue
+        state.unresolved[m] = {"position": u.get("position"), "last_wave": req.index,
+                               "detected_at_s": u.get("detected_at_s")}
+        if state.coverage is not None and u.get("position") is not None and clock_problem is None:
+            state.coverage.mark_unresolved(tuple(u["position"]), state.sim_now_s)
+    for m in list(state.unresolved):
+        if m in state.delivered:
+            del state.unresolved[m]               # delivered later: resolved
     state.waves.append({"index": req.index, "vehicles": list(req.vehicles), "known_in": list(req.known_reported_marker_ids),
+                        "coverage_lanes_merged": merged, "coverage_lanes_rejected": rejected,
                         "termination": res.termination_reason, "recovery": res.recovery_status,
                         "delivered": list(res.delivered_marker_ids), "detected": list(res.detected_marker_ids),
                         "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s)})
     if res.recovery_status != SAFE_RECOVERY:
         return f"wave {req.index} recovery {res.recovery_status!r}: no further launch (operator per runbook)"
+    if clock_problem is not None:
+        return "CLOCK_INCONSISTENT: " + clock_problem
     if any(res.termination_reason.startswith(p) for p in STOP_TERMINATIONS_PREFIX):
         return f"wave {req.index} ended by {res.termination_reason}"
     return None
@@ -251,11 +303,17 @@ def wave_result_from_summary(summary: Any, vehicles: Sequence[str]) -> WaveResul
     candidates = [float(x) for x in times + ([world] if isinstance(world, (int, float)) else [])]
     sim_end = max(candidates) if candidates else None
     outcomes = {u: (rec or {}).get("outcome", "ACTIVE") for u, rec in (fd.get("vehicles") or {}).items()}
+    search = fd.get("search") or {}
+    observed = [dict(l) for l in (search.get("observed_lanes") or []) if isinstance(l, Mapping)]
+    unresolved = [{"marker_id": int(t["marker_id"]), "position": t.get("estimated_enu"),
+                   "detected_at_s": t.get("detected_at_s")}
+                  for t in targets if t.get("reporting_state") not in DELIVERED_STATES]
     return WaveResult(termination_reason=str(d.get("termination_reason") or "UNKNOWN"),
                       recovery_status=tl.get("recovery_status"), delivered_marker_ids=delivered,
                       detected_marker_ids=detected, sim_end_s=sim_end,
                       flown_s={},          # not recorded per vehicle: apply_wave uses the wave's sim span instead
-                      vehicle_outcomes={u: o for u, o in outcomes.items() if o != "ACTIVE"})
+                      vehicle_outcomes={u: o for u, o in outcomes.items() if o != "ACTIVE"},
+                      observed_lanes=observed, unresolved=unresolved)
 
 
 # ----------------------------------------------------------------------------------------------- runner
@@ -273,17 +331,25 @@ class MissionCampaign:
 
     def __init__(self, cfg: CampaignConfig, fleet: Sequence[Tuple[str, int]], run_wave: RunWave,
                  sim_now: Optional[SimNow] = None, record_path: Optional[Path] = None,
-                 sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep):
+                 sleep: Callable[[float], Awaitable[Any]] = asyncio.sleep,
+                 search_extent: Optional[Tuple[float, float, float, float]] = None):
         names = [n for n, _ in fleet]
         if len(set(names)) != len(names) or len({s for _, s in fleet}) != len(fleet):
             raise ValueError("campaign fleet names and sysids must be unique")
         self.cfg = cfg
         self.state = CampaignState({n: CampaignVehicle(n, int(s)) for n, s in fleet})
+        self.search_extent = tuple(float(v) for v in search_extent) if search_extent is not None else None
+        if self.search_extent is not None:                       # Phase 2H-5: persistent coverage across waves
+            self.state.coverage = CoverageHistory(self.search_extent, cfg.coverage_cell_m)
         self.run_wave, self.sim_now, self.record_path, self.sleep = run_wave, sim_now, record_path, sleep
 
     def record(self) -> Dict[str, Any]:
         s = self.state
-        return {"status": "IMPLEMENTED/UNTESTED campaign", "verdict": s.verdict, "detail": s.detail,
+        return {"schema": RECORD_SCHEMA, "status": "IMPLEMENTED/UNTESTED campaign", "verdict": s.verdict,
+                "detail": s.detail, "search_extent": list(self.search_extent) if self.search_extent else None,
+                "coverage": s.coverage.to_dict() if s.coverage is not None else None,
+                "coverage_stats": s.coverage.stats(s.sim_now_s) if s.coverage is not None else None,
+                "unresolved": {str(k): v for k, v in sorted(s.unresolved.items())},
                 "config": {**asdict(self.cfg), "marker_ids": list(self.cfg.marker_ids)},
                 "delivered_marker_ids": list(s.delivered),
                 "missing_marker_ids": sorted(set(self.cfg.marker_ids) - set(s.delivered)),
@@ -319,7 +385,7 @@ class MissionCampaign:
 
     async def run(self) -> Dict[str, Any]:
         cfg, s = self.cfg, self.state
-        index = 0
+        index = len(s.waves)                                   # resume continues the wave numbering
         while True:
             verdict, why = evaluate(cfg, s)
             if verdict == "WAIT":
@@ -333,7 +399,8 @@ class MissionCampaign:
                 s.verdict, s.detail = verdict, why
                 break
             vehicles = choose_wave(cfg, s)
-            req = WaveRequest(index, vehicles, list(s.delivered), s.sim_now_s)
+            req = WaveRequest(index, vehicles, list(s.delivered), s.sim_now_s,
+                              s.coverage.to_dict() if s.coverage is not None else None)
             logger.info("Campaign wave %d: %s (known delivered %s, sim >= %.0f s; %s)", index, vehicles, s.delivered,
                         s.sim_now_s, why)
             try:
@@ -345,9 +412,77 @@ class MissionCampaign:
             stop = apply_wave(cfg, s, req, res)
             self._save()
             if stop is not None:
-                s.verdict, s.detail = "STOPPED_UNSAFE" if "recovery" in stop else "STOPPED", stop
+                s.verdict = ("STOPPED_INCONSISTENT" if stop.startswith("CLOCK_INCONSISTENT")
+                             else "STOPPED_UNSAFE" if "recovery" in stop else "STOPPED")
+                s.detail = stop
                 break
             index += 1
         self._save()
         logger.info("Campaign %s: %s; delivered %s", s.verdict, s.detail, s.delivered)
         return self.record()
+
+
+# ----------------------------------------------------------------------------------------------- restart recovery
+UNSAFE_VERDICTS = ("STOPPED_UNSAFE", "STOPPED_INCONSISTENT")
+
+
+def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tuple[str, int]], run_wave: RunWave,
+                    search_extent: Optional[Tuple[float, float, float, float]] = None, **kw: Any) -> MissionCampaign:
+    """
+    Rebuild a campaign from its record after an orchestrator/process restart. EXPLICIT only (the runner's --resume):
+    nothing resumes flight by itself. Refused (CampaignResumeError) when the record is corrupt, of another schema, ended
+    unsafe or inconsistent, its last wave did not recover safely or raised, its fleet differs, its delivered markers are
+    unknown, its wave clock runs backwards, or its coverage history fails validation.
+    """
+    try:
+        rec = json.loads(Path(record_path).read_text())
+    except (OSError, ValueError) as exc:
+        raise CampaignResumeError(f"unreadable campaign record: {exc!r}") from exc
+    problems: List[str] = []
+    if rec.get("schema") != RECORD_SCHEMA:
+        problems.append(f"record schema {rec.get('schema')!r} != {RECORD_SCHEMA}")
+    if rec.get("verdict") in UNSAFE_VERDICTS:
+        problems.append(f"record ended {rec.get('verdict')}: {rec.get('detail')} (operator review required)")
+    waves = rec.get("waves") or []
+    if waves and (waves[-1].get("error") or waves[-1].get("recovery") != SAFE_RECOVERY):
+        problems.append(f"last wave {waves[-1].get('index')} did not recover safely: {waves[-1].get('recovery')!r}")
+    ends = [w.get("sim_end_s") for w in waves if isinstance(w.get("sim_end_s"), (int, float))]
+    if any(b < a - cfg.clock_tolerance_s for a, b in zip(ends, ends[1:])):
+        problems.append("wave sim end times run backwards")
+    names = sorted(n for n, _ in fleet)
+    if sorted((rec.get("vehicles") or {}).keys()) != names:
+        problems.append("record fleet differs from this fleet")
+    delivered = rec.get("delivered_marker_ids") or []
+    if not set(delivered) <= set(cfg.marker_ids):
+        problems.append(f"delivered markers {delivered} not in {list(cfg.marker_ids)}")
+    extent = tuple(float(v) for v in search_extent) if search_extent is not None else None
+    if extent is not None and rec.get("search_extent") and tuple(rec["search_extent"]) != extent:
+        problems.append("record search extent differs from this mission's")
+    coverage = None
+    if rec.get("coverage") is not None:
+        try:
+            coverage = CoverageHistory.from_dict(rec["coverage"], expect_extent=extent,
+                                                 now_upper_bound_s=float(rec.get("sim_now_s") or 0.0))
+        except CoverageHistoryError as exc:
+            problems.append(f"coverage history invalid: {exc}")
+    if problems:
+        raise CampaignResumeError("; ".join(problems))
+    c = MissionCampaign(cfg, fleet, run_wave, search_extent=extent, **kw)
+    s = c.state
+    s.delivered = sorted(int(m) for m in delivered)
+    s.sim_now_s = float(rec.get("sim_now_s") or 0.0)
+    s.waves = list(waves)
+    if coverage is not None:
+        s.coverage = coverage
+    s.unresolved = {int(k): v for k, v in (rec.get("unresolved") or {}).items()}
+    for n, v in (rec.get("vehicles") or {}).items():
+        cv = s.vehicles[n]
+        cv.flown_since_charge_s = float(v.get("flown_since_charge_s", cfg.usable_per_charge_s))
+        cv.ready_at_sim_s = float(v.get("ready_at_sim_s", 0.0))
+        cv.sorties = int(v.get("sorties", 0))
+        cv.retired = v.get("retired")
+    return c
+
+
+class CampaignResumeError(ValueError):
+    pass

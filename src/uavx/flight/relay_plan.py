@@ -211,7 +211,7 @@ def _finite(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def plan_search_with_relays(sweep: Any, fleet: Sequence[Any], altitude_of: Dict[str, float], roi: Any, geofence: Any,
-                            gcs: XYZ, comm_range_m: float, endurance_sim_s: float
+                            gcs: XYZ, comm_range_m: float, endurance_sim_s: float, lane_last_seen: Any = None
                             ) -> Tuple[Dict[str, Dict[str, Any]], Optional[RelayPlan], List[str], Dict[str, Any]]:
     """
     The whole CHECK-phase plan of a search sweep, with or without relays. Shared by SwarmOrchestrator._run_search_sweep
@@ -221,7 +221,7 @@ def plan_search_with_relays(sweep: Any, fleet: Sequence[Any], altitude_of: Dict[
     With sweep.relays == 0 this is exactly sweep.plan(fleet, ...) and an empty connectivity dict.
     """
     if not sweep.relays:
-        plans, problems = sweep.plan(fleet, altitude_of, roi, geofence)
+        plans, problems = sweep.plan(fleet, altitude_of, roi, geofence, lane_last_seen)
         return plans, None, problems, {}
     try:
         area = sweep.area(roi)
@@ -243,7 +243,7 @@ def plan_search_with_relays(sweep: Any, fleet: Sequence[Any], altitude_of: Dict[
         if need > usable:
             problems.append(f"{v.name}: relay flight needs about {need:.0f} sim-s, more than the usable endurance "
                             f"{usable:.0f} sim-s; lower max_search_sim_s")
-    plans, sweep_problems = sweep.plan(searchers, altitude_of, roi, geofence)
+    plans, sweep_problems = sweep.plan(searchers, altitude_of, roi, geofence, lane_last_seen)
     problems += sweep_problems
     connectivity: Dict[str, Any] = {}
     if not problems:
