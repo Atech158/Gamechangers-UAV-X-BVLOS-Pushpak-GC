@@ -1,0 +1,165 @@
+"""
+Phase 2H-6: report-network connectivity monitor and relay recovery. Pure logic plus one mocked orchestrator mission.
+
+STATUS: WRITTEN, NOT RUN (development-only mode, 2026-11-22). Ledger: reports/DEFERRED_TESTS.md DT-150..DT-154.
+
+Hand-derived geometry, GCS (-365, 0, 1.5), range 100 m:
+  relay R (-277, 0, 20): sqrt(88^2 + 18.5^2) = 89.9 m to the GCS -> in range.
+  searcher S (-200, 0, 25): 166 m to the GCS (out), sqrt(77^2 + 5^2) = 77.2 m to R (in) -> connected via R.
+"""
+import asyncio
+
+import pytest
+
+from uavx.connectivity_monitor import ConnectivityConfig, ConnectivityMonitor, VehicleSample
+
+GCS = (-365.0, 0.0, 1.5)
+R_POS = (-277.0, 0.0, 20.0)
+S_POS = (-200.0, 0.0, 25.0)
+
+
+def cfg(**kw):
+    return ConnectivityConfig.from_dict(kw, 100.0)
+
+
+def relay(age=0.1, pos=R_POS, active=True):
+    return VehicleSample(pos, age, "relay", active, station=R_POS)
+
+
+def searcher(pos=S_POS, age=0.1, active=True):
+    return VehicleSample(pos, age, "searcher", active)
+
+
+# ---------------------------------------------------------------------------------------------- configuration (DT-150)
+@pytest.mark.parametrize("bad", [{"nonsense": 1}, {"range_m": 50}, {"relay_replacement": "launch"},
+                                 {"stale_s": 0}, {"stale_s": 10, "lost_confirm_s": 5}, {"min_searchers": -1}])
+def test_bad_connectivity_settings_are_refused(bad):
+    with pytest.raises(ValueError):
+        ConnectivityConfig.from_dict(bad, 100.0)
+
+
+def test_range_comes_from_the_mission_and_recovery_is_off_by_default():
+    c = cfg()
+    assert c.range_m == 100.0 and c.relay_replacement == "none"
+
+
+# ---------------------------------------------------------------------------------------------- link states (DT-151)
+def test_searcher_out_of_gcs_range_is_connected_through_the_relay_only():
+    m = ConnectivityMonitor(cfg(), GCS)
+    m.update(0.0, {"r": relay(), "s": searcher()})
+    assert m.tracks["s"].link == "CONNECTED" and m.tracks["r"].relay == "ON_STATION"
+    m2 = ConnectivityMonitor(cfg(), GCS)
+    m2.update(0.0, {"s": searcher()})
+    assert m2.tracks["s"].link == "DISCONNECTED"
+
+
+def test_transient_staleness_is_not_a_relay_failure_but_confirmed_loss_is():
+    m = ConnectivityMonitor(cfg(), GCS)
+    m.update(0.0, {"r": relay(), "s": searcher()})
+    m.update(1.0, {"r": relay(age=6.0), "s": searcher()})               # stale: excluded from routing
+    assert m.tracks["r"].link == "TELEMETRY_STALE" and m.tracks["r"].relay == "ON_STATION"   # verdict unchanged
+    assert m.tracks["s"].link == "DISCONNECTED"                          # its only route depended on the relay
+    m.update(2.0, {"r": relay(age=16.0), "s": searcher()})
+    assert m.tracks["r"].link == "TELEMETRY_LOST" and m.tracks["r"].relay == "FAILED"
+    m.update(3.0, {"r": relay(age=0.1), "s": searcher()})               # telemetry back
+    assert m.tracks["r"].relay == "ON_STATION" and m.tracks["s"].link == "CONNECTED"
+
+
+def test_inactive_relay_is_failed_and_off_station_is_detected():
+    m = ConnectivityMonitor(cfg(), GCS)
+    m.update(0.0, {"r": relay(pos=(-262.0, 0.0, 20.0))})                # 15 m from its station
+    assert m.tracks["r"].relay == "OFF_STATION"
+    m.update(1.0, {"r": relay(active=False)})
+    assert m.tracks["r"].link == "INACTIVE" and m.tracks["r"].relay == "FAILED"
+
+
+def test_events_are_emitted_only_on_changes():
+    m = ConnectivityMonitor(cfg(), GCS)
+    first = m.update(0.0, {"r": relay(), "s": searcher()})
+    assert len(first) == 3                                               # 2 LINK + 1 RELAY
+    assert m.update(1.0, {"r": relay(), "s": searcher()}) == []
+
+
+def test_disconnection_time_is_accounted():
+    m = ConnectivityMonitor(cfg(), GCS)
+    m.update(0.0, {"s": searcher()})
+    m.update(10.0, {"s": searcher()})
+    m.update(20.0, {"s": searcher(pos=(-300.0, 0.0, 20.0))})            # back in direct range
+    s = m.summary()["vehicles"]["s"]
+    assert s["disconnected_s"] == 10.0 and s["longest_disconnected_s"] == 10.0 and s["link"] == "CONNECTED"
+
+
+# ---------------------------------------------------------------------------------------------- recovery (DT-152)
+def failed_relay_monitor(policy="nearest_searcher", **kw):
+    m = ConnectivityMonitor(cfg(relay_replacement=policy, **kw), GCS)
+    m.update(0.0, {"r": relay(active=False)})
+    return m
+
+
+def test_no_recovery_unless_configured():
+    m = failed_relay_monitor(policy="none")
+    assert m.relay_recovery(1.0, {"r": relay(active=False), "a": searcher()}, {"r": 0}, ["a", "b"]) == []
+
+
+def test_nearest_fresh_searcher_takes_over_once_and_one_searcher_remains():
+    m = failed_relay_monitor()
+    samples = {"r": relay(active=False), "near": searcher(pos=(-260.0, 0.0, 25.0)),
+               "far": searcher(pos=(-150.0, 0.0, 30.0)), "stale": searcher(pos=(-277.0, 1.0, 35.0), age=9.0)}
+    recs = m.relay_recovery(1.0, samples, {"r": 0}, ["far", "near", "stale"])
+    assert recs == [("near", 0, "r")]                                    # stale excluded although closest
+    assert m.relay_recovery(2.0, samples, {"r": 0}, ["far", "stale"]) == []   # never twice for a station
+
+
+def test_recovery_never_takes_the_last_searcher():
+    m = failed_relay_monitor()
+    assert m.relay_recovery(1.0, {"r": relay(active=False), "a": searcher()}, {"r": 0}, ["a"]) == []
+
+
+def test_healthy_relay_is_never_replaced():
+    m = ConnectivityMonitor(cfg(relay_replacement="nearest_searcher"), GCS)
+    m.update(0.0, {"r": relay(), "a": searcher(), "b": searcher()})
+    assert m.relay_recovery(1.0, {"r": relay(), "a": searcher(), "b": searcher()}, {"r": 0}, ["a", "b"]) == []
+
+
+# ---------------------------------------------------------------------------------------------- mocked mission (DT-153)
+from uavx.tests.test_phase2f_1c0_safety import at_phase, safe  # noqa: E402,F401  (fixture)
+from uavx.tests.test_phase2f_multi_uav import fleet_fake  # noqa: E402,F401  (fixture)
+from uavx.tests.test_phase2f_1b2_short_hop import calls_of  # noqa: E402
+from uavx.tests.test_phase2h_1b_relay_mission import fast, goto_xy, relay_orch, run  # noqa: E402
+
+V0, V1, V2 = (f"ardupilot_iris_gimbal_{i}" for i in range(3))
+
+
+def test_monitor_is_recorded_and_changes_nothing_by_default(safe, tmp_path):
+    orch = relay_orch(tmp_path, fast())
+    run(orch)
+    assert orch._termination_reason == "SEARCH_COMPLETE"
+    assert orch.search_result["connectivity"]["relay_replacement"] == "none"
+    assert "relay_reassignments" not in orch.search_result
+
+
+def test_failed_relay_is_replaced_by_a_searcher_through_the_normal_command_path(safe, tmp_path):
+    # 3 vehicles: pad nearest the GCS = sysid 3 (y -3) is the relay; V0 and V1 search their strips.
+    def conf(c):
+        fast()(c)
+        c.flight_backend.connectivity = {"relay_replacement": "nearest_searcher"}
+    orch = relay_orch(tmp_path, conf, manifest_n=3, vehicles="3")
+    # The relay loses mission guidance (the existing per-vehicle withdrawal); its telemetry stays fresh (SafeFake ages
+    # 0.1 s), so recovery still commands it home. The monitor sees it INACTIVE -> FAILED.
+    fired = at_phase(orch, "SEARCH", lambda o: o._guidance_suspended.add(V2))
+    run(orch)
+    res = orch.search_result
+    assert fired and res["relay"]["stations"] and list(res["relay"]["stations"]) == [V2]
+    (re,) = res["relay_reassignments"]
+    assert re["replacing"] == V2 and re["vehicle"] in (V0, V1)
+    by = {f.uav_id: f for f in safe.instances}
+    st = res["relay"]["stations"][V2]["position"]
+    alt = orch.altitude_plan.altitude(re["vehicle"])
+    assert any(abs(x - st[0]) < 0.1 and abs(y - st[1]) < 0.1 and a == alt for x, y, a in goto_xy(by[re["vehicle"]]))
+    assert res["legs"][re["vehicle"]]["outcome"].startswith("REASSIGNED_RELAY_")
+    other = V0 if re["vehicle"] == V1 else V1
+    assert res["legs"][other]["outcome"] == "COMPLETE"
+    assert orch._termination_reason == "SEARCH_PARTIAL"                  # the reassigned strip was not finished
+    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+    for f in safe.instances:
+        assert not {c[0] for c in f.calls} & {"land", "arm", "set_mode", "goto_local"}

@@ -186,6 +186,27 @@ Procedure for all except DT-147: `pytest -q src/uavx/tests/test_phase2h_5_covera
 | DT-148 | **Restart recovery:** resume restores state and wave numbering; refused for unsafe or corrupt records (7 cases plus unreadable) | `resume_restores or resume_is_refused or unreadable` | As named | **HIGH** | DT-144 |
 | DT-149 | Sector starvation in a live multi-wave run | During DT-137: `campaign_record.json` coverage stats per wave | `cells_never_observed` falls to 0 when resources allow; the oldest-observation age stays bounded by about 2 waves | MEDIUM | DT-137 |
 
+### DT-150 to DT-154: step 2H-6 connectivity monitor and relay recovery
+
+**Common to all five:**
+
+| Field | Value |
+|---|---|
+| Files | `src/uavx/connectivity_monitor.py` (new); `src/uavx/swarm_orchestrator.py` (monitor task, reassignment path); `src/uavx/config.py` (`flight_backend.connectivity`); tests `src/uavx/tests/test_phase2h_6_connectivity.py` (13 functions) |
+| Branch | `dev/2h-relay` |
+| Static review | DONE, 4 findings fixed (`phase_reports/phase_2H/STEP_2H_6_CONNECTIVITY_MONITOR_REPORT.md` §3) |
+| Status | **NOT RUN** (or BLOCKED where stated) |
+
+Procedure for DT-150 to DT-153: `pytest -q src/uavx/tests/test_phase2h_6_connectivity.py -k <selector>`.
+
+| ID | Verifies | Selector / procedure | Expected / acceptance | Risk | Depends |
+|---|---|---|---|---|---|
+| DT-150 | Settings validation; the range is always the mission's 100 m; recovery off by default | `bad_connectivity or range_comes` | As named | LOW | DT-001 |
+| DT-151 | Link states over multi-hop routes; **transient staleness is not a relay failure, confirmed loss is**; inactive and off-station relays; events only on change; disconnection time | `out_of_gcs_range or transient or inactive_relay or only_on_changes or disconnection_time` | As in the docstring geometry | **HIGH** | DT-150 |
+| DT-152 | Recovery decisions: none unless configured; nearest fresh searcher, once per station; never the last searcher; a healthy relay never replaced | `no_recovery or nearest_fresh or last_searcher or healthy_relay` | As named | **HIGH** | DT-150 |
+| DT-153 | Mocked mission: the monitor is recorded and changes nothing by default; **a failed relay is replaced by a searcher through the normal command path** (station at its own layer, SEARCH_PARTIAL, confirmed recovery, no land/arm/mode commands) | `recorded_and_changes_nothing or failed_relay_is_replaced` | As named. If the second test is flaky (monitor ticks after the strips finish), record it as a timing finding and do not loosen the assertions | **HIGH** | DT-102 |
+| DT-154 | **Live:** relay loss and recovery on the simulator | T1: confirm `rx_age_s("position")` stays ≤ 5 s on every airborne vehicle during a disarmed-then-hover run (no reassignment). T2 (authorised, `relay_replacement: nearest_searcher`, 3 vehicles): withdraw the relay's guidance by the operator path and confirm a searcher takes the station; reports continue | No reassignment without a failure; one reassignment after it; recovery confirmed | **HIGH** | DT-153, DT-303, a worker, a flight authorisation |
+
 ### DT-103: script syntax and asset checksums (static, allowed now but recorded)
 
 | Field | Value |
