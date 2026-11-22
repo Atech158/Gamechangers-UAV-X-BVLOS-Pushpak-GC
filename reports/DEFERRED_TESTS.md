@@ -130,6 +130,36 @@
 | Dependencies | DT-119, DT-301 and DT-303, a worker, a flight authorisation; about 1–3 h of wall time per run at the measured RTF |
 | Status | **BLOCKED** |
 
+### DT-130 to DT-136: step 2H-4 mission campaign (late-POI coverage) and the 2026-11-22 clarifications
+
+**Common to all seven:**
+
+| Field | Value |
+|---|---|
+| Files | `src/uavx/mission_campaign.py` (new); `scripts/run_mission_campaign.py` (new); `src/uavx/perception/camera_pipeline.py` and `src/uavx/reporting/service.py` (`known_reported_marker_ids`); `src/uavx/swarm_orchestrator.py` (kwarg plus `autopilot_time_boot_end_s` in diagnostics); `src/uavx/competition.py` (`clarification_findings`); `config/campaign_default.yaml`, `config/uavsim_2uav_campaign.yaml`; tests `src/uavx/tests/test_phase2h_4_campaign.py` (21) |
+| Branch | `dev/2h-relay` |
+| Static review | DONE: 4 defects fixed before the tests (`phase_reports/phase_2H/STEP_2H_4_MISSION_CAMPAIGN_REPORT.md` §4); every scenario number hand-derived |
+| Status | **NOT RUN** |
+
+| ID | Verifies | Procedure | Expected / acceptance | Risk | Depends |
+|---|---|---|---|---|---|
+| DT-130 | Campaign settings, completion rule (all markers **and** sim ≥ 1800 s) | `pytest -q src/uavx/tests/test_phase2h_4_campaign.py -k "settings or defaults or before_spawning"` | Bad settings refused; all markers at 1500 s → one more wave, then COMPLETE | MEDIUM | DT-001 |
+| DT-131 | Fleet exhaustion and realistic recharge | `-k "without_recharge or realistic_recharge or waits_for_recharge or without_a_sim_clock"` | 4 vehicles, no recharge → FLEET_EXHAUSTED with markers 8 and 9 missing; with 600 s recharge → v0, v1 fly again → COMPLETE; a wait resumes at 1700 s; no clock → exhaustion reported | MEDIUM | DT-130 |
+| DT-132 | **Safety stops** | `-k "unconfirmed_recovery or missing_recovery or raises or operator_stop or max_waves or isolated"` | Any recovery other than CONFIRMED_LANDED_DISARMED → STOPPED_UNSAFE with no further wave; an isolated vehicle never flies again | **HIGH** | DT-130 |
+| DT-133 | **No duplicate reports across waves** (real ArUco rendering) | `-k already_delivered` | Delivered marker 2 suppressed, new marker 5 detected once | **HIGH** | DT-001 |
+| DT-134 | Summary adapter | `-k summary_adapter` | Only GCS_CONFIRMED and LATE count as delivered; latest clock used; missing data is conservative | MEDIUM | — |
+| DT-135 | Orchestrator wiring (mocked) | `-k two_waves_through_the_real_orchestrator`: a two-wave campaign with `run_wave` building a real `SwarmOrchestrator` against SafeFake (pattern from `test_phase2h_1b_relay_mission.py`) | Wave 2 receives wave 1's delivered markers; each wave recovers; `autopilot_time_boot_end_s` present | HIGH | DT-102 |
+| DT-136 | Clarification findings | `-k clarification_findings`: `clarification_findings(EvaluationParams(20, 50, 1200))` returns one finding; at 100 m none. Also `pytest -q src/uavx/tests/test_phase2e_targets_and_integration.py` still passes (the `apply_evaluation_params` contract is unchanged) | As stated | LOW | DT-001 |
+
+### DT-137: live two-wave campaign (T1 then T2)
+
+| Field | Value |
+|---|---|
+| Procedure | T1: disarmed check that a second orchestrator binds the same manifest vehicles after a first run's clean recovery, with no flight. T2 (authorised): `scripts/run_mission_campaign.py --config config/uavsim_2uav_campaign.yaml --campaign config/campaign_default.yaml --uavsim-manifest /tmp/uavsim/rescue/manifest.json --log-root logs/campaign_<RUN_ID>` with 4+ vehicles |
+| Acceptance | Each wave recovers CONFIRMED_LANDED_DISARMED; wave k+1 gets wave k's delivered markers; zero `duplicate_target_reports` across waves; the campaign record matches the logs |
+| Dependencies | DT-130 to DT-135, DT-301, a worker, a flight authorisation; Grokbot's adapter if run on Webots |
+| Status | **BLOCKED** |
+
 ### DT-103: script syntax and asset checksums (static, allowed now but recorded)
 
 | Field | Value |

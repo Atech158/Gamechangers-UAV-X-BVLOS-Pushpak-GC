@@ -146,7 +146,11 @@ class SwarmOrchestrator:
         uavsim_vehicle: Optional[str] = None,
         uavsim_vehicles: Optional[Any] = None,
         deadline_epoch_s: Optional[float] = None,
+        known_reported_marker_ids: Optional[List[int]] = None,
     ):
+        # Phase 2H-4 (mission campaign): markers a previous wave already delivered to the GCS with verified evidence.
+        # This run neither detects nor reports them again. Empty (the default) = unchanged single-run behaviour.
+        self.known_reported_marker_ids: List[int] = sorted({int(m) for m in (known_reported_marker_ids or [])})
         # Flight backend selection (Phase 2B). Default stays the legacy MAVSDK/PX4 path.
         self.flight_backend = normalize_flight_backend(
             flight_backend or getattr(getattr(config, "flight_backend", None), "backend", None)
@@ -2945,6 +2949,12 @@ class SwarmOrchestrator:
             "climb_status": dict(self.climb_status) or None,
             "hop_recovery_required": dict(self._hop_recovery_required),
             "hop_emergency_landing": dict(self._hop_emergency_landing),
+            # Phase 2H-4: last autopilot clock per vehicle (time_boot, simulated s). A campaign uses the largest value as
+            # a LOWER bound on world sim time (boot offsets only make it smaller), so "POI spawning is over" is never
+            # concluded early.
+            "autopilot_time_boot_end_s": {u: getattr(self.drones.get(u), "sim_time_s", None)
+                                          for u in [v.name for v in self.uavsim_vehicles]},
+            "known_reported_marker_ids": list(self.known_reported_marker_ids),
         }
 
     async def run(
@@ -3375,7 +3385,8 @@ class SwarmOrchestrator:
             ReportLinkConfig(max_range_m=float(self.config.comms.max_range_m),
                              bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
             deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
-            confirm_frames=self.perception_config.confirm_frames)
+            confirm_frames=self.perception_config.confirm_frames,
+            known_reported_marker_ids=self.known_reported_marker_ids)
         self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
         try:
             self.frame_receiver.start()
