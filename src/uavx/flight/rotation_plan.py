@@ -5,6 +5,8 @@ MAVLink or asyncio). STATUS: IMPLEMENTED / UNTESTED (development-only mode, 2026
 Rules this is built on (primary sources, see phase_reports/phase_2H/STEP_2H_2_BATTERY_ROTATION_REPORT.md):
   * UAVSim MANUAL §1: sites appear between 30 s and 30 min of sim time; the LAST ONE ALWAYS APPEARS AT EXACTLY 30 MIN.
   * test/params.yaml: T_MAX_BATTERY 20 min, R_COMM 50 m, R_SAFE 20 m, and "we will modify these at evaluation".
+    UPDATE 2026-11-22 (organizer clarifications, user-reported): radio range 100 m; recharging permitted (never
+    instant); POI spawning ends at 30 min and the mission does NOT end then. Multi-sortie missions: mission_campaign.py.
     competition.apply_evaluation_params() writes them into the mission config; this module takes the endurance as an
     input and never reads a constant.
   * NOT stated anywhere available: the mission end time, whether a landed UAV may be recharged or swapped, and when.

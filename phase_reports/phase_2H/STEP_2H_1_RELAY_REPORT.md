@@ -70,3 +70,8 @@ Area x[−250, −130] y[−100, 100]; GCS z 1.5 m; relay at 20 m, searcher at 2
 - `relays: 0` unchanged;
 - the config check;
 - the G4 plan check on the real committed 2-UAV manifest from Phase 2E run F2.
+
+
+## 7. Update 2026-11-22: radio range settled at 100 m
+
+Organizer clarification (user-reported): the radio range is **100 m**, and K5 is resolved. The 50 m row in §3 is kept as history. The 100 m rows describe the competition case.

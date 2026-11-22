@@ -111,3 +111,17 @@ Also corrected: one of my own test expectations (the relay takes both vehicles i
 | Energy model | Time-based plus derated telemetry. SITL battery behaviour versus T_MAX_BATTERY is unmeasured, and the 0.9 derate is a judgement |
 | Hover endurance | The hover-versus-cruise consumption difference is not modelled (both use the time model) |
 | Relief take-off past an active relay | Relief take-off must use the existing launch gate and altitude layers (2H-3) |
+
+
+## 6. Update 2026-11-22: organizer clarifications (user-reported)
+
+The unknowns in §1 are settled as follows. Everything above is kept unchanged as history.
+
+| Item | Status |
+|---|---|
+| Radio range | **100 m** (K5 resolved). The §3 analysis at 50 m is **historical**; the 100 m rows apply |
+| Recharging | **Permitted**, never instant. `recharge_full_s` must be the real charge time; it is still UNKNOWN as a number |
+| Mission end | **No fixed end**; POI spawning ends at 30 min (all 10 have appeared by 1800 s) |
+| Mid-mission relief launches (2H-3) | **Optional**; deprioritised |
+
+**Consequence:** a single sortie cannot see POIs that spawn after about 900 s, so later launches *are* needed. Step 2H-4 provides them as sequential, complete mission waves (`STEP_2H_4_MISSION_CAMPAIGN_REPORT.md`), not as live relief handovers.

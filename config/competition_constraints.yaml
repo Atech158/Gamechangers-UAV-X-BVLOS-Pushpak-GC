@@ -3,8 +3,9 @@
 # values from the mission configuration, and this file is checked against that configuration.
 fleet_size: 1                     # team-defined. Single-UAV validation until multi-UAV is authorized
 endurance_s: 1200.0               # may be shorter than the 20 min ceiling, never longer
-radio_range_m: 100.0              # from the team's brief. The official repo's test/params.yaml ships R_COMM: 50, and says
-                                  # evaluators change it: use `run_swarm_mission.py --evaluation-params`. Unresolved, see Phase 2E report
+radio_range_m: 100.0              # SETTLED 2026-11-22 by organizer clarification (user-reported): 100 m. History: the
+                                  # official test/params.yaml ships R_COMM: 50 and evaluators set it per run
+                                  # (`--evaluation-params`); a differing value is reported by competition.clarification_findings
 reporting_deadline_s: 10.0        # team budget; may be tighter than the official 10 s, never looser
 # 5 m/s is OUR validated development setting, not a competition limit. The official figure is a recommended 10 m/s.
 active_speed_profile: verified_5mps
