@@ -64,7 +64,8 @@ from uavx.telemetry.flight_run_logger import FlightRunLogger
 from uavx.logging.flight_recorder import FlightRecorder
 from uavx.telemetry.voice_announcer import VoiceAnnouncer
 from uavx.flight.relay_controller import RelayController
-from uavx.flight.search_sweep import CoverageTracker, SearchSweep
+from uavx.flight.search_sweep import CoverageTracker, SearchSweep, footprint_m
+from uavx.coverage_history import CoverageHistory, CoverageHistoryError
 from uavx.flight.relay_plan import plan_search_with_relays, relay_summary
 from uavx.flight.rotation_plan import (Vehicle as RotationVehicle, plan_rotation, rotation_config_for_mission,
                                       rotation_report, slots_from_search_plan)
@@ -147,7 +148,11 @@ class SwarmOrchestrator:
         uavsim_vehicles: Optional[Any] = None,
         deadline_epoch_s: Optional[float] = None,
         known_reported_marker_ids: Optional[List[int]] = None,
+        coverage_history: Optional[Dict[str, Any]] = None,
     ):
+        # Phase 2H-5: persisted search coverage from earlier waves (coverage_history.CoverageHistory.to_dict()).
+        # Validated at CHECK against this mission's search area; invalid state rejects the plan before any movement.
+        self.coverage_history_input: Optional[Dict[str, Any]] = dict(coverage_history) if coverage_history else None
         # Phase 2H-4 (mission campaign): markers a previous wave already delivered to the GCS with verified evidence.
         # This run neither detects nor reports them again. Empty (the default) = unchanged single-run behaviour.
         self.known_reported_marker_ids: List[int] = sorted({int(m) for m in (known_reported_marker_ids or [])})
@@ -2392,14 +2397,31 @@ class SwarmOrchestrator:
         # strips). One shared planner (flight/relay_plan.plan_search_with_relays) so the G4 pre-flight check
         # (scripts/search_plan_check.py) plans exactly what is flown. With relays == 0 it is exactly sweep.plan().
         g = self.config.gcs
+        # Phase 2H-5: order each strip's lanes by staleness of their latest CONFIRMED observation (earlier waves).
+        history_problems: List[str] = []
+        lane_seen = None
+        history: Optional[CoverageHistory] = None
+        if self.coverage_history_input is not None:
+            try:
+                history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=sweep.area(roi))
+                lane_seen = lambda x, y0, y1, alt: history.lane_last_seen(x, y0, y1, min(footprint_m(alt)) / 2.0)
+            except (CoverageHistoryError, ValueError) as exc:
+                history_problems.append(f"coverage history rejected: {exc}")
         plans, relay_plan, problems, conn = plan_search_with_relays(
             sweep, active, alts, roi, self.config.safety.geofence,
             (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
             sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
-            sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s))
+            sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
+            lane_last_seen=lane_seen)
+        problems = history_problems + problems
+        if history is not None:
+            res_history = history.stats()
+        else:
+            res_history = None
         searchers = [v for v in active if v.name in plans] if relay_plan is not None else active
         res.update(vehicles=[v.name for v in active], plan_problems=problems, plans=plans, legs={}, phase="CHECK",
-                   budget_sim_s=sweep.max_search_sim_s)
+                   budget_sim_s=sweep.max_search_sim_s, coverage_history_in=res_history,
+                   lane_order="STALENESS" if lane_seen is not None else "BOUSTROPHEDON")
         if getattr(self.config.flight_backend, "rotation", None) is not None and not problems:
             # Phase 2H-2 / K15: who could hold each slot over the whole mission, and whether that is feasible.
             # Report only: today every vehicle launches at the start; reliefs are not actuated (DEFERRED_TESTS DT-119).
@@ -2446,6 +2468,22 @@ class SwarmOrchestrator:
         clock = self.mission_clock
         clock.update()
         sweep_start_sim = clock.sim_elapsed_s
+        # Phase 2H-5: absolute sim time for this wave's observations = latest autopilot time_boot at SEARCH start
+        # (a LOWER bound on world time; boot offsets only make it smaller) + mission-relative elapsed since then.
+        abs_samples = [float(t) for t in (getattr(self.drones.get(v.name), "sim_time_s", None) for v in active)
+                       if isinstance(t, (int, float)) and math.isfinite(t)]
+        abs_base = max(abs_samples) if abs_samples else None
+        res["coverage_clock"] = {"abs_base_s": abs_base, "rel_base_s": sweep_start_sim}
+        res["observed_lanes"] = []
+        res["coverage_credit"] = "CAMERA_IMAGING_RULE" if self.reporting is not None else "NONE_NO_CAMERA_PIPELINE"
+
+        def credit(u_id: str, a: Tuple[float, float], b: Tuple[float, float], alt: float, t0: float, t1: float) -> None:
+            """Record a lane that passed the imaging rule. Only these are ever credited to the coverage history."""
+            if self.reporting is None:
+                return      # no camera pipeline: _camera_ok_between is vacuously True, but nothing was OBSERVED
+            to_abs = (lambda t: None if abs_base is None else round(abs_base + (t - sweep_start_sim), 2))
+            res["observed_lanes"].append({"uav": u_id, "x": round(a[0], 2), "y0": round(a[1], 2), "y1": round(b[1], 2),
+                                          "alt": alt, "t_start_abs": to_abs(t0), "t_end_abs": to_abs(t1)})
         if self.reporting is not None:
             self._camera_watch_from = sweep_start_sim            # 2G-3: camera health is watched from here
         budget_hit: Set[str] = set()
@@ -2519,6 +2557,7 @@ class SwarmOrchestrator:
                     t_end = now_s()
                     if self._camera_ok_between(u_id, lane_start, t_end):
                         tracker.mark(i // 2, t_end)   # a lane counts as searched when its far end is reached
+                        credit(u_id, plan["waypoints"][i - 1], (x, y), alt, lane_start, t_end)
                     else:                             # 2G-3: flown inside a camera gap: NOT searched
                         leg["lanes_not_imaged"].append(tracker.lanes[i // 2].lane_id)
             if not sweep.revisit:
@@ -2563,6 +2602,7 @@ class SwarmOrchestrator:
                     t_end = now_s()
                     if self._camera_ok_between(u_id, lane_start, t_end):
                         tracker.mark_by_id(lane_id, t_end)
+                        credit(u_id, entry, exit_, alt, lane_start, t_end)
                         if lane_id in leg["lanes_not_imaged"]:
                             leg["lanes_not_imaged"].remove(lane_id)
                     elif lane_id not in leg["lanes_not_imaged"]:

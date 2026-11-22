@@ -160,6 +160,32 @@
 | Dependencies | DT-130 to DT-135, DT-301, a worker, a flight authorisation; Grokbot's adapter if run on Webots |
 | Status | **BLOCKED** |
 
+### DT-140 to DT-149: step 2H-5 persistent coverage across waves
+
+**Common to all ten:**
+
+| Field | Value |
+|---|---|
+| Files | `src/uavx/coverage_history.py` (new); `src/uavx/flight/search_sweep.py` (`lane_last_seen`); `src/uavx/flight/relay_plan.py` (pass-through); `src/uavx/swarm_orchestrator.py` (`coverage_history` kwarg, `observed_lanes`); `src/uavx/mission_campaign.py` (merge, unresolved, clock check, schema 2, `resume_campaign`); `scripts/run_mission_campaign.py` (`--resume`); tests `src/uavx/tests/test_phase2h_5_coverage.py` (21 functions) |
+| Branch | `dev/2h-relay` |
+| Static review | DONE, 4 findings fixed (`phase_reports/phase_2H/STEP_2H_5_PERSISTENT_COVERAGE_REPORT.md` §3) |
+| Status | **NOT RUN** (or BLOCKED where stated) |
+
+Procedure for all except DT-147: `pytest -q src/uavx/tests/test_phase2h_5_coverage.py -k <selector>`.
+
+| ID | Verifies | Selector | Expected / acceptance | Risk | Depends |
+|---|---|---|---|---|---|
+| DT-140 | History unit: forward-only credit, stalest cell decides, unresolved flags, round-trip, **corrupt or stale state rejected** (7 cases) | `credit_only or unresolved_detection_makes or roundtrip or corrupt_or_stale` | As in the test docstrings | MEDIUM | DT-001 |
+| DT-141 | Lane order: identical with no history; stalest first; **no starvation** (round robin over 8 one-lane waves) | `boustrophedon or never_observed_first or starves` | Exact waypoint lists | **HIGH** (search efficiency for late POIs) | DT-140 |
+| DT-142 | Orchestrator: staleness order flown; corrupt history rejects the plan before movement; **no camera → nothing credited** | `staleness_order_from_history or corrupt_history or without_a_camera` | As named; recovery confirmed | **HIGH** | DT-001, DT-102 |
+| DT-143 | Real frames: an imaged lane is credited with absolute times; **a blind lane is never credited** | `credited_with_absolute or flown_blind` | As named | **HIGH** | DT-001 |
+| DT-144 | Campaign: second wave gets the first wave's observations (start-time credit); invalid observations rejected (5 kinds) | `receives_the_first or invalid_observations` | merged 1, rejected 5 | HIGH | DT-130 |
+| DT-145 | **Simulated clock regression** → STOPPED_INCONSISTENT, nothing merged | `clock_regression` | As named | **HIGH** | DT-130 |
+| DT-146 | **Unresolved detection** kept, not suppressed, flagged, cleared on delivery; continuation past 30 min until complete; **failure to reconnect** to a landed UAV stops launches | `unresolved_detection_is_kept or past_minute_30 or failure_to_reconnect` | As named | **HIGH** | DT-130 |
+| DT-147 | **Live: reconnection to previously landed UAVs** in the same simulator session (MAVLink rebinding, EKF origin, camera bridge restart) | T1 disarmed: run two consecutive orchestrator CHECK/connect phases on the same manifest without arming; then T2 under DT-137 | Clean connect and preflight on the second run; no stale state | **HIGH** | A worker; Grokbot's adapter if on Webots |
+| DT-148 | **Restart recovery:** resume restores state and wave numbering; refused for unsafe or corrupt records (7 cases plus unreadable) | `resume_restores or resume_is_refused or unreadable` | As named | **HIGH** | DT-144 |
+| DT-149 | Sector starvation in a live multi-wave run | During DT-137: `campaign_record.json` coverage stats per wave | `cells_never_observed` falls to 0 when resources allow; the oldest-observation age stays bounded by about 2 waves | MEDIUM | DT-137 |
+
 ### DT-103: script syntax and asset checksums (static, allowed now but recorded)
 
 | Field | Value |

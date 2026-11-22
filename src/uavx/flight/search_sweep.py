@@ -35,9 +35,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 XY = Tuple[float, float]
+# Phase 2H-5: (lane x, y0, y1, layer altitude) -> stalest confirmed observation of that lane (sim s), None = never/flagged
+LaneLastSeen = Callable[[float, float, float, float], Optional[float]]
 CAMERA_HFOV_RAD = 2.0
 CAMERA_ASPECT = 480.0 / 640.0          # height / width
 
@@ -133,8 +135,16 @@ class SearchSweep:
         w = (xmax - xmin) / n
         return [(xmin + i * w, xmin + (i + 1) * w, ymin, ymax) for i in range(n)]
 
-    def lanes(self, strip: Tuple[float, float, float, float], altitude_m: float, pad: XY) -> List[XY]:
-        """Boustrophedon waypoints over one strip, starting at the corner nearest the pad."""
+    def lanes(self, strip: Tuple[float, float, float, float], altitude_m: float, pad: XY,
+              lane_last_seen: Optional[LaneLastSeen] = None) -> List[XY]:
+        """
+        Boustrophedon waypoints over one strip, starting at the corner nearest the pad.
+
+        Phase 2H-5: with `lane_last_seen` (the stalest confirmed observation of a lane, None = never observed or
+        flagged by an unresolved detection), the SAME lanes are flown in staleness order: never-observed first, then
+        oldest, ties in the boustrophedon order. Each lane is entered at the end nearest the current position.
+        Coverage of the strip is unchanged; only the order is. Without it, behaviour is exactly as before.
+        """
         xmin, xmax, ymin, ymax = strip
         spacing = self.lane_spacing_m(altitude_m)
         width = xmax - xmin
@@ -148,13 +158,23 @@ class SearchSweep:
             xs.reverse()                     # start on the side nearest the pad
         y_first, y_last = (ymin, ymax) if abs(pad[1] - ymin) <= abs(pad[1] - ymax) else (ymax, ymin)
         pts: List[XY] = []
+        if lane_last_seen is not None:
+            seen = [lane_last_seen(x, ymin, ymax, altitude_m) for x in xs]
+            order = sorted(range(len(xs)), key=lambda k: (-math.inf if seen[k] is None else seen[k], k))
+            pos = pad
+            for k in order:
+                a, b = (xs[k], ymin), (xs[k], ymax)
+                entry, exit_ = (a, b) if math.dist(pos, a) <= math.dist(pos, b) else (b, a)
+                pts += [entry, exit_]
+                pos = exit_
+            return pts
         for k, x in enumerate(xs):
             a, b = (y_first, y_last) if k % 2 == 0 else (y_last, y_first)
             pts += [(x, a), (x, b)]
         return pts
 
     def plan(self, fleet: Sequence[Any], altitude_of: Mapping[str, float], manifest_roi: Optional[Mapping[str, Any]],
-             geofence: Any) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
+             geofence: Any, lane_last_seen: Optional[LaneLastSeen] = None) -> Tuple[Dict[str, Dict[str, Any]], List[str]]:
         """
         Per vehicle: strip, altitude, lane spacing, waypoints, path length and estimated sweep time.
         Returns (plans, problems). Any problem means the sweep must not start.
@@ -171,7 +191,7 @@ class SearchSweep:
         for strip_index, (v, strip) in enumerate(zip(order, self.strips(area, len(order)))):
             alt = float(altitude_of[v.name])
             try:
-                wps = self.lanes(strip, alt, (float(v.pad[0]), float(v.pad[1])))
+                wps = self.lanes(strip, alt, (float(v.pad[0]), float(v.pad[1])), lane_last_seen)
             except ValueError as exc:
                 problems.append(f"{v.name}: {exc}")
                 continue
