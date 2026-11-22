@@ -1,0 +1,32 @@
+# DISARMED REHEARSAL AUTHORIZATION, NOT A FLIGHT AUTHORIZATION. Recorded verbatim 2026-11-21 (Claude Code session).
+# Scope: RUNBOOK_2G_LIVE_SEARCH_1UAV.md rev 2 steps G1-G5 only. G6 (mission start), arm, takeoff, mode, LAND and
+# movement commands are PROHIBITED. The file name is the one the runbook's send_verified helper requires for the
+# §6b TELEMETRY_INIT command (SET_MESSAGE_INTERVAL 245 to sysid 1), which this authorization explicitly permits.
+I authorize ONE disarmed rehearsal, `2G1_REHEARSAL_01`, on the existing Azure worker `pushpak-spot`.
+
+Scope is strictly limited to `phase_reports/phase_2G/RUNBOOK_2G_LIVE_SEARCH_1UAV.md` revision 2, steps G1–G5, including the referenced Phase 2F runbook revision 11 procedures with NV=1.
+
+Permitted activities:
+- Simulator preparation and lock verification
+- Camera bridge and frame checks
+- Flight-plan validation without execution
+- Telemetry setup, including SET_MESSAGE_INTERVAL 245 to sysid 1
+- Pre-arm RTF measurement for at least 120 seconds
+- Documented NEVER-ARMED cleanup
+
+Prohibited activities:
+- ARM or TAKEOFF commands
+- Flight-mode changes or movement commands
+- LAND commands
+- Starting the G6 mission
+- Changing the RTF acceptance threshold of 0.50
+- Azure VM resizing or configuration changes
+- Unrelated source-code modifications
+
+Abort safely if any prerequisite, simulator lock, camera-bridge safety check or telemetry condition fails.
+
+Record measured RTF, camera-bridge status, telemetry results, resource consumption, logs, failures and cleanup evidence.
+
+Do not classify the mission as flight-ready unless every applicable gate passes. Do not initiate a flight even if the RTF threshold passes.
+
+Save a complete evidence-based report under `phase_reports/phase_2G/`, and stop for further authorization.

@@ -1,0 +1,1 @@
+REHEARSAL ONLY: G6 mission start is not authorized for run 2G1_REHEARSAL_01. Do not create mission.pid.
