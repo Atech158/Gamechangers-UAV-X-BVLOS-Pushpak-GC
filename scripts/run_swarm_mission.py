@@ -179,6 +179,9 @@ def main():
         logger.info("Evaluation parameters: %s", params)
         for finding in apply_evaluation_params(params, config):
             logger.warning("Evaluation parameters: %s", finding)
+        from uavx.competition import clarification_findings
+        for finding in clarification_findings(params):
+            logger.warning("Evaluation parameters vs organizer clarifications: %s", finding)
     # Load disturbances from CLI arguments or disturbance file
     disturbances_input = None
     if args.disturbance_file:

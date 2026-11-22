@@ -2,6 +2,14 @@
 
 **Written:** 2026-11-17. Labels have the same meaning as in `PUSHPAK_UAVX_COMPLETE_DEVELOPMENT_HANDOFF.md`. Anything given as a cause without proof is marked **hypothesis**.
 
+## 0. Updates 2026-11-22 (organizer clarifications, user-reported)
+
+The table in §1 is kept as written on 2026-11-17 (history). These entries change its status:
+
+- **K5 RESOLVED:** the radio range is 100 m by organizer clarification. History is kept in §1.
+- **K15 UPDATED:** recharge is permitted (never instant); POIs spawn until 30 min; the mission has no fixed end. The rotation planner (step 2H-2) and the multi-wave campaign (step 2H-4) are on branch `dev/2h-relay`, IMPLEMENTED / UNTESTED.
+- **K1 CLOSED earlier:** the search sweep is in the live loop (Phase 2G, `main` `21ae30f`).
+
 ## 1. Blockers and risks (most severe first)
 
 | ID | Description | Sev. | Component | Reproduction / evidence | Likely cause | Next investigation | Depends on |

@@ -8,10 +8,12 @@ Three kinds of value, kept apart on purpose:
 
   EvaluationParams    what the organisers set for a run, from test/params.yaml in the official challenge repository.
 
-Requirements status: the clarification text reached this project through the team's brief, and the original document is
-still not available locally. The official repository's test/params.yaml (5 Nov 2026, commit d42d39e) is the only primary
-source for range: it ships R_COMM = 50 m and says evaluators will change these values, while the brief says 100 m. Until
-the organisers settle it, an evaluation file wins for the run it configures, and any disagreement is reported.
+Requirements status (updated 2026-11-22): the radio range is settled at 100 m by organizer clarification (user-reported
+2026-11-22; blocker K5 resolved). History: the official repository's test/params.yaml (5 Nov 2026, commit d42d39e) ships
+R_COMM = 50 m and says evaluators will change these values, and until 2026-11-22 the team's brief (100 m) and that file
+disagreed. The team configuration uses 100 m. An evaluation file passed to a run still configures that run, as the
+organisers will set its values at evaluation; clarification_findings() reports any value that differs from the
+clarifications so a stale copy of the shipped file (50 m) cannot shrink the range silently.
 
 The 5 m/s speed limit in config/competition_constraints.yaml is the team's validated development setting. It is not an
 official limit: the official figure is a recommended 10 m/s, which has not been validated in flight here.
@@ -117,6 +119,23 @@ def apply_evaluation_params(params: EvaluationParams, mission: Any) -> List[str]
     mission.gcs.comm_range_m = params.r_comm_m
     mission.safety.battery.uav_max_flight_time_s = params.t_max_battery_s
     return findings
+
+
+# Organizer clarifications relayed by the project owner on 2026-11-22 (provenance: user-reported). Not official limits in
+# the OfficialLimits sense: an evaluation file still configures its run; these only produce findings when it differs.
+CLARIFIED_RADIO_RANGE_M = 100.0
+CLARIFIED_LAST_POI_SPAWN_S = 1800.0     # dynamic POI spawning ends at 30 min; the mission does NOT end then
+CLARIFIED_RECHARGE_PERMITTED = True     # never instant (see mission_campaign / rotation_plan recharge settings)
+
+
+def clarification_findings(params: EvaluationParams) -> List[str]:
+    """Differences between an evaluation file and the 2026-11-22 organizer clarifications (reported, not overridden)."""
+    out: List[str] = []
+    if params.r_comm_m != CLARIFIED_RADIO_RANGE_M:
+        out.append(f"R_COMM {params.r_comm_m} m differs from the clarified {CLARIFIED_RADIO_RANGE_M} m radio range "
+                   "(user-reported organizer clarification 2026-11-22); this run uses the evaluation file's value. "
+                   "If this is the shipped test/params.yaml (50 m), it is stale")
+    return out
 
 
 def _positive(raw: Mapping[str, Any], key: str, ceiling: float, problems: List[str]) -> float:
