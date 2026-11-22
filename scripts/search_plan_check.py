@@ -6,6 +6,11 @@ Builds the search plan EXACTLY as the mission will: the same config loader, mani
 ROI, spawn and GCS), vehicle selection, altitude layers and SearchSweep.plan(). Prints every waypoint with its geofence
 margin and the per-vehicle estimate, then the verdict. Touches no vehicle, socket or simulator.
 
+Phase 2H-1: with search_sweep.relays > 0 the plan comes from the SAME shared planner the mission uses
+(flight/relay_plan.plan_search_with_relays): relay roles, stations, the relay endurance check and per-searcher
+connectivity are printed, and relays are checked as relays (station inside the geofence less the margin, at their
+own layer), not as searchers.
+
 PASS needs: no plan problems; every waypoint inside the bound geofence less the profile margin; the sweep estimate
 within max_search_sim_s; the altitude layer within the ceiling; and the first-pass flight-time estimate (climb allowance
 + transit + sweep + return) within the endurance less its reserve.
@@ -24,6 +29,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from uavx.config import load_mission_config  # noqa: E402
 from uavx.flight.fleet_safety import AltitudePlan, FleetSafetyConfig, identities_from_vehicles  # noqa: E402
+from uavx.flight.relay_plan import plan_search_with_relays, relay_summary  # noqa: E402
 from uavx.flight.search_sweep import SearchSweep  # noqa: E402
 from uavx.flight.uavsim_binding import (apply_uavsim_manifest_to_config, load_uavsim_manifest,  # noqa: E402
                                         parse_vehicle_selection, select_uavsim_vehicles)
@@ -45,9 +51,12 @@ def check(config_path: str, manifest_source) -> dict:
     plan = AltitudePlan(FleetSafetyConfig.from_dict(fb.fleet_safety), ids, ceiling_m=ceiling)
     sweep = SearchSweep.from_dict(fb.search_sweep)
     alts = {v.name: plan.altitude(v.name) for v in ids}
-    plans, problems = sweep.plan(ids, alts, manifest.roi, cfg.safety.geofence)
     gf = cfg.safety.geofence
     endurance = sweep.endurance_sim_s or float(cfg.safety.battery.uav_max_flight_time_s)
+    g = cfg.gcs
+    plans, relay, problems, conn = plan_search_with_relays(
+        sweep, ids, alts, manifest.roi, gf, (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
+        sweep.relay_comm_range_m or float(cfg.comms.max_range_m), endurance)
     out = {"geofence": [gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m, gf.max_alt_m], "ceiling_m": ceiling,
            "endurance_sim_s": endurance, "vehicles": {}}
     for v in ids:
@@ -72,6 +81,14 @@ def check(config_path: str, manifest_source) -> dict:
             "first_pass_flight_est_sim_s": round(first_pass, 1), "usable_endurance_sim_s": round(usable, 1),
             "min_geofence_margin_m": round(min(margins), 1),
             "waypoints": [(round(x, 2), round(y, 2)) for x, y in wps]}
+    if relay is not None:
+        out["relay"] = relay_summary(relay, conn)
+        for u, st in out["relay"]["stations"].items():
+            x, y, z = st["position"]
+            st["altitude_m"] = alts[u]
+            st["min_geofence_margin_m"] = round(min(x - gf.min_x_m, gf.max_x_m - x, y - gf.min_y_m, gf.max_y_m - y), 1)
+            if z > ceiling:
+                problems.append(f"{u}: relay layer {z} m above the ceiling {ceiling} m")
     out["problems"] = problems
     out["verdict"] = "PASS" if not problems else "FAIL"
     return out

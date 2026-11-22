@@ -1,0 +1,125 @@
+# Phase 2H-1 TWO-UAV search with ONE communication relay (NOT flown; WRITTEN, NOT RUN — development-only mode 2026-11-22).
+# Copy of config/uavsim_1uav_search_sweep.yaml with ONLY: the mission name, the fleet (2 lowest manifest indices) and
+# search_sweep.relays = 1 changed. Every limit, geofence, timeout, layer and the search area are the approved 2G ones.
+# Expected plan (hand-derived, flight/relay_plan.py; UNVERIFIED until run): relay = the vehicle whose pad is nearest the
+# GCS, holding about (-277, 0) at its 20 m layer; the searcher sweeps the whole area at 25 m (3 lanes). At the 100 m
+# radio range the relay connects roughly the western half of the area; reports from the rest are carried, not lost.
+# Relay airborne estimate 30 + 5 + 2 x 16 + 600 = 667 sim-s against usable endurance 1200 x 0.75 - 60 = 840 sim-s.
+# Phase 2G-1 single-UAV autonomous search mission (NOT flown). Derived from config/uavsim_1uav_short_hop.yaml:
+# only the name, the profile (search_sweep instead of short_hop) and the perception settings differ.
+# Phase 2F-1s: minimal SINGLE-UAV short-hop test mission (sysid 1 only). Copy of uavsim_2uav_short_hop.yaml with ONLY
+# the vehicle selection and the mission name changed; every limit, geofence, timeout and layer is the approved one.
+# Phase 2F-1b2 origin: minimal TWO-UAV short-hop test mission (2F-1c). No search, no planner tasks.
+# Derived from phase_2E/evidence/live/camera_to_gcs_mission.yaml. Not yet flown.
+mission:
+  name: Phase2H_1_TwoUAV_Search_With_Relay
+  allotted_time_s: 300.0
+  rth_deadline_s: 240.0
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "2"            # exactly the 2 lowest manifest indices (sysids 1, 2), as in 2F-1c
+  connect_timeout_s: 30.0
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:                   # 2F-1b defaults written out: layers 20/25 m, budget 3.9 m vertical / 4.2 m horizontal
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+  search_sweep:                   # Phase 2G-1: autonomous search of a bounded first-mission area (flight/search_sweep.py)
+    extent: [-250.0, -130.0, -100.0, 100.0]   # xmin, xmax, ymin, ymax ENU: west edge of the official ROI, nearest the pads
+    overlap: 0.2                  # lane spacing = shorter camera footprint side (46.7 m at 20 m) x 0.8 = 37.4 m
+    cruise_mps: 5.0               # planning only; the autopilot speed limit (max_flight_speed_mps) is set at takeoff
+    max_search_sim_s: 600.0       # sweep budget (simulated s); recovery follows
+    hold_sim_s: 5.0
+    arrive_tolerance_m: 3.0
+    min_leg_timeout_wall_s: 60.0
+    leg_timeout_rtf_floor: 0.25
+    wait_timeout_wall_s: 300.0
+    geofence_margin_m: 10.0
+    deadline_wall_s: 1800.0       # whole-flight wall deadline from process start (or --deadline-epoch)
+    # Phase 2G-2 revisits for late-appearing sites: OFF for the first live search (one pass, fewest unknowns).
+    # Enabling = revisit: 1; rounds then stay within max_search_sim_s and endurance x (1 - reserve) - landing reserve.
+    revisit: 0
+    min_revisit_interval_sim_s: 120.0
+    endurance_sim_s: 0.0          # 0 = safety.battery.uav_max_flight_time_s (1200 s)
+    endurance_reserve_fraction: 0.25
+    landing_reserve_sim_s: 60.0
+    takeoff_allowance_sim_s: 30.0
+    max_revisit_rounds: 20.0
+    # Phase 2H-1: communication relay (flight/relay_plan.py)
+    relays: 1                     # one vehicle hovers on a relay station; the other searches the whole area
+    relay_comm_range_m: 0.0       # 0 = comms.max_range_m (100 m here; the official params.yaml says 50 m, see K5)
+    relay_safety_margin: 0.9      # stations planned at 90 m
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -365.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  comm_range_m: 100.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:
+    min_x: -400.0
+    max_x: 270.0
+    min_y: -270.0
+    max_y: 270.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest:
+- id: HOVER_STATION
+  name: Test_Hover_Station
+  local_x_m: -300.0
+  local_y_m: 0.0
+  latitude_deg: 47.397742
+  longitude_deg: 8.541619952057593
+  altitude_m: 508.0
+  relative_altitude_m: 20.0
+  priority: 5
+  dwell_time_s: 65.0
+  payload_packets: 5
+  spawn_time_s: 0.0
+  assigned_uav: null
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+perception:
+  camera_pipeline_enabled: true    # 2G-1: ArUco detection and GCS reporting during the sweep (one camera bridge)
+  camera_frame_port: 15800
+  confirm_frames: 2
+  coverage_extent:                 # reporting coverage = the search area
+  - -250.0
+  - -130.0
+  - -100.0
+  - 100.0
