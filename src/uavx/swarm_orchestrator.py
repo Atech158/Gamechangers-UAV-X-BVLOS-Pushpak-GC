@@ -66,6 +66,8 @@ from uavx.telemetry.voice_announcer import VoiceAnnouncer
 from uavx.flight.relay_controller import RelayController
 from uavx.flight.search_sweep import CoverageTracker, SearchSweep
 from uavx.flight.relay_plan import plan_search_with_relays, relay_summary
+from uavx.flight.rotation_plan import (Vehicle as RotationVehicle, plan_rotation, rotation_config_for_mission,
+                                      rotation_report, slots_from_search_plan)
 from uavx.network.los_calculator import load_obstacles_from_sdf
 from uavx.fault.fault_injector import FaultInjector
 from uavx.relay.role_reallocator import RoleReallocator
@@ -213,6 +215,10 @@ class SwarmOrchestrator:
                     if self.short_hop is not None:
                         raise ValueError("flight_backend: short_hop and search_sweep are mutually exclusive profiles")
                     self.search_sweep = SearchSweep.from_dict(fb_cfg.search_sweep)
+                    # Phase 2H-2: validate a rotation block now (fail fast); the plan itself is made at CHECK.
+                    if getattr(fb_cfg, "rotation", None) is not None:
+                        rotation_config_for_mission(fb_cfg.rotation, self.search_sweep,
+                                                    float(config.safety.battery.uav_max_flight_time_s))
             for warning in validate_pois_in_geofence(config):
                 logger.warning("[UAVSim binding] %s", warning)
             num_uavs = None  # the fleet is exactly the selected manifest vehicle(s)
@@ -2390,6 +2396,22 @@ class SwarmOrchestrator:
         searchers = [v for v in active if v.name in plans] if relay_plan is not None else active
         res.update(vehicles=[v.name for v in active], plan_problems=problems, plans=plans, legs={}, phase="CHECK",
                    budget_sim_s=sweep.max_search_sim_s)
+        if getattr(self.config.flight_backend, "rotation", None) is not None and not problems:
+            # Phase 2H-2 / K15: who could hold each slot over the whole mission, and whether that is feasible.
+            # Report only: today every vehicle launches at the start; reliefs are not actuated (DEFERRED_TESTS DT-119).
+            try:
+                rcfg = rotation_config_for_mission(self.config.flight_backend.rotation, sweep,
+                                                   float(self.config.safety.battery.uav_max_flight_time_s))
+                rplan = plan_rotation(rcfg, slots_from_search_plan(relay_plan, plans),
+                                      [RotationVehicle(v.name, int(v.sysid), (float(v.pad[0]), float(v.pad[1])))
+                                       for v in active])
+                res["rotation"] = rotation_report(rcfg, rplan)
+                log = logger.info if rplan.verdict == "FEASIBLE" else logger.warning
+                log("Rotation plan over %.0f sim-s: %s (vehicles %d, estimated need %d) %s", rcfg.horizon_s,
+                    rplan.verdict, rplan.vehicles_available, rplan.vehicles_needed_estimate, rplan.problems)
+            except ValueError as exc:
+                res["rotation"] = {"status": "REJECTED", "problems": [str(exc)]}
+                logger.error("Rotation settings rejected: %s", exc)
         if relay_plan is not None and not problems:
             res["relay"] = relay_summary(relay_plan, conn)
             for u, c in conn.items():

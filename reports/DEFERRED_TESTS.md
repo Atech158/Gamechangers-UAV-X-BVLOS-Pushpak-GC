@@ -86,6 +86,50 @@
 | Dependencies | None (part of DT-001) |
 | Status | **NOT RUN** |
 
+### DT-110 to DT-118: K15 battery rotation (step 2H-2), unit and mocked
+
+**Common to all nine:**
+
+| Field | Value |
+|---|---|
+| Files | `src/uavx/flight/rotation_plan.py` (new); `src/uavx/config.py` (`flight_backend.rotation`); `src/uavx/swarm_orchestrator.py` (CHECK-phase report only); tests `src/uavx/tests/test_phase2h_2_rotation.py` (28) |
+| Branch | `dev/2h-relay` (committed with this step) |
+| Static review | DONE: 7 defects fixed before the tests were written (`phase_reports/phase_2H/STEP_2H_2_BATTERY_ROTATION_REPORT.md` §4); every expected number hand-derived in the test docstrings and comments |
+| Type | Unit (planner, supervisor) and mocked integration (orchestrator report) |
+| Status | **NOT RUN** |
+| Risk | MEDIUM, except DT-118, which is HIGH because it touches the mission path |
+
+| ID | Verifies | Procedure (`pytest -q src/uavx/tests/test_phase2h_2_rotation.py -k …`) | Expected / acceptance |
+|---|---|---|---|
+| DT-110 | Settings validation and the conservative energy model | `bad_settings or recharge_must or energy_is` | Invalid settings refused; no instant recharge; telemetry used only when fresh and only if more conservative |
+| DT-111 | Staggered launches, relief overlap, 3 sorties per slot | `one_relay_slot or relays_are_planned_first` | Launches at 0 / 748 / 1496 s; relief arrives 30 s before the incumbent leaves |
+| DT-112 | Reserve enforcement: only completable sorties | `never_given_a_sortie or relief_without_enough_energy` | Tired or flat vehicles never assigned; energy needed ≤ available for every sortie |
+| DT-113 | Infeasibility reported, not hidden | `cannot_hold_one_slot or optional_search_gap or unusable_vehicles` | Gap (1572, 1920) for 2 vehicles; verdict INFEASIBLE; optional slots shown but not failing |
+| DT-114 | Relay handover continuity | `withdraws_only_after_the_relief` | No WITHDRAW until the relief is ON_STATION; then the relief becomes incumbent |
+| DT-115 | Failed, unreachable or insufficient relief | `failed_relief or loses_its_link or no_relief_available` | Replacement launched; with none, HOLD_EXTENDED once, then a FORCED return and a GAP |
+| DT-116 | Simultaneous withdrawal gate; forced returns never blocked | `gated_but_forced or simultaneous_planned or horizon_ends` | One planned withdrawal at a time; 2 forced returns at once allowed |
+| DT-117 | Late targets and the horizon; search handover; recharge realism; assignment invariants | `late_window or search_progress or recharge or no_vehicle_ever_holds` | `late_window_covered` correct; progress handed over; recharge only after turnaround + recharge; no double assignment |
+| DT-118 | Integration with step 2H-1b (report only, nothing actuated) | `mission_records or cannot_extend or cannot_loosen` | `search.rotation` present with status PLANNED_ONLY and verdict INFEASIBLE for 2 vehicles (relay takes both sorties); each vehicle takes off exactly once; bad rotation blocks refused |
+
+**Dependencies:** DT-001 (full suite) and DT-102 (relay mission).
+
+### DT-119: K15 actuation (mid-mission relief launches): NOT YET IMPLEMENTED
+
+| Field | Value |
+|---|---|
+| Feature | Step 2H-3 (planned): `RotationSupervisor` actions executed through the existing command gate, launch gate, altitude layers, LandingScheduler and recovery |
+| Required tests once written | Mocked first (a relief take-off while others fly; withdrawal after the relief is ON_STATION; a relief take-off refused); then a live 3-vehicle disarmed-to-armed rotation under its own flight authorisation |
+| Status | **BLOCKED** (not implemented) |
+
+### DT-120: full 30-minute mission coverage (live)
+
+| Field | Value |
+|---|---|
+| Procedure | ≥ 1920 sim-s mission with rotation on the selected simulator; sites at random, last at 1800 s; seeds recorded |
+| Acceptance | Rotation schedule followed; relay continuity (no reporting gap while a relay is planned); every vehicle lands with ≥ reserve; the late site detected or the coverage gap explained by the INFEASIBLE verdict |
+| Dependencies | DT-119, DT-301 and DT-303, a worker, a flight authorisation; about 1–3 h of wall time per run at the measured RTF |
+| Status | **BLOCKED** |
+
 ### DT-103: script syntax and asset checksums (static, allowed now but recorded)
 
 | Field | Value |
