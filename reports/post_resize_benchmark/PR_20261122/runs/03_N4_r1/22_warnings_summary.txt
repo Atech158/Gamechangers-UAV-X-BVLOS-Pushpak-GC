@@ -1,0 +1,6 @@
+     12 [Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+      5 [Wrn] [CameraZoomPlugin.cc:218] No scene or camera sensors available.
+      4 [Wrn] [Ogre2Camera.cc:423] Ogre2Camera::SetVisibilityMask: Mask bits c0000000 ar
+      4 Warning [Utils.cc:132] [/sdf/model[@name="iris_with_standoffs"]/link[@name="imu_
+      4 Warning [Utils.cc:132] [/sdf/model[@name="gimbal_small_3d"]/link[@name="pitch_li
+      3 Flight battery warning

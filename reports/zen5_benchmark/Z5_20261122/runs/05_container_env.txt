@@ -1,0 +1,13 @@
+uid=1000(meitychallenge) gid=1000(meitychallenge) groups=1000(meitychallenge),20(dialout),44(video)
+LIBGL_ALWAYS_SOFTWARE=1
+GZ_VERSION=harmonic
+ROS_DISTRO=humble
+8.15.0
+libgl1-mesa-dri:amd64 23.2.1-1ubuntu3.1~22.04.4
+50_mesa.json
+pymavlink 2.4.50
+CMakeCache.txt
+CMakeFiles
+CTestConfiguration.ini
+CTestCustom.cmake
+CTestTestfile.cmake

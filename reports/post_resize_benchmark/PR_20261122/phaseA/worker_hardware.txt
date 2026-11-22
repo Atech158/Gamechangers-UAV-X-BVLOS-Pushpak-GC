@@ -1,0 +1,73 @@
+2026-11-22T09:23:47Z
+pushpak-spot
+{'name': 'pushpak-spot', 'vmSize': 'Standard_NV6ads_A10_v5', 'location': 'CentralIndia', 'priority': 'Spot', 'evictionPolicy': 'Deallocate'}
+Architecture:                            x86_64
+CPU op-mode(s):                          32-bit, 64-bit
+Address sizes:                           48 bits physical, 48 bits virtual
+Byte Order:                              Little Endian
+CPU(s):                                  6
+On-line CPU(s) list:                     0-5
+Vendor ID:                               AuthenticAMD
+Model name:                              AMD EPYC 74F3 24-Core Processor
+CPU family:                              25
+Model:                                   1
+Thread(s) per core:                      2
+Core(s) per socket:                      3
+Socket(s):                               1
+Stepping:                                1
+BogoMIPS:                                6388.08
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl tsc_reliable nonstop_tsc cpuid extd_apicid aperfmperf tsc_known_freq pni pclmulqdq ssse3 fma cx16 pcid sse4_1 sse4_2 movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext vmmcall fsgsbase bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves user_shstk clzero xsaveerptr rdpru arat umip vaes vpclmulqdq rdpid fsrm
+Hypervisor vendor:                       Microsoft
+Virtualization type:                     full
+L1d cache:                               96 KiB (3 instances)
+L1i cache:                               96 KiB (3 instances)
+L2 cache:                                1.5 MiB (3 instances)
+L3 cache:                                32 MiB (1 instance)
+NUMA node(s):                            1
+NUMA node0 CPU(s):                       0-5
+Vulnerability Gather data sampling:      Not affected
+Vulnerability Indirect target selection: Not affected
+Vulnerability Itlb multihit:             Not affected
+Vulnerability L1tf:                      Not affected
+Vulnerability Mds:                       Not affected
+Vulnerability Meltdown:                  Not affected
+Vulnerability Mmio stale data:           Not affected
+Vulnerability Reg file data sampling:    Not affected
+Vulnerability Retbleed:                  Not affected
+Vulnerability Spec rstack overflow:      Vulnerable: Safe RET, no microcode
+Vulnerability Spec store bypass:         Vulnerable
+Vulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization
+Vulnerability Spectre v2:                Mitigation; Retpolines; STIBP disabled; RSB filling; PBRSB-eIBRS Not affected; BHI Not affected
+Vulnerability Srbds:                     Not affected
+Vulnerability Tsa:                       Vulnerable: Clear CPU buffers attempted, no microcode
+Vulnerability Tsx async abort:           Not affected
+Vulnerability Vmscape:                   Not affected
+               total        used        free      shared  buff/cache   available
+Mem:           55228        1180       53235           4         811       53485
+Swap:              0           0           0
+0002:00:00.0 3D controller [0302]: NVIDIA Corporation GA102GL [A10] [10de:2236] (rev a1)
+linux-modules-nvidia-570-server-azure 6.8.0-1073.82~22.04.1
+linux-modules-nvidia-580-server-6.8.0-1070-azure 6.8.0-1070.78~22.04.1+1
+linux-modules-nvidia-580-server-6.8.0-1073-azure 6.8.0-1073.82~22.04.1
+linux-modules-nvidia-580-server-azure 6.8.0-1073.82~22.04.1
+nvidia-driver-570-server 570.211.01-0ubuntu1.22.04.1
+nvidia-driver-580-server 580.178.04-0ubuntu0.22.04.1
+[  419.938810] nvidia-nvlink: Unregistered Nvlink Core, major device number 236
+[  420.360346] nvidia-nvlink: Nvlink Core is being initialized, major device number 236
+[  420.369072] NVRM: The NVIDIA GPU 0002:00:00.0 (PCI ID: 10de:2236)
+               NVRM: installed in this system is not supported by the
+               NVRM: NVIDIA 580.178.04 driver release.
+               NVRM: Please see 'Appendix A - Supported NVIDIA GPU Products'
+               NVRM: in this release's README, available on the operating system
+               NVRM: specific graphics driver download page at www.nvidia.com.
+[  420.372285] nvidia: probe of 0002:00:00.0 failed with error -1
+[  420.372325] NVRM: The NVIDIA probe routine failed for 1 device(s).
+[  420.372328] NVRM: None of the NVIDIA devices were initialized.
+[  420.374021] nvidia-nvlink: Unregistered Nvlink Core, major device number 236
+Ubuntu 22.04.5 LTS
+6.8.0-1073-azure
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/root       124G   31G   94G  25% /
+/dev/sdb1       180G   95M  180G   1% /mnt
+SIM_LOCK=none
+meity_uav_challenge Exited (255) 24 hours ago

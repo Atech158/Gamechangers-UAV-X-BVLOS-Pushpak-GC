@@ -1,0 +1,4 @@
+meity_uav_challenge
+e418e2938360971905de11cf10b4ab46a8d7ad03ff4313093b691325a90c5c91
+[100%] Built target ArduPilotPlugin
+=== [postCreate] Setup complete ===

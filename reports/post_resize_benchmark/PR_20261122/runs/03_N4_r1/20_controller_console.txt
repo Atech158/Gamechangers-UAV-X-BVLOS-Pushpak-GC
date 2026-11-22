@@ -1,0 +1,40 @@
+09:46:17 +    1.6s v2 STATUSTEXT EKF3 IMU0 initialised
+09:46:17 +    1.6s v2 STATUSTEXT EKF3 IMU1 initialised
+09:46:19 +    3.0s all 4 heartbeats; sysids [1, 2, 3, 4]
+09:46:19 +    3.3s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:46:19 +    3.3s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:46:19 +    3.6s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:46:19 +    3.6s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:46:20 +    4.0s v3 STATUSTEXT EKF3 IMU0 initialised
+09:46:20 +    4.0s v3 STATUSTEXT EKF3 IMU1 initialised
+09:46:20 +    4.5s v1 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:46:20 +    4.5s v1 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:46:20 +    4.8s v1 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:46:20 +    4.9s v1 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:46:22 +    6.5s v2 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:46:22 +    6.5s v2 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:46:22 +    6.8s v2 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:46:22 +    6.8s v2 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:46:24 +    8.8s v3 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:46:24 +    8.8s v3 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:46:25 +    9.2s v3 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:46:25 +    9.2s v3 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:47:10 +   54.9s v0 STATUSTEXT EKF3 IMU0 origin set
+09:47:10 +   54.9s v0 STATUSTEXT EKF3 IMU1 origin set
+09:47:12 +   56.1s v1 STATUSTEXT EKF3 IMU0 origin set
+09:47:12 +   56.1s v1 STATUSTEXT EKF3 IMU1 origin set
+09:47:14 +   58.0s v2 STATUSTEXT EKF3 IMU0 origin set
+09:47:14 +   58.1s v2 STATUSTEXT EKF3 IMU1 origin set
+09:47:15 +   59.8s v3 STATUSTEXT EKF3 IMU0 origin set
+09:47:16 +   60.5s v3 STATUSTEXT EKF3 IMU1 origin set
+09:47:19 +   63.0s baseline window done; v0 rtf 0.2788381995586669
+09:48:26 +  130.0s v0 STATUSTEXT EKF3 IMU0 is using GPS
+09:48:26 +  130.0s v0 STATUSTEXT EKF3 IMU1 is using GPS
+09:48:27 +  131.2s v1 STATUSTEXT EKF3 IMU0 is using GPS
+09:48:28 +  131.9s v1 STATUSTEXT EKF3 IMU1 is using GPS
+09:48:29 +  133.1s v2 STATUSTEXT EKF3 IMU1 is using GPS
+09:48:29 +  133.1s v2 STATUSTEXT EKF3 IMU0 is using GPS
+09:48:31 +  135.5s v3 STATUSTEXT EKF3 IMU0 is using GPS
+09:48:32 +  136.2s v3 STATUSTEXT EKF3 IMU1 is using GPS
+09:54:19 +  483.0s steady window CAPPED at 420 s wall: 118.7 sim-s
+09:54:19 +  483.0s result COMPLETED_PARTIAL

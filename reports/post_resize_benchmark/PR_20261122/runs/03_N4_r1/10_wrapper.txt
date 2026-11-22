@@ -1,0 +1,10 @@
+N=4 start=2026-11-22T09:45:47Z t0=1795340747 mono0=974.36
+14:    count: 10
+17:  count: 4
+up rc=0 at 28s
+gz_pid=14481 gz_all=14481, arducopter_pids=14614,14665,14723,14781 count=4
+FLEET_COUNT_OK 4
+controller ended rc=0 at 512s
+camera rc=0 at 553s
+down rc=0 at 568s
+RESULT=COMPLETED_PARTIAL end=2026-11-22T09:55:15Z elapsed_s=568

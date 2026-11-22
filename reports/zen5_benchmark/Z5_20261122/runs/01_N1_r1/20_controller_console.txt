@@ -1,0 +1,14 @@
+10:36:33 +    1.7s all 1 heartbeats; sysids [1]
+10:36:36 +    4.6s v0 STATUSTEXT EKF3 IMU0 initialised
+10:36:36 +    4.6s v0 STATUSTEXT EKF3 IMU1 initialised
+10:36:38 +    6.8s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+10:36:38 +    6.8s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+10:36:38 +    7.0s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+10:36:38 +    7.0s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+10:37:03 +   31.7s v0 STATUSTEXT EKF3 IMU0 origin set
+10:37:03 +   31.7s v0 STATUSTEXT EKF3 IMU1 origin set
+10:37:33 +   61.7s baseline window done; v0 rtf 0.5871928794173596
+10:37:39 +   67.4s v0 STATUSTEXT EKF3 IMU1 is using GPS
+10:37:39 +   67.4s v0 STATUSTEXT EKF3 IMU0 is using GPS
+10:40:55 +  263.9s steady window done: 120.0 sim-s
+10:40:55 +  263.9s result COMPLETED

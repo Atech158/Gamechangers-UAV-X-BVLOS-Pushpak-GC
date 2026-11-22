@@ -1,0 +1,30 @@
+top - 09:35:55 up 6 min,  0 users,  load average: 1.60, 0.84, 0.33
+Tasks: 200 total,   2 running, 196 sleeping,   0 stopped,   2 zombie
+%Cpu(s): 24.7 us,  5.9 sy,  0.0 ni, 68.5 id,  0.4 wa,  0.0 hi,  0.4 si,  0.0 st
+MiB Mem :  55228.0 total,  51046.7 free,   2650.8 used,   1530.5 buff/cache
+MiB Swap:      0.0 total,      0.0 free,      0.0 used.  52001.6 avail Mem 
+
+    PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+   2727 azureus+  20   0 4247976   2.0g 539476 R 143.5   3.7   2:49.78 ruby
+   3056 azureus+  20   0  585388  46956  34520 S   8.2   0.1   0:08.60 parameter_bridg
+   2873 azureus+  20   0  668280 109600  41104 S   8.0   0.2   0:09.83 mavproxy.py
+   2878 azureus+  20   0  167276   8588   7288 S   7.4   0.0   0:08.32 arducopter
+   2795 azureus+  20   0  675032  68004  37156 S   2.8   0.1   0:03.64 python3
+   2805 azureus+  20   0  355532  35956  17100 S   2.2   0.1   0:02.42 python3
+   3002 azureus+  20   0  348404  47740  18460 S   0.4   0.1   0:00.91 python
+     66 root      20   0       0      0      0 I   0.2   0.0   0:00.03 kworker/1:1-mm_percpu_wq
+    865 root      20   0 2119880  50304  32328 S   0.2   0.1   0:00.40 containerd
+    876 root      20   0  407176  32240  12040 S   0.2   0.1   0:00.61 python3
+    883 root      20   0 2324256  99700  65588 S   0.2   0.2   0:00.52 dockerd
+   2652 azureus+  20   0  186140  23416   6860 S   0.2   0.0   0:00.10 nvidia-smi
+   4719 azureus+  20   0   10908   4000   3248 R   0.2   0.0   0:00.01 top
+      1 root      20   0  167656  13080   8404 S   0.0   0.0   0:01.90 systemd
+      2 root      20   0       0      0      0 S   0.0   0.0   0:00.00 kthreadd
+      3 root      20   0       0      0      0 S   0.0   0.0   0:00.00 pool_workqueue_release
+      4 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-rcu_g
+      5 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-rcu_p
+      6 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-slub_
+      7 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/R-netns
+      8 root      20   0       0      0      0 I   0.0   0.0   0:00.58 kworker/0:0-events
+      9 root       0 -20       0      0      0 I   0.0   0.0   0:00.00 kworker/0:0H-events_highpri
+     11 root      20   0       0      0      0 I   0.0   0.0   0:00.05 kworker/u12:0-flush-8:0

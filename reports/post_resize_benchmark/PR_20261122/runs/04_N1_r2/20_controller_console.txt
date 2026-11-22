@@ -1,0 +1,10 @@
+09:55:49 +    0.4s all 1 heartbeats; sysids [1]
+09:55:51 +    2.6s v0 STATUSTEXT EKF3 IMU0 initialised
+09:55:51 +    2.6s v0 STATUSTEXT EKF3 IMU1 initialised
+09:55:53 +    4.4s v0 STATUSTEXT EKF3 IMU1 tilt alignment complete
+09:55:53 +    4.4s v0 STATUSTEXT EKF3 IMU0 tilt alignment complete
+09:55:53 +    4.5s v0 STATUSTEXT EKF3 IMU0 MAG0 initial yaw alignment complete
+09:55:53 +    4.5s v0 STATUSTEXT EKF3 IMU1 MAG0 initial yaw alignment complete
+09:56:12 +   23.4s v0 STATUSTEXT EKF3 IMU0 origin set
+09:56:12 +   23.4s v0 STATUSTEXT EKF3 IMU1 origin set
+09:56:23 +   34.7s result INCOMPLETE_SIGNAL

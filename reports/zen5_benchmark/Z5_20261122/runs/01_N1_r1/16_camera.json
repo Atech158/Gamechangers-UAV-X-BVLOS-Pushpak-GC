@@ -1,0 +1,27 @@
+{
+ "wall_s": 40.0,
+ "expected_hz_sim": 10.0,
+ "vehicles": {
+  "0": {
+   "frames": 3,
+   "width": 640,
+   "height": 480,
+   "encoding": "rgb8",
+   "step": 1920,
+   "bytes": 921600,
+   "size_ok": true,
+   "sim_span_s": 12.8,
+   "wall_span_s": 21.55,
+   "fps_sim": 0.156,
+   "fps_wall": 0.093,
+   "expected_frames_in_span": 129,
+   "missing_frames_est": 126,
+   "gaps_gt_0p15s": 2,
+   "max_gap_s": 11.5,
+   "dup_or_decreasing": 0,
+   "pixel_mean": 157.1,
+   "pixel_std": 54.6,
+   "distinct_values_sampled": 201
+  }
+ }
+}

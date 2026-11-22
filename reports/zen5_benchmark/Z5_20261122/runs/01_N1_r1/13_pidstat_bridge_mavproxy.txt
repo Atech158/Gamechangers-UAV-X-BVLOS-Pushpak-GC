@@ -1,0 +1,308 @@
+Linux 7.0.0-1020-azure (Pushpak-Spot) 	11/22/26 	_x86_64_	(16 CPU)
+
+10:36:31      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:36:36     1000     11276    2.20    0.40    0.00    0.00    2.60     6  mavproxy.py
+10:36:36     1000     11298    1.60    0.40    0.00    0.00    2.00    12  mavproxy.py
+10:36:36     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:36:36     1000     11471    1.20    1.80    0.00    0.00    3.00     0  parameter_bridg
+
+10:36:36      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:36:41     1000     11276    2.00    0.40    0.00    0.00    2.40     6  mavproxy.py
+10:36:41     1000     11298    1.20    0.20    0.00    0.20    1.40     4  mavproxy.py
+10:36:41     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:36:41     1000     11471    1.00    2.40    0.00    0.00    3.40     2  parameter_bridg
+
+10:36:41      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:36:46     1000     11276    3.20    0.60    0.00    0.00    3.80     6  mavproxy.py
+10:36:46     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:36:46     1000     11471    1.20    2.00    0.00    0.00    3.20     7  parameter_bridg
+
+10:36:46      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:36:51     1000     11276    3.00    0.80    0.00    0.00    3.80     6  mavproxy.py
+10:36:51     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:36:51     1000     11471    1.00    2.00    0.00    0.00    3.00     0  parameter_bridg
+
+10:36:51      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:36:56     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:36:56     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:36:56     1000     11471    1.40    2.40    0.00    0.00    3.80     0  parameter_bridg
+
+10:36:56      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:01     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:37:01     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:01     1000     11471    1.40    2.40    0.00    0.00    3.80     2  parameter_bridg
+
+10:37:01      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:06     1000     11276    3.20    0.60    0.00    0.00    3.80     6  mavproxy.py
+10:37:06     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:06     1000     11471    1.40    2.60    0.00    0.00    4.00     2  parameter_bridg
+
+10:37:06      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:11     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:37:11     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:11     1000     11471    1.00    2.80    0.00    0.00    3.80     2  parameter_bridg
+
+10:37:11      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:16     1000     11276    3.20    0.60    0.00    0.00    3.80     6  mavproxy.py
+10:37:16     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:16     1000     11471    1.20    2.60    0.00    0.00    3.80     3  parameter_bridg
+
+10:37:16      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:21     1000     11276    3.00    0.60    0.00    0.00    3.60     6  mavproxy.py
+10:37:21     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:21     1000     11471    1.40    2.80    0.00    0.00    4.20     2  parameter_bridg
+
+10:37:21      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:26     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:37:26     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:26     1000     11471    1.20    2.60    0.00    0.00    3.80     2  parameter_bridg
+
+10:37:26      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:31     1000     11276    3.00    0.80    0.00    0.00    3.80     6  mavproxy.py
+10:37:31     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:31     1000     11471    1.40    2.40    0.00    0.00    3.80     2  parameter_bridg
+
+10:37:31      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:36     1000     11276    3.00    0.60    0.00    0.00    3.60     6  mavproxy.py
+10:37:36     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:36     1000     11471    1.40    2.40    0.00    0.00    3.80     3  parameter_bridg
+
+10:37:36      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:41     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:37:41     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:41     1000     11471    1.60    2.40    0.00    0.00    4.00     3  parameter_bridg
+
+10:37:41      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:46     1000     11276    3.00    0.80    0.00    0.00    3.80     6  mavproxy.py
+10:37:46     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:46     1000     11471    1.40    2.60    0.00    0.00    4.00     2  parameter_bridg
+
+10:37:46      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:51     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:37:51     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:51     1000     11471    1.20    2.60    0.00    0.00    3.80     2  parameter_bridg
+
+10:37:51      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:37:56     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:37:56     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:37:56     1000     11471    1.40    2.40    0.00    0.00    3.80     2  parameter_bridg
+
+10:37:56      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:01     1000     11276    3.00    0.80    0.00    0.00    3.80     6  mavproxy.py
+10:38:01     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:01     1000     11471    1.20    2.80    0.00    0.00    4.00     2  parameter_bridg
+
+10:38:01      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:06     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:38:06     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:06     1000     11471    1.40    2.40    0.00    0.00    3.80     4  parameter_bridg
+
+10:38:06      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:11     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:38:11     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:11     1000     11471    1.40    2.60    0.00    0.00    4.00     6  parameter_bridg
+
+10:38:11      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:16     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:38:16     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:16     1000     11471    1.60    2.20    0.00    0.00    3.80     4  parameter_bridg
+
+10:38:16      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:21     1000     11276    3.00    0.40    0.00    0.00    3.40     6  mavproxy.py
+10:38:21     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:21     1000     11471    1.40    2.40    0.00    0.00    3.80     4  parameter_bridg
+
+10:38:21      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:26     1000     11276    3.00    0.40    0.00    0.00    3.40     6  mavproxy.py
+10:38:26     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:26     1000     11471    1.40    2.60    0.00    0.00    4.00     4  parameter_bridg
+
+10:38:26      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:31     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:38:31     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:31     1000     11471    1.40    2.40    0.00    0.00    3.80     4  parameter_bridg
+
+10:38:31      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:36     1000     11276    2.40    1.00    0.00    0.00    3.40     6  mavproxy.py
+10:38:36     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:36     1000     11471    1.60    2.20    0.00    0.00    3.80     6  parameter_bridg
+
+10:38:36      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:41     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:38:41     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:41     1000     11471    1.60    2.20    0.00    0.00    3.80     6  parameter_bridg
+
+10:38:41      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:46     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:38:46     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:46     1000     11471    1.40    2.60    0.00    0.00    4.00     1  parameter_bridg
+
+10:38:46      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:51     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:38:51     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:51     1000     11471    1.60    2.20    0.00    0.00    3.80    14  parameter_bridg
+
+10:38:51      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:38:56     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:38:56     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:38:56     1000     11471    1.80    2.40    0.00    0.00    4.20    14  parameter_bridg
+
+10:38:56      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:01     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:39:01     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:01     1000     11471    1.40    2.40    0.00    0.00    3.80    14  parameter_bridg
+
+10:39:01      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:06     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:39:06     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:06     1000     11471    1.60    2.40    0.00    0.00    4.00     9  parameter_bridg
+
+10:39:06      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:11     1000     11276    3.00    0.40    0.00    0.00    3.40     6  mavproxy.py
+10:39:11     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:11     1000     11471    1.20    2.60    0.00    0.00    3.80     9  parameter_bridg
+
+10:39:11      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:16     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:39:16     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:16     1000     11471    1.60    2.40    0.00    0.00    4.00     9  parameter_bridg
+
+10:39:16      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:21     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:39:21     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:21     1000     11471    1.20    2.80    0.00    0.20    4.00    10  parameter_bridg
+
+10:39:21      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:26     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:39:26     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:26     1000     11471    1.80    2.00    0.00    0.00    3.80     9  parameter_bridg
+
+10:39:26      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:31     1000     11276    2.60    0.60    0.00    0.00    3.20     6  mavproxy.py
+10:39:31     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:31     1000     11471    1.00    3.00    0.00    0.00    4.00     9  parameter_bridg
+
+10:39:31      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:36     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:39:36     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:36     1000     11471    1.20    2.80    0.00    0.00    4.00     9  parameter_bridg
+
+10:39:36      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:41     1000     11276    2.60    0.60    0.00    0.00    3.20     6  mavproxy.py
+10:39:41     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:41     1000     11471    1.40    2.40    0.00    0.00    3.80     9  parameter_bridg
+
+10:39:41      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:46     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:39:46     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:46     1000     11471    1.40    2.60    0.00    0.00    4.00     9  parameter_bridg
+
+10:39:46      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:51     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:39:51     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:51     1000     11471    1.60    2.40    0.00    0.00    4.00     9  parameter_bridg
+
+10:39:51      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:39:56     1000     11276    3.00    0.60    0.00    0.00    3.60     6  mavproxy.py
+10:39:56     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:39:56     1000     11471    1.00    2.80    0.00    0.00    3.80    10  parameter_bridg
+
+10:39:56      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:01     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:40:01     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:01     1000     11471    1.40    2.40    0.00    0.00    3.80     9  parameter_bridg
+
+10:40:01      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:06     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:40:06     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:06     1000     11471    1.60    2.40    0.00    0.00    4.00     9  parameter_bridg
+
+10:40:06      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:11     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:40:11     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:11     1000     11471    1.60    2.40    0.00    0.00    4.00    12  parameter_bridg
+
+10:40:11      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:16     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:40:16     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:16     1000     11471    1.40    2.40    0.00    0.00    3.80    13  parameter_bridg
+
+10:40:16      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:21     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:40:21     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:21     1000     11471    1.60    2.40    0.00    0.00    4.00    14  parameter_bridg
+
+10:40:21      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:26     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:40:26     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:26     1000     11471    1.40    2.40    0.00    0.00    3.80    14  parameter_bridg
+
+10:40:26      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:31     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:40:31     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:31     1000     11471    1.40    2.60    0.00    0.00    4.00    14  parameter_bridg
+
+10:40:31      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:36     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:40:36     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:36     1000     11471    1.20    2.60    0.00    0.00    3.80    14  parameter_bridg
+
+10:40:36      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:41     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:40:41     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:41     1000     11471    1.60    2.60    0.00    0.00    4.20    13  parameter_bridg
+
+10:40:41      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:46     1000     11276    2.80    0.60    0.00    0.00    3.40     6  mavproxy.py
+10:40:46     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:46     1000     11471    1.40    2.40    0.00    0.00    3.80    14  parameter_bridg
+
+10:40:46      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:51     1000     11276    3.00    0.40    0.00    0.00    3.40     6  mavproxy.py
+10:40:51     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:51     1000     11471    1.40    2.40    0.00    0.00    3.80     8  parameter_bridg
+
+10:40:51      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:40:56     1000     11276    2.40    1.00    0.00    0.00    3.40     6  mavproxy.py
+10:40:56     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:40:56     1000     11471    0.80    3.20    0.00    0.00    4.00     8  parameter_bridg
+
+10:40:56      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:01     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:41:01     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:01     1000     11471    0.60    3.20    0.00    0.00    3.80    10  parameter_bridg
+
+10:41:01      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:06     1000     11276    2.80    0.80    0.00    0.00    3.60     6  mavproxy.py
+10:41:06     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:06     1000     11471    1.60    2.40    0.00    0.00    4.00    10  parameter_bridg
+
+10:41:06      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:11     1000     11276    2.60    0.60    0.00    0.00    3.20     6  mavproxy.py
+10:41:11     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:11     1000     11471    1.00    3.00    0.00    0.00    4.00    11  parameter_bridg
+
+10:41:11      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:16     1000     11276    2.80    0.40    0.00    0.00    3.20     6  mavproxy.py
+10:41:16     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:16     1000     11471    1.20    3.00    0.00    0.00    4.20    11  parameter_bridg
+
+10:41:16      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:21     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:41:21     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:21     1000     11471    1.20    2.60    0.00    0.00    3.80    11  parameter_bridg
+
+10:41:21      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:26     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:41:26     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:26     1000     11471    2.00    2.20    0.00    0.00    4.20    14  parameter_bridg
+
+10:41:26      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:31     1000     11276    3.00    0.60    0.00    0.00    3.60     6  mavproxy.py
+10:41:31     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:31     1000     11471    1.20    2.80    0.00    0.00    4.00    14  parameter_bridg
+
+10:41:31      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+10:41:36     1000     11276    2.60    0.80    0.00    0.00    3.40     6  mavproxy.py
+10:41:36     1000     11444    0.00    0.00    0.00    0.00    0.00    14  ros2
+10:41:36     1000     11471    1.40    2.60    0.00    0.00    4.00    10  parameter_bridg

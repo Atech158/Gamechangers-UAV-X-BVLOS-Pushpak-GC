@@ -1,0 +1,9 @@
+      3 [Wrn] [ArduPilotPlugin.cc:1599] ArduPilot controller has reset
+      2 [Wrn] [CameraZoomPlugin.cc:218] No scene or camera sensors available.
+      1 [Wrn] [Ogre2Camera.cc:423] Ogre2Camera::SetVisibilityMask: Mask bits c0000000 ar
+      1 [Wrn] [LocalCache.cc:104] Server directory does not exist [/home/meitychallenge/
+      1 [Wrn] [ArduPilotPlugin.cc:1620] Missed 11 input frames
+      1 [Wrn] [ArduPilotPlugin.cc:1452] [ardupilot_iris_gimbal_0] Drained n packets: 10
+      1 Warning [Utils.cc:132] [/sdf/model[@name="iris_with_standoffs"]/link[@name="imu_
+      1 Warning [Utils.cc:132] [/sdf/model[@name="gimbal_small_3d"]/link[@name="pitch_li
+      1 Failed to download /SRTM3/filelist_python : 'utf-8' codec can't decode byte 0x80
