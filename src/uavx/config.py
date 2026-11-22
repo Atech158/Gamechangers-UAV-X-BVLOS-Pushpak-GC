@@ -284,6 +284,9 @@ class FlightBackendConfig:
     short_hop: Optional[Dict[str, Any]] = None
     # Phase 2G-1: autonomous ROI search sweep on the hardened fleet path (see flight/search_sweep.SearchSweep)
     search_sweep: Optional[Dict[str, Any]] = None
+    # Phase 2H-2 / K15: battery-rotation PLANNING for the search sweep (flight/rotation_plan.py). Report only: the
+    # schedule and its feasibility are computed at CHECK and recorded; no mid-mission launch is actuated yet.
+    rotation: Optional[Dict[str, Any]] = None
     connect_timeout_s: float = 30.0
     return_alt_m: float = 20.0             # transit altitude for explicit return-to-spawn (trees reach 6.5 m)
     max_altitude_m: float = 100.0          # hard ceiling applied to commanded setpoints
@@ -536,6 +539,7 @@ def load_mission_config(
             fleet_safety=(dict(fb["fleet_safety"]) if fb.get("fleet_safety") else None),
             short_hop=(dict(fb["short_hop"]) if fb.get("short_hop") else None),
             search_sweep=(dict(fb["search_sweep"]) if fb.get("search_sweep") else None),
+            rotation=(dict(fb["rotation"]) if fb.get("rotation") is not None else None),
             connect_timeout_s=float(fb.get("connect_timeout_s", fb_cfg.connect_timeout_s)),
             return_alt_m=float(fb.get("return_alt_m", fb_cfg.return_alt_m)),
             max_altitude_m=float(fb.get("max_altitude_m", fb_cfg.max_altitude_m)),
