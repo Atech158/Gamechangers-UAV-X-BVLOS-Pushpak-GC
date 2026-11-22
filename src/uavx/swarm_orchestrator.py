@@ -65,6 +65,7 @@ from uavx.logging.flight_recorder import FlightRecorder
 from uavx.telemetry.voice_announcer import VoiceAnnouncer
 from uavx.flight.relay_controller import RelayController
 from uavx.flight.search_sweep import CoverageTracker, SearchSweep
+from uavx.flight.relay_plan import plan_search_with_relays, relay_summary
 from uavx.network.los_calculator import load_obstacles_from_sdf
 from uavx.fault.fault_injector import FaultInjector
 from uavx.relay.role_reallocator import RoleReallocator
@@ -2376,9 +2377,27 @@ class SwarmOrchestrator:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
         self._mission_phase = "CHECK"
         alts = {v.name: self.altitude_plan.altitude(v.name) for v in active}
-        plans, problems = sweep.plan(active, alts, getattr(self.uavsim_manifest, "roi", None), self.config.safety.geofence)
+        roi = getattr(self.uavsim_manifest, "roi", None)
+        # Phase 2H-1: optional relay stations. Relays hover; the remaining vehicles share the whole area (unchanged
+        # strips). One shared planner (flight/relay_plan.plan_search_with_relays) so the G4 pre-flight check
+        # (scripts/search_plan_check.py) plans exactly what is flown. With relays == 0 it is exactly sweep.plan().
+        g = self.config.gcs
+        plans, relay_plan, problems, conn = plan_search_with_relays(
+            sweep, active, alts, roi, self.config.safety.geofence,
+            (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
+            sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
+            sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s))
+        searchers = [v for v in active if v.name in plans] if relay_plan is not None else active
         res.update(vehicles=[v.name for v in active], plan_problems=problems, plans=plans, legs={}, phase="CHECK",
                    budget_sim_s=sweep.max_search_sim_s)
+        if relay_plan is not None and not problems:
+            res["relay"] = relay_summary(relay_plan, conn)
+            for u, c in conn.items():
+                w = c["with_relays"]
+                logger.info("[%s] Relay connectivity on the planned path: %.0f%% connected (without relays %.0f%%), "
+                            "longest gap %.0f m, worst carry %s sim-s", u, 100 * w["connected_fraction"],
+                            100 * c["without_relays"]["connected_fraction"], w["longest_disconnected_m"],
+                            "unbounded" if w["never_reconnects"] else f"{w['worst_carry_s']:.0f}")
         self.mission_clock = self._build_mission_clock()
         self.mission_clock.start()
         self._start_hop_safety()
@@ -2526,8 +2545,45 @@ class SwarmOrchestrator:
             leg["revisit_end"] = "MAX_ROUNDS"
             return "COMPLETE"
 
-        ids = [v.name for v in active]
-        outcomes = await asyncio.gather(*(sweep_vehicle(u) for u in ids), return_exceptions=True)
+        searchers_done = asyncio.Event()
+
+        async def hold_station(u_id: str) -> str:
+            """Phase 2H-1: a relay flies to its station at its own layer and holds there until the searchers finish."""
+            st = relay_plan.stations[relay_plan.relay_of[u_id]]
+            leg = res["relay"]["legs"].setdefault(u_id, {"station": st.index, "on_station_sim_s": None, "outcome": None})
+            s0 = self.drones[u_id].state
+            out = await fly_to(u_id, st.position[0], st.position[1], alts[u_id], (s0.local_x_m, s0.local_y_m))
+            if out:
+                return out
+            leg["on_station_sim_s"] = round(now_s(), 1)
+            while not searchers_done.is_set():
+                if withdrawn(u_id):
+                    return withdrawn(u_id)
+                if self._progress_stopped():
+                    return "STOPPED"
+                await asyncio.sleep(0.5)
+            return "ON_STATION"
+
+        async def run_searchers() -> List[Any]:
+            try:
+                return await asyncio.gather(*(sweep_vehicle(u) for u in ids), return_exceptions=True)
+            finally:
+                searchers_done.set()          # relays stop holding as soon as no searcher needs them
+
+        ids = [v.name for v in searchers]
+        relay_ids = list(relay_plan.relay_of) if relay_plan is not None else []
+        results = await asyncio.gather(run_searchers(), *(hold_station(r) for r in relay_ids), return_exceptions=True)
+        outcomes = results[0] if isinstance(results[0], list) else [results[0]] * len(ids)
+        for r_id, r_out in zip(relay_ids, results[1:]):
+            leg = res["relay"]["legs"].setdefault(r_id, {"station": relay_plan.relay_of[r_id], "on_station_sim_s": None})
+            leg["outcome"] = r_out if isinstance(r_out, str) else repr(r_out)
+            if leg["outcome"] not in ("ON_STATION", "ISOLATED", "SUSPENDED") and not withdrawn(r_id):
+                await self._dispatch(r_id, "hold", Owner.MISSION)   # recovered with the others
+        if relay_ids:
+            res["relay"]["degraded"] = any(res["relay"]["legs"][r]["outcome"] != "ON_STATION" for r in relay_ids)
+            if res["relay"]["degraded"]:
+                logger.warning("Relay chain degraded (%s): reports relied on store and carry",
+                               {r: res["relay"]["legs"][r]["outcome"] for r in relay_ids})
         for u_id, out in zip(ids, outcomes):
             leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plans[u_id]["waypoints"])})
             leg["outcome"] = out if isinstance(out, str) else repr(out)

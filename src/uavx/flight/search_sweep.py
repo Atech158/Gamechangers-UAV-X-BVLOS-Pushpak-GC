@@ -73,6 +73,10 @@ class SearchSweep:
     landing_reserve_sim_s: float = 60.0
     takeoff_allowance_sim_s: float = 30.0   # flight time spent before the search clock starts (climb)
     max_revisit_rounds: float = 20.0
+    # Phase 2H-1: communication relays (flight/relay_plan.py). 0 relays = every vehicle searches (2G behaviour)
+    relays: float = 0.0                     # vehicles that hover on relay stations instead of searching
+    relay_comm_range_m: float = 0.0         # 0 = the mission's comms.max_range_m (the range ReportLink enforces)
+    relay_safety_margin: float = 0.9        # stations are planned at range x margin
     deadline_wall_s: float = 2400.0
     safety_tick_wall_s: float = 0.5
     recovery_confirm_wall_s: float = 120.0
@@ -101,6 +105,9 @@ class SearchSweep:
         if min(s.min_revisit_interval_sim_s, s.endurance_sim_s, s.landing_reserve_sim_s, s.takeoff_allowance_sim_s,
                s.max_revisit_rounds) < 0:
             raise ValueError("search_sweep revisit settings must be non-negative")
+        if s.relays < 0 or s.relays != int(s.relays) or s.relay_comm_range_m < 0 or not 0.0 < s.relay_safety_margin <= 1.0:
+            raise ValueError("search_sweep relays must be a non-negative integer, relay_comm_range_m >= 0 and "
+                             "relay_safety_margin in (0, 1]")
         if s.hold_sim_s < 0 or s.recovery_confirm_wall_s < 0 or s.geofence_margin_m < 0:
             raise ValueError("search_sweep hold, recovery confirmation and geofence margin must be non-negative")
         return s
