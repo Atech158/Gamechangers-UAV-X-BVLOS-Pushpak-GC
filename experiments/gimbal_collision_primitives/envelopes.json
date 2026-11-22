@@ -1,0 +1,182 @@
+{
+ "yaw": {
+  "verts": 9998,
+  "aabb_center": [
+   0.0104,
+   0.0282,
+   -0.0233
+  ],
+  "aabb_size": [
+   0.04,
+   0.0856,
+   0.0817
+  ],
+  "aabb_vol_cm3": 279.9,
+  "two_box": [
+   {
+    "center": [
+     0.0096,
+     0.0087,
+     -0.0506
+    ],
+    "size": [
+     0.034,
+     0.0467,
+     0.0271
+    ],
+    "n": 5414
+   },
+   {
+    "center": [
+     0.0104,
+     0.0612,
+     -0.0034
+    ],
+    "size": [
+     0.04,
+     0.0197,
+     0.0417
+    ],
+    "n": 4584
+   }
+  ],
+  "two_box_vol_cm3": 75.9,
+  "min_z_in_iris_frame_at_zero_joints": -0.1396,
+  "box_min_z_in_iris_frame_at_zero_joints": -0.1395
+ },
+ "roll": {
+  "verts": 9272,
+  "aabb_center": [
+   0.0279,
+   0.0024,
+   -0.0118
+  ],
+  "aabb_size": [
+   0.0656,
+   0.0277,
+   0.0905
+  ],
+  "aabb_vol_cm3": 164.6,
+  "two_box": [
+   {
+    "center": [
+     0.0536,
+     0.0025,
+     0.006
+    ],
+    "size": [
+     0.0142,
+     0.0276,
+     0.0549
+    ],
+    "n": 4826
+   },
+   {
+    "center": [
+     0.012,
+     0.0024,
+     -0.0422
+    ],
+    "size": [
+     0.0337,
+     0.0276,
+     0.0297
+    ],
+    "n": 4446
+   }
+  ],
+  "two_box_vol_cm3": 49.1,
+  "min_z_in_iris_frame_at_zero_joints": -0.1364,
+  "box_min_z_in_iris_frame_at_zero_joints": -0.1364
+ },
+ "pitch": {
+  "verts": 6122,
+  "aabb_center": [
+   0.0184,
+   0.0144,
+   0.0179
+  ],
+  "aabb_size": [
+   0.0719,
+   0.0523,
+   0.058
+  ],
+  "aabb_vol_cm3": 218.0,
+  "two_box": [
+   {
+    "center": [
+     0.0347,
+     0.0049,
+     0.018
+    ],
+    "size": [
+     0.0392,
+     0.0332,
+     0.058
+    ],
+    "n": 4447
+   },
+   {
+    "center": [
+     0.007,
+     0.0237,
+     0.0179
+    ],
+    "size": [
+     0.049,
+     0.0337,
+     0.058
+    ],
+    "n": 1675
+   }
+  ],
+  "two_box_vol_cm3": 171.3,
+  "min_z_in_iris_frame_at_zero_joints": -0.1366,
+  "box_min_z_in_iris_frame_at_zero_joints": -0.1367
+ },
+ "base": {
+  "verts": 23948,
+  "aabb_center": [
+   0.0103,
+   0.0765,
+   -0.0222
+  ],
+  "aabb_size": [
+   0.1125,
+   0.035,
+   0.1415
+  ],
+  "aabb_vol_cm3": 557.3,
+  "two_box": [
+   {
+    "center": [
+     0.01,
+     0.0765,
+     0.0041
+    ],
+    "size": [
+     0.112,
+     0.035,
+     0.0889
+    ],
+    "n": 14402
+   },
+   {
+    "center": [
+     0.0103,
+     0.0765,
+     -0.0513
+    ],
+    "size": [
+     0.1125,
+     0.035,
+     0.0834
+    ],
+    "n": 9546
+   }
+  ],
+  "two_box_vol_cm3": 676.9,
+  "min_z_in_iris_frame_at_zero_joints": -0.0659,
+  "box_min_z_in_iris_frame_at_zero_joints": -0.0659
+ }
+}
