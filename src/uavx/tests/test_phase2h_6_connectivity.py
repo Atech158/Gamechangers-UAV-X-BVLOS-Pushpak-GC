@@ -12,6 +12,7 @@ import asyncio
 import pytest
 
 from uavx.connectivity_monitor import ConnectivityConfig, ConnectivityMonitor, VehicleSample
+from uavx.coordinates import gps_to_local_xy
 
 GCS = (-365.0, 0.0, 1.5)
 R_POS = (-277.0, 0.0, 20.0)
@@ -32,7 +33,8 @@ def searcher(pos=S_POS, age=0.1, active=True):
 
 # ---------------------------------------------------------------------------------------------- configuration (DT-150)
 @pytest.mark.parametrize("bad", [{"nonsense": 1}, {"range_m": 50}, {"relay_replacement": "launch"},
-                                 {"stale_s": 0}, {"stale_s": 10, "lost_confirm_s": 5}, {"min_searchers": -1}])
+                                 {"suspend_confirm_s": 0},
+                                 {"suspend_confirm_s": "nan"}, {"stale_s": 0}, {"stale_s": 10, "lost_confirm_s": 5}, {"min_searchers": -1}])
 def test_bad_connectivity_settings_are_refused(bad):
     with pytest.raises(ValueError):
         ConnectivityConfig.from_dict(bad, 100.0)
@@ -71,6 +73,35 @@ def test_inactive_relay_is_failed_and_off_station_is_detected():
     assert m.tracks["r"].relay == "OFF_STATION"
     m.update(1.0, {"r": relay(active=False)})
     assert m.tracks["r"].link == "INACTIVE" and m.tracks["r"].relay == "FAILED"
+
+
+def suspended_relay(age=0.1):
+    return VehicleSample(R_POS, age, "relay", False, station=R_POS, suspended=True)
+
+
+def test_brief_suspension_is_not_a_failure_and_sustained_one_is():
+    m = ConnectivityMonitor(cfg(relay_replacement="nearest_searcher"), GCS)
+    others = {"a": searcher(), "b": searcher()}
+
+    def tick(t, r):
+        m.update(t, {"r": r, **others})
+        return m.relay_recovery(t, {"r": r, **others}, {"r": 0}, ["a", "b"])
+    assert tick(0.0, relay()) == []
+    assert tick(1.0, suspended_relay()) == [] and m.tracks["r"].relay == "ON_STATION" and m.tracks["r"].link == "INACTIVE"
+    assert tick(15.9, suspended_relay()) == []
+    assert tick(16.0, relay()) == []                                     # cleared: the count restarts
+    assert tick(17.0, suspended_relay()) == []
+    assert tick(31.9, suspended_relay()) == [] and m.tracks["r"].relay == "ON_STATION"
+    assert tick(32.0, suspended_relay()) == [("a", 0, "r")] and m.tracks["r"].relay == "FAILED"
+
+
+def test_isolation_or_confirmed_link_loss_fails_at_once_even_while_suspended():
+    for failed in (relay(active=False), suspended_relay(age=20.0)):
+        m = ConnectivityMonitor(cfg(), GCS)
+        m.update(0.0, {"r": suspended_relay()})
+        assert m.tracks["r"].relay == "UNKNOWN"
+        m.update(0.1, {"r": failed})
+        assert m.tracks["r"].relay == "FAILED"
 
 
 def test_events_are_emitted_only_on_changes():
@@ -138,20 +169,50 @@ def test_monitor_is_recorded_and_changes_nothing_by_default(safe, tmp_path):
     assert "relay_reassignments" not in orch.search_result
 
 
-def test_failed_relay_is_replaced_by_a_searcher_through_the_normal_command_path(safe, tmp_path):
+def fly_until(safe, monkeypatch, released):
+    """Vehicles stay in transit until released() holds. SafeFake teleports, so a whole sweep finishes in about 1 ms with
+    no suspension and the monitor never ticks while anyone searches. Event-based: if released() never holds, the legs
+    time out and the test fails; nothing depends on a wall-clock race."""
+    async def goto(self, lat, lon, alt, yaw_deg=0.0):
+        self.calls.append(("goto_location", lat, lon, alt))
+        loop, n = asyncio.get_running_loop(), len(self.calls)
+        self.newest_goto = n
+
+        def arrive():
+            if self.newest_goto != n:
+                return                                                   # superseded by a newer command
+            if released():
+                self.state.local_x_m, self.state.local_y_m = gps_to_local_xy(lat, lon)
+            else:
+                loop.call_later(0.02, arrive)
+        loop.call_later(0.02, arrive)
+        return True
+    monkeypatch.setattr(safe, "goto_location", goto)
+
+
+def test_failed_relay_is_replaced_by_a_searcher_through_the_normal_command_path(safe, tmp_path, monkeypatch):
     # 3 vehicles: pad nearest the GCS = sysid 3 (y -3) is the relay; V0 and V1 search their strips.
     def conf(c):
         fast()(c)
         c.flight_backend.connectivity = {"relay_replacement": "nearest_searcher"}
     orch = relay_orch(tmp_path, conf, manifest_n=3, vehicles="3")
-    # The relay loses mission guidance (the existing per-vehicle withdrawal); its telemetry stays fresh (SafeFake ages
-    # 0.1 s), so recovery still commands it home. The monitor sees it INACTIVE -> FAILED.
-    fired = at_phase(orch, "SEARCH", lambda o: o._guidance_suspended.add(V2))
+    fly_until(safe, monkeypatch, lambda: "relay_reassignments" in orch.search_result)
+    # The relay's link is lost for longer than 15 s (the existing LINK_LOST failsafe withdraws its guidance on every safety
+    # tick; a guidance flag forged in the test would be cleared by the next tick, since the vehicle is healthy). The link
+    # is back when recovery starts, as in test_phase2f_1c0_safety, so the relay is recovered with the others.
+    fired = at_phase(orch, "SEARCH", lambda o: safe.ages.__setitem__(3, {"position": 20.0}))
+    recover = orch._recover_fleet_staggered
+
+    async def link_restored_then_recover(*a, **kw):
+        safe.ages.pop(3, None)
+        return await recover(*a, **kw)
+    orch._recover_fleet_staggered = link_restored_then_recover
     run(orch)
     res = orch.search_result
     assert fired and res["relay"]["stations"] and list(res["relay"]["stations"]) == [V2]
     (re,) = res["relay_reassignments"]
     assert re["replacing"] == V2 and re["vehicle"] in (V0, V1)
+    assert res["connectivity"]["vehicles"][V2]["relay"] == "FAILED"
     by = {f.uav_id: f for f in safe.instances}
     st = res["relay"]["stations"][V2]["position"]
     alt = orch.altitude_plan.altitude(re["vehicle"])
@@ -163,3 +224,45 @@ def test_failed_relay_is_replaced_by_a_searcher_through_the_normal_command_path(
     assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
     for f in safe.instances:
         assert not {c[0] for c in f.calls} & {"land", "arm", "set_mode", "goto_local"}
+
+
+@pytest.mark.parametrize("permanent", [False, True])
+def test_orchestrator_tells_a_brief_suspension_from_isolation(safe, tmp_path, monkeypatch, permanent):
+    """A suspension seen by many monitor ticks then revoked reassigns nobody; an isolated relay is replaced."""
+    def conf(c):
+        fast()(c)
+        c.flight_backend.connectivity = {"relay_replacement": "nearest_searcher"}
+    orch = relay_orch(tmp_path, conf, manifest_n=3, vehicles="3")
+    seen, real = [], ConnectivityMonitor.update
+
+    def spy(self, t, samples):
+        out = real(self, t, samples)
+        s = samples[V2]
+        seen.append((s.active, s.suspended, self.tracks[V2].relay))
+        if not permanent and sum(1 for x in seen if x[1]) >= 5:
+            orch._guidance_suspended.discard(V2)
+            released.append(1)
+        return out
+    released = []
+    monkeypatch.setattr(ConnectivityMonitor, "update", spy)
+    # The failsafe layer re-asserts the suspension (or not) on its own tick: keep it out of this test of the monitor input.
+    real_apply = orch._apply_hop_failsafe
+
+    async def apply(u_id, *a, **kw):
+        if u_id == V2 and orch._mission_phase == "SEARCH" and not released and not permanent:
+            orch._guidance_suspended.add(V2)
+            return
+        await real_apply(u_id, *a, **kw)
+    orch._apply_hop_failsafe = apply
+    fly_until(safe, monkeypatch, lambda: bool(released) or "relay_reassignments" in orch.search_result)
+    if permanent:
+        at_phase(orch, "SEARCH", lambda o: o._isolate_vehicle(V2, "OPERATOR_TAKEOVER"))
+    run(orch)
+    res = orch.search_result
+    if permanent:
+        assert (False, False, "FAILED") in seen
+        assert [r["replacing"] for r in res["relay_reassignments"]] == [V2]
+    else:
+        assert sum(1 for x in seen if x[1]) >= 5
+        assert "relay_reassignments" not in res and all(x[2] != "FAILED" for x in seen)
+        assert orch._termination_reason == "SEARCH_COMPLETE"

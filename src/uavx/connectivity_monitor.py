@@ -12,8 +12,9 @@ still applies, and it derives:
   * per-vehicle link state: CONNECTED (a multi-hop route to the GCS over fresh vehicles within range),
     DISCONNECTED, TELEMETRY_STALE (age > stale_s: transient, position not trusted), TELEMETRY_LOST (stale for longer
     than lost_confirm_s: confirmed), INACTIVE (withdrawn from guidance: isolated, suspended, recovered);
-  * relay state: ON_STATION, OFF_STATION (more than station_tolerance_m from its station), FAILED (INACTIVE or
-    TELEMETRY_LOST);
+  * relay state: ON_STATION, OFF_STATION (more than station_tolerance_m from its station), FAILED (isolated, telemetry
+    age >= lost_confirm_s, or guidance suspended without a break for suspend_confirm_s). A suspension is revocable (the
+    failsafe layer clears it), so a brief one never changes the relay verdict; isolation is permanent and fails at once;
   * events only on state CHANGES (no repeated alarms, no duplicate recovery triggers);
   * relay recovery (policy, default "none"): for a FAILED relay, recommend reassigning the nearest eligible searcher
     to the station, never leaving fewer than min_searchers searching, at most once per station.
@@ -36,6 +37,7 @@ class ConnectivityConfig:
     range_m: float = 100.0                 # report radio range (clarified 100 m); pass comms.max_range_m
     stale_s: float = 5.0                   # telemetry older than this: position not trusted (LINK_FRESH_WALL_S)
     lost_confirm_s: float = 15.0           # stale this long: confirmed loss, not a transient
+    suspend_confirm_s: float = 15.0        # guidance suspended this long (sim s, unbroken): the relay has failed
     station_tolerance_m: float = 10.0      # relay further than this from its station is OFF_STATION
     relay_replacement: str = "none"        # "none" | "nearest_searcher"
     min_searchers: int = 1                 # replacement never leaves fewer searchers than this
@@ -50,6 +52,8 @@ class ConnectivityConfig:
         c = cls(**kw)
         if c.range_m <= 0 or c.stale_s <= 0 or c.lost_confirm_s < c.stale_s or c.station_tolerance_m <= 0:
             raise ValueError("connectivity range, stale_s and station tolerance must be positive; lost_confirm_s >= stale_s")
+        if not (math.isfinite(c.suspend_confirm_s) and c.suspend_confirm_s > 0):
+            raise ValueError("connectivity suspend_confirm_s must be positive and finite")
         if c.relay_replacement not in ("none", "nearest_searcher") or c.min_searchers < 0:
             raise ValueError("relay_replacement must be 'none' or 'nearest_searcher'; min_searchers >= 0")
         return c
@@ -62,6 +66,7 @@ class VehicleSample:
     role: str                              # "relay" | "searcher"
     active: bool                           # mission guidance still applies (not isolated / suspended)
     station: Optional[XYZ] = None          # relays: the planned station
+    suspended: bool = False                # with active=False: revocable suspension (False = permanent withdrawal)
 
 
 @dataclass
@@ -81,6 +86,7 @@ class _Track:
     disconnected_s: float = 0.0
     longest_disconnected_s: float = 0.0
     current_disconnected_s: float = 0.0
+    suspended_since: Optional[float] = None   # tick time at which the current unbroken suspension was first seen
 
 
 class ConnectivityMonitor:
@@ -135,8 +141,16 @@ class ConnectivityMonitor:
                 out.append(Event(round(t_s, 2), name, "LINK", link,
                                  f"telemetry age {s.telemetry_age_s:.1f} s" if "TELEMETRY" in link else ""))
                 tr.link = link
+            if s.active or not s.suspended:
+                tr.suspended_since = None
+            elif tr.suspended_since is None:
+                tr.suspended_since = t_s
             if s.role == "relay":
-                if link in ("INACTIVE", "TELEMETRY_LOST"):
+                unconfirmed = (tr.suspended_since is not None and s.telemetry_age_s < cfg.lost_confirm_s
+                               and t_s - tr.suspended_since < cfg.suspend_confirm_s)
+                if unconfirmed:
+                    relay = tr.relay or "UNKNOWN"          # revocable and brief: not a failure yet
+                elif link in ("INACTIVE", "TELEMETRY_LOST"):
                     relay = "FAILED"
                 elif link == "TELEMETRY_STALE" or s.position is None or s.station is None:
                     relay = tr.relay or "UNKNOWN"          # do not change the relay verdict on a transient

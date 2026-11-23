@@ -2691,10 +2691,12 @@ class SwarmOrchestrator:
                         idx = None
                     station = relay_plan.stations[idx].position if (relay_plan is not None and idx is not None
                                                                     and idx < len(relay_plan.stations)) else None
+                    why = withdrawn(v.name)
                     samples[v.name] = VehicleSample(
                         (float(st.local_x_m), float(st.local_y_m), float(getattr(st, "relative_altitude_m", 0.0) or 0.0)),
                         age, "relay" if idx is not None else "searcher",
-                        withdrawn(v.name) in (None, "REASSIGNED"), station)
+                        why in (None, "REASSIGNED"), station,
+                        suspended=why == "SUSPENDED" and v.name not in self._hop_recovery_required)
                 t = now_s()
                 for ev in monitor.update(t, samples):
                     (logger.warning if ev.state in ("TELEMETRY_LOST", "FAILED", "OFF_STATION") else logger.info)(
