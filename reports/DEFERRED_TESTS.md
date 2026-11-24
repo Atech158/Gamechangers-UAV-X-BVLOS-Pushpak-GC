@@ -188,6 +188,8 @@ Procedure for all except DT-147: `pytest -q src/uavx/tests/test_phase2h_5_covera
 
 ### DT-150 to DT-154: step 2H-6 connectivity monitor and relay recovery
 
+> **Update 2026-11-24 (Phase 1.1):** DT-150 to DT-153 have been run offline and PASS as of commit `34f0560` (24 of 24 in `test_phase2h_6_connectivity.py`). That commit also changed the rule: only an unbroken suspension of `suspend_confirm_s` (15 s), telemetry loss or isolation counts as a relay failure. DT-154 (live) is still NOT RUN. The text below is the original entry.
+
 **Common to all five:**
 
 | Field | Value |

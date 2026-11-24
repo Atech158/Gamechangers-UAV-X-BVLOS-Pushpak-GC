@@ -172,7 +172,8 @@ def main():
     try:
         config = load_mission_config(args.config)
     except Exception as e:
-        logger.error("Failed to load mission config: %s", e)
+        logger.critical("Failed to load mission config: %s. Nothing was started.", e)
+        sys.exit(2)
     if args.evaluation_params:
         from uavx.competition import apply_evaluation_params, load_evaluation_params
         params = load_evaluation_params(args.evaluation_params)
@@ -247,7 +248,8 @@ def main():
             logger.info("==========================================================")
 
     async def execute_mission():
-        tasks = [asyncio.create_task(orchestrator.run(max_duration_s=args.duration, wall_clock_timeout_s=args.wall_clock_timeout))]
+        mission = asyncio.create_task(orchestrator.run(max_duration_s=args.duration, wall_clock_timeout_s=args.wall_clock_timeout))
+        reader = None
 
         # If interactive console is requested, launch non-blocking stdin reader loop
         if args.interactive:
@@ -267,18 +269,19 @@ def main():
                         logger.error("Interactive console input error: %s", e)
                         break
 
-            tasks.append(asyncio.create_task(interactive_reader()))
+            reader = asyncio.create_task(interactive_reader())
 
-        done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-        for p in pending:
-            p.cancel()
-        for d in done:
-            try:
-                res = d.result()
-                if res is not None:
-                    return res
-            except Exception:
-                pass
+        # Phase 1.1: only the mission decides when the run ends. Before, the console reader finishing first (stdin EOF)
+        # cancelled a flying mission, and any mission exception was dropped, so a crash exited 0.
+        try:
+            res = await mission
+        finally:
+            if reader is not None:
+                reader.cancel()
+        if res is not None:
+            return res
+        logger.critical("The mission returned no summary; recovery status %s.",
+                        getattr(orchestrator, "safety_timeline", {}).get("recovery_status") or "UNKNOWN")
         return orchestrator.metrics_logger.generate_summary(
             orchestrator.planner,
             orchestrator.relay_manager,
@@ -352,11 +355,24 @@ def main():
         if getattr(summary, "termination_reason", None) == "RECOVERY_UNCONFIRMED":
             logger.critical("Exit 3: recovery NOT confirmed (a vehicle may be airborne). Do NOT stop the simulator.")
             sys.exit(3)
+        if getattr(summary, "termination_reason", None) == "MISSION_FAULT":
+            logger.critical("Exit 5: the mission software failed. Recovery status: %s",
+                            orchestrator.safety_timeline.get("recovery_status") or "UNKNOWN: do NOT stop the simulator")
+            sys.exit(5)
         if getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION":
             # Phase 2F-1c-C: every vehicle is down and disarmed, but a recovery decision needed a human: not a success.
             logger.critical("Exit 4: all vehicles landed and disarmed, but OPERATOR INTERVENTION was required "
                             "(safety_timeline.operator_interventions).")
             sys.exit(4)
+    except Exception:
+        # Phase 1.1: never reported as success. A vehicle may be airborne: the operator follows the crash procedure.
+        logger.critical("Exit 5: the mission software failed outside its own recovery. Recovery status: %s. A vehicle may "
+                        "be airborne: do NOT stop the simulator.",
+                        getattr(orchestrator, "safety_timeline", {}).get("recovery_status") or "UNKNOWN", exc_info=True)
+        for proc in (director_proc, video_proc):
+            if proc:
+                proc.terminate()
+        sys.exit(5)
     except KeyboardInterrupt:
         logger.warning("\n[Signal] KeyboardInterrupt received! Triggering graceful swarm teardown...")
         if getattr(orchestrator, "altitude_plan", None) is not None and getattr(orchestrator, "_shutdown_started", False):

@@ -46,6 +46,13 @@ class FleetSafetyConfig:
     recovery_timeout_wall_s: float = 900.0 # per vehicle return + descent, wall seconds
     min_takeoff_battery_pct: float = 60.0
     max_concurrent_descents: int = 1
+    # Phase 1.1 first-flight gates. Off by default (earlier profiles unchanged); ON in config/first_flight_*.yaml.
+    strict_prearm: bool = False            # fresh link, position at own pad, GPS fix, known battery, manifest ready
+    enforce_min_separation: bool = False   # safety.min_separation_m: pads and legs before takeoff, then every tick
+    require_link_failsafe: bool = False    # autopilot must LAND on loss of THIS process's heartbeat (overlay loaded)
+    min_prearm_rtf: float = 0.0            # 0 = off; measured over prearm_rtf_window_s on every vehicle's own clock
+    prearm_rtf_window_s: float = 15.0      # wall seconds
+    max_pad_offset_m: float = 5.0          # strict_prearm: live position vs manifest pad (stale manifest, wrong vehicle)
 
     @classmethod
     def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "FleetSafetyConfig":
@@ -57,9 +64,16 @@ class FleetSafetyConfig:
                 value = {str(k): float(v) for k, v in (value or {}).items()}
             elif key == "max_concurrent_descents":
                 value = int(value)
+            elif isinstance(getattr(cfg, key), bool):
+                if not isinstance(value, bool):
+                    raise ValueError(f"fleet_safety.{key} must be true or false, got {value!r}")
             else:
                 value = float(value)
             setattr(cfg, key, value)
+        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m"):
+            v = getattr(cfg, key)
+            if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
+                raise ValueError(f"fleet_safety.{key} is not usable: {v}")
         return cfg
 
     @property
@@ -125,6 +139,25 @@ def paths_conflict(a: Tuple[XY, XY, float, float], b: Tuple[XY, XY, float, float
     if vertical_gap >= cfg.required_vertical_separation_m:
         return False
     return _segment_distance(a1, a2, b1, b2) < cfg.required_horizontal_separation_m
+
+
+def min_separation_problems(legs: Mapping[str, Tuple[XY, XY]], min_separation_m: float, cfg: FleetSafetyConfig
+                            ) -> List[str]:
+    """
+    Phase 1.1: every pair's whole ground track (pad -> target, flown back the same way) must stay at least
+    min_separation_m plus both position errors apart HORIZONTALLY. Altitude layers are not counted: all vehicles pass
+    through the same altitudes while climbing and descending.
+    """
+    need = float(min_separation_m) + 2.0 * cfg.position_error_m
+    names = sorted(legs)
+    out = []
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            d = _segment_distance(*legs[a], *legs[b])
+            if not d >= need:
+                out.append(f"{a!r} and {b!r}: tracks {d:.1f} m apart, {need:.1f} m needed "
+                           f"({min_separation_m:.0f} m minimum separation plus position error)")
+    return out
 
 
 # =============================================================================
