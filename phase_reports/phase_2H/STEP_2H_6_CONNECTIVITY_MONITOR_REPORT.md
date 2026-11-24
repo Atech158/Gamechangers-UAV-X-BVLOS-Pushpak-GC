@@ -6,6 +6,8 @@
 | Branch | `dev/2h-relay` |
 | Status | **IMPLEMENTED / UNTESTED.** Only `py_compile` was run |
 
+> **Update 2026-11-24 (Phase 1.1):** the status above is historical. The offline tests have since been run. One failed; commit `34f0560` fixed the cause (a brief revocable suspension counted as a relay failure) and repaired the test. 24 of 24 pass. Nothing has been flown, and `relay_replacement` stays `none` for the first flights.
+
 ## 1. What existed, and the gap
 
 **Already in place:**

@@ -1,0 +1,102 @@
+# Phase 1.1 first-flight baseline, 1 UAV (exactly the lowest manifest index). Same limits, geofence, layers, hop and timeouts as
+# config/uavsim_1uav_short_hop.yaml; only the vehicle selection, the mission name and the first-flight gates differ. NOT FLOWN.
+mission:
+  name: Phase1_FirstFlight_1UAV
+  allotted_time_s: 300.0
+  rth_deadline_s: 240.0
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "1"
+  connect_timeout_s: 30.0
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:                   # 2F-1b defaults written out: layers 20/25 m, budget 3.9 m vertical / 4.2 m horizontal
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+    strict_prearm: true             # Phase 1.1: fresh link, position at own pad, GPS, known battery, manifest ready
+    min_prearm_rtf: 0.50            # established pre-arm rule; measured again in-process on each vehicle's own clock
+    prearm_rtf_window_s: 15.0
+    enforce_min_separation: true    # safety.min_separation_m (20 m): pads and legs before takeoff, then every tick
+    require_link_failsafe: false    # DECISION E-D1 (operator-only). To enable: overlay approved and loaded, true here,
+                                    # and flight_backend.companion_heartbeat_sysid: 250
+  short_hop:                      # hold 10 s, one 40 m east leg per vehicle at its own layer, dwell 20 s (simulated s)
+    hold_sim_s: 10.0
+    leg_east_m: 40.0
+    leg_north_m: 0.0
+    dwell_sim_s: 20.0
+    leg_timeout_wall_s: 240.0
+    wait_timeout_wall_s: 300.0
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -365.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  comm_range_m: 100.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:
+    min_x: -400.0
+    max_x: 270.0
+    min_y: -270.0
+    max_y: 270.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest:
+- id: HOVER_STATION
+  name: Test_Hover_Station
+  local_x_m: -300.0
+  local_y_m: 0.0
+  latitude_deg: 47.397742
+  longitude_deg: 8.541619952057593
+  altitude_m: 508.0
+  relative_altitude_m: 20.0
+  priority: 5
+  dwell_time_s: 65.0
+  payload_packets: 5
+  spawn_time_s: 0.0
+  assigned_uav: null
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+perception:
+  camera_pipeline_enabled: false   # 2F-1c flight test only; two camera streams are a separate test
+  camera_frame_port: 15800
+  confirm_frames: 2
+  coverage_extent:
+  - -400.0
+  - -200.0
+  - -100.0
+  - 100.0

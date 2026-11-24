@@ -15,6 +15,7 @@ import os
 import signal
 import sys
 import time
+import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -44,7 +45,7 @@ from uavx.perception.camera_pipeline import PoseSample
 from uavx.perception.camera_router import FleetCameraRouter
 from uavx.flight.fleet_safety import (
     AltitudePlan, BatteryAssessment, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, assess_battery,
-    fleet_preflight, horizontal_release, identities_from_vehicles, plan_launch,
+    fleet_preflight, horizontal_release, identities_from_vehicles, min_separation_problems, plan_launch,
 )
 from uavx.perception.camera_source import FrameReceiver
 from uavx.planner.mission_planner import MissionPlanner, PoITaskState
@@ -219,6 +220,13 @@ class SwarmOrchestrator:
                     v for v in self.uavsim_manifest.vehicles if v.name not in selected)
                 self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
                                                   ceiling_m=self._altitude_ceiling(config))
+                companion = fb_cfg.companion_heartbeat_sysid
+                if companion is not None:
+                    taken = {int(v.sysid) for v in self.uavsim_manifest.vehicles}
+                    if not 1 <= companion <= 254 or companion in taken:
+                        raise ValueError(f"companion_heartbeat_sysid {companion} is reserved or belongs to a vehicle")
+                elif self.fleet_safety_cfg.require_link_failsafe:
+                    raise ValueError("fleet_safety.require_link_failsafe needs flight_backend.companion_heartbeat_sysid")
                 if getattr(fb_cfg, "short_hop", None):
                     self.short_hop = ShortHop.from_dict(fb_cfg.short_hop)
                 if getattr(fb_cfg, "search_sweep", None):
@@ -648,6 +656,92 @@ class SwarmOrchestrator:
         self.preflight_failures = failures
         return failures
 
+    async def _strict_prearm_failures(self) -> List[str]:
+        """
+        Phase 1.1 gates before the first arm command. Each is off unless configured; a gate that is on fails closed
+        (a value that cannot be measured is a failure). Reads only: nothing is commanded to a vehicle.
+        Order: the real-time factor window runs first, so telemetry has had time to arrive and is judged last.
+        """
+        cfg, out = self.fleet_safety_cfg, []
+        ids_ = self._active_vehicle_ids()
+        evidence = self.safety_timeline.setdefault("prearm_gates", {})
+        if cfg.enforce_min_separation:
+            active = [v for v in self.fleet_identities if v.name in ids_]
+            if self.short_hop is None:
+                out.append("enforce_min_separation: only the short_hop profile can be checked before takeoff")
+            else:
+                targets = self.short_hop.targets(active, self.altitude_plan)
+                out += min_separation_problems({v.name: (v.pad, targets[v.name][:2]) for v in active},
+                                               self.config.safety.min_separation_m, cfg)
+        if cfg.require_link_failsafe:
+            for u in ids_:
+                drone = self.drones[u]
+                if hasattr(drone, "_run_failsafe_audit"):
+                    await drone._run_failsafe_audit()
+                link_loss = getattr(getattr(drone, "failsafe_audit", None), "link_loss", "UNKNOWN")
+                evidence.setdefault("link_failsafe", {})[u] = link_loss
+                if link_loss != "LAND_ON_COMPANION_LOSS":
+                    out.append(f"{u}: autopilot will not land if this process dies (link-loss audit {link_loss})")
+        if out:
+            return out          # no point in measuring anything further
+        if cfg.min_prearm_rtf > 0:
+            sims = {u: getattr(self.drones[u], "sim_time_s", None) for u in ids_}
+            start = time.monotonic()
+            while time.monotonic() - start < cfg.prearm_rtf_window_s:
+                if self._progress_stopped():
+                    return out
+                await asyncio.sleep(min(0.5, cfg.prearm_rtf_window_s))
+            wall = time.monotonic() - start
+            for u in ids_:
+                a, b = sims[u], getattr(self.drones[u], "sim_time_s", None)
+                rtf = None if a is None or b is None or b < a else (b - a) / wall
+                evidence.setdefault("rtf", {})[u] = rtf
+                if rtf is None or not rtf >= cfg.min_prearm_rtf:
+                    out.append(f"{u}: real-time factor {'UNKNOWN' if rtf is None else f'{rtf:.3f}'} over {wall:.0f} s, "
+                               f"{cfg.min_prearm_rtf:.2f} needed")
+        if cfg.strict_prearm:
+            ready = (getattr(self.uavsim_manifest, "raw_manifest", None) or {}).get("ready")
+            for v in (v for v in self.fleet_identities if v.name in ids_):
+                u, drone = v.name, self.drones[v.name]
+                st = drone.state
+                if isinstance(ready, Mapping) and ready.get(u) is not True:
+                    out.append(f"{u}: manifest does not mark it ready")
+                commandable, why = self._commandable(u)
+                if not commandable:
+                    out.append(f"{u}: {why}")
+                if not self._telemetry_capable(drone):
+                    out.append(f"{u}: no message ages, telemetry cannot be verified")
+                    continue
+                gps_age, fix = drone.rx_age_s("gps"), self._gps_fix(st)
+                if fix < 3 or gps_age is None or gps_age > LINK_FRESH_WALL_S:
+                    out.append(f"{u}: GPS not confirmed (fix {fix}, age {gps_age})")
+                offset = math.hypot(st.local_x_m - v.pad[0], st.local_y_m - v.pad[1])
+                if not offset <= cfg.max_pad_offset_m:
+                    out.append(f"{u}: live position is {offset:.1f} m from its manifest pad (stale manifest or wrong "
+                               "vehicle)")
+                if not abs(st.relative_altitude_m) <= 2.0:
+                    out.append(f"{u}: altitude {st.relative_altitude_m} m on the ground")
+                if st.armed or st.in_air:
+                    out.append(f"{u}: armed or airborne")
+            for u, b in (self._battery_assessments(ids_) or {}).items():
+                # compared again here because the first preflight may have seen only the default value
+                if not b.valid or not b.pct >= cfg.min_takeoff_battery_pct:
+                    out.append(f"{u}: battery {b.pct} ({b.reason}), {cfg.min_takeoff_battery_pct:.0f}% needed")
+        return out
+
+    def _separation_tick(self, now_s: float) -> None:
+        """
+        Phase 1.1: the 20 m rule was only evaluated in the legacy mission loop; the fleet profiles never measured it.
+        Every airborne pair is now measured and recorded each tick. With enforce_min_separation a breach also stops
+        progression (each vehicle holds; the existing staggered recovery follows). Nothing is commanded here.
+        """
+        for v in self.safety.check_swarm_separation(self.telemetry_map, now_s):
+            if self.fleet_safety_cfg is None or not self.fleet_safety_cfg.enforce_min_separation:
+                continue
+            for u in (v.uav_id, v.secondary_uav_id):
+                if u in self.drones and u not in self.vehicle_outcomes:
+                    self._hop_safety_event(u, "SEPARATION", v.message, needs_recovery=True)
+
     async def _land_and_isolate(self, u_id: str, reason: str) -> None:
         """One vehicle only: land over its own pad, then retire it. Never a command to any other vehicle."""
         commandable, why = self._commandable(u_id)
@@ -675,6 +769,14 @@ class SwarmOrchestrator:
         if failures:
             self._termination_reason = "FLEET_PREFLIGHT_FAILED"
             logger.error("Fleet preflight FAILED; nothing takes off: %s", failures)
+            return
+        failures = await self._strict_prearm_failures()      # Phase 1.1 gates (off unless configured)
+        if self._progress_stopped():
+            return                                           # stopped while checking: nothing was commanded
+        if failures:
+            self.preflight_failures = failures
+            self._termination_reason = "FLEET_PREFLIGHT_FAILED"
+            logger.error("First-flight gates FAILED; nothing takes off: %s", failures)
             return
         logger.info("Fleet preflight passed. Launch waves %s, layers %s", self.launch_waves, self.altitude_plan.altitudes)
         self._mission_phase = "TAKEOFF"      # 2F-1c-B: whoever calls takeoff, the phase reflects the climb
@@ -931,6 +1033,7 @@ class SwarmOrchestrator:
     async def _takeoff_safety_tick(self, tasks: Dict[str, asyncio.Task]) -> None:
         """Every launched, non-isolated vehicle during TAKEOFF (climbing or waiting for release)."""
         self._deadline_check()
+        self._separation_tick(self._comms_now_s)
         clock_s = self._supervisor_sim_s()                       # 2F-1c-D: the one supervisor clock
         wall = time.monotonic()
         found: List[Tuple[str, str, str, bool, Any]] = []
@@ -977,9 +1080,26 @@ class SwarmOrchestrator:
             raise errors[0]
 
     async def _climb_wave_monitored(self, wave: List[str], alts: Dict[str, float], timeout_s: float) -> Dict[str, str]:
+        """
+        Phase 1.1: if the climb supervision itself raises, the climbs it was watching are interrupted (hold, or land if
+        still on the ground) before the fault propagates; otherwise they would keep climbing with nobody watching.
+        """
+        tasks: Dict[str, asyncio.Task] = {}
+        try:
+            return await self._climb_wave_supervised(wave, alts, timeout_s, tasks)
+        except Exception as exc:  # noqa: BLE001
+            self._request_stop("MISSION_FAULT", f"climb supervision raised {exc!r}")
+            for u, task in tasks.items():
+                if self.climb_status.get(u) == "CLIMBING":
+                    await asyncio.gather(self._interrupt_climb(u, task, "SUPERVISION_FAULT", repr(exc), True),
+                                         return_exceptions=True)
+            raise
+
+    async def _climb_wave_supervised(self, wave: List[str], alts: Dict[str, float], timeout_s: float,
+                                     tasks: Dict[str, asyncio.Task]) -> Dict[str, str]:
         """Start every climb of the wave, then supervise each tick until each climb has a terminal state."""
-        tasks = {u: asyncio.create_task(self._dispatch(u, "takeoff", Owner.CLIMB, alts[u]), name=f"climb-{u}")
-                 for u in wave}
+        tasks.update( {u: asyncio.create_task(self._dispatch(u, "takeoff", Owner.CLIMB, alts[u]), name=f"climb-{u}")
+                      for u in wave})
         for u in wave:
             self.climb_status[u] = "CLIMBING"
         start = time.monotonic()
@@ -2822,7 +2942,9 @@ class SwarmOrchestrator:
         if self.altitude_plan is None or self._signals_installed:
             return
         loop = asyncio.get_running_loop()
-        for sig in (signal.SIGINT, signal.SIGTERM):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):   # HUP: a dropped SSH session
+            if sig == signal.SIGHUP and signal.getsignal(sig) == signal.SIG_IGN:
+                continue                       # started under nohup: a hangup must keep being ignored
             try:
                 loop.add_signal_handler(sig, self._on_stop_signal, sig.name)
                 self._signals_installed.append(sig)
@@ -2889,6 +3011,7 @@ class SwarmOrchestrator:
         sim = clock.sim_elapsed_s
         wall = time.monotonic()
         recovering = self._mission_phase in ("RECOVERY", "DONE")
+        self._separation_tick(sim)
         sched = self.landing_scheduler if recovering else None
         for u_id, drone in list(self.drones.items()):
             if u_id in self.vehicle_outcomes:
@@ -3096,9 +3219,32 @@ class SwarmOrchestrator:
         self._install_stop_signal_handlers()
         try:
             return await self._run_mission(max_duration_s, wall_clock_timeout_s)
+        except Exception as exc:  # noqa: BLE001
+            return await self._recover_after_fault(exc)
         finally:
             await self._stop_fleet_telemetry_log()
             self._remove_stop_signal_handlers()
+
+    async def _recover_after_fault(self, exc: Exception) -> SwarmMetricsSummary:
+        """
+        Phase 1.1. The mission code raised. Before, the exception left run(), the caller dropped it, the process exited
+        0 and airborne vehicles hovered with nobody supervising them. On the fleet path the fault is recorded and the
+        ONE existing staggered recovery runs, through the same command gate. A fault after that recovery had started
+        never starts a second one: it is raised. This does not protect against the death of the process itself.
+        """
+        if self.altitude_plan is None or self._shutdown_started:
+            raise exc
+        logger.critical("MISSION FAULT in phase %s: %r. No further mission progression; staggered recovery follows.",
+                        self._mission_phase, exc, exc_info=exc)
+        self.safety_timeline["mission_fault"] = {
+            "error": repr(exc), "phase": self._mission_phase, "epoch_s": round(time.time(), 3),
+            "traceback": traceback.format_exception(type(exc), exc, exc.__traceback__)}
+        self._request_stop("MISSION_FAULT", repr(exc))
+        self._termination_reason = "MISSION_FAULT"
+        summary = await self.shutdown()
+        if self._termination_reason == "MISSION_FAULT":
+            logger.critical("Mission fault: recovery status %s", self.safety_timeline.get("recovery_status"))
+        return summary
 
     async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:
         if not await self.initialize():
@@ -3589,8 +3735,11 @@ class SwarmOrchestrator:
         if self.reporting is None:
             return
         for uav_id, drone in self.drones.items():
-            if hasattr(drone, "point_camera_nadir") and not await drone.point_camera_nadir():
-                logger.warning("[%s] Could not command the camera to nadir", uav_id)
+            try:
+                if hasattr(drone, "point_camera_nadir") and not await drone.point_camera_nadir():
+                    logger.warning("[%s] Could not command the camera to nadir", uav_id)
+            except Exception as exc:  # noqa: BLE001  (a camera must never end a flight)
+                logger.error("[%s] Camera pointing raised %r; flight is unaffected", uav_id, exc)
 
     async def _reporting_loop(self) -> None:
         """Independent of the mission loop, so reports still flow during the return. A failure here cannot touch flight."""
@@ -3736,7 +3885,9 @@ class SwarmOrchestrator:
                     self.safety_timeline["recovery_started_epoch_s"] = round(time.time(), 3)
                     # Phase 2F-1b: never simultaneous returns for several vehicles; isolated ones are not ours.
                     queue = [u_id for u_id, drone in self.drones.items()
-                             if u_id not in self.vehicle_outcomes and (drone.state.in_air or drone.rts_requested)
+                             if u_id not in self.vehicle_outcomes
+                             # in_air follows the 1 Hz heartbeat; altitude shows a vehicle that has just lifted off
+                             and (drone.state.in_air or drone.state.relative_altitude_m > 0.5 or drone.rts_requested)
                              and not (u_id in self.failsafe_supervisors
                                       and self.failsafe_supervisors[u_id].operator_latched)]
                     land_tasks = [self._supervised_recovery(queue)] if queue else []   # 2F-1c-E: watched
@@ -3816,7 +3967,12 @@ class SwarmOrchestrator:
             termination_reason=self._termination_reason,
         )
         self._apply_phase2d_summary(summary)
-        await self._stop_detection_reporting(summary)
+        try:
+            await self._stop_detection_reporting(summary)
+        except Exception as exc:  # noqa: BLE001  (a reporting failure must not lose the flight summary)
+            logger.exception("Detection reporting could not be summarised; the flight summary is still written")
+            summary.detection_to_gcs = None
+            self.safety_timeline["reporting_summary_error"] = repr(exc)
         self.metrics_logger.save_summary_json(summary)
 
         from dataclasses import asdict

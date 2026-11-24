@@ -69,7 +69,17 @@ def select_uavsim_vehicle(manifest: UAVSimManifest, selector: Optional[Union[str
         chosen = matches[0]
 
     validate_uavsim_vehicle(chosen)
+    _reject_shared_identity([chosen], vehicles)
     return chosen
+
+
+def _reject_shared_identity(chosen: Sequence[UAVSimVehicle], everyone: Sequence[UAVSimVehicle]) -> None:
+    """Phase 1.1: a vehicle that is only PARKED must not share a chosen vehicle's name, sysid or endpoint either: it
+    would hear that vehicle's commands."""
+    for c in chosen:
+        for o in everyone:
+            if o is not c:
+                validate_fleet_identity([c, o])
 
 
 MAX_FLEET_VEHICLES = 6  # Phase 2F hard limit (2 -> 4 -> 6). 8 and 10 vehicles are a later, dedicated phase.
@@ -125,6 +135,7 @@ def select_uavsim_vehicles(manifest: UAVSimManifest,
     for v in chosen:
         validate_uavsim_vehicle(v)
     validate_fleet_identity(chosen)
+    _reject_shared_identity(chosen, vehicles)
     return chosen
 
 
@@ -142,10 +153,15 @@ def validate_fleet_identity(vehicles: Sequence[UAVSimVehicle]) -> None:
 
 def validate_uavsim_vehicle(vehicle: UAVSimVehicle) -> None:
     """Reject manifest entries that would be unsafe to command."""
+    issues = getattr(vehicle, "identity_issues", None)
+    if issues:
+        raise ValueError(f"Vehicle {vehicle.name!r} has an unusable identity: {'; '.join(issues)}")
     if not vehicle.mavlink_endpoint:
         raise ValueError(f"Vehicle {vehicle.name!r} has no MAVLink endpoint in the manifest")
     if not (1 <= int(vehicle.sysid) <= 255):
         raise ValueError(f"Vehicle {vehicle.name!r} has invalid sysid {vehicle.sysid}")
+    if not 1 <= _endpoint_port(vehicle.mavlink_endpoint) <= 65535:
+        raise ValueError(f"Vehicle {vehicle.name!r} has no usable port in its endpoint {vehicle.mavlink_endpoint!r}")
     if not all(math.isfinite(c) for c in vehicle.spawn_enu):
         raise ValueError(f"Vehicle {vehicle.name!r} has a non-finite spawn position {vehicle.spawn_enu}")
     if vehicle.backend not in ("ardupilot", "unknown"):

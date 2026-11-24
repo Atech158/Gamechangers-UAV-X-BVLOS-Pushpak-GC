@@ -35,6 +35,8 @@ class UAVSimVehicle:
     index: int = 0
     capabilities: Dict[str, Any] = field(default_factory=dict)
     run_dir: Optional[str] = None
+    # Phase 1.1: identity facts the manifest did not state (the parser filled in a guess). Never bound for flight.
+    identity_issues: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -123,6 +125,14 @@ class UAVSimEnvironmentAdapter:
             v_name = v_data.get("name", f"uav_{idx}")
             sysid = int(v_data.get("sysid", idx + 1))
 
+            issues = [f"no {k!r} in the manifest" for k in ("name", "sysid") if v_data.get(k) in (None, "")]
+            raw_sysid = v_data.get("sysid")
+            if isinstance(raw_sysid, bool) or (isinstance(raw_sysid, float) and raw_sysid != int(raw_sysid)):
+                issues.append(f"sysid {raw_sysid!r} is not an integer")
+            raw_enu = (v_data.get("spawn") or {}).get("enu")
+            if not isinstance(raw_enu, (list, tuple)) or len(raw_enu) < 3:
+                issues.append("no spawn position in the manifest")
+
             endpoints = v_data.get("endpoints", {})
             mav_endpoint = endpoints.get("mavlink", "")
             extra_endpoints = endpoints.get("extra_out", [])
@@ -173,6 +183,7 @@ class UAVSimEnvironmentAdapter:
                 index=int(v_data.get("index", idx)),
                 capabilities=caps,
                 run_dir=v_data.get("run_dir"),
+                identity_issues=issues,
             )
             vehicles.append(vehicle)
 
