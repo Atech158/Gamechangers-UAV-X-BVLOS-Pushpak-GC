@@ -51,6 +51,7 @@ class FleetSafetyConfig:
     enforce_min_separation: bool = False   # safety.min_separation_m: pads and legs before takeoff, then every tick
     require_link_failsafe: bool = False    # autopilot must LAND on loss of THIS process's heartbeat (overlay loaded)
     link_failsafe_drill: bool = True       # with require_link_failsafe: disarmed drill on every vehicle before arming
+    require_flight_pins: bool = False      # --flight-pins must match commit, files, running binaries and SITL's last overlay
     min_prearm_rtf: float = 0.0            # 0 = off; measured over prearm_rtf_window_s on every vehicle's own clock
     prearm_rtf_window_s: float = 15.0      # wall seconds
     max_pad_offset_m: float = 5.0          # strict_prearm: live position vs manifest pad (stale manifest, wrong vehicle)

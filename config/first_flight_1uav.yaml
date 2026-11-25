@@ -11,6 +11,7 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "1"
   connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
   companion_heartbeat_sysid: 250  # must equal MAV_GCS_SYSID in config/uavsim_link_failsafe_overlay.parm
   return_alt_m: 20.0
   max_altitude_m: 40.0
@@ -29,6 +30,7 @@ flight_backend:
     prearm_rtf_window_s: 15.0
     enforce_min_separation: true    # safety.min_separation_m (20 m): pads and legs before takeoff, then every tick
     require_link_failsafe: true     # E-D1 (decided 2026-11-24): the autopilot must LAND when our heartbeat stops;
+    require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
     link_failsafe_drill: true       # proven by a disarmed drill on every vehicle. Scenario must load the overlay parm
   short_hop:                      # hold 10 s, one 40 m east leg per vehicle at its own layer, dwell 20 s (simulated s)
     hold_sim_s: 10.0

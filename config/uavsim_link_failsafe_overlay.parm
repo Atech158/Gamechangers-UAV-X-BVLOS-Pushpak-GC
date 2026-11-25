@@ -9,5 +9,8 @@
 MAV_GCS_SYSID    250
 # 5 = Land. Never RTL. Timeout is counted in simulated seconds (default 5).
 FS_GCS_ENABLE    5
-# Land instead of RTL if a dead-reckoning failsafe can ever fire. It cannot while AHRS_EKF_TYPE=10.
+# Land instead of RTL if a dead-reckoning failsafe fires. It can fire with AHRS_EKF_TYPE=3 (Webots), not with 10.
 FS_DR_ENABLE     1
+# 16 (default) + 8 "continue if landing": a radio failsafe (FS_THR_ENABLE 1 = RTL, unchanged) can no longer replace an
+# active LAND with RTL. Copter-4.7.1 events.cpp failsafe_radio_on_event, Copter.h FailsafeOption.
+FS_OPTIONS       24

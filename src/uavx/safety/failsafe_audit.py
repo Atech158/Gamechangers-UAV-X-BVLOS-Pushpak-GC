@@ -164,8 +164,8 @@ def secondary_failsafe_problems(params: Mapping[str, Optional[float]]) -> List[s
         out.append(f"RC_OPTIONS {rc} ignores the receiver or its failsafe bit")
     if int(v["RC_PROTOCOLS"]) < 0 or not int(v["RC_PROTOCOLS"]) & (RC_PROTO_ALL | RC_PROTO_SITL_UDP):
         out.append(f"RC_PROTOCOLS {v['RC_PROTOCOLS']:g} excludes the simulated receiver")
-    if opts < 0 or opts & ~(FS_OPT_CONTINUE_LANDING | FS_OPT_GCS_PILOT):
-        out.append(f"FS_OPTIONS {opts} has bits outside 8 and 16: a failsafe would be suppressed or altered")
+    if v["FS_OPTIONS"] != (FS_OPT_CONTINUE_LANDING | FS_OPT_GCS_PILOT):
+        out.append(f"FS_OPTIONS is {v['FS_OPTIONS']:g}, 24 required (decided 2026-11-25; other bits suppress or alter a failsafe)")
     after = radio_failsafe_action(v["FS_THR_ENABLE"], v["FS_OPTIONS"], "LAND")
     if after != "LAND":
         out.append(f"a radio failsafe during LAND would select {after} (FS_THR_ENABLE {v['FS_THR_ENABLE']:g}, FS_OPTIONS "

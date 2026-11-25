@@ -39,6 +39,10 @@ class FlightOperationAborted(RuntimeError):
 SPEED_REASSERT_WALL_S = 5.0        # re-send period; a GUIDED submode change silently resets the limit
 PARAM_REPLY_WALL_S = 15.0          # one parameter read/write round trip (the autopilot answers in sim time)
 PARAM_ATTEMPTS = 2
+LOCATION_SCALING_M = 0.011131884502145034     # metres per 1e-7 degree (ArduPilot Location.cpp)
+MAX_EKF_ORIGIN_M = 5000.0                     # an origin farther from the world origin is a different world
+SECONDARY_FAILSAFE_TEXTS = ("Radio Failsafe", "Radio + Battery Failsafe", "Battery Failsafe", "EKF Failsafe",
+                            "Dead Reckoning started", "Crash:")
 COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
 AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK")   # 2F-1c-D: accepted from the autopilot component only
@@ -138,6 +142,17 @@ class ArduPilotFlightInterface:
         # Autopilot's own words (STATUSTEXT, component 1): None = nothing heard yet, True = failsafe, False = cleared.
         self.gcs_failsafe_active: Optional[bool] = None
         self.gcs_failsafe_events = 0
+        # Autopilot failsafe announcements with both clocks, for the safety timeline (record only).
+        self.failsafe_log: deque = deque(maxlen=100)
+        self.failsafe_announcements = 0
+        # Phase 1.2: LOCAL_POSITION_NED is relative to the EKF origin. With AHRS_EKF_TYPE 10 that is SITL's --home (the
+        # world origin); with EKF3 it is the first GPS fix, i.e. about the vehicle's own pad. Inert until
+        # enable_world_frame(): then positions are published and setpoints sent only once the offset is known.
+        self._world_geo: Optional[Tuple[float, float]] = None
+        self._local_offset: Optional[Tuple[float, float]] = None     # world ENU (east, north) of the EKF origin
+        self.world_frame_fault: Optional[str] = None
+        self._origin_request_last = -math.inf
+        self._gps_raw_enu: Optional[Tuple[float, float]] = None
         self.home_enu: Optional[tuple] = None
         self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
         # Phase 2F-1c-A evidence only (no control logic reads these): raw values exactly as reported.
@@ -168,6 +183,75 @@ class ArduPilotFlightInterface:
         """Monotonic seconds since a 'position', 'heartbeat', 'gps' or 'battery' message; None if never."""
         stamp = self._rx_monotonic.get(kind)
         return None if stamp is None else time.monotonic() - stamp
+
+    # ------------------------------------------------------------------ Phase 1.2 world frame
+    def enable_world_frame(self, latitude_deg: float, longitude_deg: float) -> None:
+        """Report and accept positions in the manifest's world ENU whatever origin the autopilot's EKF chose."""
+        if not (math.isfinite(latitude_deg) and math.isfinite(longitude_deg) and abs(latitude_deg) < 85.0
+                and abs(longitude_deg) <= 180.0 and (latitude_deg, longitude_deg) != (0.0, 0.0)):
+            raise ValueError(f"unusable world origin ({latitude_deg}, {longitude_deg})")
+        self._world_geo = (float(latitude_deg), float(longitude_deg))
+
+    def _geo_to_world(self, latitude_deg: float, longitude_deg: float) -> Tuple[float, float]:
+        """East, north of the world origin: ArduPilot's own flat-earth scaling (Location::get_distance_NE)."""
+        lat0, lon0 = self._world_geo
+        north = (latitude_deg - lat0) * 1e7 * LOCATION_SCALING_M
+        east = (longitude_deg - lon0) * 1e7 * LOCATION_SCALING_M * math.cos(math.radians((latitude_deg + lat0) / 2.0))
+        return east, north
+
+    @property
+    def world_frame_ok(self) -> bool:
+        return self._world_geo is None or (self._local_offset is not None and self.world_frame_fault is None)
+
+    def _on_ekf_origin(self, latitude_deg: float, longitude_deg: float) -> None:
+        new = self._geo_to_world(latitude_deg, longitude_deg)
+        old = self._local_offset
+        if not all(math.isfinite(c) for c in new) or math.hypot(*new) > MAX_EKF_ORIGIN_M:
+            self.world_frame_fault = f"EKF origin {new} is not near the world origin"
+        elif old is not None and math.hypot(new[0] - old[0], new[1] - old[1]) > 0.5 and (
+                self._telemetry.armed or self._telemetry.in_air):
+            self.world_frame_fault = f"EKF origin moved while armed: {old} -> {new}"
+        else:
+            self._local_offset = new
+            return
+        logger.critical("[%s] WORLD FRAME FAULT: %s. No position is published and no setpoint is sent.", self.uav_id,
+                        self.world_frame_fault)
+
+    def _maybe_request_origin(self) -> None:
+        now = time.monotonic()
+        if self._world_geo is not None and self._local_offset is None and now - self._origin_request_last >= 1.0:
+            self._origin_request_last = now
+            self._conn.mav.command_long_send(self._target_system, self._target_component,
+                                             mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
+                                             mavutil.mavlink.MAVLINK_MSG_ID_GPS_GLOBAL_ORIGIN, 0, 0, 0, 0, 0, 0)
+
+    def _to_local(self, east_m: float, north_m: float) -> Optional[Tuple[float, float]]:
+        """World ENU to the autopilot's local frame; None = the frame is not known, so nothing may be sent."""
+        if not self.world_frame_ok:
+            logger.error("[%s] Setpoint refused: world frame unknown (%s)", self.uav_id, self.world_frame_fault)
+            return None
+        off = self._local_offset if self._world_geo is not None else (0.0, 0.0)
+        return east_m - off[0], north_m - off[1]
+
+    def world_frame_problems(self) -> list:
+        """Pre-arm: is the published position in the world frame? Compared with the raw GPS fix (not the EKF)."""
+        if self._world_geo is None:
+            return ["world frame not enabled"]
+        if not self.world_frame_ok:
+            return [f"world frame unknown: {self.world_frame_fault or 'EKF origin not reported'}"]
+        out = []
+        ages = {k: self.rx_age_s(k) for k in ("position", "gps", "global_position")}
+        stale = [k for k, a in ages.items() if a is None or a > 5.0]
+        if stale or self._gps_raw_enu is None:
+            return [f"world frame cannot be checked: stale {', '.join(stale) or 'raw GPS'}"]
+        t = self._telemetry
+        here = (t.local_x_m, t.local_y_m)
+        for name, ref, limit in (("GPS", self._gps_raw_enu, 5.0),
+                                 ("fused position", self._geo_to_world(t.latitude_deg, t.longitude_deg), 2.0)):
+            d = math.hypot(here[0] - ref[0], here[1] - ref[1])
+            if not d <= limit:
+                out.append(f"world frame disagrees with the {name} by {d:.1f} m")
+        return out
 
     # ------------------------------------------------------------------ Phase 2D speed governor
     def enable_speed_governor(self, commanded_mps: float, tracker: Optional[Any] = None) -> None:
@@ -390,6 +474,9 @@ class ArduPilotFlightInterface:
         """
         if not self._conn:
             return False
+        local = self._to_local(east_m, north_m)
+        if local is None:
+            return False
         type_mask = (
             mavutil.mavlink.POSITION_TARGET_TYPEMASK_VX_IGNORE |
             mavutil.mavlink.POSITION_TARGET_TYPEMASK_VY_IGNORE |
@@ -407,7 +494,7 @@ class ArduPilotFlightInterface:
             self._target_component,
             mavutil.mavlink.MAV_FRAME_LOCAL_NED,
             type_mask,
-            north_m, east_m, -up_m,   # NED: x=North, y=East, z=Down
+            local[1], local[0], -up_m,   # NED: x=North, y=East, z=Down
             0, 0, 0,
             0, 0, 0,
             math.radians(yaw_deg) if yaw_deg is not None else 0.0,
@@ -503,6 +590,7 @@ class ArduPilotFlightInterface:
             return self._telemetry
 
         self._maybe_send_companion_heartbeat()
+        self._maybe_request_origin()
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             msg = self._conn.recv_match(blocking=False)
@@ -541,11 +629,18 @@ class ArduPilotFlightInterface:
                 self._telemetry.in_air = self._telemetry.relative_altitude_m > 0.5
                 self._telemetry.last_update_s = now
 
+            elif mtype == "GPS_GLOBAL_ORIGIN":
+                if self._world_geo is not None:
+                    self._on_ekf_origin(msg.latitude / 1e7, msg.longitude / 1e7)
+
             elif mtype == "LOCAL_POSITION_NED":
+                if not self.world_frame_ok:
+                    continue                              # never publish a position in an unknown frame
+                off_e, off_n = self._local_offset or (0.0, 0.0)
                 # ArduPilot NED: x=North, y=East, z=Down
                 # UAV-X ENU: East = y, North = x, Up = -z
-                self._telemetry.local_x_m = float(msg.y)   # East
-                self._telemetry.local_y_m = float(msg.x)   # North
+                self._telemetry.local_x_m = float(msg.y) + off_e   # East
+                self._telemetry.local_y_m = float(msg.x) + off_n   # North
                 self._telemetry.local_z_m = float(-msg.z)  # Up
                 self._telemetry.relative_altitude_m = float(-msg.z)
                 # Velocities: ENU (vx=East=vy_ned, vy=North=vx_ned, vz=Up=-vz_ned)
@@ -588,6 +683,9 @@ class ArduPilotFlightInterface:
                 self._telemetry.gps_num_satellites = msg.satellites_visible
                 self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
                 self._rx_monotonic["gps"] = time.monotonic()
+                if self._world_geo is not None:
+                    lat, lon = getattr(msg, "lat", 0), getattr(msg, "lon", 0)
+                    self._gps_raw_enu = self._geo_to_world(lat / 1e7, lon / 1e7) if (lat, lon) != (0, 0) else None
 
             elif mtype == "EXTENDED_SYS_STATE":
                 self.landed_state_raw = int(msg.landed_state)              # 2F-1c-A: 1 = ON_GROUND, 0 = UNDEFINED
@@ -597,7 +695,9 @@ class ArduPilotFlightInterface:
                 self.gimbal_q = tuple(float(c) for c in msg.q)
 
             elif mtype == "HOME_POSITION":
-                self.home_enu = (float(msg.y), float(msg.x), float(-msg.z))   # NED local -> ENU
+                if self.world_frame_ok:
+                    off_e, off_n = self._local_offset or (0.0, 0.0)
+                    self.home_enu = (float(msg.y) + off_e, float(msg.x) + off_n, float(-msg.z))   # NED local -> ENU
 
             elif mtype == "PARAM_VALUE":
                 param_id = msg.param_id if isinstance(msg.param_id, str) else msg.param_id.decode("utf-8", errors="ignore")
@@ -628,6 +728,7 @@ class ArduPilotFlightInterface:
                 logger.info("[%s STATUSTEXT] %s", self.uav_id, text.strip())
                 self.status_texts.append(text.strip())
                 if not isinstance(src, int) or comp == AUTOPILOT_COMPONENT_ID:
+                    self._log_failsafe_text(text.strip())
                     if text.strip().startswith("GCS Failsafe Cleared"):
                         self.gcs_failsafe_active = False
                     elif text.strip().startswith("GCS Failsafe") or text.strip().startswith("GCS + Battery Failsafe"):
@@ -635,6 +736,13 @@ class ArduPilotFlightInterface:
                         self.gcs_failsafe_events += 1
 
         return self._telemetry
+
+    def _log_failsafe_text(self, text: str) -> None:
+        if "ailsafe" in text or text.startswith(("Dead Reckoning", "EKF variance", "Crash:")):
+            self.failsafe_log.append({"uav": self.uav_id, "text": text, "epoch_s": round(time.time(), 3),
+                                      "autopilot_s": self.autopilot_time_s, "armed": bool(self._telemetry.armed)})
+            if text.startswith(SECONDARY_FAILSAFE_TEXTS) and "Cleared" not in text:
+                self.failsafe_announcements += 1
 
     def set_mode(self, mode: str, timeout_s: float = 15.0) -> bool:
         """
@@ -833,8 +941,10 @@ class ArduPilotFlightInterface:
         if not self._conn:
             return False
 
-        ned_x = north_m
-        ned_y = east_m
+        local = self._to_local(east_m, north_m)
+        if local is None:
+            return False
+        ned_y, ned_x = local
         ned_z = -up_m
         yaw_rad = math.radians(yaw_deg) if yaw_deg is not None else 0.0
 
@@ -900,6 +1010,9 @@ class ArduPilotFlightInterface:
         cur_e = self._telemetry.local_x_m
         cur_n = self._telemetry.local_y_m
         cur_u = max(self._telemetry.local_z_m, 2.0)
+        local = self._to_local(cur_e, cur_n)
+        if local is None:
+            return
 
         type_mask = (
             mavutil.mavlink.POSITION_TARGET_TYPEMASK_VX_IGNORE |
@@ -918,7 +1031,7 @@ class ArduPilotFlightInterface:
                 0, self._target_system, self._target_component,
                 mavutil.mavlink.MAV_FRAME_LOCAL_NED,
                 type_mask,
-                cur_n, cur_e, -cur_u,
+                local[1], local[0], -cur_u,
                 0, 0, 0, 0, 0, 0, 0, 0
             )
             self.poll_telemetry(timeout_s=0.2)
