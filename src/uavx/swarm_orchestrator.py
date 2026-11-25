@@ -54,6 +54,7 @@ from uavx.flight.fleet_safety import (
 from uavx.perception.camera_source import FrameReceiver
 from uavx.planner.mission_planner import MissionPlanner, PoITaskState
 from uavx.reporting.link import ReportLinkConfig
+from uavx.perception.objects import ObjectDetectionWorker, SidecarObjectDetector
 from uavx.reporting.service import DetectionReportingService
 from uavx.safety.safety_monitor import SafetyMonitor, SafetyViolation
 from uavx.relay.relay_manager import RelayManager, SwarmPacket, LinkQuality
@@ -3798,6 +3799,19 @@ class SwarmOrchestrator:
         """3 s has always applied, whatever the POI's configured dwell. A camera mission needs the configured time."""
         return float(poi.dwell_time_s) if self.perception_config.camera_pipeline_enabled else 3.0
 
+    def _object_worker(self) -> Optional[ObjectDetectionWorker]:
+        """Off unless configured. The model starts in the worker's own thread and process, never on this loop."""
+        p = self.perception_config
+        if not p.object_detection_enabled:
+            return None
+        try:
+            return ObjectDetectionWorker(SidecarObjectDetector(
+                p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
+                p.object_timeout_s), frame_stride=p.object_frame_stride)
+        except Exception:  # noqa: BLE001
+            logger.exception("Object detection could not start; marker reporting continues without it")
+            return None
+
     def _start_detection_reporting(self) -> None:
         if not self.perception_config.camera_pipeline_enabled or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT:
             return
@@ -3812,7 +3826,8 @@ class SwarmOrchestrator:
                              bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
             deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
             confirm_frames=self.perception_config.confirm_frames,
-            known_reported_marker_ids=self.known_reported_marker_ids)
+            known_reported_marker_ids=self.known_reported_marker_ids,
+            object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m)
         self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
         try:
             self.frame_receiver.start()

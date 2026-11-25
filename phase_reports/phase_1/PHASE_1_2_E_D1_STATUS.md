@@ -1,6 +1,6 @@
 # Phase 1.2: E-D1 status and flight gates
 
-25 Nov 2026. Base `00f40c9`; this file is part of the commit it describes. **Offline only: no simulator, no arming, no ArduPilot evidence.**
+25 Nov 2026. Safety baseline: commit `f2bf6a9fd9046127cfb68387b819a5c847a34213` on GitHub `dev/2h-relay` (parent `00f40c9`). Suite at that commit, run alone: 1819 passed, 0 failed, 0 skipped, 1 xfailed; 14 of 14 mutations caught. **Offline only: no simulator, no arming, no ArduPilot evidence.**
 
 ## 1. Canonical overlay
 `config/uavsim_link_failsafe_overlay.parm`, sha256 `cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e` (supersedes `a2972bed...`), loaded LAST:
@@ -28,3 +28,9 @@ In flight: a radio, battery, EKF, dead-reckoning or crash announcement, or a fra
 
 ## 5. Not established
 Anything live: overlay effect, drill, frame, LAND or the override protection. Webots acceptance. RC input other than failsafes (mode switch, sticks, a UDP packet to 5501+10i) is not gated. The pins need a commit containing this code and an accepted Webots build.
+
+## 6. Coordination and runtime checks
+- Webots recomputed the overlay sha256 from the fetched `f2bf6a9` and it matches. At its `ed183ac` it carries the same overlay but pins mission `00f40c9`; that pin must become `f2bf6a9`.
+- Procedure, readback, frame check and handoff: branch `backup/ed1-disarmed-procedure`, commit `552f27d13610aeff2879fdf7006e0efde23fa712`.
+- `/proc` reads: shown on the main VM for a same-uid non-descendant process (exe and root). Pushpak-Spot, and file contents inside a container, are explicit runtime checks; unreadable refuses to arm. No ptrace_scope, capability or launcher change.
+- Historical only: `phase_2D_FIX` L5 showed real ArduPilot LAND on heartbeat loss (Gazebo, AHRS 10, older code).
