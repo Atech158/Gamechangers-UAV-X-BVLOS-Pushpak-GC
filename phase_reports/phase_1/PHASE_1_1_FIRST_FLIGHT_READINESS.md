@@ -3,6 +3,8 @@
 Date 2026-11-24. **Nothing here has been flown. No live step in this file is authorized.**
 It adapts `phase_2F/RUNBOOK_2F_1C_LIVE_2UAV.md` rev 11 and `phase_2G/RUNBOOK_2G_LIVE_SEARCH_1UAV.md`; their rules still apply (one SIGINT, never SIGKILL, never stop the simulator with a vehicle up). Gazebo-only steps are replaced as shown in section 3.
 
+> **Update 2026-11-24 (decisions made):** E-D1 is implemented as autopilot LAND (`E_D1_LINK_FAILSAFE_REPORT.md`) and is ON in both files; it replaces 'operator only' below. The overlay parm must be loaded. Before any flight run `scripts/verify_link_failsafe.py` disarmed. The 20 m rule applies whenever two UAVs are airborne, takeoff and landing included; 2+ vehicles without enforcement are refused. The drill adds roughly 15 to 60 s per vehicle before arming, so set the deadline accordingly.
+
 ## 1. Configurations
 
 | | One UAV | Two UAVs |

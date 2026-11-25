@@ -41,6 +41,19 @@ root_logger.addHandler(console_handler)
 logger = logging.getLogger("SwarmMission")
 
 
+def refuse_unseparated_fleet(orchestrator):
+    """
+    User decision 2026-11-24: the 20 m rule holds whenever two UAVs are airborne, takeoff and landing included. A fleet
+    of two or more real vehicles is therefore flown only with separation enforcement on (config/first_flight_2uav.yaml).
+    """
+    cfg = getattr(orchestrator, "fleet_safety_cfg", None)
+    if (getattr(orchestrator, "sim_mode", None) == "sitl" and cfg is not None
+            and len(getattr(orchestrator, "fleet_identities", ())) > 1 and not cfg.enforce_min_separation):
+        logger.critical("Refused: %d vehicles without fleet_safety.enforce_min_separation. Nothing was started.",
+                        len(orchestrator.fleet_identities))
+        sys.exit(2)
+
+
 def main():
     parser = argparse.ArgumentParser(description="UAV-X Autonomous Swarm Mission Runner (Stage 2 DTN)")
     parser.add_argument("--config", default="config/default_mission.yaml", help="Path to mission YAML config")
@@ -222,6 +235,8 @@ def main():
         deadline_epoch_s=args.deadline_epoch,
         uavsim_vehicles=args.uavsim_vehicles,
     )
+
+    refuse_unseparated_fleet(orchestrator)
 
     # Start Gazebo Camera Director if video recording is enabled
     if args.record_video:

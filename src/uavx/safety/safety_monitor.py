@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Dict, List, Optional
+from typing import TYPE_CHECKING, Callable, Dict, List, Optional
 
 from uavx.config import (
     SafetyConfig,
@@ -234,8 +234,10 @@ class SafetyMonitor:
         self,
         telemetry_map: Dict[str, UAVTelemetryState] | List[UAVTelemetryState],
         now_s: float = 0.0,
+        airborne: Optional[Callable[[UAVTelemetryState], bool]] = None,
     ) -> List[SafetyViolation]:
         """
+        `airborne` decides which UAVs count (default: their in_air flag).
         Check all UAV pairs for minimum inter-UAV separation violations (Rule 5: >= 20.0m barrier).
         Calculates 3D Euclidean distance: sqrt((x_i - x_j)**2 + (y_i - y_j)**2 + (z_i - z_j)**2).
         """
@@ -251,7 +253,8 @@ class SafetyMonitor:
                 u2 = telemetry_list[j]
 
                 # Only evaluate separation when both UAVs are airborne
-                if not (u1.in_air and u2.in_air):
+                counts = airborne or (lambda t: t.in_air)
+                if not (counts(u1) and counts(u2)):
                     continue
 
                 # Calculate 3D Euclidean distance in local Cartesian or converted GPS coordinates
@@ -275,7 +278,7 @@ class SafetyMonitor:
                     self.closest_pair = f"{u1.uav_id}-{u2.uav_id}"
 
                 # Flag safety breach if distance is below minimum separation barrier
-                if dist_3d < self.config.min_separation_m:
+                if dist_3d < self.config.min_separation_m or (airborne is not None and not math.isfinite(dist_3d)):
                     self.collision_risks += 1
                     self.total_safety_violations += 1
                     v = SafetyViolation(
