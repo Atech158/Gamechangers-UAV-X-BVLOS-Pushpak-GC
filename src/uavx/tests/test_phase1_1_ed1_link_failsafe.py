@@ -18,7 +18,7 @@ pytest.importorskip("pymavlink")
 from pymavlink import mavutil  # noqa: E402
 
 from uavx.flight.ardupilot_interface import ArduPilotFlightInterface, FlightOperationAborted  # noqa: E402
-from uavx.safety.failsafe_audit import gcs_failsafe_action, link_failsafe_problems  # noqa: E402
+from uavx.safety.failsafe_audit import gcs_failsafe_action, link_failsafe_problems, prearm_failsafe_problems  # noqa: E402
 from uavx.safety.safety_monitor import SafetyMonitor  # noqa: E402
 from uavx.tests.test_phase1_1_first_flight import (  # noqa: E402,F401
     GOOD_PARAMS, ONE, ROOT, TWO, Pad, V0, V5, landed, make, manifest, never_commanded, pad, run)
@@ -56,7 +56,7 @@ def test_good_parameters_have_no_problem():
     {"FS_GCS_TIMEOUT": 1.0}, {"FS_GCS_TIMEOUT": 11.0}, {"FS_GCS_TIMEOUT": float("nan")},
     *[{k: None} for k in GOOD_PARAMS]])
 def test_anything_unproven_is_a_problem(change):
-    assert link_failsafe_problems({**GOOD_PARAMS, **change}, 250)
+    assert prearm_failsafe_problems({**GOOD_PARAMS, **change}, 250)
     assert link_failsafe_problems(GOOD_PARAMS, None) and link_failsafe_problems({}, 250)
 
 
@@ -269,8 +269,7 @@ def verifier(c, tmp_path, *extra):
     return p.returncode, json.loads(out.read_text()), p.stderr
 
 
-AUDITED = ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT",
-           "FENCE_ENABLE", "ARMING_SKIPCHK")
+AUDITED = ("FS_EKF_ACTION", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "FENCE_ENABLE", "ARMING_SKIPCHK")
 
 
 def load_verifier():
@@ -360,8 +359,7 @@ def test_a_short_observation_or_missing_mode_is_not_complete(copter, kw):
 @pytest.mark.parametrize("kw", [{"deaf": True}, {"masked": True}, {"armed": True}])
 def test_independent_verifier_fails_closed(copter, tmp_path, kw):
     c = copter(**kw)
-    for k in ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT",
-              "FENCE_ENABLE", "ARMING_SKIPCHK"):
+    for k in AUDITED:
         c.p[k] = 0.0
     rc, res, _ = verifier(c, tmp_path, "--modes", "exit")
     assert rc == 1 and res["ok"] is False
@@ -369,8 +367,7 @@ def test_independent_verifier_fails_closed(copter, tmp_path, kw):
 
 def test_a_partial_verification_is_not_a_pass(copter, tmp_path):
     c = copter()
-    for k in ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT",
-              "FENCE_ENABLE", "ARMING_SKIPCHK"):
+    for k in AUDITED:
         c.p[k] = 0.0
     rc, res, _ = verifier(c, tmp_path, "--modes", "exit")
     assert res["modes"]["exit"]["ok"] and rc == 1 and res["complete"] is False

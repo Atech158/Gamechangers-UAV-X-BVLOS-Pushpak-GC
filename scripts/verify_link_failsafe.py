@@ -42,7 +42,7 @@ CRITICAL = 5      # MAV_STATE_CRITICAL: ArduCopter reports it while any failsafe
 
 def child(endpoint: str, sysid: int, out: str, conflict: bool = False, drill: bool = False) -> int:
     from uavx.flight.ardupilot_interface import ArduPilotFlightInterface
-    from uavx.safety.failsafe_audit import AUDIT_PARAMS, link_failsafe_problems
+    from uavx.safety.failsafe_audit import AUDIT_PARAMS, prearm_failsafe_problems
     parent = os.getppid()
     i = ArduPilotFlightInterface("verify", sysid=sysid, mavlink_endpoint=endpoint)
     i.enable_companion_heartbeat(COMPANION)
@@ -51,7 +51,7 @@ def child(endpoint: str, sysid: int, out: str, conflict: bool = False, drill: bo
         return 3
     i.renew_companion_lease(30.0)
     params = i.read_params(AUDIT_PARAMS)
-    res = {"params": params, "problems": link_failsafe_problems(params, COMPANION)}
+    res = {"params": params, "problems": prearm_failsafe_problems(params, COMPANION)}
     if drill:
         i.renew_companion_lease(300.0)
         res["drill"] = i.link_failsafe_drill()
