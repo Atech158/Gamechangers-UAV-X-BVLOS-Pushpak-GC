@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 from pymavlink import mavutil
 
 from uavx.flight.mavsdk_interface import UAVTelemetryState
+from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S
 
 logger = logging.getLogger(__name__)
 
@@ -129,6 +130,14 @@ class ArduPilotFlightInterface:
         self._companion_sysid: Optional[int] = None
         self._companion_hb_last = -math.inf
         self.companion_heartbeats_sent = 0
+        # E-D1: None = not gated (legacy). Otherwise heartbeats are sent only until this monotonic time.
+        self._companion_lease_until: Optional[float] = None
+        self.companion_lease_lapses = 0            # heartbeats withheld because the lease had run out
+        self._lease_lapsed = False
+        self.withhold_companion_heartbeat = False  # the disarmed drill only
+        # Autopilot's own words (STATUSTEXT, component 1): None = nothing heard yet, True = failsafe, False = cleared.
+        self.gcs_failsafe_active: Optional[bool] = None
+        self.gcs_failsafe_events = 0
         self.home_enu: Optional[tuple] = None
         self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
         # Phase 2F-1c-A evidence only (no control logic reads these): raw values exactly as reported.
@@ -198,9 +207,33 @@ class ArduPilotFlightInterface:
         """Identify as `sysid` and send a heartbeat, so FS_GCS can watch this process rather than MAVProxy."""
         self._companion_sysid = int(sysid)
 
+    def renew_companion_lease(self, ttl_s: float = COMPANION_LEASE_WALL_S) -> None:
+        """
+        E-D1. Once called, heartbeats are sent only while someone keeps renewing. The mission renews only while its
+        safety supervision is running, so a frozen mission stops the heartbeat even if this link's worker thread is
+        still alive inside a long command. The autopilot (not this process) then takes the failsafe action.
+        """
+        self._companion_lease_until = time.monotonic() + float(ttl_s)
+        self._lease_lapsed = False
+
+    @property
+    def companion_lease_ok(self) -> bool:
+        return self._companion_lease_until is None or time.monotonic() <= self._companion_lease_until
+
+    def _require_lease(self, what: str) -> None:
+        if self._companion_sysid is not None and not self.companion_lease_ok:
+            raise FlightOperationAborted(f"[{self.uav_id}] {what} refused: mission supervision is not running")
+
     def _maybe_send_companion_heartbeat(self) -> None:
         # Sent from the polling path, because pymavlink is not thread-safe: every long operation polls.
-        if self._companion_sysid is None:
+        if self._companion_sysid is None or self.withhold_companion_heartbeat:
+            return
+        if not self.companion_lease_ok:
+            if not self._lease_lapsed:
+                self._lease_lapsed = True
+                self.companion_lease_lapses += 1
+                logger.critical("[%s] Companion heartbeat WITHHELD: mission supervision is not running. The autopilot's "
+                                "link failsafe will act.", self.uav_id)
             return
         now = time.monotonic()
         if now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
@@ -221,6 +254,63 @@ class ArduPilotFlightInterface:
             self._conn.mav.command_long_send(self._target_system, self._target_component,
                                              mavutil.mavlink.MAV_CMD_REQUEST_MESSAGE, 0,
                                              mavutil.mavlink.MAVLINK_MSG_ID_HOME_POSITION, 0, 0, 0, 0, 0, 0)
+
+    def link_failsafe_drill(self, seen_s: float = 3.0, sim_limit_s: float = 30.0, wall_limit_s: float = 120.0
+                            ) -> Dict[str, Any]:
+        """
+        E-D1, DISARMED ONLY. Proves on this vehicle that the autopilot notices the loss of OUR heartbeat: send it, stop
+        it, wait for the autopilot to announce the GCS failsafe, send it again, wait for 'cleared'. A failsafe that is
+        never announced means it is disabled, watches another sysid, or another station's heartbeat hides ours.
+        Sends nothing but heartbeats. A disarmed vehicle takes no action (ArduCopter: action NONE when not armed).
+        """
+        out: Dict[str, Any] = {"ok": False, "detail": "", "trip_sim_s": None, "trip_wall_s": None}
+
+        def wait(cond, limit_sim: float) -> bool:
+            sim0, wall0 = self.autopilot_time_s, time.monotonic()
+            while time.monotonic() - wall0 < wall_limit_s:
+                self.poll_telemetry(timeout_s=0.1)
+                if self._telemetry.armed:
+                    raise RuntimeError("vehicle became ARMED during the drill")
+                age = self.rx_age_s("heartbeat")
+                age = time.monotonic() - wall0 if age is None else age     # none heard yet: counted from here
+                if age > 10.0:
+                    raise RuntimeError(f"autopilot heartbeat lost during the drill (age {age})")
+                if cond():
+                    return True
+                if sim0 is None:
+                    sim0 = self.autopilot_time_s
+                elif self.autopilot_time_s is not None and self.autopilot_time_s - sim0 > limit_sim:
+                    return False
+                self._sleep(0.05)
+            return False
+
+        try:
+            if self._companion_sysid is None:
+                raise RuntimeError("no companion heartbeat configured")
+            if self._telemetry.armed or self._telemetry.relative_altitude_m > 0.5:
+                raise RuntimeError("refused: vehicle is armed or airborne")
+            start = time.monotonic()
+            wait(lambda: time.monotonic() - start >= seen_s and self.gcs_failsafe_active is not True, sim_limit_s)
+            if self.gcs_failsafe_active is True:
+                raise RuntimeError("autopilot is already in GCS failsafe although our heartbeat is being sent")
+            events, sim0, wall0 = self.gcs_failsafe_events, self.autopilot_time_s, time.monotonic()
+            self.withhold_companion_heartbeat = True
+            if not wait(lambda: self.gcs_failsafe_events > events, sim_limit_s):
+                raise RuntimeError(f"autopilot did NOT announce a GCS failsafe within {sim_limit_s:.0f} simulated s")
+            out["trip_wall_s"] = round(time.monotonic() - wall0, 2)
+            if sim0 is not None and self.autopilot_time_s is not None:
+                out["trip_sim_s"] = round(self.autopilot_time_s - sim0, 2)
+            self.withhold_companion_heartbeat = False
+            if not wait(lambda: self.gcs_failsafe_active is False, sim_limit_s):
+                raise RuntimeError("the GCS failsafe did not clear after the heartbeat resumed")
+            out.update(ok=True, detail="announced on heartbeat loss, cleared on return")
+        except FlightOperationAborted:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            out["detail"] = str(exc)
+        finally:
+            self.withhold_companion_heartbeat = False
+        return out
 
     def read_params(self, names: Any) -> Dict[str, Optional[float]]:
         """Read-only. A parameter that does not answer is None; the first miss per name costs PARAM_ATTEMPTS trips."""
@@ -537,6 +627,12 @@ class ArduPilotFlightInterface:
                 text = msg.text if isinstance(msg.text, str) else msg.text.decode("utf-8", errors="ignore")
                 logger.info("[%s STATUSTEXT] %s", self.uav_id, text.strip())
                 self.status_texts.append(text.strip())
+                if not isinstance(src, int) or comp == AUTOPILOT_COMPONENT_ID:
+                    if text.strip().startswith("GCS Failsafe Cleared"):
+                        self.gcs_failsafe_active = False
+                    elif text.strip().startswith("GCS Failsafe") or text.strip().startswith("GCS + Battery Failsafe"):
+                        self.gcs_failsafe_active = True
+                        self.gcs_failsafe_events += 1
 
         return self._telemetry
 
@@ -590,6 +686,7 @@ class ArduPilotFlightInterface:
         while time.time() < deadline:
             now = time.time()
             if now - last_send >= 2.0:
+                self._require_lease("arm")
                 self._conn.mav.command_long_send(
                     self._target_system,
                     self._target_component,
@@ -653,6 +750,7 @@ class ArduPilotFlightInterface:
             if not self.arm(wait_timeout_s=arm_timeout_s, force=force_arm):
                 return False
 
+        self._require_lease("takeoff")
         initial_alt = self._telemetry.relative_altitude_m
         logger.info(
             "[%s] Initiating takeoff to target relative altitude %.1f m (current alt: %.2f m)...",
@@ -694,6 +792,7 @@ class ArduPilotFlightInterface:
 
             # If not climbing after 10s, retry takeoff command
             if time.time() - last_takeoff_send > 10.0 and alt_gain < 0.5:
+                self._require_lease("takeoff retry")
                 logger.info("[%s] Retrying MAV_CMD_NAV_TAKEOFF (%.1f m)...", self.uav_id, target_altitude_m)
                 self._conn.mav.command_long_send(
                     self._target_system,

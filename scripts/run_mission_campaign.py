@@ -99,6 +99,10 @@ def main(argv=None) -> int:
     cfg = campaign_config(a.campaign, base)
     manifest = load_uavsim_manifest(a.uavsim_manifest)
     fleet = select_uavsim_vehicles(manifest, parse_vehicle_selection(base.flight_backend.uavsim_vehicles))
+    if len(fleet) > 1 and not (base.flight_backend.fleet_safety or {}).get("enforce_min_separation"):
+        logger.error("Refused: the 20 m rule holds whenever two UAVs are airborne; several vehicles need "
+                     "fleet_safety.enforce_min_separation")
+        return 2
     endpoints = {v.name: v.mavlink_endpoint for v in fleet}            # UAVSimVehicle.mavlink_endpoint, e.g. udp:127.0.0.1:14650
     log_root = Path(a.log_root)
 

@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 AUDIT_PARAMS = ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_GCS_ENABLE", "MAV_GCS_SYSID", "MAV_GCS_SYSID_HI", "FS_OPTIONS",
+                "FS_GCS_TIMEOUT",
                 "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "FENCE_ENABLE", "ARMING_SKIPCHK")
 
 SIM_AHRS = 10
@@ -82,6 +83,57 @@ def _battery(params: Mapping[str, Optional[float]]) -> str:
     if int(low) in BATT_RTL_ACTIONS or int(critical) in BATT_RTL_ACTIONS:
         return "RTL_ON_BATTERY_FAILSAFE"
     return "NO_AUTOPILOT_FALLBACK" if int(low) == 0 and int(critical) == 0 else "LAND_ON_BATTERY_FAILSAFE"
+
+
+GCS_ACTION = {0: "NONE", 1: "RTL", 2: "RTL", 3: "SMARTRTL", 4: "SMARTRTL_LAND", 5: "LAND", 6: "AUTO_DO_LAND_START",
+              7: "BRAKE_LAND"}
+MAX_GCS_TIMEOUT_S = 10.0
+COMPANION_LEASE_WALL_S = 4.0     # heartbeats stop this long after the mission's supervision last renewed
+
+
+def gcs_failsafe_action(enable: float, options: float, mode: str, armed: bool, on_ground: bool = False,
+                        seen: bool = True) -> str:
+    """
+    What ArduCopter 4.7.1 does when the watched heartbeat stops (events.cpp failsafe_gcs_check and
+    failsafe_gcs_on_event; the battery-failsafe-while-landing case, which also LANDs, is not modelled).
+    `seen`: a heartbeat from the watched sysid has been received since boot. If not, nothing ever happens.
+    `on_ground` stands for should_disarm_on_failsafe().
+    """
+    if int(enable) == 0 or not seen:
+        return "NONE"
+    if not armed:
+        return "NONE"
+    if on_ground:
+        return "DISARM"
+    if mode == "LAND" and int(options) & 8:
+        return "LAND"
+    if mode == "AUTO" and int(options) & 2:
+        return "NONE"
+    if mode in ("STABILIZE", "ACRO", "ALT_HOLD", "LOITER", "POSHOLD", "SPORT", "DRIFT", "FLOWHOLD") and int(options) & 16:
+        return "NONE"
+    return GCS_ACTION.get(int(enable), "RTL")
+
+
+def link_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> List[str]:
+    """E-D1: every reason why loss of the companion heartbeat is not PROVEN to end in LAND. Unknown is a reason."""
+    out = []
+    need = ("FS_GCS_ENABLE", "MAV_GCS_SYSID", "MAV_GCS_SYSID_HI", "FS_OPTIONS", "FS_GCS_TIMEOUT")
+    vals = {k: params.get(k) for k in need}
+    bad = [k for k, v in vals.items() if v is None or not math.isfinite(v)]
+    if bad:
+        return [f"not reported by the autopilot: {', '.join(bad)}"]
+    if vals["FS_GCS_ENABLE"] != 5:
+        out.append(f"FS_GCS_ENABLE is {vals['FS_GCS_ENABLE']:g}, 5 (Land) required")
+    if companion_sysid is None or vals["MAV_GCS_SYSID"] != companion_sysid:
+        out.append(f"MAV_GCS_SYSID is {vals['MAV_GCS_SYSID']:g}, the companion is {companion_sysid}")
+    if vals["MAV_GCS_SYSID_HI"] > vals["MAV_GCS_SYSID"]:
+        out.append(f"MAV_GCS_SYSID_HI {vals['MAV_GCS_SYSID_HI']:g} lets other stations keep the failsafe quiet")
+    if not 2.0 <= vals["FS_GCS_TIMEOUT"] <= MAX_GCS_TIMEOUT_S:
+        out.append(f"FS_GCS_TIMEOUT is {vals['FS_GCS_TIMEOUT']:g} s, 2 to {MAX_GCS_TIMEOUT_S:g} s required")
+    action = gcs_failsafe_action(vals["FS_GCS_ENABLE"], vals["FS_OPTIONS"], "GUIDED", armed=True)
+    if action != "LAND":
+        out.append(f"selected action in GUIDED would be {action}")
+    return out
 
 
 def audit_failsafes(params: Mapping[str, Optional[float]], home_enu: Optional[Sequence[float]] = None,

@@ -13,6 +13,7 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "1,6"
   connect_timeout_s: 30.0
+  companion_heartbeat_sysid: 250  # must equal MAV_GCS_SYSID in config/uavsim_link_failsafe_overlay.parm
   return_alt_m: 20.0
   max_altitude_m: 40.0
   speed_command_margin_mps: 0.2
@@ -29,8 +30,8 @@ flight_backend:
     min_prearm_rtf: 0.50            # established pre-arm rule; measured again in-process on each vehicle's own clock
     prearm_rtf_window_s: 15.0
     enforce_min_separation: true    # safety.min_separation_m (20 m): pads and legs before takeoff, then every tick
-    require_link_failsafe: false    # DECISION E-D1 (operator-only). To enable: overlay approved and loaded, true here,
-                                    # and flight_backend.companion_heartbeat_sysid: 250
+    require_link_failsafe: true     # E-D1 (decided 2026-11-24): the autopilot must LAND when our heartbeat stops;
+    link_failsafe_drill: true       # proven by a disarmed drill on every vehicle. Scenario must load the overlay parm
   short_hop:                      # hold 10 s, one 40 m east leg per vehicle at its own layer, dwell 20 s (simulated s)
     hold_sim_s: 10.0
     leg_east_m: 40.0

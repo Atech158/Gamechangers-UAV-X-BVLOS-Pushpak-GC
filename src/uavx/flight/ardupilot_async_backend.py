@@ -28,7 +28,7 @@ import functools
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any, Callable, Optional, Tuple
+from typing import Any, Callable, Dict, Optional, Tuple
 
 from uavx.coordinates import GCS_ORIGIN_ALT, gps_to_local_xy, local_xy_to_gps
 from uavx.flight.guarded_rts import RtsOutcome, RtsPolicy, RtsResult, SafeLandingZone
@@ -201,6 +201,7 @@ class AsyncArduPilotBackend:
         return self.failsafe_audit
 
     async def _run_failsafe_audit(self) -> None:
+        self._audit_params, self.failsafe_audit = {}, None      # an earlier reading is never reused as today's
         if not hasattr(self.iface, "read_params"):
             return
         params = await self._command("failsafe_audit", self.iface.read_params, AUDIT_PARAMS, deadline_s=AUDIT_WALL_S)
@@ -211,6 +212,13 @@ class AsyncArduPilotBackend:
                         audit.dead_reckoning, audit.link_loss, audit.battery, params)
         else:   # never block a flight on an informational read
             logger.warning("[%s] Failsafe audit incomplete: %s", self.uav_id, self.last_error)
+
+    async def link_failsafe_drill(self) -> Dict[str, Any]:
+        """E-D1 disarmed drill (ArduPilotFlightInterface.link_failsafe_drill). Anything but a clean result fails."""
+        if not hasattr(self.iface, "link_failsafe_drill"):
+            return {"ok": False, "detail": "this interface has no drill"}
+        result = await self._command("link_failsafe_drill", self.iface.link_failsafe_drill, deadline_s=400.0)
+        return result if isinstance(result, dict) else {"ok": False, "detail": f"drill did not complete: {self.last_error}"}
 
     def speed_report(self) -> SpeedReport:
         return self.speed_tracker.report()

@@ -31,15 +31,22 @@ ONE, TWO = "config/first_flight_1uav.yaml", "config/first_flight_2uav.yaml"
 V0, V5 = "ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_5"
 
 
+GOOD_PARAMS = {"FS_GCS_ENABLE": 5.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 0.0, "FS_OPTIONS": 16.0,
+               "FS_GCS_TIMEOUT": 5.0}
+
+
 class Pad(SafeFake):
     """A parked vehicle with the evidence the strict gates need: at its pad, GUIDED, GPS, battery, sim clock running."""
     rtf = 1.0
     link_loss = "LAND_ON_COMPANION_LOSS"
+    params, drill = {}, {"ok": True, "detail": "mock"}
     offset = 0.0
 
     def __init__(self, vehicle, uav_id, **kw):
         super().__init__(vehicle, uav_id, **kw)
         self.iface.battery_remaining_raw = 100
+        self.iface.gcs_failsafe_active, self.iface.renewals = None, 0
+        self.iface.renew_companion_lease = lambda *a: setattr(self.iface, "renewals", self.iface.renewals + 1)
         self.state.battery_percentage = 100.0
         self.state.local_x_m, self.state.local_y_m = vehicle.spawn_enu[0] + Pad.offset, vehicle.spawn_enu[1]
         self.failsafe_audit = None
@@ -60,7 +67,11 @@ class Pad(SafeFake):
         return any(c[0] == "takeoff" for c in self.calls)
 
     async def _run_failsafe_audit(self):
-        self.failsafe_audit = SimpleNamespace(link_loss=Pad.link_loss)
+        self.failsafe_audit = SimpleNamespace(link_loss=Pad.link_loss, params=Pad.params)
+
+    async def link_failsafe_drill(self):
+        assert not self.state.armed and not self.calls_started()
+        return Pad.drill
 
 
 @pytest.fixture
@@ -68,6 +79,7 @@ def pad(monkeypatch, fleet_fake):  # noqa: F811
     HopFake.frozen_sysids, HopFake.recovery_order = set(), []
     SafeFake.ages, SafeFake.rts_delay_s, SafeFake.rts_hang, SafeFake.loops = {}, {}, set(), []
     Pad.rtf, Pad.link_loss, Pad.offset = 1.0, "LAND_ON_COMPANION_LOSS", 0.0
+    Pad.params, Pad.drill = dict(GOOD_PARAMS), {"ok": True, "detail": "mock"}
     monkeypatch.setattr(orch_mod, "AsyncArduPilotBackend", Pad)
     return Pad
 
@@ -109,9 +121,11 @@ def test_configs_keep_every_approved_limit():
     for path, old in ((ONE, "config/uavsim_1uav_short_hop.yaml"), (TWO, "config/uavsim_2uav_short_hop.yaml")):
         new, base = yaml.safe_load(open(path)), yaml.safe_load(open(old))
         gates = {k: new["flight_backend"]["fleet_safety"].pop(k) for k in (
-            "strict_prearm", "min_prearm_rtf", "prearm_rtf_window_s", "enforce_min_separation", "require_link_failsafe")}
+            "strict_prearm", "min_prearm_rtf", "prearm_rtf_window_s", "enforce_min_separation", "require_link_failsafe",
+            "link_failsafe_drill")}
         assert gates == {"strict_prearm": True, "min_prearm_rtf": 0.5, "prearm_rtf_window_s": 15.0,
-                         "enforce_min_separation": True, "require_link_failsafe": False}
+                         "enforce_min_separation": True, "require_link_failsafe": True, "link_failsafe_drill": True}
+        assert new["flight_backend"].pop("companion_heartbeat_sysid") == 250
         for d in (new, base):
             d["mission"].pop("name"), d["flight_backend"].pop("uavsim_vehicles")
         assert new == base
@@ -310,7 +324,7 @@ def test_fault_inside_recovery_is_raised_and_starts_no_second_recovery(pad, tmp_
 
 
 def test_climb_supervision_fault_interrupts_the_climb_then_recovers(cf, tmp_path):  # noqa: F811
-    orch = make(tmp_path, safety={"strict_prearm": False, "min_prearm_rtf": 0.0})
+    orch = make(tmp_path, safety={"strict_prearm": False, "min_prearm_rtf": 0.0, "require_link_failsafe": False})
     orch._takeoff_safety_tick = boom
     run(orch)
     (f,) = cf.instances
@@ -359,14 +373,13 @@ def test_hangup_stays_ignored_under_nohup(pad, tmp_path):
 
 # the process itself dies: what offline tests can establish
 def test_link_failsafe_gate_needs_the_autopilot_side(pad, tmp_path):
-    on = lambda c: setattr(c.flight_backend, "companion_heartbeat_sysid", 250)  # noqa: E731
-    orch = make(tmp_path, mutate=on, safety={"require_link_failsafe": True})
+    orch = make(tmp_path)
     run(orch)
     assert orch._termination_reason == "SHORT_HOP_COMPLETE"
     pad.instances.clear()
     for bad in ("NO_AUTOPILOT_FALLBACK", "LAND_BUT_COMPANION_NOT_WATCHED", "RTL_ON_GCS_LOSS", "UNKNOWN"):
         Pad.link_loss = bad
-        orch = make(tmp_path, mutate=on, safety={"require_link_failsafe": True})
+        orch = make(tmp_path)
         run(orch)
         assert orch._termination_reason == "FLEET_PREFLIGHT_FAILED" and bad in orch.preflight_failures[0]
         assert never_commanded(pad)
@@ -374,7 +387,7 @@ def test_link_failsafe_gate_needs_the_autopilot_side(pad, tmp_path):
 
 def test_link_failsafe_gate_without_a_companion_heartbeat_is_a_configuration_error(pad, tmp_path):
     with pytest.raises(ValueError, match="companion_heartbeat_sysid"):
-        make(tmp_path, safety={"require_link_failsafe": True})
+        make(tmp_path, mutate=lambda c: setattr(c.flight_backend, "companion_heartbeat_sysid", None))
 
 
 CHILD = """

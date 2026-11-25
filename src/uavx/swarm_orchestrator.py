@@ -43,6 +43,7 @@ from uavx.flight.uavsim_binding import (
 )
 from uavx.perception.camera_pipeline import PoseSample
 from uavx.perception.camera_router import FleetCameraRouter
+from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S, link_failsafe_problems
 from uavx.flight.fleet_safety import (
     AltitudePlan, BatteryAssessment, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, assess_battery,
     fleet_preflight, horizontal_release, identities_from_vehicles, min_separation_problems, plan_launch,
@@ -259,6 +260,10 @@ class SwarmOrchestrator:
         self.recovery_watch = RecoveryWatch(stall_wall_s=self.recovery_stall_wall_s)   # 2F-1c-E
         self._liveness_task: Optional[asyncio.Task] = None
         self.liveness_path: Optional[str] = None
+        # E-D1: the companion heartbeat is leased; see _lease_loop.
+        self._lease_task: Optional[asyncio.Task] = None
+        self._supervised_at: float = time.monotonic()
+        self._lease_renewed_at: Optional[float] = None
         self._liveness_seq = 0
         self.altitude_by_phase: Dict[str, Any] = {}
         self._hop_safety_stop: Optional[asyncio.Event] = None
@@ -578,6 +583,7 @@ class SwarmOrchestrator:
                 max_flight_time_s=self.uav_max_flight_time_s,
                 **heartbeat_kwargs,
             )
+        self._start_lease(backends)
         results = await asyncio.gather(*(b.connect(timeout_s=fb_cfg.connect_timeout_s) for b in backends.values()),
                                        return_exceptions=True)
         ok_ids: List[str] = []
@@ -678,10 +684,26 @@ class SwarmOrchestrator:
                 drone = self.drones[u]
                 if hasattr(drone, "_run_failsafe_audit"):
                     await drone._run_failsafe_audit()
-                link_loss = getattr(getattr(drone, "failsafe_audit", None), "link_loss", "UNKNOWN")
-                evidence.setdefault("link_failsafe", {})[u] = link_loss
-                if link_loss != "LAND_ON_COMPANION_LOSS":
-                    out.append(f"{u}: autopilot will not land if this process dies (link-loss audit {link_loss})")
+                audit = getattr(drone, "failsafe_audit", None)
+                link_loss = getattr(audit, "link_loss", "UNKNOWN")
+                problems = link_failsafe_problems(getattr(audit, "params", {}) or {},
+                                                  self.config.flight_backend.companion_heartbeat_sysid)
+                ev = evidence.setdefault("link_failsafe", {})[u] = {"audit": link_loss, "problems": problems, "drill": None}
+                if link_loss != "LAND_ON_COMPANION_LOSS" or problems:
+                    out.append(f"{u}: autopilot will not land if this process dies (link-loss audit {link_loss}; "
+                               f"{'; '.join(problems)})")
+                    continue
+                if not (hasattr(drone, "iface") and getattr(drone.iface, "renew_companion_lease", None)):
+                    out.append(f"{u}: the heartbeat cannot be tied to mission supervision")
+                    continue
+                if cfg.link_failsafe_drill:
+                    drill = await drone.link_failsafe_drill() if hasattr(drone, "link_failsafe_drill") else {
+                        "ok": False, "detail": "no drill available"}
+                    ev["drill"] = drill
+                    if drill.get("ok") is not True:
+                        out.append(f"{u}: link-failsafe drill failed: {drill.get('detail')}")
+                if self._progress_stopped():
+                    return out
         if out:
             return out          # no point in measuring anything further
         if cfg.min_prearm_rtf > 0:
@@ -729,14 +751,78 @@ class SwarmOrchestrator:
                     out.append(f"{u}: battery {b.pct} ({b.reason}), {cfg.min_takeoff_battery_pct:.0f}% needed")
         return out
 
+    # ------------------------------------------------------------------ E-D1: leased companion heartbeat
+    LEASE_PERIOD_S = 0.5
+    SUPERVISION_STALL_S = 10.0      # no safety tick and no recovery progress for this long: stop the heartbeat
+
+    def _start_lease(self, backends: Mapping[str, Any]) -> None:
+        ifaces = [b.iface for b in backends.values() if hasattr(getattr(b, "iface", None), "renew_companion_lease")]
+        if (self.altitude_plan is None or self.config.flight_backend.companion_heartbeat_sysid is None or not ifaces
+                or self._lease_task is not None):
+            return
+        for i in ifaces:
+            i.renew_companion_lease()
+        self._lease_renewed_at = time.monotonic()
+        self._lease_task = asyncio.create_task(self._lease_loop(ifaces), name="companion-lease")
+
+    def _supervision_alive(self) -> bool:
+        """On the ground and disarmed: a running event loop is enough. Otherwise the safety supervision (climb, hop,
+        recovery or confirmation) must have run recently."""
+        if not any(d.state.armed or d.state.relative_altitude_m > 0.5 for d in self.drones.values()) \
+                and self._mission_phase in ("INIT", "TAKEOFF", "DONE"):
+            self._supervised_at = time.monotonic()
+            return True
+        last = max(self._supervised_at, self.recovery_watch.last_progress or 0.0)
+        return time.monotonic() - last <= self.SUPERVISION_STALL_S
+
+    async def _lease_loop(self, ifaces: Sequence[Any]) -> None:
+        while True:
+            if self._supervision_alive():
+                gap = time.monotonic() - (self._lease_renewed_at or time.monotonic())
+                if gap > COMPANION_LEASE_WALL_S:
+                    self._lease_lapse(f"mission supervision was not running for {gap:.1f} s")
+                for i in ifaces:
+                    i.renew_companion_lease()
+                self._lease_renewed_at = time.monotonic()
+            await asyncio.sleep(self.LEASE_PERIOD_S)
+
+    def _lease_lapse(self, detail: str) -> None:
+        """The heartbeat may have stopped long enough for the autopilot to act: never carry on as if nothing happened."""
+        self.safety_timeline.setdefault("lease_lapses", []).append({"epoch_s": round(time.time(), 3), "detail": detail,
+                                                                    "phase": self._mission_phase})
+        logger.critical("COMPANION LEASE LAPSED: %s. Mission progression ends.", detail)
+        self._request_stop("SUPERVISION_LAPSED", detail)
+
+    async def _stop_lease(self) -> None:
+        if self._lease_task is not None:
+            self._lease_task.cancel()
+            await asyncio.gather(self._lease_task, return_exceptions=True)
+            self._lease_task = None
+
+    def _link_protection_tick(self) -> None:
+        """In flight: the autopilot's own GCS-failsafe announcement is a safety event, never normal operation."""
+        if self._lease_task is None:
+            return
+        if self._lease_task.done():
+            self._request_stop("SAFETY_MONITOR_FAULT", "companion lease task ended")
+        for u, d in self.drones.items():
+            if u not in self.vehicle_outcomes and getattr(getattr(d, "iface", None), "gcs_failsafe_active", None) is True \
+                    and (d.state.armed or d.state.relative_altitude_m > 0.5):
+                self._hop_safety_event(u, "AUTOPILOT_GCS_FAILSAFE", "the autopilot announced loss of our heartbeat",
+                                       needs_recovery=True)
+
     def _separation_tick(self, now_s: float) -> None:
         """
         Phase 1.1: the 20 m rule was only evaluated in the legacy mission loop; the fleet profiles never measured it.
         Every airborne pair is now measured and recorded each tick. With enforce_min_separation a breach also stops
         progression (each vehicle holds; the existing staggered recovery follows). Nothing is commanded here.
         """
-        for v in self.safety.check_swarm_separation(self.telemetry_map, now_s):
-            if self.fleet_safety_cfg is None or not self.fleet_safety_cfg.enforce_min_separation:
+        enforce = self.fleet_safety_cfg is not None and self.fleet_safety_cfg.enforce_min_separation
+        # Rule (user, 2026-11-24): any two UAVs that are airborne, even at 0.1 m. Altitude noise cannot show 0.1 m, so
+        # an ARMED vehicle counts as airborne; a disarmed one on the ground does not.
+        flying = (lambda t: bool(t.armed) or t.relative_altitude_m > 0.5) if enforce else None
+        for v in self.safety.check_swarm_separation(self.telemetry_map, now_s, airborne=flying):
+            if not enforce:
                 continue
             for u in (v.uav_id, v.secondary_uav_id):
                 if u in self.drones and u not in self.vehicle_outcomes:
@@ -1033,6 +1119,8 @@ class SwarmOrchestrator:
     async def _takeoff_safety_tick(self, tasks: Dict[str, asyncio.Task]) -> None:
         """Every launched, non-isolated vehicle during TAKEOFF (climbing or waiting for release)."""
         self._deadline_check()
+        self._supervised_at = time.monotonic()
+        self._link_protection_tick()
         self._separation_tick(self._comms_now_s)
         clock_s = self._supervisor_sim_s()                       # 2F-1c-D: the one supervisor clock
         wall = time.monotonic()
@@ -3011,6 +3099,8 @@ class SwarmOrchestrator:
         sim = clock.sim_elapsed_s
         wall = time.monotonic()
         recovering = self._mission_phase in ("RECOVERY", "DONE")
+        self._supervised_at = time.monotonic()
+        self._link_protection_tick()
         self._separation_tick(sim)
         sched = self.landing_scheduler if recovering else None
         for u_id, drone in list(self.drones.items()):
@@ -3081,6 +3171,7 @@ class SwarmOrchestrator:
         deadline = time.monotonic() + wait_wall_s
         left = airborne()
         while left and time.monotonic() < deadline:
+            self._supervised_at = time.monotonic()      # E-D1: waiting for a landing is supervision
             await asyncio.sleep(0.5)
             left = airborne()
         tl = self.safety_timeline
@@ -3222,6 +3313,7 @@ class SwarmOrchestrator:
         except Exception as exc:  # noqa: BLE001
             return await self._recover_after_fault(exc)
         finally:
+            await self._stop_lease()
             await self._stop_fleet_telemetry_log()
             self._remove_stop_signal_handlers()
 
