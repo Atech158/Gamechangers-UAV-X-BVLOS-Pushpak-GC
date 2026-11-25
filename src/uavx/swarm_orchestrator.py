@@ -43,7 +43,7 @@ from uavx.flight.uavsim_binding import (
 )
 from uavx.perception.camera_pipeline import PoseSample
 from uavx.perception.camera_router import FleetCameraRouter
-from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S, link_failsafe_problems
+from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S, prearm_failsafe_problems
 from uavx.flight.fleet_safety import (
     AltitudePlan, BatteryAssessment, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, assess_battery,
     fleet_preflight, horizontal_release, identities_from_vehicles, min_separation_problems, plan_launch,
@@ -686,11 +686,11 @@ class SwarmOrchestrator:
                     await drone._run_failsafe_audit()
                 audit = getattr(drone, "failsafe_audit", None)
                 link_loss = getattr(audit, "link_loss", "UNKNOWN")
-                problems = link_failsafe_problems(getattr(audit, "params", {}) or {},
+                problems = prearm_failsafe_problems(getattr(audit, "params", {}) or {},
                                                   self.config.flight_backend.companion_heartbeat_sysid)
                 ev = evidence.setdefault("link_failsafe", {})[u] = {"audit": link_loss, "problems": problems, "drill": None}
                 if link_loss != "LAND_ON_COMPANION_LOSS" or problems:
-                    out.append(f"{u}: autopilot will not land if this process dies (link-loss audit {link_loss}; "
+                    out.append(f"{u}: autopilot failsafes are not proven safe (link-loss audit {link_loss}; "
                                f"{'; '.join(problems)})")
                     continue
                 if not (hasattr(drone, "iface") and getattr(drone.iface, "renew_companion_lease", None)):

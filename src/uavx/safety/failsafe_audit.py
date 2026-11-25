@@ -22,6 +22,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 AUDIT_PARAMS = ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_GCS_ENABLE", "MAV_GCS_SYSID", "MAV_GCS_SYSID_HI", "FS_OPTIONS",
                 "FS_GCS_TIMEOUT",
+                "EK3_ENABLE", "FS_THR_VALUE", "RC_OPTIONS", "RC_PROTOCOLS", "RC_FS_TIMEOUT", "RCMAP_THROTTLE", "SIM_RC_FAIL",
                 "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "FENCE_ENABLE", "ARMING_SKIPCHK")
 
 SIM_AHRS = 10
@@ -114,6 +115,64 @@ def gcs_failsafe_action(enable: float, options: float, mode: str, armed: bool, o
     return GCS_ACTION.get(int(enable), "RTL")
 
 
+FS_OPT_CONTINUE_LANDING, FS_OPT_GCS_PILOT = 8, 16     # Copter::FailsafeOption; every other bit suppresses or alters one
+RC_OPT_IGNORE_RECEIVER, RC_OPT_IGNORE_FAILSAFE_BIT = 1, 4
+RC_PROTO_ALL, RC_PROTO_SITL_UDP = 1, 1 << 18
+SITL_IDLE_THROTTLE_PWM = 1000                         # AP_RCProtocol_UDP default; at or below FS_THR_VALUE = lost radio
+
+
+def radio_failsafe_action(enable: float, options: float, mode: str) -> str:
+    """ArduCopter 4.7.1 failsafe_radio_on_event, airborne (the battery-failsafe-while-landing case is not modelled)."""
+    if int(enable) == 0:
+        return "NONE"
+    if mode == "LAND" and int(options) & FS_OPT_CONTINUE_LANDING:
+        return "LAND"
+    if mode == "AUTO" and int(options) & 1:
+        return "NONE"
+    if mode == "GUIDED" and int(options) & 4:
+        return "NONE"
+    return {1: "RTL", 2: "RTL", 3: "LAND", 4: "SMARTRTL", 5: "SMARTRTL_LAND", 6: "AUTO_DO_LAND_START",
+            7: "BRAKE_LAND"}.get(int(enable), "LAND")
+
+
+def secondary_failsafe_problems(params: Mapping[str, Optional[float]]) -> List[str]:
+    """
+    Every reason why another autopilot failsafe could replace the E-D1 LAND, or is not configured as decided
+    (2026-11-25: EKF3, dead reckoning LAND, radio RTL). Unknown is a reason. Failsafes act on the edge and the last mode
+    change wins, so a radio failsafe arriving during LAND must not select RTL. SIM_RC_FAIL 0 alone proves nothing:
+    one UDP packet or an override can also start a radio failsafe.
+    """
+    out = []
+    need = ("AHRS_EKF_TYPE", "EK3_ENABLE", "FS_DR_ENABLE", "FS_THR_ENABLE", "FS_THR_VALUE", "FS_OPTIONS", "RC_OPTIONS",
+            "RC_PROTOCOLS", "RC_FS_TIMEOUT", "RCMAP_THROTTLE", "SIM_RC_FAIL")
+    v = {k: params.get(k) for k in need}
+    bad = [k for k, x in v.items() if x is None or not math.isfinite(x)]
+    if bad:
+        return [f"not reported by the autopilot: {', '.join(bad)}"]
+    for name, want, why in (("AHRS_EKF_TYPE", 3, "EKF3 reference"), ("EK3_ENABLE", 1, "EKF3 reference"),
+                            ("FS_DR_ENABLE", 1, "dead reckoning must LAND, never RTL"),
+                            ("FS_THR_ENABLE", 1, "radio failsafe RTL as decided; 0 would disable it"),
+                            ("RCMAP_THROTTLE", 3, "throttle channel"), ("SIM_RC_FAIL", 0, "simulated radio failure active")):
+        if v[name] != want:
+            out.append(f"{name} is {v[name]:g}, {want} required ({why})")
+    if not 910 <= v["FS_THR_VALUE"] < SITL_IDLE_THROTTLE_PWM:
+        out.append(f"FS_THR_VALUE is {v['FS_THR_VALUE']:g}, 910 to {SITL_IDLE_THROTTLE_PWM - 1} required")
+    if not 0.5 <= v["RC_FS_TIMEOUT"] <= 10.0:
+        out.append(f"RC_FS_TIMEOUT is {v['RC_FS_TIMEOUT']:g} s, 0.5 to 10 required")
+    rc, opts = int(v["RC_OPTIONS"]), int(v["FS_OPTIONS"])
+    if rc < 0 or rc & (RC_OPT_IGNORE_RECEIVER | RC_OPT_IGNORE_FAILSAFE_BIT):
+        out.append(f"RC_OPTIONS {rc} ignores the receiver or its failsafe bit")
+    if int(v["RC_PROTOCOLS"]) < 0 or not int(v["RC_PROTOCOLS"]) & (RC_PROTO_ALL | RC_PROTO_SITL_UDP):
+        out.append(f"RC_PROTOCOLS {v['RC_PROTOCOLS']:g} excludes the simulated receiver")
+    if opts < 0 or opts & ~(FS_OPT_CONTINUE_LANDING | FS_OPT_GCS_PILOT):
+        out.append(f"FS_OPTIONS {opts} has bits outside 8 and 16: a failsafe would be suppressed or altered")
+    after = radio_failsafe_action(v["FS_THR_ENABLE"], v["FS_OPTIONS"], "LAND")
+    if after != "LAND":
+        out.append(f"a radio failsafe during LAND would select {after} (FS_THR_ENABLE {v['FS_THR_ENABLE']:g}, FS_OPTIONS "
+                   f"{opts}): FS_OPTIONS bit 8 is not set")
+    return out
+
+
 def link_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> List[str]:
     """E-D1: every reason why loss of the companion heartbeat is not PROVEN to end in LAND. Unknown is a reason."""
     out = []
@@ -134,6 +193,11 @@ def link_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysi
     if action != "LAND":
         out.append(f"selected action in GUIDED would be {action}")
     return out
+
+
+def prearm_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> List[str]:
+    """The pre-arm gate and the disarmed verifier: the primary failsafe and everything that could replace it."""
+    return link_failsafe_problems(params, companion_sysid) + secondary_failsafe_problems(params)
 
 
 def audit_failsafes(params: Mapping[str, Optional[float]], home_enu: Optional[Sequence[float]] = None,

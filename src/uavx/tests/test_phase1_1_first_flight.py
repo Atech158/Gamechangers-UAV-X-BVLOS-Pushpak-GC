@@ -31,8 +31,10 @@ ONE, TWO = "config/first_flight_1uav.yaml", "config/first_flight_2uav.yaml"
 V0, V5 = "ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_5"
 
 
-GOOD_PARAMS = {"FS_GCS_ENABLE": 5.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 0.0, "FS_OPTIONS": 16.0,
-               "FS_GCS_TIMEOUT": 5.0}
+GOOD_PARAMS = {"FS_GCS_ENABLE": 5.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 0.0, "FS_OPTIONS": 24.0,
+               "FS_GCS_TIMEOUT": 5.0, "AHRS_EKF_TYPE": 3.0, "EK3_ENABLE": 1.0, "FS_DR_ENABLE": 1.0,
+               "FS_THR_ENABLE": 1.0, "FS_THR_VALUE": 975.0, "RC_OPTIONS": 32.0, "RC_PROTOCOLS": 1.0,
+               "RC_FS_TIMEOUT": 1.0, "RCMAP_THROTTLE": 3.0, "SIM_RC_FAIL": 0.0}
 
 
 class Pad(SafeFake):
