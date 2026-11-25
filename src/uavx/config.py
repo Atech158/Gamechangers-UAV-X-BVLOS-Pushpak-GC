@@ -244,14 +244,28 @@ class PerceptionConfig:
     aruco_dict_name: str = "DICT_4X4_50"
     min_marker_id: int = 0
     max_marker_id: int = 9
-    hfov_deg: float = 60.0
-    vfov_deg: float = 45.0
+    # UAVSim gimbal camera: 2.0 rad horizontal, square pixels at 640 x 480 (was 60 x 45, which scaled positions by 0.37)
+    hfov_deg: float = 114.59155902616465
+    vfov_deg: float = 98.86478280568208
     enable_ai_guidance: bool = False
     # Phase 2E: camera-to-GCS reporting. Off unless a mission enables it, so existing missions fly unchanged.
     camera_pipeline_enabled: bool = False
     camera_frame_port: int = 15800
     confirm_frames: int = 2
     report_bandwidth_bytes_per_s: float = 250_000.0   # an assumption: no official radio bandwidth is published
+    # Phase 1.2: five-class object detection (perception/objects.py). Off by default; a failure never affects flight.
+    object_detection_enabled: bool = False
+    object_python: str = ""                   # interpreter that has ultralytics (its own venv)
+    object_model_path: str = ""               # a COPY of the weights, outside Git and outside the training workspace
+    object_model_sha256: Tuple[str, ...] = ()
+    object_conf: float = 0.25
+    object_iou: float = 0.7
+    object_threads: int = 2
+    object_timeout_s: float = 1.0
+    object_frame_stride: int = 1
+    # None = a marker is confirmed and reported from any altitude (unchanged). A number: only from at or below it; higher
+    # sightings are candidates, and the 10 s reporting clock starts at the low-altitude confirmation.
+    verify_max_alt_m: Optional[float] = None
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
 
 
@@ -508,13 +522,23 @@ def load_mission_config(
             aruco_dict_name=str(perc.get("aruco_dict_name", "DICT_4X4_50")),
             min_marker_id=int(perc.get("min_marker_id", 0)),
             max_marker_id=int(perc.get("max_marker_id", 9)),
-            hfov_deg=float(perc.get("hfov_deg", 60.0)),
-            vfov_deg=float(perc.get("vfov_deg", 45.0)),
+            hfov_deg=float(perc.get("hfov_deg", PerceptionConfig.hfov_deg)),
+            vfov_deg=float(perc.get("vfov_deg", PerceptionConfig.vfov_deg)),
             enable_ai_guidance=bool(perc.get("enable_ai_guidance", False)),
             camera_pipeline_enabled=bool(perc.get("camera_pipeline_enabled", False)),
             camera_frame_port=int(perc.get("camera_frame_port", 15800)),
             confirm_frames=int(perc.get("confirm_frames", 2)),
             report_bandwidth_bytes_per_s=float(perc.get("report_bandwidth_bytes_per_s", 250_000.0)),
+            object_detection_enabled=perc.get("object_detection_enabled", False) is True,
+            object_python=str(perc.get("object_python", "")),
+            object_model_path=str(perc.get("object_model_path", "")),
+            object_model_sha256=tuple(str(h) for h in perc.get("object_model_sha256", ())),
+            object_conf=float(perc.get("object_conf", 0.25)),
+            object_iou=float(perc.get("object_iou", 0.7)),
+            object_threads=int(perc.get("object_threads", 2)),
+            object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
+            object_frame_stride=int(perc.get("object_frame_stride", 1)),
+            verify_max_alt_m=float(perc["verify_max_alt_m"]) if perc.get("verify_max_alt_m") is not None else None,
             coverage_extent=tuple(float(v) for v in perc["coverage_extent"]) if perc.get("coverage_extent") else None,
         )
 

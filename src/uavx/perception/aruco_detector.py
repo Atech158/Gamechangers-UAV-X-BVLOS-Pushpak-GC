@@ -17,6 +17,10 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
+# UAVSim gimbal camera: 640 x 480, horizontal FOV 2.0 rad (manual 5.2), square pixels. A test ties this to camera_pipeline.
+CAMERA_HFOV_DEG = math.degrees(2.0)
+CAMERA_VFOV_DEG = math.degrees(2.0 * math.atan(math.tan(1.0) * 480.0 / 640.0))
+
 
 @dataclass
 class DetectedMarker:
@@ -64,8 +68,8 @@ class ArUcoDetector:
         self,
         dictionary_id: int = cv2.aruco.DICT_4X4_50,
         valid_id_range: Tuple[int, int] = (0, 9),
-        hfov_deg: float = 60.0,
-        vfov_deg: float = 45.0,
+        hfov_deg: float = CAMERA_HFOV_DEG,
+        vfov_deg: float = CAMERA_VFOV_DEG,
         min_marker_area_px: float = 25.0,
         candidate_verification_enabled: bool = True,
         tuned_for_small_markers: bool = False,

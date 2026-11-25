@@ -295,7 +295,13 @@ class CameraPipeline:
     def __init__(self, detector: Any, poses: PoseHistory, clock: SimClockTracker,
                  hfov_rad: float = CAMERA_HFOV_RAD, confirm_frames: int = 2, confirm_window_s: float = 3.0,
                  on_sighting: Optional[Callable[[int, str, Tuple[float, float], float, bool], None]] = None,
-                 known_reported_marker_ids: Iterable[int] = ()):
+                 known_reported_marker_ids: Iterable[int] = (), verify_max_alt_m: Optional[float] = None,
+                 on_candidate: Optional[Callable[[int, str, Tuple[float, float], float], None]] = None):
+        if verify_max_alt_m is not None and not (math.isfinite(verify_max_alt_m) and verify_max_alt_m > MIN_LOCATE_HEIGHT_M):
+            raise ValueError(f"verification altitude is not usable: {verify_max_alt_m}")
+        # None = every altitude confirms (unchanged). Otherwise a marker seen from higher is a candidate only: it neither
+        # counts towards confirmation nor starts the reporting clock.
+        self.verify_max_alt_m, self.on_candidate, self.high_altitude_sightings = verify_max_alt_m, on_candidate, 0
         self.detector = detector
         self.poses = poses
         self.clock = clock
@@ -381,6 +387,12 @@ class CameraPipeline:
             self.on_sighting(marker_id, raw.uav_id, (x, y), raw.stamp_s, steady)
         if marker_id in self._detected:
             return None
+        if self.verify_max_alt_m is not None and not pose.z <= self.verify_max_alt_m:
+            self.high_altitude_sightings += 1
+            self._sightings.pop((raw.uav_id, marker_id), None)     # a confirmation window never spans both altitudes
+            if marker_id not in self.known_reported and self.on_candidate is not None:
+                self.on_candidate(marker_id, raw.uav_id, (x, y), raw.stamp_s)
+            return None
         if marker_id in self.known_reported:
             self.suppressed_known_sightings += 1
             return None
@@ -419,5 +431,7 @@ class CameraPipeline:
         return {"frames_in": self.frames_in, "observations": self.observations,
                 "frames_rejected": dict(self.frames_rejected), "detections": len(self._detected),
                 "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings,
+                **({} if self.verify_max_alt_m is None else {"verify_max_alt_m": self.verify_max_alt_m,
+                                                             "high_altitude_sightings": self.high_altitude_sightings}),
                 "known_reported_marker_ids": sorted(self.known_reported),
                 "suppressed_known_sightings": self.suppressed_known_sightings}
