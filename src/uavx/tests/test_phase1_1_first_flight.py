@@ -49,6 +49,9 @@ class Pad(SafeFake):
         self.iface.battery_remaining_raw = 100
         self.iface.gcs_failsafe_active, self.iface.renewals = None, 0
         self.iface.renew_companion_lease = lambda *a: setattr(self.iface, "renewals", self.iface.renewals + 1)
+        self.iface.foreign_detail, self.iface.failsafe_log, self.iface.failsafe_announcements = {}, [], 0
+        self.iface.world_frame_problems = lambda: list(Pad.frame)
+        self.kw = kw
         self.state.battery_percentage = 100.0
         self.state.local_x_m, self.state.local_y_m = vehicle.spawn_enu[0] + Pad.offset, vehicle.spawn_enu[1]
         self.failsafe_audit = None
@@ -83,12 +86,19 @@ def pad(monkeypatch, fleet_fake):  # noqa: F811
     Pad.rtf, Pad.link_loss, Pad.offset = 1.0, "LAND_ON_COMPANION_LOSS", 0.0
     Pad.params, Pad.drill = dict(GOOD_PARAMS), {"ok": True, "detail": "mock"}
     monkeypatch.setattr(orch_mod, "AsyncArduPilotBackend", Pad)
+    Pad.pins, Pad.frame = [], []
+    monkeypatch.setattr(orch_mod, "flight_pin_problems", lambda path: list(Pad.pins))
     return Pad
 
 
 def manifest(n=6, **kw):
     m = fleet_manifest(n=n, **kw)
     m["ready"] = {v["name"]: True for v in m["vehicles"]}
+    import math
+    for v in m["vehicles"]:                       # geographic pad, ArduPilot's scaling (the fake manifest states only ENU)
+        e, n = v["spawn"]["enu"][:2]
+        lat = -35.389138 + n / 111318.84502145034
+        v["spawn"]["geo"] = [lat, 149.219188 + e / (111318.84502145034 * math.cos(math.radians((lat - 35.389138) / 2)))]
     return m
 
 
@@ -124,9 +134,11 @@ def test_configs_keep_every_approved_limit():
         new, base = yaml.safe_load(open(path)), yaml.safe_load(open(old))
         gates = {k: new["flight_backend"]["fleet_safety"].pop(k) for k in (
             "strict_prearm", "min_prearm_rtf", "prearm_rtf_window_s", "enforce_min_separation", "require_link_failsafe",
-            "link_failsafe_drill")}
+            "link_failsafe_drill", "require_flight_pins")}
         assert gates == {"strict_prearm": True, "min_prearm_rtf": 0.5, "prearm_rtf_window_s": 15.0,
-                         "enforce_min_separation": True, "require_link_failsafe": True, "link_failsafe_drill": True}
+                         "enforce_min_separation": True, "require_link_failsafe": True, "link_failsafe_drill": True,
+                         "require_flight_pins": True}
+        assert new["flight_backend"].pop("local_frame") == "manifest_origin"
         assert new["flight_backend"].pop("companion_heartbeat_sysid") == 250
         for d in (new, base):
             d["mission"].pop("name"), d["flight_backend"].pop("uavsim_vehicles")
@@ -326,7 +338,8 @@ def test_fault_inside_recovery_is_raised_and_starts_no_second_recovery(pad, tmp_
 
 
 def test_climb_supervision_fault_interrupts_the_climb_then_recovers(cf, tmp_path):  # noqa: F811
-    orch = make(tmp_path, safety={"strict_prearm": False, "min_prearm_rtf": 0.0, "require_link_failsafe": False})
+    orch = make(tmp_path, safety={"strict_prearm": False, "min_prearm_rtf": 0.0, "require_link_failsafe": False,
+                                  "require_flight_pins": False})
     orch._takeoff_safety_tick = boom
     run(orch)
     (f,) = cf.instances

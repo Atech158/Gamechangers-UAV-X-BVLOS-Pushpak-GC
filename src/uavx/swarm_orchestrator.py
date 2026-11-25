@@ -39,10 +39,13 @@ from uavx.flight.uavsim_binding import (
     parse_vehicle_selection,
     select_uavsim_vehicle,
     select_uavsim_vehicles,
+    spawn_frame_problems,
     validate_pois_in_geofence,
+    world_origin_from_manifest,
 )
 from uavx.perception.camera_pipeline import PoseSample
 from uavx.perception.camera_router import FleetCameraRouter
+from uavx.safety.flight_pins import flight_pin_problems
 from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S, prearm_failsafe_problems
 from uavx.flight.fleet_safety import (
     AltitudePlan, BatteryAssessment, FleetSafetyConfig, LandingScheduler, RecoveryState, ShortHop, assess_battery,
@@ -152,7 +155,9 @@ class SwarmOrchestrator:
         deadline_epoch_s: Optional[float] = None,
         known_reported_marker_ids: Optional[List[int]] = None,
         coverage_history: Optional[Dict[str, Any]] = None,
+        flight_pins: Optional[str] = None,
     ):
+        self.flight_pins_path = flight_pins
         # Phase 2H-5: persisted search coverage from earlier waves (coverage_history.CoverageHistory.to_dict()).
         # Validated at CHECK against this mission's search area; invalid state rejects the plan before any movement.
         self.coverage_history_input: Optional[Dict[str, Any]] = dict(coverage_history) if coverage_history else None
@@ -228,6 +233,13 @@ class SwarmOrchestrator:
                         raise ValueError(f"companion_heartbeat_sysid {companion} is reserved or belongs to a vehicle")
                 elif self.fleet_safety_cfg.require_link_failsafe:
                     raise ValueError("fleet_safety.require_link_failsafe needs flight_backend.companion_heartbeat_sysid")
+                if fb_cfg.local_frame not in ("legacy", "manifest_origin"):
+                    raise ValueError(f"flight_backend.local_frame {fb_cfg.local_frame!r} is not known")
+                if self.fleet_safety_cfg.require_link_failsafe and fb_cfg.local_frame != "manifest_origin":
+                    # the gate requires EKF3, whose local frame is the pad's, not the world's
+                    raise ValueError("fleet_safety.require_link_failsafe needs flight_backend.local_frame: manifest_origin")
+                if fb_cfg.local_frame == "manifest_origin":
+                    world_origin_from_manifest(self.uavsim_manifest)
                 if getattr(fb_cfg, "short_hop", None):
                     self.short_hop = ShortHop.from_dict(fb_cfg.short_hop)
                 if getattr(fb_cfg, "search_sweep", None):
@@ -270,6 +282,7 @@ class SwarmOrchestrator:
         self._hop_recovery_required: Dict[str, str] = {}
         self._hop_emergency_landing: Dict[str, str] = {}
         self._hop_events_seen: Set[Tuple[str, str]] = set()
+        self._failsafes_seen: Dict[str, int] = {}
         self._shutdown_started: bool = False
         self._shutdown_result: Optional[Any] = None
         deadline_source = "CLI_DEADLINE_EPOCH" if deadline_epoch_s is not None else None
@@ -566,6 +579,8 @@ class SwarmOrchestrator:
         # Only passed when configured: the default construction is unchanged.
         heartbeat_kwargs = ({"companion_heartbeat_sysid": fb_cfg.companion_heartbeat_sysid}
                             if fb_cfg.companion_heartbeat_sysid is not None else {})
+        if fb_cfg.local_frame == "manifest_origin":
+            heartbeat_kwargs["world_origin_geo"] = world_origin_from_manifest(self.uavsim_manifest)
         vehicles = {v.name: v for v in (self.uavsim_vehicles or [self.uavsim_vehicle])}
         backends: Dict[str, Any] = {}
         for uav_cfg in self.config.fleet:
@@ -671,6 +686,15 @@ class SwarmOrchestrator:
         cfg, out = self.fleet_safety_cfg, []
         ids_ = self._active_vehicle_ids()
         evidence = self.safety_timeline.setdefault("prearm_gates", {})
+        companion = self.config.flight_backend.companion_heartbeat_sysid
+        if cfg.require_flight_pins:
+            pins = flight_pin_problems(self.flight_pins_path)
+            evidence["flight_pins"] = {"path": self.flight_pins_path, "problems": pins}
+            out += [f"flight pins: {p}" for p in pins]
+        if self.config.flight_backend.local_frame == "manifest_origin":
+            for v in self.uavsim_vehicles:
+                if v.name in ids_:
+                    out += spawn_frame_problems(self.uavsim_manifest, v)
         if cfg.enforce_min_separation:
             active = [v for v in self.fleet_identities if v.name in ids_]
             if self.short_hop is None:
@@ -695,6 +719,10 @@ class SwarmOrchestrator:
                     continue
                 if not (hasattr(drone, "iface") and getattr(drone.iface, "renew_companion_lease", None)):
                     out.append(f"{u}: the heartbeat cannot be tied to mission supervision")
+                    continue
+                foreign = self._companion_impostors(drone, companion)
+                if foreign:
+                    out.append(f"{u}: another sender uses our heartbeat sysid {companion}: {foreign}")
                     continue
                 if cfg.link_failsafe_drill:
                     drill = await drone.link_failsafe_drill() if hasattr(drone, "link_failsafe_drill") else {
@@ -745,11 +773,23 @@ class SwarmOrchestrator:
                     out.append(f"{u}: altitude {st.relative_altitude_m} m on the ground")
                 if st.armed or st.in_air:
                     out.append(f"{u}: armed or airborne")
+                foreign = self._companion_impostors(drone, companion)      # again: one may have appeared since
+                if cfg.require_link_failsafe and foreign:
+                    out.append(f"{u}: another sender uses our heartbeat sysid {companion}: {foreign}")
+                if self.config.flight_backend.local_frame == "manifest_origin":
+                    check = getattr(getattr(drone, "iface", None), "world_frame_problems", None)
+                    out += [f"{u}: {p}" for p in (check() if check else ["world frame cannot be checked"])]
             for u, b in (self._battery_assessments(ids_) or {}).items():
                 # compared again here because the first preflight may have seen only the default value
                 if not b.valid or not b.pct >= cfg.min_takeoff_battery_pct:
                     out.append(f"{u}: battery {b.pct} ({b.reason}), {cfg.min_takeoff_battery_pct:.0f}% needed")
         return out
+
+    @staticmethod
+    def _companion_impostors(drone: Any, companion: Optional[int]) -> Dict[str, int]:
+        """Messages received FROM our own companion sysid: somebody else is sending them."""
+        detail = getattr(getattr(drone, "iface", None), "foreign_detail", None) or {}
+        return {f"{k[0]}/{k[1]} {k[2]}": n for k, n in detail.items() if companion is not None and k[0] == companion}
 
     # ------------------------------------------------------------------ E-D1: leased companion heartbeat
     LEASE_PERIOD_S = 0.5
@@ -810,6 +850,22 @@ class SwarmOrchestrator:
                     and (d.state.armed or d.state.relative_altitude_m > 0.5):
                 self._hop_safety_event(u, "AUTOPILOT_GCS_FAILSAFE", "the autopilot announced loss of our heartbeat",
                                        needs_recovery=True)
+
+    def _autopilot_failsafe_tick(self) -> None:
+        """In flight: any other autopilot failsafe announcement (radio, battery, EKF, dead reckoning, crash) ends
+        progression. The autopilot may be changing mode by itself. Nothing is commanded here."""
+        for u, d in self.drones.items():
+            iface = getattr(d, "iface", None)
+            n = getattr(iface, "failsafe_announcements", 0)
+            if isinstance(n, int) and n > self._failsafes_seen.get(u, 0):
+                self._failsafes_seen[u] = n
+                if u not in self.vehicle_outcomes and (d.state.armed or d.state.relative_altitude_m > 0.5):
+                    self._hop_safety_event(u, "AUTOPILOT_FAILSAFE", str(list(iface.failsafe_log)[-1:]), needs_recovery=True)
+        if any(getattr(getattr(d, "iface", None), "world_frame_fault", None) for d in self.drones.values()):
+            for u, d in self.drones.items():
+                fault = getattr(getattr(d, "iface", None), "world_frame_fault", None)
+                if isinstance(fault, str) and u not in self.vehicle_outcomes:
+                    self._hop_safety_event(u, "WORLD_FRAME_FAULT", fault, needs_recovery=True)
 
     def _separation_tick(self, now_s: float) -> None:
         """
@@ -1121,6 +1177,7 @@ class SwarmOrchestrator:
         self._deadline_check()
         self._supervised_at = time.monotonic()
         self._link_protection_tick()
+        self._autopilot_failsafe_tick()
         self._separation_tick(self._comms_now_s)
         clock_s = self._supervisor_sim_s()                       # 2F-1c-D: the one supervisor clock
         wall = time.monotonic()
@@ -3080,7 +3137,7 @@ class SwarmOrchestrator:
             self._hop_events_seen.add(key)
             self.safety_timeline["safety_events"].append(
                 {"uav": u_id, "kind": kind, "detail": detail, "phase": self._mission_phase,
-                 "epoch_s": round(time.time(), 3), "needs_recovery": needs_recovery})
+                 "autopilot_s": getattr(self.drones.get(u_id), "sim_time_s", None), "epoch_s": round(time.time(), 3), "needs_recovery": needs_recovery})
             logger.error("[%s] SAFETY %s in phase %s: %s", u_id, kind, self._mission_phase, detail)
         self._guidance_suspended.add(u_id)   # any safety event stops further mission guidance for THIS vehicle
         if needs_recovery and self._mission_phase not in ("RECOVERY", "DONE"):
@@ -3101,6 +3158,7 @@ class SwarmOrchestrator:
         recovering = self._mission_phase in ("RECOVERY", "DONE")
         self._supervised_at = time.monotonic()
         self._link_protection_tick()
+        self._autopilot_failsafe_tick()
         self._separation_tick(sim)
         sched = self.landing_scheduler if recovering else None
         for u_id, drone in list(self.drones.items()):
@@ -3176,6 +3234,8 @@ class SwarmOrchestrator:
             left = airborne()
         tl = self.safety_timeline
         tl["recovery_completed_epoch_s"] = round(time.time(), 3)
+        tl["autopilot_failsafe_log"] = [e for d in self.drones.values()
+                                        for e in list(getattr(getattr(d, "iface", None), "failsafe_log", None) or [])]
         tl["commands"] = self.command_ledger.as_list()
         tl["airborne_after_recovery"] = left
         tl["final_vehicle_status"] = {u: {"status": a.status.value, "detail": a.detail}

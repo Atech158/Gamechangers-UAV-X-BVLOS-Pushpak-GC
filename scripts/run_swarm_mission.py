@@ -106,6 +106,9 @@ def main():
     parser.add_argument("--uavsim-vehicles", type=str, default=None,
                         help="Phase 2F multi-UAV: a count (e.g. 2) or comma list of manifest names/sysids, at most 6. "
                              "Overrides --uavsim-vehicle. Default: single-UAV mode")
+    parser.add_argument("--flight-pins", type=str, default=None,
+                        help="Authorized commit, file, binary and overlay hashes (uavx/safety/flight_pins.py). Required when "
+                             "fleet_safety.require_flight_pins is on; also turns on the ground-truth guard")
     parser.add_argument("--voice", action="store_true", default=False, help="Enable real-time GCS voice annunciator via web bridge")
     parser.add_argument("--record-video", action="store_true", default=False, help="Record 1080p headless Gazebo video via Xvfb and Camera Director")
     parser.add_argument("--video-output", type=str, default=None, help="Custom output MP4 path (default: docs/videos/...)")
@@ -234,7 +237,11 @@ def main():
         uavsim_vehicle=args.uavsim_vehicle,
         deadline_epoch_s=args.deadline_epoch,
         uavsim_vehicles=args.uavsim_vehicles,
+        flight_pins=args.flight_pins,
     )
+    if args.sim_mode == "sitl" and getattr(getattr(orchestrator, "fleet_safety_cfg", None), "require_flight_pins", False):
+        from uavx.safety.flight_pins import ground_truth_guard
+        sys.addaudithook(ground_truth_guard)
 
     refuse_unseparated_fleet(orchestrator)
 

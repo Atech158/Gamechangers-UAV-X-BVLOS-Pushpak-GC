@@ -300,6 +300,9 @@ class FlightBackendConfig:
     # Opt-in (Phase 2D-FIX): MAVLink sysid the companion uses, sending its own heartbeat. Only needed with
     # config/uavsim_link_failsafe_overlay.parm, whose MAV_GCS_SYSID must match. None = legacy behaviour.
     companion_heartbeat_sysid: Optional[int] = None
+    # Phase 1.2: "legacy" = the autopilot's local frame IS the world frame (true only with AHRS_EKF_TYPE 10).
+    # "manifest_origin" = convert with the reported EKF origin and the manifest's world origin (required with EKF3).
+    local_frame: str = "legacy"
 
 
 @dataclass
@@ -554,6 +557,7 @@ def load_mission_config(
                                       if fb.get("wall_watchdog_hard_cap_s") is not None else None),
             companion_heartbeat_sysid=(int(fb["companion_heartbeat_sysid"])
                                        if fb.get("companion_heartbeat_sysid") is not None else None),
+            local_frame=str(fb.get("local_frame", "legacy")),
         )
 
     return MissionConfig(

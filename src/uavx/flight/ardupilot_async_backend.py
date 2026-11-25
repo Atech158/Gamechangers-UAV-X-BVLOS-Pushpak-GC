@@ -80,6 +80,7 @@ class AsyncArduPilotBackend:
         speed_margin_mps: float = 0.0,
         max_flight_time_s: float = 1200.0,
         companion_heartbeat_sysid: Optional[int] = None,
+        world_origin_geo: Optional[Tuple[float, float]] = None,
     ):
         self.vehicle = vehicle
         self.uav_id = uav_id or vehicle.name
@@ -127,6 +128,8 @@ class AsyncArduPilotBackend:
         self.companion_heartbeat_sysid = companion_heartbeat_sysid
         if companion_heartbeat_sysid is not None:
             self.iface.enable_companion_heartbeat(companion_heartbeat_sysid)
+        if world_origin_geo is not None:
+            self.iface.enable_world_frame(*world_origin_geo)
         self.failsafe_audit: Optional[FailsafeAudit] = None
         self._audit_params: dict = {}
         self.rtf_estimate: Optional[float] = None

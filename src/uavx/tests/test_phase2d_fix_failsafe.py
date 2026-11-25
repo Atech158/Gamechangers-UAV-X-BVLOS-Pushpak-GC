@@ -698,7 +698,7 @@ def test_official_parameter_file_is_unchanged():
 
 def test_overlay_changes_only_the_intended_parameters_and_keeps_arming_valid():
     overlay = load_parm_stack([OVERLAY_PARM])
-    assert overlay == {"MAV_GCS_SYSID": 250.0, "FS_GCS_ENABLE": 5.0, "FS_DR_ENABLE": 1.0}
+    assert overlay == {"MAV_GCS_SYSID": 250.0, "FS_GCS_ENABLE": 5.0, "FS_DR_ENABLE": 1.0, "FS_OPTIONS": 24.0}   # 24: 2026-11-25
     if BOOT_PARM.exists():
         stacked = load_parm_stack([BOOT_PARM, OVERLAY_PARM])
         assert diagnose_accel_calibration(stacked).ok

@@ -1,0 +1,30 @@
+# Phase 1.2: E-D1 status and flight gates
+
+25 Nov 2026. Base `00f40c9`; this file is part of the commit it describes. **Offline only: no simulator, no arming, no ArduPilot evidence.**
+
+## 1. Canonical overlay
+`config/uavsim_link_failsafe_overlay.parm`, sha256 `cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e` (supersedes `a2972bed...`), loaded LAST:
+MAV_GCS_SYSID 250, FS_GCS_ENABLE 5, FS_DR_ENABLE 1, FS_OPTIONS 24.
+
+FS_OPTIONS 24 = 16 (default, GCS_CONTINUE_IF_PILOT_CONTROL) + 8 (CONTINUE_IF_LANDING), Copter-4.7.1 `Copter.h`. Bit 8 is read only in the radio, battery and GCS handlers of `events.cpp`, always behind `is_landing()`: an active LAND continues. Radio failsafe in GUIDED is still RTL; GCS loss in GUIDED is still LAND. Not covered by the bit: dead reckoning (takes no action in LAND), EKF (keeps LAND without position), RC mode switch or sticks (not failsafes).
+
+## 2. Local frame under EKF3 (found in this phase)
+With AHRS_EKF_TYPE 10 the local origin is SITL `--home` (world origin). With EKF3 it is the first GPS fix, about the vehicle's own pad (`AP_NavEKF3_Measurements.cpp`, `AP_AHRS_SIM.cpp`). The mission treated local NED as world ENU, so (-316, -15) would have meant 316 m west of the pad. The existing pad gate would have refused to arm.
+Fix, opt-in (`flight_backend.local_frame: manifest_origin`, on in both first-flight files, required with the failsafe gate): the offset comes from GPS_GLOBAL_ORIGIN and the manifest's world origin; nothing is published or sent before it is known; an origin that moves while armed is a fault. Source-derived: **LOCAL_POSITION_NED has never been recorded on Webots with EKF3.**
+
+## 3. Pre-arm gates (first-flight files; unknown or missing refuses)
+| Gate | Rule |
+|---|---|
+| Failsafe parameters | FS_GCS_ENABLE 5, MAV_GCS_SYSID 250, MAV_GCS_SYSID_HI not above it, FS_GCS_TIMEOUT 2 to 10, FS_OPTIONS exactly 24, FS_DR_ENABLE 1, AHRS_EKF_TYPE 3, EK3_ENABLE 1, FS_THR_ENABLE 1, FS_THR_VALUE 910 to 999, RC_FS_TIMEOUT 0.5 to 10, RCMAP_THROTTLE 3, RC_OPTIONS without bits 1 and 4, RC_PROTOCOLS with the simulated receiver, SIM_RC_FAIL 0 |
+| Heartbeat | leased; drill per vehicle; any message received from sysid 250 refuses |
+| World frame | manifest states origin and pad (ENU and geographic within 1 m); position agrees with raw GPS within 5 m and fused position within 2 m |
+| Pins (`--flight-pins`) | mission commit and clean src/scripts/config; file hashes incl. overlay, config, manifest; running `arducopter` and `webots-bin` binaries; last `--defaults` entry of every arducopter is the overlay |
+| Ground truth | guard on opening judge, schedule and world files |
+| Unchanged | RTF 0.50, identity, pad 5 m, GPS, battery 60 %, link freshness, 20 m separation |
+In flight: a radio, battery, EKF, dead-reckoning or crash announcement, or a frame fault, ends progression; failsafe texts are logged with wall and autopilot time.
+
+## 4. Configurations
+`first_flight_1uav.yaml` `f54e1fe8891d2f84ba41d09b232928c7c3206252c988b8f9d4c07436213f48db`; `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
+
+## 5. Not established
+Anything live: overlay effect, drill, frame, LAND or the override protection. Webots acceptance. RC input other than failsafes (mode switch, sticks, a UDP packet to 5501+10i) is not gated. The pins need a commit containing this code and an accepted Webots build.

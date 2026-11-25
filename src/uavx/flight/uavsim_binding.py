@@ -12,7 +12,8 @@ never used.
 
 Frame convention: the orchestrator works in a fixed "virtual" WGS84 frame anchored at
 uavx.coordinates.GCS_ORIGIN_*. Local ENU in that frame is made identical to UAVSim's
-world ENU (origin = forest centre, which is also ArduPilot's LOCAL_POSITION_NED origin).
+world ENU (origin = forest centre). ArduPilot's LOCAL_POSITION_NED origin is the same point ONLY with
+AHRS_EKF_TYPE 10; with EKF3 it is the first GPS fix (see flight_backend.local_frame).
 """
 
 from __future__ import annotations
@@ -83,6 +84,30 @@ def _reject_shared_identity(chosen: Sequence[UAVSimVehicle], everyone: Sequence[
 
 
 MAX_FLEET_VEHICLES = 6  # Phase 2F hard limit (2 -> 4 -> 6). 8 and 10 vehicles are a later, dedicated phase.
+
+
+def world_origin_from_manifest(manifest: UAVSimManifest) -> Tuple[float, float]:
+    """The world ENU origin the manifest STATES (the parser's 0,0 default is never used)."""
+    raw = (((manifest.raw_manifest or {}).get("world") or {}).get("origin") or {})
+    try:
+        lat, lon = float(raw["latitude_deg"]), float(raw["longitude_deg"])
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("local_frame manifest_origin: the manifest states no world origin")
+    if not (math.isfinite(lat) and math.isfinite(lon)) or (lat, lon) == (0.0, 0.0):
+        raise ValueError(f"local_frame manifest_origin: unusable world origin ({lat}, {lon})")
+    return lat, lon
+
+
+def spawn_frame_problems(manifest: UAVSimManifest, vehicle: UAVSimVehicle, limit_m: float = 1.0) -> List[str]:
+    """The manifest's ENU pad and its geographic pad must be the same place."""
+    if vehicle.spawn_geo is None:
+        return [f"{vehicle.name}: no geographic spawn position to check the pad against"]
+    lat0, lon0 = world_origin_from_manifest(manifest)
+    lat, lon = vehicle.spawn_geo
+    north = (lat - lat0) * 111318.84502145034
+    east = (lon - lon0) * 111318.84502145034 * math.cos(math.radians((lat + lat0) / 2.0))
+    d = math.hypot(east - vehicle.spawn_enu[0], north - vehicle.spawn_enu[1])
+    return [] if d <= limit_m else [f"{vehicle.name}: manifest pad and geographic pad differ by {d:.1f} m"]
 
 
 def parse_vehicle_selection(selection: Optional[Union[str, int, Sequence[Union[str, int]]]]
