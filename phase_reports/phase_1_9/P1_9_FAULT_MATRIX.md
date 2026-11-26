@@ -60,3 +60,32 @@ E closes with W-E-D1-01 staged flight on real aircraft: induce simultaneous flee
 
 
 Run 09: B remains PARTIAL: no same-tick recovery/relay/search integration test. C: explicit confirmed-recovery and GCS receipt reconciliation added; interrupted wave, unconfirmed refusal, retained unresolved marker, clock and GCS dedup tested offline. D remains PARTIAL: marker-only lane persistence and replanning tested; actual worker failure during a live sweep remains unproved. Camera end-to-end requires sockets and must be rerun outside the sandbox. STATUS: PARTIAL.
+
+## B and D closed offline (worktree dev/p1-9, base e46fc80), 2026-11-26
+
+`src/uavx/tests/test_p1_9_bcd.py` gained two new tests; both pass against the existing, unmodified code (no production file changed — the existing precedence and classification logic already did the right thing, these tests just prove it with a real SwarmOrchestrator run rather than hand-built state):
+
+- **B** `test_recovery_preempts_pending_relay_reassignment_and_search_dispatch`: drives the real 3-vehicle relay search mission (`uavsim_2uav_search_relay.yaml` pattern, `relay_replacement: nearest_searcher`). On the same hop-safety tick, V2 (the relay) loses link (a relay reassignment becomes pending) and V0 goes battery-critical (needs_recovery). Verified with log evidence: `_request_stop("SAFETY_RECOVERY_REQUIRED", ...: BATTERY_CRITICAL_BATTERY")` fires immediately (the hop-safety task is independent of the search/relay `asyncio.gather`, so it never waits on either pending piece of work), V1 — not V0 — is reassigned to the failed relay's station (`[ardupilot_iris_gimbal_1] reassigned to relay station 0 replacing failed relay ardupilot_iris_gimbal_2`), V0's outcome is `SUSPENDED` with at most its one already-in-flight leg ever dispatched (`goto_location` count <= 1, never a second leg or a relay-station goto), and the fleet reaches `CONFIRMED_LANDED_DISARMED`. This is the production exclusion in `connectivity_monitor.py::ConnectivityMonitor.relay_recovery` (`samples[n].active`) plus `swarm_orchestrator.py`'s `withdrawn()` precedence (SUSPENDED checked before REASSIGNED), exercised end to end for the first time rather than asserted from a hand-built sample.
+- **D** `test_object_detector_failure_mid_sweep_marks_remaining_lanes_marker_only`: drives the real single-UAV camera-enabled search sweep (4 lanes). A worker double (`ObjectDetectionWorker`-shaped, `.health` flips from `READY` to `FAILED` deterministically once 2 lanes are already observed — no real detector thread or camera transport, which `test_phase2g_3_camera_e2e.py` already covers; `_camera_ok_between` is stubbed `True` so the test isolates `credit()`'s coverage-kind classification from the separately tested camera-freshness gate) proves lanes 1-2 come back `OBJECTS_AND_MARKERS` and lanes 3-4 `MARKER_ONLY`. The real `observed_lanes` output is then fed through `mission_campaign.apply_wave`: `coverage_lanes_merged == 2`, `marker_only_lanes` has the other 2, and `CoverageHistory.lane_last_seen` confirms the two MARKER_ONLY lanes were never credited to the coverage history (they stay due for a revisit instead).
+
+Both tests pass; run log: `phase_reports/phase_1_9/evidence/pytest_P1.9_bcd_final.log` (66 passed, 1 xfailed, covering all `test_p1_9_*.py` plus `test_phase2h_1b_relay_mission.py` and `test_phase2g_1_search_sweep.py`, the two existing module files touched by the new harness reuse). No code outside the test file changed.
+
+### Fault-class closure summary
+
+Every card fault class now has a real, passing OFFLINE test; only runtime-only items (needing a real aircraft or Webots/SITL) remain:
+
+| Fault class | Offline status | Runtime-only remainder |
+|---|---|---|
+| Stale/foreign telemetry | PASS (row 1 above) | none identified |
+| Mission crash | PASS (row 2 above; campaign/process exception handling) | actual per-aircraft autopilot response after process death (same runtime item as F) |
+| Safety-tick hang | PASS (row 3 above; watchdog + guarded fallback offline) | watchdog fallback behavior on a real aircraft; the offline fallback also deliberately refuses to land when more than one vehicle is airborne (no separation scheduler in the fallback path), which is a real-aircraft, multi-vehicle runtime question, not an offline gap |
+| GCS/relay loss + partition | PASS (gap A, offline model: hold/heal, ACK delay/loss, dedup, resend) | physical radio delay/loss behavior; abstract route check only |
+| Sensor/camera/model fault | PASS (row 5 above, now including B and D; camera e2e passes in the external/out-of-sandbox regression, 1443 passed at e46fc80 — the EPERM failure recorded earlier was this sandbox's own socket restriction, not a code gap) | none identified beyond general runtime verification |
+| RTF degradation / pre-arm abort | PASS (row 6 above) | none identified |
+| Bounded cleanup and logging | PASS (row 7 above) | hard process death cannot run in-process cleanup; durable logs under blocked I/O on a real host |
+
+Runtime-only items and the runtime test that closes each:
+- **E** (safety-tick-hang watchdog fallback, and the mission-crash / bounded-cleanup runtime remainder): closed by **W-E-D1-01**, staged flight on real aircraft — induce simultaneous fleet fallback and demonstrate each aircraft independently enters the required safe recovery, including a blocked companion loop.
+- **F** (autopilot response to process death): closed by the staged Spot fault-injection test — kill the companion process during a staged flight and record the autopilot's link-loss response and safe outcome.
+
+STATUS: **OFFLINE_PASS_RUNTIME_PENDING**. No failsafe gate was loosened to reach this; B and D are now proved by driving the real orchestrator, not by weakening any check.
