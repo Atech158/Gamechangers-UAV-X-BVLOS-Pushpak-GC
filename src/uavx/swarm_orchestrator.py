@@ -46,6 +46,7 @@ from uavx.flight.uavsim_binding import (
 from uavx.search.frame_coverage import FrameCoverage
 from uavx.perception.camera_pipeline import PoseSample
 from uavx.perception.verification import VerificationCoordinator, TrafficPosition, plan_approach
+from uavx.flight.airspace_reservation import AirspaceReservations
 from uavx.perception.camera_router import FleetCameraRouter
 from uavx.safety.flight_pins import flight_pin_problems
 from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S, prearm_failsafe_problems
@@ -484,6 +485,7 @@ class SwarmOrchestrator:
         self.perception_config = perception_cfg or PerceptionConfig()
         self.verification = None
         self._verification_active_paths = {}
+        self._airspace_reservations = None
         if self.perception_config.low_alt_verification:
             if not self.perception_config.camera_pipeline_enabled or self.perception_config.verify_max_alt_m is None or self.search_sweep is None:
                 raise ValueError("low_alt_verification requires camera, verification altitude and search sweep")
@@ -2886,6 +2888,11 @@ class SwarmOrchestrator:
                 outcome = await self._verification_at_waypoint(u_id, alt)
                 if outcome:
                     return outcome
+            if self.verification is not None:
+                st = self.drones[u_id].state
+                start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+                if not self._reserve_airspace(u_id, (start, (x, y, alt))):
+                    return "AIRSPACE_RESERVED"
             lat, lon = local_xy_to_gps(x, y)
             if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
                 return "NOT_SENT"
@@ -4117,7 +4124,51 @@ class SwarmOrchestrator:
         return plan_approach((st.local_x_m, st.local_y_m, st.relative_altitude_m), target_xy,
                              altitude, self.config.safety, ceiling, traffic, now, 0.0)
 
+    def _reserve_airspace(self, u_id, points, *, verification=False):
+        """Reserve a route before dispatch, with fresh coverage of all airborne traffic."""
+        manager = getattr(self, '_airspace_reservations', None)
+        if manager is None:
+            cfg = getattr(self, 'fleet_safety_cfg', None) or FleetSafetyConfig()
+            manager = self._airspace_reservations = AirspaceReservations(
+                self.config.safety.min_separation_m, cfg.position_error_m,
+                self.config.safety.max_flight_speed_mps)
+        now = time.monotonic()
+        # A stale last-known ground state cannot prove that a vehicle is still grounded.
+        freshness = self._positions_fresh(list(self.drones))
+        if not all(freshness.values()):
+            return False
+        airborne = {u: d for u, d in self.drones.items()
+                    if d.state.armed or d.state.relative_altitude_m > 0.5}
+        fresh = {u: freshness[u] for u in airborne}
+        if u_id not in airborne or not all(fresh.values()):
+            return False
+        try:
+            for other, drone in airborne.items():
+                if other == u_id:
+                    continue
+                state = drone.state
+                pos = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+                previous = manager.routes.get(other)
+                if previous is None:
+                    manager.routes[other] = manager.make((pos, pos), now)
+                elif not previous.verification:
+                    manager.routes[other] = manager.make((pos, previous.points[-1]), now)
+            route = manager.make(points, now, verification=verification,
+                                 dwell_s=self.perception_config.verification_timeout_s if verification else 0)
+            return manager.grant(u_id, route, fresh, verification=verification)
+        except (ValueError, TypeError, AttributeError):
+            return False
+
     async def _verification_at_waypoint(self, u_id, search_alt):
+        try:
+            return await self._verification_at_waypoint_reserved(u_id, search_alt)
+        finally:
+            getattr(self, '_verification_active_paths', {}).pop(u_id, None)
+            manager = getattr(self, '_airspace_reservations', None)
+            if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
+                manager.release(u_id)
+
+    async def _verification_at_waypoint_reserved(self, u_id, search_alt):
         coordinator = self.verification
         stamp = self.reporting.clock.now()
         if stamp is None or self._progress_stopped():
@@ -4143,6 +4194,11 @@ class SwarmOrchestrator:
         def safe(xy, alt, ceiling):
             return self._verification_path(u_id, xy, alt, ceiling)
         if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
+            task.status = "ABANDONED"
+            return None
+        start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+        target = (candidate.enu[0], candidate.enu[1], altitude)
+        if not self._reserve_airspace(u_id, (start, target, (target[0], target[1], search_alt)), verification=True):
             task.status = "ABANDONED"
             return None
         self._verification_active_paths[u_id] = (candidate.enu, altitude, self.perception_config.verify_max_alt_m)

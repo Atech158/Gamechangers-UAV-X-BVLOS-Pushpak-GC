@@ -1,23 +1,24 @@
 {
   "phase_id": "P1.6",
   "workstream": "mission",
-  "verdict": "PARTIAL",
+  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
   "evidence_grade": "VERIFIED",
-  "source_commit": "38c178b7ea6c7aca62d7645f5f92acacdb1a5eb8",
+  "source_commit": "348861afbd046e0db99389451f5ce150ceb093db",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T21:31:23.920347+00:00",
+  "timestamp_utc": "2026-11-26T21:49:25.424831+00:00",
   "tests": {
-    "targeted": "68 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt",
-    "socket": "NOT RUN; command in report"
+    "targeted": "72 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt",
+    "switch_off_search": "8 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt",
+    "socket": "NOT RUN: sandbox lacks sockets; command in report"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_6_ARUCO_REPORT.md",
     "phase_reports/phase_1/evidence/P1.6_targeted_tests.txt"
   ],
   "blockers": [
-    "Moving fleet paths are not reserved; periodic position checks cannot guarantee separation between ticks.",
-    "No full KinematicFake mission with socket camera, runtime camera evidence or authorized live acceptance.",
-    "Prior phase and runtime dependencies not verified."
+    "Socket camera and fleet integration not run outside the sandbox.",
+    "Runtime camera evidence, authorized live acceptance, and prior phase dependencies remain unverified.",
+    "Existing task assignment does not establish nearest selection across all free searchers."
   ],
-  "next_action": "Implement coordinated traffic path reservation and run the full camera/fleet integration suite outside the socket-restricted sandbox."
+  "next_action": "Run the documented socket camera tests outside the sandbox, then schedule authorized runtime acceptance."
 }
