@@ -60,3 +60,47 @@ def test_observation_does_not_read_files(monkeypatch):
     c = coverage()
     monkeypatch.setattr(builtins, 'open', forbidden)
     assert c.observe(frame(), pose())
+
+
+def test_revisit_interval():
+    c = FrameCoverage((0, 20, 0, 20), 5, {'a': '/a'}, math.pi/2, .1, 30, 1, 50, 10)
+    for t in (1, 2, 10):
+        assert c.observe(frame(t), pose(t))
+    assert c.stats()['revisit_count'] == 0
+    assert c.observe(frame(11), pose(11))
+    assert c.stats()['cells_revisited'] == 4
+    assert c.stats()['revisit_count'] == 4
+
+
+def test_acquisition_tick_uses_frames_and_pose_only(monkeypatch):
+    import builtins
+    from pathlib import Path
+    from types import SimpleNamespace
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    from uavx.perception.camera_pipeline import PoseHistory, SimClockTracker
+    from uavx.perception.camera_router import FleetCameraRouter
+
+    c = coverage()
+    poses, clock = PoseHistory(), SimClockTracker()
+    class Reporting:
+        def __init__(self):
+            self.poses, self.clock = poses, clock
+        def update_pose(self, u, p):
+            poses.add(u, p)
+        def process_frame(self, f):
+            clock.observe_frame(f.uav_id, f.stamp_s, poses.latest(f.uav_id).autopilot_s)
+        def tick(self):
+            pass
+    state = SimpleNamespace(local_x_m=10, local_y_m=10, relative_altitude_m=5, yaw_deg=0)
+    drone = SimpleNamespace(sim_time_s=1, state=state, iface=SimpleNamespace(gimbal_q=NADIR_Q))
+    m = SimpleNamespace(drones={'a': drone}, telemetry_map={}, reporting=Reporting(),
+                        frame_receiver=SimpleNamespace(drain=lambda: [frame(), frame(1, '/wrong')]),
+                        camera_router=FleetCameraRouter({'a': '/a'}), vehicle_outcomes={},
+                        frame_coverage=c, _camera_health=lambda frames: None)
+    def forbidden(*args, **kwargs):
+        raise AssertionError('file access in acquisition tick')
+    monkeypatch.setattr(builtins, 'open', forbidden)
+    monkeypatch.setattr(Path, 'open', forbidden)
+    SwarmOrchestrator._reporting_tick(m)
+    assert c.stats()['cells_observed'] == 4
+    assert c.stats()['rejected_frames']['camera_identity'] == 1
