@@ -41,6 +41,8 @@ flight_backend:
     wait_timeout_wall_s: 300.0
     return_mode: rtl                # ArduCopter RTL after verifying home = pad; landed on the pad and disarmed = success
     require_camera: true            # Phase 1.2: own camera topic, identity-checked, no gap from HOLD to recovery
+    min_rtf: 0.50                   # Phase 1.2: Webots RC1 rtf_gate; below 0.50 for 15 wall s from HOLD to landing = not accepted
+    low_rtf_hold_wall_s: 15.0
 gcs:
   id: GCS_0
   latitude_deg: 47.397742

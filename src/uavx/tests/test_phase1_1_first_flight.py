@@ -42,6 +42,7 @@ GOOD_PARAMS = {"FS_GCS_ENABLE": 5.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI":
 class Pad(SafeFake):
     """A parked vehicle with the evidence the strict gates need: at its pad, GUIDED, GPS, battery, sim clock running."""
     rtf = 1.0
+    flight_rtf = None
     link_loss = "LAND_ON_COMPANION_LOSS"
     params, drill = {}, {"ok": True, "detail": "mock"}
     offset = 0.0
@@ -64,6 +65,8 @@ class Pad(SafeFake):
             return None
         if not self.state.armed and not self.calls_started():
             return 100.0 + time.monotonic() * Pad.rtf     # ground: the measured real-time factor
+        if Pad.flight_rtf is not None:                    # Phase 1.2: a slow simulation once airborne
+            return 100.0 + time.monotonic() * Pad.flight_rtf
         return super().sim_time_s
 
     @sim_time_s.setter
@@ -85,6 +88,12 @@ class Pad(SafeFake):
     async def link_failsafe_drill(self):
         assert not self.state.armed and not self.calls_started()
         return Pad.drill
+
+
+class FastRtfClock(orch_mod.MissionClock):
+    """Phase 1.2: the real MissionClock with a 0.05 s RTF window instead of 3 s (a test flight lasts about a second)."""
+    def __init__(self, *a, rtf_window_wall_s=0.05, **k):
+        super().__init__(*a, rtf_window_wall_s=rtf_window_wall_s, **k)
 
 
 class FakeCamera:
@@ -124,7 +133,8 @@ def pad(monkeypatch, fleet_fake):  # noqa: F811
     monkeypatch.setattr(orch_mod, "FrameReceiver", FakeCamera)
     HopFake.frozen_sysids, HopFake.recovery_order = set(), []
     SafeFake.ages, SafeFake.rts_delay_s, SafeFake.rts_hang, SafeFake.loops = {}, {}, set(), []
-    Pad.rtf, Pad.link_loss, Pad.offset = 1.0, "LAND_ON_COMPANION_LOSS", 0.0
+    Pad.rtf, Pad.link_loss, Pad.offset, Pad.flight_rtf = 1.0, "LAND_ON_COMPANION_LOSS", 0.0, None
+    monkeypatch.setattr(orch_mod, "MissionClock", FastRtfClock)   # Phase 1.2: RTF windows fit a sub-second test flight
     Pad.params, Pad.drill = dict(GOOD_PARAMS), {"ok": True, "detail": "mock"}
     monkeypatch.setattr(orch_mod, "AsyncArduPilotBackend", Pad)
     Pad.pins, Pad.frame = [], []
@@ -185,6 +195,8 @@ def test_configs_keep_every_approved_limit():
         if path == ONE:
             assert new["flight_backend"]["short_hop"].pop("return_mode") == "rtl"      # Phase 1.2: step 8 is RTL
             assert new["flight_backend"]["short_hop"].pop("require_camera") is True   # Phase 1.2: camera evidenced
+            assert new["flight_backend"]["short_hop"].pop("min_rtf") == 0.5            # Phase 1.2: RC1 rtf_gate
+            assert new["flight_backend"]["short_hop"].pop("low_rtf_hold_wall_s") == 15.0
             assert new["perception"].pop("camera_pipeline_enabled") is True
             assert base["perception"].pop("camera_pipeline_enabled") is False
             assert "object_detection_enabled" not in new["perception"]               # detector stays off
@@ -537,7 +549,7 @@ def test_cli_crash_is_exit_5_not_0(monkeypatch):
 
 @pytest.mark.parametrize("reason,code", [("MISSION_FAULT", 5), ("RECOVERY_UNCONFIRMED", 3),
                                          ("RECOVERY_OPERATOR_INTERVENTION", 4), ("SHORT_HOP_RETURN_NOT_VERIFIED", 6),
-                                         ("SHORT_HOP_CAMERA_NOT_VERIFIED", 7)])
+                                         ("SHORT_HOP_CAMERA_NOT_VERIFIED", 7), ("SHORT_HOP_RTF_NOT_VERIFIED", 8)])
 def test_cli_exit_codes(monkeypatch, reason, code):
     from unittest.mock import MagicMock
     from uavx.telemetry.metrics_logger import SwarmMetricsSummary
@@ -664,3 +676,64 @@ def test_require_camera_needs_the_pipeline_and_a_boolean(pad, tmp_path):
         cfg.perception.camera_pipeline_enabled = False
     with pytest.raises(ValueError, match="camera_pipeline_enabled"):
         make(tmp_path, mutate=off)
+
+
+# ------------------------------------------------------------------------------------------------ Phase 1.2 RTF gate
+def test_clock_records_only_sustained_low_rtf():
+    from uavx.timebase import MissionClock
+    t = {"wall": 0.0, "sim": 0.0}
+    c = MissionClock(sim_source=lambda: t["sim"], wall_source=lambda: t["wall"], rtf_window_wall_s=1.0)
+    c.start()
+    c.update()
+    for rate, seconds in ((1.0, 5), (0.2, 4), (1.0, 3), (0.0, 6), (0.9, 2)):
+        for _ in range(seconds):
+            t["wall"] += 1.0
+            t["sim"] += rate
+            c.update()
+    assert c.low_rtf_windows == 0 and c.low_rtf_longest_wall_s == 0.0     # off by default: nothing recorded
+    c2 = MissionClock(sim_source=lambda: t["sim"], wall_source=lambda: t["wall"], rtf_window_wall_s=1.0)
+    c2.low_rtf_floor = 0.5
+    c2.start()
+    c2.update()
+    for rate, seconds in ((1.0, 5), (0.2, 4), (1.0, 3), (0.0, 6), (0.9, 2)):
+        for _ in range(seconds):
+            t["wall"] += 1.0
+            t["sim"] += rate
+            c2.update()
+    assert c2.low_rtf_windows == 10                    # 4 slow + 6 stalled windows
+    assert c2.low_rtf_longest_wall_s == pytest.approx(6.0)   # the longest continuous low run, not the sum
+
+
+def test_first_flight_rtf_is_evidenced(pad, tmp_path):
+    orch = make(tmp_path)
+    summary = run(orch)
+    assert summary.termination_reason == "SHORT_HOP_COMPLETE"
+    rtf = orch.short_hop_result["rtf"]
+    assert rtf["verified"] and rtf["min_rtf"] == 0.5 and rtf["hold_wall_s"] == 15.0 and rtf["rtf_min"] >= 0.5
+
+
+def test_first_flight_with_sustained_low_rtf_is_not_accepted_but_flies_the_same(pad, tmp_path):
+    def quick(cfg):           # short waits so a slow simulation still completes the profile in a test
+        cfg.flight_backend.short_hop.update(hold_sim_s=0.1, dwell_sim_s=0.1, low_rtf_hold_wall_s=0.3)
+    ref = make(tmp_path / "ref", mutate=quick)
+    assert run(ref).termination_reason == "SHORT_HOP_COMPLETE"
+    ref_cmds = [c[0] for c in pad.instances[-1].calls if "camera" not in c[0]]
+    assert ref.short_hop_result["rtf"]["verified"]
+    Pad.flight_rtf = 0.1
+    orch = make(tmp_path / "slow", mutate=quick)
+    summary = run(orch)
+    assert summary.termination_reason == "SHORT_HOP_RTF_NOT_VERIFIED"
+    assert orch.safety_timeline["termination_before_recovery"] == "SHORT_HOP_COMPLETE"
+    landed(orch, pad)
+    assert [c[0] for c in pad.instances[-1].calls if "camera" not in c[0]] == ref_cmds   # same flight commands
+    rtf = orch.short_hop_result["rtf"]
+    assert not rtf["verified"] and rtf["longest_low_wall_s"] >= 0.3 and rtf["rtf_min"] < 0.5
+
+
+def test_short_hop_rtf_settings_are_validated():
+    from uavx.flight.fleet_safety import ShortHop
+    assert ShortHop.from_dict({}).min_rtf == 0.0                       # off unless a config asks for it
+    for bad in ({"min_rtf": 1.5}, {"min_rtf": -0.1}, {"min_rtf": float("nan")}, {"low_rtf_hold_wall_s": 0},
+                {"low_rtf_hold_wall_s": float("inf")}):
+        with pytest.raises(ValueError):
+            ShortHop.from_dict(bad)

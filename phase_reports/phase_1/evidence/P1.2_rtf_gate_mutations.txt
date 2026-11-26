@@ -1,0 +1,10 @@
+# P1.2 RTF gate mutation check, 2026-11-26, /usr/bin/python3 3.14.4
+# tool: /home/azureuser/p1.2_tools/mut_rtf.py (outside repo); each mutation applied alone, source restored after each
+# tests: pytest -q -x src/uavx/tests/test_phase1_1_first_flight.py -k "rtf or exit_codes"
+0 floor never set at HOLD (orchestrator)                     CAUGHT 1 failed, 8 passed, 70 deselected
+1 hold limit x1000 in _judge_rtf                             CAUGHT 1 failed, 9 passed, 70 deselected
+2 low run never reset on a good window (timebase)            CAUGHT 1 failed, 7 passed, 70 deselected
+3 _judge_rtf() not called after confirmed landing            CAUGHT 1 failed, 8 passed, 70 deselected
+4 exit 8 -> exit 0 (run_swarm_mission.py)                    CAUGHT 1 failed, 6 passed, 70 deselected
+5 min_rtf upper bound 1 -> 10 (fleet_safety validation)      CAUGHT 1 failed, 10 passed, 70 deselected
+6 of 6 caught. Module after the change: test_phase1_1_first_flight.py 81 passed in 92.68s.

@@ -157,6 +157,11 @@ class MissionClock:
         self.rtf_max: Optional[float] = None
         self.stall_events = 0
         self.source_restarts = 0
+        # Phase 1.2: optional sustained-low-RTF record (evidence only). Off while low_rtf_floor is None.
+        self.low_rtf_floor: Optional[float] = None
+        self.low_rtf_windows = 0
+        self.low_rtf_longest_wall_s = 0.0
+        self._low_since_wall: Optional[float] = None
 
     @property
     def uses_sim_time(self) -> bool:
@@ -209,6 +214,14 @@ class MissionClock:
             self.rtf = (self._sim_elapsed - self._anchor[1]) / dt_wall
             self.rtf_min = self.rtf if self.rtf_min is None else min(self.rtf_min, self.rtf)
             self.rtf_max = self.rtf if self.rtf_max is None else max(self.rtf_max, self.rtf)
+            if self.low_rtf_floor is not None:
+                if self.rtf < self.low_rtf_floor:       # a window with no simulated progress counts as low too
+                    self.low_rtf_windows += 1
+                    if self._low_since_wall is None:
+                        self._low_since_wall = self._anchor[0]
+                    self.low_rtf_longest_wall_s = max(self.low_rtf_longest_wall_s, now - self._low_since_wall)
+                else:
+                    self._low_since_wall = None
             self._anchor = (now, self._sim_elapsed)
 
     @property

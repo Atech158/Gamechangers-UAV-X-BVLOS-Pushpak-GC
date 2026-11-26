@@ -24,7 +24,7 @@ Fix, opt-in (`flight_backend.local_frame: manifest_origin`, on in both first-fli
 In flight: a radio, battery, EKF, dead-reckoning or crash announcement, or a frame fault, ends progression; failsafe texts are logged with wall and autopilot time.
 
 ## 4. Configurations
-`first_flight_1uav.yaml` `e7ea263d49418f3839f75d215ee3d856e188aebe84e2d43e5ecab3870c38471f` (26 Nov rev 3: `return_mode: rtl`, `require_camera: true`, camera pipeline on; `1d5540f7...` and `f54e1fe8...` are void); `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
+`first_flight_1uav.yaml` `aed957d4d0bb070f568d36630abec6058703cba3bcc1f38de3e72973f5b5d513` (26 Nov rev 4: `return_mode: rtl`, `require_camera: true`, camera pipeline on, `min_rtf: 0.50` / `low_rtf_hold_wall_s: 15.0`; `e7ea263d...`, `1d5540f7...` and `f54e1fe8...` are void); `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
 
 ## 5. Not established
 Anything live: overlay effect, drill, frame, LAND or the override protection. Webots acceptance. RC input other than failsafes (mode switch, sticks, a UDP packet to 5501+10i) is not gated. The pins need a commit containing this code and an accepted Webots build.
@@ -47,3 +47,12 @@ Anything live: overlay effect, drill, frame, LAND or the override protection. We
 - SITL binary: the release-accepted `202c2a8d9e2ee2f5be33a7fc72cdb9d3d8b44bcceeea3c38c836e319065b2ae7` is present on techfest-Main, built from Copter-4.7.1 `dbe79216` plus a change identical to RC1's patch. RC1's launcher defaults to the unpatched `bc446d00...` build; W-DISARM-01 and W-E-D1-01 must set `PUSHPAK_AP_BIN` to the patched path (readiness section 6). Not checked on Pushpak-Spot (stopped).
 - RC1 `safety_param_probe.py` already reads the RTL and rally parameters; no RC1 parm file sets them, so 4.7.1 defaults (RTL_ALT_FINAL_M 0, RALLY_TOTAL 0) are expected. Source reading, not readback.
 - W-DISARM-01: **NOT_RUN**. W-E-D1-01 (E-D1-LIVE-01): **NOT_RUN**. Reason: no run-specific runtime authorization or exclusive slot in this session; Pushpak-Spot stopped and startable only by the orchestrator. No simulator, container or SITL was started.
+
+## 9. Status 26 Nov (evening): OFFLINE COMPLETE — RUNTIME PENDING
+- Offline: complete at the commit adding this section (full suite log `evidence/P1.2_offline_suite_final.txt`). Since section 8: RTF acceptance gate (exit 8; readiness 2c) and the flight command fix (`--sim-mode sitl`; readiness section 6). E-D1 overlay, FS_OPTIONS 24, EKF3 frame, flight pins and RTL gates unchanged.
+- Runtime host: **Pushpak-Spot** (owner standing authorization for P1.2 runtime; simulator install by another worker). Procedure, inputs and hashes: `/home/azureuser/p1.2_spot_bundle/RUNBOOK.md` and its `SHA256SUMS` on techfest-Main (outside the repo). Not copied to Spot by this session.
+- Pending runtime tests, in order, all NOT_RUN:
+  1. **W-DISARM-01**: RC1 `webots/scripts/smoke_test.sh 1` (unmodified, disarmed), `PUSHPAK_AP_BIN` = 202c2a8d, digest checked immediately before (`p12_gate`).
+  2. **W-E-D1-01** (E-D1-LIVE-01), fresh disarmed `up.sh 1`: frame check, failsafe readback before/after (RTL_ALT_M 15, RTL_ALT_FINAL_M 0, RTL_CLIMB_MIN_M 0, RTL_LOIT_TIME 5000, RTL_ALT_TYPE 0, RALLY_TOTAL 0, FS_GCS_ENABLE 5, MAV_GCS_SYSID 250, FS_OPTIONS 24, FS_DR_ENABLE 1, AHRS_EKF_TYPE 3, FS_THR_ENABLE 1; SYSID_THISMAV 1 by probe), this commit's mission preflight, `verify_link_failsafe.py`.
+  3. **P1.2-FLIGHT-01**: one-UAV staged flight (20 m, 10 s, 40 m east, 20 s, RTL, disarm), exit 0 and camera + RTF + return verified.
+- The mission commit pinned in the runbook must be the commit adding this section (the bundle is regenerated for it).

@@ -388,6 +388,10 @@ def main():
             logger.error("Landed and disarmed, but the vehicle's own camera stream was not verified: this flight is not "
                          "accepted (short_hop_result.camera).")
             sys.exit(7)
+        if getattr(summary, "termination_reason", None) == "SHORT_HOP_RTF_NOT_VERIFIED":
+            logger.error("Landed and disarmed, but the simulation ran below the accepted real-time factor for too long: "
+                         "this flight is not accepted (short_hop_result.rtf).")
+            sys.exit(8)
         if getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION":
             # Phase 2F-1c-C: every vehicle is down and disarmed, but a recovery decision needed a human: not a success.
             logger.critical("Exit 4: all vehicles landed and disarmed, but OPERATOR INTERVENTION was required "
