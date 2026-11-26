@@ -243,6 +243,8 @@ class SwarmOrchestrator:
                     world_origin_from_manifest(self.uavsim_manifest)
                 if getattr(fb_cfg, "short_hop", None):
                     self.short_hop = ShortHop.from_dict(fb_cfg.short_hop)
+                if self.short_hop is not None and self.short_hop.return_mode == "rtl" and len(self.fleet_identities) != 1:
+                    raise ValueError("short_hop.return_mode rtl is for one vehicle: a fleet descends one at a time")
                 if getattr(fb_cfg, "search_sweep", None):
                     if self.short_hop is not None:
                         raise ValueError("flight_backend: short_hop and search_sweep are mutually exclusive profiles")
@@ -580,6 +582,8 @@ class SwarmOrchestrator:
         # Only passed when configured: the default construction is unchanged.
         heartbeat_kwargs = ({"companion_heartbeat_sysid": fb_cfg.companion_heartbeat_sysid}
                             if fb_cfg.companion_heartbeat_sysid is not None else {})
+        if self.short_hop is not None and self.short_hop.return_mode == "rtl":
+            heartbeat_kwargs["native_rtl_tolerance_m"] = self.short_hop.rtl_pad_tolerance_m
         if fb_cfg.local_frame == "manifest_origin":
             heartbeat_kwargs["world_origin_geo"] = world_origin_from_manifest(self.uavsim_manifest)
         vehicles = {v.name: v for v in (self.uavsim_vehicles or [self.uavsim_vehicle])}
@@ -712,7 +716,8 @@ class SwarmOrchestrator:
                 audit = getattr(drone, "failsafe_audit", None)
                 link_loss = getattr(audit, "link_loss", "UNKNOWN")
                 problems = prearm_failsafe_problems(getattr(audit, "params", {}) or {},
-                                                  self.config.flight_backend.companion_heartbeat_sysid)
+                                                  self.config.flight_backend.companion_heartbeat_sysid,
+                                                  self._altitude_ceiling(self.config))
                 ev = evidence.setdefault("link_failsafe", {})[u] = {"audit": link_loss, "problems": problems, "drill": None}
                 if link_loss != "LAND_ON_COMPANION_LOSS" or problems:
                     out.append(f"{u}: autopilot failsafes are not proven safe (link-loss audit {link_loss}; "
@@ -3261,6 +3266,20 @@ class SwarmOrchestrator:
         else:
             tl["recovery_status"] = "CONFIRMED_LANDED_DISARMED"
             logger.info("Recovery confirmed: every vehicle landed and disarmed.")
+            self._judge_return()
+
+    def _judge_return(self) -> None:
+        """Phase 1.2: with return_mode rtl the flight counts only if RTL itself landed the vehicle on its pad; a sent
+        RTL command, a fallback or a landing elsewhere is recorded and the run is not complete."""
+        if self.short_hop is None or self.short_hop.return_mode != "rtl":
+            return
+        records = {u: getattr(d, "return_record", None) for u, d in self.drones.items()}
+        self.short_hop_result["return"] = records
+        ok = all(r and r.get("method") == "RTL" and r.get("outcome") == "LANDED_AT_SPAWN" for r in records.values())
+        if self._termination_reason == "SHORT_HOP_COMPLETE" and not ok:
+            self.safety_timeline["termination_before_recovery"] = self._termination_reason
+            self._termination_reason = "SHORT_HOP_RETURN_NOT_VERIFIED"
+            logger.error("Every vehicle is down, but the RTL return was not verified: %s", records)
 
     # ------------------------------------------------------------------ Phase 2F-1c-A: per-vehicle evidence log
     def _vehicle_phase(self, u_id: str) -> str:

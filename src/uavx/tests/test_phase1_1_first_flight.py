@@ -34,7 +34,9 @@ V0, V5 = "ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_5"
 GOOD_PARAMS = {"FS_GCS_ENABLE": 5.0, "MAV_GCS_SYSID": 250.0, "MAV_GCS_SYSID_HI": 0.0, "FS_OPTIONS": 24.0,
                "FS_GCS_TIMEOUT": 5.0, "AHRS_EKF_TYPE": 3.0, "EK3_ENABLE": 1.0, "FS_DR_ENABLE": 1.0,
                "FS_THR_ENABLE": 1.0, "FS_THR_VALUE": 975.0, "RC_OPTIONS": 32.0, "RC_PROTOCOLS": 1.0,
-               "RC_FS_TIMEOUT": 1.0, "RCMAP_THROTTLE": 3.0, "SIM_RC_FAIL": 0.0}
+               "RC_FS_TIMEOUT": 1.0, "RCMAP_THROTTLE": 3.0, "SIM_RC_FAIL": 0.0,
+               "RTL_ALT_M": 15.0, "RTL_ALT_FINAL_M": 0.0, "RTL_CLIMB_MIN_M": 0.0, "RTL_LOIT_TIME": 5000.0,
+               "RTL_ALT_TYPE": 0.0, "RALLY_TOTAL": 0.0}
 
 
 class Pad(SafeFake):
@@ -74,6 +76,12 @@ class Pad(SafeFake):
     async def _run_failsafe_audit(self):
         self.failsafe_audit = SimpleNamespace(link_loss=Pad.link_loss, params=Pad.params)
 
+    async def return_to_spawn(self):
+        ok = await super().return_to_spawn()
+        if self.kw.get("native_rtl_tolerance_m") is not None:
+            self.return_record = None if Pad.rtl_record is None else dict(Pad.rtl_record)
+        return ok
+
     async def link_failsafe_drill(self):
         assert not self.state.armed and not self.calls_started()
         return Pad.drill
@@ -87,6 +95,7 @@ def pad(monkeypatch, fleet_fake):  # noqa: F811
     Pad.params, Pad.drill = dict(GOOD_PARAMS), {"ok": True, "detail": "mock"}
     monkeypatch.setattr(orch_mod, "AsyncArduPilotBackend", Pad)
     Pad.pins, Pad.frame = [], []
+    Pad.rtl_record = {"method": "RTL", "outcome": "LANDED_AT_SPAWN", "detail": "mock"}
     monkeypatch.setattr(orch_mod, "flight_pin_problems", lambda path: list(Pad.pins))
     return Pad
 
@@ -140,6 +149,8 @@ def test_configs_keep_every_approved_limit():
                          "require_flight_pins": True}
         assert new["flight_backend"].pop("local_frame") == "manifest_origin"
         assert new["flight_backend"].pop("companion_heartbeat_sysid") == 250
+        if path == ONE:
+            assert new["flight_backend"]["short_hop"].pop("return_mode") == "rtl"      # Phase 1.2: step 8 is RTL
         for d in (new, base):
             d["mission"].pop("name"), d["flight_backend"].pop("uavsim_vehicles")
         assert new == base
@@ -488,7 +499,7 @@ def test_cli_crash_is_exit_5_not_0(monkeypatch):
 
 
 @pytest.mark.parametrize("reason,code", [("MISSION_FAULT", 5), ("RECOVERY_UNCONFIRMED", 3),
-                                         ("RECOVERY_OPERATOR_INTERVENTION", 4)])
+                                         ("RECOVERY_OPERATOR_INTERVENTION", 4), ("SHORT_HOP_RETURN_NOT_VERIFIED", 6)])
 def test_cli_exit_codes(monkeypatch, reason, code):
     from unittest.mock import MagicMock
     from uavx.telemetry.metrics_logger import SwarmMetricsSummary

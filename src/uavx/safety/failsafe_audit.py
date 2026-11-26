@@ -23,6 +23,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 AUDIT_PARAMS = ("AHRS_EKF_TYPE", "FS_DR_ENABLE", "FS_EKF_ACTION", "FS_GCS_ENABLE", "MAV_GCS_SYSID", "MAV_GCS_SYSID_HI", "FS_OPTIONS",
                 "FS_GCS_TIMEOUT",
                 "EK3_ENABLE", "FS_THR_VALUE", "RC_OPTIONS", "RC_PROTOCOLS", "RC_FS_TIMEOUT", "RCMAP_THROTTLE", "SIM_RC_FAIL",
+                "RTL_ALT_M", "RTL_ALT_FINAL_M", "RTL_CLIMB_MIN_M", "RTL_LOIT_TIME", "RTL_ALT_TYPE", "RALLY_TOTAL",
                 "FS_THR_ENABLE", "BATT_FS_LOW_ACT", "BATT_FS_CRT_ACT", "FENCE_ENABLE", "ARMING_SKIPCHK")
 
 SIM_AHRS = 10
@@ -173,6 +174,36 @@ def secondary_failsafe_problems(params: Mapping[str, Optional[float]]) -> List[s
     return out
 
 
+MAX_RTL_LOITER_MS = 10000.0
+
+
+def rtl_problems(params: Mapping[str, Optional[float]], ceiling_m: float) -> List[str]:
+    """
+    Where ArduCopter 4.7.1 RTL (mode_rtl.cpp) goes, for the mission's own RTL and the radio failsafe's. Unknown refuses.
+    Home is where the vehicle armed; it climbs to at least RTL_ALT_M (+ RTL_CLIMB_MIN_M), never descends on the way,
+    loiters RTL_LOIT_TIME ms, then LANDS only if RTL_ALT_FINAL_M is 0 (otherwise it hovers). A rally point would
+    replace home; terrain altitude would change the climb.
+    """
+    need = ("RTL_ALT_M", "RTL_ALT_FINAL_M", "RTL_CLIMB_MIN_M", "RTL_LOIT_TIME", "RTL_ALT_TYPE", "RALLY_TOTAL")
+    v = {k: params.get(k) for k in need}
+    bad = [k for k, x in v.items() if x is None or not math.isfinite(x)]
+    if bad:
+        return [f"not reported by the autopilot: {', '.join(bad)}"]
+    out = []
+    if v["RTL_ALT_FINAL_M"] != 0:
+        out.append(f"RTL_ALT_FINAL_M is {v['RTL_ALT_FINAL_M']:g}: RTL would hover instead of landing")
+    if v["RTL_ALT_TYPE"] != 0:
+        out.append(f"RTL_ALT_TYPE is {v['RTL_ALT_TYPE']:g}, 0 (above home) required")
+    if v["RALLY_TOTAL"] != 0:
+        out.append(f"RALLY_TOTAL is {v['RALLY_TOTAL']:g}: RTL could go to a rally point, not the pad")
+    if not 0.3 <= v["RTL_ALT_M"] <= ceiling_m or not 0 <= v["RTL_CLIMB_MIN_M"] <= ceiling_m - v["RTL_ALT_M"]:
+        out.append(f"RTL climb RTL_ALT_M {v['RTL_ALT_M']:g} + RTL_CLIMB_MIN_M {v['RTL_CLIMB_MIN_M']:g} exceeds the "
+                   f"{ceiling_m:g} m ceiling")
+    if not 0 <= v["RTL_LOIT_TIME"] <= MAX_RTL_LOITER_MS:
+        out.append(f"RTL_LOIT_TIME is {v['RTL_LOIT_TIME']:g} ms, 0 to {MAX_RTL_LOITER_MS:g} required")
+    return out
+
+
 def link_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> List[str]:
     """E-D1: every reason why loss of the companion heartbeat is not PROVEN to end in LAND. Unknown is a reason."""
     out = []
@@ -195,9 +226,12 @@ def link_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysi
     return out
 
 
-def prearm_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysid: Optional[int]) -> List[str]:
-    """The pre-arm gate and the disarmed verifier: the primary failsafe and everything that could replace it."""
-    return link_failsafe_problems(params, companion_sysid) + secondary_failsafe_problems(params)
+def prearm_failsafe_problems(params: Mapping[str, Optional[float]], companion_sysid: Optional[int],
+                             ceiling_m: float = 40.0) -> List[str]:
+    """The pre-arm gate and the disarmed verifier: the primary failsafe and everything that could replace it.
+    ceiling_m: the mission's altitude ceiling (40 m in both first-flight files)."""
+    return link_failsafe_problems(params, companion_sysid) + secondary_failsafe_problems(params) + \
+        rtl_problems(params, ceiling_m)
 
 
 def audit_failsafes(params: Mapping[str, Optional[float]], home_enu: Optional[Sequence[float]] = None,

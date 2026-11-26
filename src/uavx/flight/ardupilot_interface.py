@@ -1113,6 +1113,62 @@ class ArduPilotFlightInterface:
         land_ok = self.land(timeout_s=timeout_s * 0.3)
         return arrived and land_ok
 
+    def rtl_to_home(self, spawn_enu: Tuple[float, float, float], pad_tolerance_m: float, sim_budget_s: float,
+                    wall_cap_s: float) -> Tuple[str, str]:
+        """
+        Phase 1.2: ArduCopter's own RTL, verified. Returns (outcome, detail); only "LANDED_AT_SPAWN" is a success.
+        "REFUSED": preconditions failed and NOTHING was sent, so the caller may use the guarded return instead.
+        Preconditions: armed and airborne in GUIDED; a HOME_POSITION requested now lies within pad_tolerance_m of the
+        manifest pad (RTL flies to home, and arming moves home). RTL is commanded once; the procedure then only watches.
+        A mode the autopilot did not get from us (a failsafe LAND, an operator) ends it as OPERATOR_OVERRIDE.
+        """
+        t = self._telemetry
+        if not (t.armed and t.relative_altitude_m > 0.5):
+            return "REFUSED", "not armed and airborne"
+        if t.flight_mode != "GUIDED":
+            return "REFUSED", f"in {t.flight_mode}, not GUIDED"
+        self.home_enu = None
+        self.request_home_position()
+        end = time.monotonic() + 5.0
+        while self.home_enu is None and time.monotonic() < end:
+            self.poll_telemetry(timeout_s=0.2)
+            self._sleep(0.05)
+        home = self.home_enu
+        if home is None or not all(math.isfinite(c) for c in home):
+            return "REFUSED", "home position not reported in the world frame"
+        off = math.hypot(home[0] - spawn_enu[0], home[1] - spawn_enu[1])
+        if not off <= pad_tolerance_m:
+            return "REFUSED", f"home is {off:.1f} m from the pad"
+        if not self.set_mode("RTL", timeout_s=10.0):
+            self.poll_telemetry(timeout_s=1.0)
+            mode = self._telemetry.flight_mode
+            if mode == "GUIDED" and self._telemetry.armed:
+                return "REFUSED", "RTL not confirmed; still GUIDED"
+            return "OPERATOR_OVERRIDE", f"RTL not confirmed; vehicle in {mode}"
+        sim0, wall0, far = self.autopilot_time_s, time.monotonic(), 0.0
+        while True:
+            self.poll_telemetry(timeout_s=0.2)
+            t = self._telemetry
+            d = math.hypot(t.local_x_m - spawn_enu[0], t.local_y_m - spawn_enu[1])
+            if not t.armed:
+                break
+            if t.flight_mode != "RTL":
+                return "OPERATOR_OVERRIDE", f"left RTL for {t.flight_mode} while armed, {d:.1f} m from the pad"
+            if not self.world_frame_ok:
+                return "LANDING_UNCONFIRMED", f"world frame lost: {self.world_frame_fault}"
+            far = max(far, d)
+            sim = None if sim0 is None or self.autopilot_time_s is None else self.autopilot_time_s - sim0
+            if (sim is not None and sim > sim_budget_s) or time.monotonic() - wall0 > wall_cap_s:
+                return "LANDING_UNCONFIRMED", f"still armed after {sim} simulated s, {d:.1f} m from the pad"
+            self._sleep(0.2)
+        t = self._telemetry
+        d = math.hypot(t.local_x_m - spawn_enu[0], t.local_y_m - spawn_enu[1])
+        if t.relative_altitude_m > 0.5:
+            return "LANDING_UNCONFIRMED", f"disarmed at {t.relative_altitude_m:.2f} m above home"
+        if d > pad_tolerance_m:
+            return "LANDED_OFF_PAD", f"landed {d:.2f} m from the pad"
+        return "LANDED_AT_SPAWN", f"RTL landed {d:.2f} m from the pad and disarmed"
+
     def return_to_spawn_guarded(self, spawn_enu=None, return_alt_m: float = 20.0, safe_zone=None, policy=None):
         """Phase 2C guarded return-to-spawn (see uavx.flight.guarded_rts). Returns an RtsResult."""
         from uavx.flight.guarded_rts import GuardedReturnToSpawn

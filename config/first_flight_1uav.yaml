@@ -39,6 +39,7 @@ flight_backend:
     dwell_sim_s: 20.0
     leg_timeout_wall_s: 240.0
     wait_timeout_wall_s: 300.0
+    return_mode: rtl                # ArduCopter RTL after verifying home = pad; landed on the pad and disarmed = success
 gcs:
   id: GCS_0
   latitude_deg: 47.397742
