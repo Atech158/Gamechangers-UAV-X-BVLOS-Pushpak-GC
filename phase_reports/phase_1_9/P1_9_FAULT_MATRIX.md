@@ -13,3 +13,16 @@ Snapshot: `prep/p1-9` at `4c933ce7074ed9091953a16bc22265fa3c8529c7`. Offline gro
 | Bounded cleanup and logging | `swarm_orchestrator.py:SwarmOrchestrator._supervised_recovery`, `shutdown` and `_shutdown_impl` supervise and record recovery; `mission_campaign.py:MissionCampaign._save` writes campaign record. Stop progression, bound waits, preserve unconfirmed status and evidence; do not disarm without confirmation. | `test_phase2f_1c_b_climb.py::test_non_cooperative_worker_is_cancelled_after_the_grace_period`, `test_phase2f_1c0_safety.py::test_second_shutdown_call_returns_the_first_result_without_new_commands`, `test_phase2f_1c_e_recovery_supervisor.py::test_confirmation_refuses_stale_missing_or_contradictory_state` | Hard process death cannot run in-process cleanup; bounded end-to-end recovery and durable logs under blocked I/O are unverified. **P1.8 record/restart integration; runtime also required**. |
 
 The two strict xfails document absent demonstrated independent recovery capabilities; they are not injected aircraft tests. Model failure, per-aircraft crash recovery, pre-arm integration, and complete cleanup remain open, not inferred passes. Flight safety takes priority over report delivery and search. Full phase evidence and run-specific authorization remain prerequisites for live work.
+
+## P1.9 offline execution, 2026-11-26
+
+| Gap | Status | Evidence / remaining work |
+|---|---|---|
+| A | PARTIAL | Partition hold/heal tested; ACK remains immediate, independent delay/loss and idempotence under those faults unproved. |
+| B | PARTIAL | Existing exception isolation test could not run successfully because the sandbox denied the camera socket; no proof covering relay and search priority. |
+| C | PARTIAL | Campaign now saves unconfirmed wave vehicles before launch and refuses unsafe restart; existing resume test covers delivered IDs and clock. Reconciliation against external delivery state and unresolved detections after abrupt death remains unproved. |
+| D | PARTIAL | Existing coverage accounting is not an integrated multi-wave camera/model fault proof. |
+| E | OPEN | Independent watchdog absent; strict xfail retained. |
+| F | PARTIAL | Overlay specifies heartbeat-loss LAND when explicitly loaded and matching sysid is configured; stale campaign record lists unconfirmed vehicles. Actual autopilot response remains unverified, strict xfail retained. |
+
+No runtime or simulator was run. The in-flight record is conservative: it does not establish that a vehicle actually took off. An interruption between a completed wave and its saved result also requires operator recovery/reconciliation.

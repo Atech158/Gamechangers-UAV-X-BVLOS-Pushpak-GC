@@ -1,0 +1,48 @@
+{
+  "phase_id": "P1.9",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "status": "PARTIAL",
+  "evidence_grade": "VERIFIED",
+  "source_commit": "6c364879f7a9327b354e8597e55e9940062a67ce",
+  "run_class": "offline_unit",
+  "timestamp_utc": "2026-11-26T19:46:23.225114+00:00",
+  "runtime": "NOT_RUN",
+  "tests": {
+    "p1_9": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py -q",
+      "passed": 8,
+      "failed": 0,
+      "xfailed": 2,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9.log"
+    },
+    "p1_7": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2_dtn_routing.py src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2e_targets_and_integration.py src/uavx/tests/test_p1_7_acceptance.py -q",
+      "passed": 157,
+      "failed": 2,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.7.log"
+    },
+    "p1_8": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
+      "passed": 31,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.8.log"
+    }
+  },
+  "artifacts": [
+    "phase_reports/phase_1_9/P1_9_RESILIENCE_REPORT.md",
+    "phase_reports/phase_1_9/P1_9_FAULT_MATRIX.md",
+    "phase_reports/phase_1_9/evidence/sha256sums_P1.9.txt"
+  ],
+  "blockers": [
+    "A: independent ACK delay and loss not modeled",
+    "B: safety priority across comms, relay and search not proved; socket denied in two tests",
+    "C: external delivery and unresolved detection reconciliation incomplete",
+    "D: integrated cross-wave sensor-fault coverage not proved",
+    "E: independent safety tick watchdog absent",
+    "F: external autopilot response after process death requires runtime verification"
+  ],
+  "next_action": "Complete offline gaps and obtain authorized runtime verification.",
+  "vm_states_verified": false,
+  "cloud_spend_verified": false
+}

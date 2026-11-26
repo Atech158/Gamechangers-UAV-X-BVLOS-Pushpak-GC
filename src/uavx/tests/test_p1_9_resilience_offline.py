@@ -87,3 +87,19 @@ def test_blocked_safety_tick_has_independent_recovery():
 @pytest.mark.xfail(strict=True, reason="P1.9 GAP: mission-process death recovery requires external autopilot failsafe verification")
 def test_process_death_has_verified_external_recovery():
     assert hasattr(MissionCampaign, "verified_process_death_recovery")
+
+
+def test_campaign_persists_unconfirmed_before_wave_and_refuses_restart(tmp_path):
+    from uavx.mission_campaign import resume_campaign, CampaignResumeError
+    path = tmp_path / "campaign.json"
+    async def interrupted(request):
+        record = json.loads(path.read_text())
+        assert record["in_flight_unconfirmed"] == request.vehicles
+        raise SystemExit("process death")
+    cfg = CampaignConfig()
+    campaign = MissionCampaign(cfg, [("u1", 1)], interrupted, record_path=path)
+    with pytest.raises(SystemExit):
+        asyncio.run(campaign.run())
+    assert json.loads(path.read_text())["in_flight_unconfirmed"] == ["u1"]
+    with pytest.raises(CampaignResumeError, match="unconfirmed vehicles"):
+        resume_campaign(path, cfg, [("u1", 1)], interrupted)

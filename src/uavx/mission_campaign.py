@@ -152,6 +152,7 @@ class CampaignState:
     detail: str = ""
     coverage: Optional[CoverageHistory] = None
     unresolved: Dict[int, Dict[str, Any]] = field(default_factory=dict)  # marker id -> last estimate, never forgotten
+    in_flight: List[str] = field(default_factory=list)  # unconfirmed until the wave returns
 
 
 # ----------------------------------------------------------------------------------------------- pure decisions
@@ -368,7 +369,7 @@ class MissionCampaign:
                 "config": {**asdict(self.cfg), "marker_ids": list(self.cfg.marker_ids)},
                 "delivered_marker_ids": list(s.delivered),
                 "missing_marker_ids": sorted(set(self.cfg.marker_ids) - set(s.delivered)),
-                "sim_now_s": s.sim_now_s, "waves": s.waves,
+                "sim_now_s": s.sim_now_s, "waves": s.waves, "in_flight_unconfirmed": list(s.in_flight),
                 "vehicles": {n: asdict(v) for n, v in s.vehicles.items()}}
 
     def _save(self) -> None:
@@ -426,12 +427,16 @@ class MissionCampaign:
                               s.coverage.to_dict() if s.coverage is not None else None)
             logger.info("Campaign wave %d: %s (known delivered %s, sim >= %.0f s; %s)", index, vehicles, s.delivered,
                         s.sim_now_s, why)
+            s.in_flight = list(vehicles)
+            self._save()  # durable before launching: process death cannot confirm recovery
             try:
                 res = await self.run_wave(req)
             except Exception as exc:                                    # a crashed wave is a hard stop
                 s.waves.append({"index": index, "vehicles": vehicles, "error": repr(exc)})
                 s.verdict, s.detail = "STOPPED_UNSAFE", f"wave {index} raised {exc!r}: no further launch"
                 break
+            if res.recovery_status == SAFE_RECOVERY:
+                s.in_flight = []
             stop = apply_wave(cfg, s, req, res)
             self._save()
             if stop is not None:
@@ -466,6 +471,8 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
         problems.append(f"record schema {rec.get('schema')!r} != {RECORD_SCHEMA}")
     if rec.get("verdict") in UNSAFE_VERDICTS:
         problems.append(f"record ended {rec.get('verdict')}: {rec.get('detail')} (operator review required)")
+    if rec.get("in_flight_unconfirmed"):
+        problems.append(f"unconfirmed vehicles require recovery: {rec['in_flight_unconfirmed']}")
     waves = rec.get("waves") or []
     if waves and (waves[-1].get("error") or waves[-1].get("recovery") != SAFE_RECOVERY):
         problems.append(f"last wave {waves[-1].get('index')} did not recover safely: {waves[-1].get('recovery')!r}")
