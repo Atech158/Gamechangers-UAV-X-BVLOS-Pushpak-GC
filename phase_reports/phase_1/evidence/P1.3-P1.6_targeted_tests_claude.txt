@@ -1,0 +1,14 @@
+HEAD 28747cc7a4752386507d94efd9199467fa2439bb (plus uncommitted P1.4/P1.5 wiring under test)
+cmd: timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_p1_3_horizontal_executor.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_p1_6_airspace_reservation.py src/uavx/tests/test_phase1_1_ed1_link_failsafe.py src/uavx/tests/test_phase1_1_ed1_secondary_failsafes.py src/uavx/tests/test_phase1_1_first_flight.py src/uavx/tests/test_phase1_2_first_flight.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_phase1_2_rtl.py src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_6_mission_verification.py src/uavx/tests/test_phase1_6_socket_verification.py src/uavx/tests/test_phase1_6_verification.py src/uavx/tests/test_phase1_swarm_autonomy.py src/uavx/tests/test_phase2f_1b2_short_hop.py src/uavx/tests/test_phase2f_1c0_safety.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2g_1_search_sweep.py src/uavx/tests/test_phase2g_2_revisit.py src/uavx/tests/test_phase2g_3_camera_e2e.py src/uavx/tests/test_phase2h_1b_relay_mission.py src/uavx/tests/test_phase2h_5_coverage.py src/uavx/tests/test_phase2h_6_connectivity.py src/uavx/tests/test_shared_altitude_plan.py 
+........................................................................ [  9%]
+........................................................................ [ 18%]
+........................................................................ [ 27%]
+........................................................................ [ 36%]
+........................................................................ [ 46%]
+........................................................................ [ 55%]
+........................................................................ [ 64%]
+.....s.................................................................. [ 73%]
+........................................................................ [ 82%]
+........................................................................ [ 92%]
+..............................................................           [100%]
+781 passed, 1 skipped in 656.39s (0:10:56)

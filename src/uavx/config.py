@@ -237,6 +237,12 @@ class SearchConfig:
     verification_altitude_m: float = 16.0
     min_coverage_ratio: float = 0.90
     lease_duration_s: float = 120.0
+    # Phase 1.4: 7-10 UAV search on validated fleet frame routes (flight/fleet_search_plan.py). Default off: the
+    # 1-6 UAV search is unchanged and a 7-10 UAV search stays refused unless this is true.
+    fleet_frame_routes: bool = False
+    fleet_reservation_retries: int = 10          # denied segment reservation: hold, retry this often, then recover
+    fleet_reservation_retry_wall_s: float = 0.5
+    fleet_revisit_max_cells: int = 8             # frame-coverage gap revisits per vehicle (route-validated)
 
 
 @dataclass
@@ -518,6 +524,10 @@ def load_mission_config(
             verification_altitude_m=float(srch.get("verification_altitude_m", 16.0)),
             min_coverage_ratio=float(srch.get("min_coverage_ratio", 0.90)),
             lease_duration_s=float(srch.get("lease_duration_s", 120.0)),
+            fleet_frame_routes=srch.get("fleet_frame_routes", False) is True,
+            fleet_reservation_retries=int(srch.get("fleet_reservation_retries", 10)),
+            fleet_reservation_retry_wall_s=float(srch.get("fleet_reservation_retry_wall_s", 0.5)),
+            fleet_revisit_max_cells=int(srch.get("fleet_revisit_max_cells", 8)),
         )
 
     # Perception (Optional Phase 1)
