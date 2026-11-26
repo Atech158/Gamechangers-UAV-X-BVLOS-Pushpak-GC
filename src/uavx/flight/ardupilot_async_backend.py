@@ -57,6 +57,7 @@ RTS_HARD_CAP_S = 3600.0           # minimum outer wall-clock bound; the guarded 
 RTS_SIM_BUDGET_S = 600.0          # simulated seconds a complete return may need, from the far corner of the forest
 RTS_MAX_ATTEMPTS = 3              # a return that ended TELEMETRY_LOST commanded nothing, so it may restart
 LINK_FRESH_WALL_S = 5.0           # same freshness rule as RtsPolicy.telemetry_stale_s
+RTL_SIM_BUDGET_S = 300.0         # climb, return, loiter, descent at the slowest landing speed: autopilot seconds
 AUDIT_WALL_S = 60.0               # the audit is informational: it must not delay a flight for long
 
 
@@ -81,6 +82,7 @@ class AsyncArduPilotBackend:
         max_flight_time_s: float = 1200.0,
         companion_heartbeat_sysid: Optional[int] = None,
         world_origin_geo: Optional[Tuple[float, float]] = None,
+        native_rtl_tolerance_m: Optional[float] = None,
     ):
         self.vehicle = vehicle
         self.uav_id = uav_id or vehicle.name
@@ -130,6 +132,9 @@ class AsyncArduPilotBackend:
             self.iface.enable_companion_heartbeat(companion_heartbeat_sysid)
         if world_origin_geo is not None:
             self.iface.enable_world_frame(*world_origin_geo)
+        # Phase 1.2: end with ArduCopter's own RTL when its preconditions are verified (None = never, as before)
+        self.native_rtl_tolerance_m = native_rtl_tolerance_m
+        self.return_record: Optional[Dict[str, Any]] = None
         self.failsafe_audit: Optional[FailsafeAudit] = None
         self._audit_params: dict = {}
         self.rtf_estimate: Optional[float] = None
@@ -467,7 +472,7 @@ class AsyncArduPilotBackend:
     async def return_to_launch(self) -> bool:
         """
         UAVSim-safe "go home": start explicit return-to-spawn (manifest spawn pad) in the background
-        and return immediately, like MAVSDK's RTL command. Native ArduPilot RTL is never used.
+        and return immediately, like MAVSDK's RTL command. Native ArduPilot RTL only with native_rtl_tolerance_m.
         """
         # TELEMETRY_LOST means the procedure stopped commanding, not that the vehicle is safe: try again
         # once the link is back. Every other outcome is final.
@@ -492,6 +497,21 @@ class AsyncArduPilotBackend:
         return bool(await asyncio.shield(self._rts_task))
 
     async def _return_to_spawn_once(self) -> bool:
+        if self.native_rtl_tolerance_m is not None and hasattr(self.iface, "rtl_to_home"):
+            wall = max(RTS_HARD_CAP_S, RTL_SIM_BUDGET_S / self.rts_policy.rtf_floor)
+            started = time.time()
+            got = await self._command("rtl", self.iface.rtl_to_home, self.spawn_enu, self.native_rtl_tolerance_m,
+                                      RTL_SIM_BUDGET_S, wall, deadline_s=wall + 30.0)
+            outcome, detail = got if isinstance(got, tuple) else ("LANDING_UNCONFIRMED", f"procedure ended: {self.last_error}")
+            self.return_record = {"method": "RTL", "outcome": outcome, "detail": detail, "started_epoch_s": round(started, 3),
+                                  "ended_epoch_s": round(time.time(), 3)}
+            if outcome != "REFUSED":
+                self.rts_outcome = RtsResult(RtsOutcome(outcome), detail)
+                self.rts_result = self.rts_outcome.ok
+                (logger.info if self.rts_result else logger.error)("[%s] RTL finished: %s (%s)", self.uav_id, outcome, detail)
+                return self.rts_result
+            logger.error("[%s] RTL refused before sending (%s): guarded return to the pad instead", self.uav_id, detail)
+            self.return_record["method"] = "GUIDED_FALLBACK"
         result = await self._command(
             "return_to_spawn", self.iface.return_to_spawn_guarded,
             # Sized for the slowest supported real-time factor. 3600 s remains the minimum.

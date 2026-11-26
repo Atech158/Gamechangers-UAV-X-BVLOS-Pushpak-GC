@@ -775,6 +775,10 @@ class ShortHop:
     deadline_wall_s: float = 720.0
     safety_tick_wall_s: float = 0.5
     recovery_confirm_wall_s: float = 120.0
+    # Phase 1.2: "guided" = the existing guarded return to the pad (every fleet); "rtl" = ArduCopter's own RTL after
+    # verifying home is the pad, single vehicle only, guarded return if that cannot be verified
+    return_mode: str = "guided"
+    rtl_pad_tolerance_m: float = 2.0
 
     @classmethod
     def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "ShortHop":
@@ -782,7 +786,14 @@ class ShortHop:
         for key, value in (raw or {}).items():
             if not hasattr(hop, key):
                 raise ValueError(f"Unknown short_hop setting {key!r}")
+            if key == "return_mode":
+                if value not in ("guided", "rtl"):
+                    raise ValueError(f"short_hop.return_mode {value!r}: guided or rtl")
+                hop.return_mode = value
+                continue
             setattr(hop, key, float(value))
+        if not 0.5 <= hop.rtl_pad_tolerance_m <= 5.0:
+            raise ValueError(f"short_hop.rtl_pad_tolerance_m {hop.rtl_pad_tolerance_m} outside 0.5 to 5 m")
         if math.hypot(hop.leg_east_m, hop.leg_north_m) > hop.max_leg_m:
             raise ValueError(f"short_hop leg {math.hypot(hop.leg_east_m, hop.leg_north_m):.1f} m exceeds "
                              f"max_leg_m {hop.max_leg_m}")

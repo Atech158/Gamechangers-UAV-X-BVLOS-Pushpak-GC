@@ -34,3 +34,9 @@ Anything live: overlay effect, drill, frame, LAND or the override protection. We
 - Procedure, readback, frame check and handoff: branch `backup/ed1-disarmed-procedure`, commit `552f27d13610aeff2879fdf7006e0efde23fa712`.
 - `/proc` reads: shown on the main VM for a same-uid non-descendant process (exe and root). Pushpak-Spot, and file contents inside a container, are explicit runtime checks; unreadable refuses to arm. No ptrace_scope, capability or launcher change.
 - Historical only: `phase_2D_FIX` L5 showed real ArduPilot LAND on heartbeat loss (Gazebo, AHRS 10, older code).
+
+## 7. Update 26 Nov: RTL parameters and context
+- The pre-arm gate (and the disarmed verifier) also checks the RTL parameters, because both the mission's RTL and the radio failsafe's RTL use them: see `PHASE_1_2_FIRST_FLIGHT_READINESS.md` 2a. Expected values are ArduCopter defaults; never read back on Webots.
+- FS_OPTIONS 24 re-checked against the source: bit 8 read only in the radio, battery and GCS handlers behind `is_landing()`; RTL's LAND phase is landing. Unchanged.
+- The project context files named in the P1.2 brief (`phases/mission/P1.2.md`, `roadmaps/MISSION_OVERVIEW.md`, `context/*`, `policies/*`) do not exist on this VM or in the PUSHPAK-UAVX Box folder (searched 26 Nov). This work rests on Git, the ArduPilot source and the user's briefs.
+- Real disarmed acceptance: **BLOCKED**, see readiness section 4.
