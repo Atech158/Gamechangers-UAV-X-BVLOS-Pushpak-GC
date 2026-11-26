@@ -43,6 +43,7 @@ from uavx.flight.uavsim_binding import (
     validate_pois_in_geofence,
     world_origin_from_manifest,
 )
+from uavx.search.frame_coverage import FrameCoverage
 from uavx.perception.camera_pipeline import PoseSample
 from uavx.perception.camera_router import FleetCameraRouter
 from uavx.safety.flight_pins import flight_pin_problems
@@ -185,6 +186,7 @@ class SwarmOrchestrator:
         self.launch_waves: List[List[str]] = []
         self.landing_scheduler: Optional[LandingScheduler] = None
         self.camera_router: Optional[FleetCameraRouter] = None
+        self.frame_coverage = None
         # Phase 2G-3: camera stream health during SEARCH (mission-clock seconds). A gap never stops the flight; lanes
         # flown inside a gap are recorded as not imaged (and, with revisits on, are flown again first).
         self.camera_events: List[Dict[str, Any]] = []
@@ -3921,6 +3923,18 @@ class SwarmOrchestrator:
             return
         roi = getattr(self.uavsim_manifest, "roi", None) or {}
         extent = tuple(self.perception_config.coverage_extent or roi.get("mission_extent_enu") or (-250.0, 250.0, -250.0, 250.0))
+        if self.search_sweep is not None:
+            gf = self.config.safety.geofence
+            area = self.search_sweep.area(roi)
+            extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
+                      max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            self.frame_coverage = FrameCoverage(
+                extent, self.search_config.subcell_size_m,
+                {v.name: v.camera_topic for v in self.fleet_identities},
+                math.radians(self.perception_config.hfov_deg), self.perception_config.coverage_max_pose_age_s,
+                self.perception_config.coverage_max_tilt_deg, max(gf.min_alt_m, 0.0),
+                min(gf.max_alt_m, self.config.flight_backend.max_altitude_m),
+                self.search_sweep.min_revisit_interval_sim_s)
         gcs = self.config.gcs
         self.reporting = DetectionReportingService(
             self.relay_manager, self._reporting_positions,
@@ -4035,12 +4049,24 @@ class SwarmOrchestrator:
                                                           state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
         frames = self.frame_receiver.drain()
         self._camera_health(frames)
+        frames_before_routing = list(frames)
         if self.camera_router is not None:
             for u_id in self.vehicle_outcomes:
                 self.camera_router.isolate(u_id)
             frames = self.camera_router.route(frames)
         for frame in frames:
             self.reporting.process_frame(frame)
+        if self.frame_coverage is not None:
+            accepted_ids = {id(frame) for frame in frames}
+            for frame in frames_before_routing:
+                if id(frame) not in accepted_ids:
+                    reason = ("camera_identity" if self.frame_coverage.topics.get(frame.uav_id) != frame.topic
+                              else "camera_router")
+                    self.frame_coverage.rejected[reason] += 1
+                    continue
+                mapped = self.reporting.clock.autopilot_time_for(frame.uav_id, frame.stamp_s)
+                found = self.reporting.poses.at(frame.uav_id, mapped) if mapped is not None else None
+                self.frame_coverage.observe(frame, found[0] if found else None, found[1] if found else None)
         self.reporting.tick()
 
     async def _stop_detection_reporting(self, summary: SwarmMetricsSummary) -> None:
@@ -4057,6 +4083,7 @@ class SwarmOrchestrator:
         if self.camera_router is not None:
             report["camera"]["fleet_routing"] = self.camera_router.summary()
         service.close()
+        summary.frame_coverage = self.frame_coverage.stats() if self.frame_coverage is not None else None
         summary.detection_to_gcs = report
         block = report["detection_to_gcs"]
         logger.info("Detection-to-GCS: %d reports, %s, max %s s against %.1f s (hop model; bandwidth assumed)",

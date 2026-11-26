@@ -103,6 +103,7 @@ class SwarmMetricsSummary:
     max_reporting_latency_ms: float = 0.0
     reporting_latency_breaches: int = 0
     # Phase 2E: the real measure. None when the camera pipeline did not run: not measured, so never "compliant".
+    frame_coverage: Optional[Dict[str, Any]] = None
     detection_to_gcs: Optional[Dict[str, Any]] = None
     # Phase 2F (multi-UAV, ArduPilot): connection report, per-vehicle MAVLink isolation counters, layers, launch,
     # recovery and short-hop results. None for single-UAV and legacy modes.
