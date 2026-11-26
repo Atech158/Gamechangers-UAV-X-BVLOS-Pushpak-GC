@@ -1,0 +1,22 @@
+{
+  "phase_id": "P1.6",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "evidence_grade": "VERIFIED",
+  "source_commit": "929bee3f5e3048205fd79984ace5adbce70392ad",
+  "run_class": "offline_unit",
+  "timestamp_utc": "2026-11-26T21:09:52.466883+00:00",
+  "tests": {
+    "targeted": "63 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt"
+  },
+  "artifacts": [
+    "phase_reports/phase_1/P1_6_ARUCO_REPORT.md",
+    "phase_reports/phase_1/evidence/P1.6_targeted_tests.txt"
+  ],
+  "blockers": [
+    "Coordinator and approach planner are not integrated with the mission loop or continuous fleet safety.",
+    "Synthetic images only; no authorized runtime camera evidence or end-to-end reporting clock verification.",
+    "Prior phase and runtime dependencies not verified."
+  ],
+  "next_action": "Integrate the coordinator and continuously revalidated approach with the mission and fleet safety paths, then run offline integration tests."
+}

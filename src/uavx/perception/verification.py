@@ -1,0 +1,176 @@
+"""Offline verifier building blocks. No vehicle commands are issued here.
+
+An approach is only a static proposal; the caller must maintain live separation and
+revalidate before and during movement. Missing or stale traffic is unsafe.
+"""
+from dataclasses import dataclass
+import math
+from typing import Mapping, Optional, Tuple
+
+from uavx.perception.candidates import CandidateTracker
+
+
+@dataclass
+class Task:
+    candidate_id: str
+    priority: float
+    created_s: float
+    status: str = "QUEUED"
+    uav_id: Optional[str] = None
+    assigned_s: Optional[float] = None
+
+
+class VerifierQueue:
+    def __init__(self, timeout_s: float):
+        if not math.isfinite(timeout_s) or timeout_s <= 0:
+            raise ValueError("timeout must be positive")
+        self.timeout_s = timeout_s
+        self.tasks = {}
+
+    def enqueue(self, candidate, now_s: float, priority: float = 0.0):
+        if not all(math.isfinite(x) for x in (now_s, priority)):
+            raise ValueError("invalid task time or priority")
+        if candidate.state == "VERIFIED":
+            return None
+        task = self.tasks.get(candidate.candidate_id)
+        if task is None:
+            task = Task(candidate.candidate_id, priority, now_s)
+            self.tasks[candidate.candidate_id] = task
+        return task
+
+    def expire(self, now_s: float):
+        for task in self.tasks.values():
+            if task.status == "ASSIGNED" and now_s - task.assigned_s >= self.timeout_s:
+                task.status = "ABANDONED"
+
+    def assign(self, candidates, free_positions: Mapping[str, Tuple[float, float, float]], now_s: float):
+        self.expire(now_s)
+        busy = {t.uav_id for t in self.tasks.values() if t.status == "ASSIGNED"}
+        by_id = {c.candidate_id: c for c in candidates}
+        assigned = []
+        for task in sorted(self.tasks.values(), key=lambda t: (-t.priority, t.created_s, t.candidate_id)):
+            c = by_id.get(task.candidate_id)
+            if task.status != "QUEUED" or c is None or c.state == "VERIFIED":
+                continue
+            choices = [(math.dist(p[:2], c.enu), uid) for uid, p in free_positions.items()
+                       if uid not in busy and len(p) == 3 and all(math.isfinite(x) for x in p)]
+            if choices:
+                _, task.uav_id = min(choices)
+                task.status, task.assigned_s = "ASSIGNED", now_s
+                busy.add(task.uav_id)
+                assigned.append(task)
+        return assigned
+
+    def abandon(self, candidate_id: str):
+        self.tasks[candidate_id].status = "ABANDONED"
+
+
+@dataclass(frozen=True)
+class TrafficPosition:
+    position: Tuple[float, float, float]
+    stamp_s: float
+
+
+def plan_approach(start, target_xy, altitude_m, safety, verify_max_alt_m, traffic, now_s, max_age_s):
+    """Return a direct 3-D segment, or None. traffic must cover every other airborne UAV.
+
+    Conservative horizontal segment clearance protects against arbitrary altitude
+    changes, but cannot predict moving traffic; the caller must revalidate.
+    """
+    try:
+        gf = safety.geofence
+        end = (float(target_xy[0]), float(target_xy[1]), float(altitude_m))
+        start = tuple(float(v) for v in start)
+        values = (*start, *end, verify_max_alt_m, safety.min_separation_m, now_s, max_age_s,
+                  gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m, gf.min_alt_m, gf.max_alt_m)
+        if len(start) != 3 or not all(math.isfinite(v) for v in values) or safety.min_separation_m <= 0 or max_age_s < 0:
+            return None
+        if not gf.min_alt_m <= altitude_m <= min(gf.max_alt_m, verify_max_alt_m):
+            return None
+        if not all(gf.min_x_m <= p[0] <= gf.max_x_m and gf.min_y_m <= p[1] <= gf.max_y_m
+                   and gf.min_alt_m <= p[2] <= gf.max_alt_m for p in (start, end)):
+            return None
+        if traffic is None:
+            return None
+        dx, dy = end[0] - start[0], end[1] - start[1]
+        length2 = dx * dx + dy * dy
+        for other in traffic.values():
+            p = other.position
+            if len(p) != 3 or not all(math.isfinite(v) for v in (*p, other.stamp_s)) or not 0 <= now_s - other.stamp_s <= max_age_s:
+                return None
+            t = max(0.0, min(1.0, ((p[0] - start[0]) * dx + (p[1] - start[1]) * dy) / length2)) if length2 else 0.0
+            if math.hypot(p[0] - start[0] - t * dx, p[1] - start[1] - t * dy) < safety.min_separation_m:
+                return None
+        return (start, end)
+    except (AttributeError, TypeError, ValueError, IndexError):
+        return None
+
+
+class AssociationGate:
+    """Gate the camera pipeline's confirmation on one spatially and temporally eligible candidate."""
+    def __init__(self, tracker: CandidateTracker, distance_m: float, max_age_s: float):
+        if not all(math.isfinite(v) and v > 0 for v in (distance_m, max_age_s)):
+            raise ValueError("association gates must be positive")
+        self.tracker, self.distance_m, self.max_age_s = tracker, distance_m, max_age_s
+        self.events = []
+        self.last_status = None
+
+    def __call__(self, detection, observation, pose):
+        stamp = detection.details["frame_stamp_s"]
+        matches = [c for c in self.tracker.items if c.state != "VERIFIED"
+                   and 0 <= stamp - c.last_s <= self.max_age_s
+                   and math.dist(c.enu, detection.estimated_enu) <= self.distance_m]
+        if len(matches) != 1:
+            self.last_status = "AMBIGUOUS" if len(matches) > 1 else "UNMATCHED"
+            for c in matches:
+                c.state = "AMBIGUOUS"
+            return False
+        c = matches[0]
+        distance = math.dist(c.enu, detection.estimated_enu)
+        score = max(0.0, 1.0 - distance / self.distance_m)
+        c.state, c.verified_by = "VERIFIED", detection.detection_id
+        detection.details.update(candidate_id=c.candidate_id, association_score=score,
+                                 image_sha256=observation.image_sha256)
+        self.events.append({"detection_id": detection.detection_id, "candidate_id": c.candidate_id,
+                            "marker_id": detection.marker_id, "image_ref": observation.image_sha256,
+                            "observation_id": observation.observation_id, "frame_stamp_s": stamp,
+                            "pose": {"x": pose.x, "y": pose.y, "z": pose.z, "yaw_deg": pose.yaw_deg,
+                                     "gimbal_q": pose.gimbal_q, "autopilot_s": pose.autopilot_s},
+                            "association_score": score, "confirmed_at_s": detection.detected_at.seconds})
+        self.last_status = "CONFIRMED"
+        return True
+
+
+class VerificationCoordinator:
+    """Connect candidate inputs and the confirmation gate to an explicitly configured pipeline.
+
+    The mission owns scheduling, traffic snapshots, evidence persistence and execution.
+    """
+    def __init__(self, pipeline, tracker, *, distance_m, max_age_s, timeout_s):
+        if pipeline.verify_max_alt_m is None:
+            raise ValueError("verification altitude ceiling must be configured")
+        if pipeline.on_candidate is not None or pipeline.confirmation_gate is not None:
+            raise ValueError("pipeline already has verification callbacks")
+        self.pipeline, self.tracker = pipeline, tracker
+        self.queue = VerifierQueue(timeout_s)
+        self.gate = AssociationGate(tracker, distance_m, max_age_s)
+        pipeline.confirm_position_tolerance_m = distance_m
+        pipeline.on_candidate = self.marker_candidate
+        pipeline.confirmation_gate = self.confirmation
+
+    def add_candidate(self, enu, stamp_s, uav_id, *, marker_id=None, class_name=None, confidence=0.0, priority=0.0):
+        candidate = self.tracker.add(enu, stamp_s, uav_id, class_name, confidence, marker_id)
+        if candidate is not None:
+            self.queue.enqueue(candidate, stamp_s, priority)
+        return candidate
+
+    def marker_candidate(self, marker_id, uav_id, enu, stamp_s):
+        return self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
+
+    def confirmation(self, detection, observation, pose):
+        if not self.gate(detection, observation, pose):
+            return False
+        task = self.queue.tasks.get(detection.details['candidate_id'])
+        if task is not None:
+            task.status = 'COMPLETED'
+        return True
