@@ -388,7 +388,7 @@ class CameraPipeline:
             self.unlocated_sightings += 1
             return None
         steady = is_steady(self.poses, raw.uav_id, pose)
-        if self.on_sighting is not None:
+        if self.on_sighting is not None and self.confirmation_gate is None:
             self.on_sighting(marker_id, raw.uav_id, (x, y), raw.stamp_s, steady)
         if marker_id in self._detected:
             return None
@@ -436,6 +436,8 @@ class CameraPipeline:
                      "off_nadir_deg": None if off_nadir is None else round(off_nadir, 1), "position_steady": steady})
         if self.confirmation_gate is not None and not self.confirmation_gate(detection, observation, pose):
             return None
+        if self.confirmation_gate is not None and self.on_sighting is not None:
+            self.on_sighting(marker_id, raw.uav_id, detection.estimated_enu, detection.detected_at.seconds, steady)
         self._detected[marker_id] = detection
         return detection
 
