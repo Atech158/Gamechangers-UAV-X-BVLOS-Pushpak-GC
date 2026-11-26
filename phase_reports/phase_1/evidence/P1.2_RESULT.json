@@ -1,81 +1,56 @@
 {
- "schema": "pushpak-phase-result/0 (no project phase-result schema exists in the repository or the PUSHPAK-UAVX Box folder; this one is provisional)",
- "phase": "P1.2",
- "title": "First one-UAV readiness and staged flight",
- "date_utc": "2026-11-26",
- "status": "PARTIAL",
- "stages": {
-  "offline_engineering": {
-   "status": "PASS",
-   "detail": "first-flight state machine incl. verified ArduCopter RTL, gates, E-D1"
-  },
-  "real_disarmed_sitl_acceptance": {
-   "status": "BLOCKED",
-   "reasons": [
-    "no trusted ArduPilot SITL binary: Webots W-FINAL-02 marks d4bf9df7.../202c2a8d... UNTRUSTED; none on this VM; Webots is rebuilding from source",
-    "Pushpak-Spot unreachable (TCP 22) and no Azure CLI or credentials on the main VM: worker identity, lease and shutdown deadline cannot be verified",
-    "Webots mission pin still 00f40c9 (needs the P1.2 commit)"
-   ]
-  },
-  "simulated_first_flight": {
-   "status": "BLOCKED",
-   "reasons": [
-    "requires the disarmed acceptance above"
-   ]
-  }
- },
- "repository": {
-  "branch": "dev/2h-relay",
-  "commit": "the commit that adds this file",
-  "parent": "7c2ce195661dd1b0f1ca88892dfe456a2c35ed19",
-  "remote_dev_2h_relay": "f2bf6a9fd9046127cfb68387b819a5c847a34213",
-  "pushed": false
- },
- "changed_source_files": [
-  "src/uavx/flight/ardupilot_interface.py",
-  "src/uavx/flight/ardupilot_async_backend.py",
-  "src/uavx/flight/fleet_safety.py",
-  "src/uavx/safety/failsafe_audit.py",
-  "src/uavx/swarm_orchestrator.py",
-  "scripts/run_swarm_mission.py",
-  "config/first_flight_1uav.yaml"
- ],
- "problem": "Brief step 8 requires ArduCopter RTL; the mission never used native RTL (guarded GUIDED return + LAND). RTL parameters (RTL_ALT_FINAL_M would make RTL hover, RALLY_TOTAL would change the target) were not gated although the radio failsafe also uses RTL.",
- "implementation": "rtl_to_home: RTL once, only when armed, airborne, GUIDED and HOME_POSITION within 2 m of the pad; heartbeat-confirmed; watched until disarmed; success = disarmed on the ground within 2 m. Refused before sending -> guarded return and SHORT_HOP_RETURN_NOT_VERIFIED (exit 6). RTL parameters in the pre-arm gate. One vehicle only.",
+ "phase_id": "P1.2",
+ "workstream": "mission",
+ "verdict": "PARTIAL",
+ "evidence_grade": "VERIFIED",
+ "run_class": "offline_unit",
+ "source_commit": "the commit adding this file on dev/2h-relay (parent 4878dd79c2f48c27cc00cb05a993a1bce21640a9); unpublished",
+ "timestamp_utc": "2026-11-26T18:45:00Z",
  "tests": {
-  "full_suite_command": "~/uavx-env/bin/python -m pytest -q -p no:cacheprovider tests src/uavx/tests (run alone)",
-  "full_suite_result": "1918 passed, 1 xfailed in 1291.61s (0:21:31)",
-  "full_suite_log": "phase_reports/phase_1/evidence/P1.2_offline_suite.txt",
-  "targeted": "450 passed, 1 xfailed (rtl, first flight 1.1/1.2, secondary failsafes, ardupilot backend, 2D-FIX failsafe)",
-  "new_rtl_tests": 36,
-  "mutations": "12 of 12 caught after one test was strengthened",
-  "secret_scan": "see commit"
+  "status_label": "OFFLINE_PASS_RUNTIME_PENDING",
+  "sub_gates": {
+   "code_implementation": "PASS (offline)",
+   "offline_tests": "PASS",
+   "simulator_provenance": "PARTIAL: RC1 tag and SITL 202c2a8d verified on techfest-Main; not on the target worker; launcher defaults to unpatched bc446d00",
+   "disarmed_acceptance_W_DISARM_01": "NOT_RUN",
+   "e_d1_W_E_D1_01": "NOT_RUN",
+   "simulated_flight": "NOT_RUN",
+   "judge_compliance": "PARTIAL: no ground-truth reads (offline tests); live logs absent"
+  },
+  "interpreter": "/usr/bin/python3 3.14.4 (same version as ~/uavx-env)",
+  "targeted_command": "python3 -m pytest -q -p no:cacheprovider $(ls src/uavx/tests/*.py | grep -E 'phase1_|phase2f|phase2g|camera|config'), run alone",
+  "targeted_result": "1102 passed, 1 failed (test_first_flight_sequence_is_the_authorized_one asserted camera off; contract updated to camera required, detector off)",
+  "targeted_log": "phase_reports/phase_1/evidence/P1.2_camera_targeted.txt",
+  "rerun_after_contract_update": "src/uavx/tests/test_phase1_2_first_flight.py: 71 passed (phase_reports/phase_1/evidence/P1.2_camera_rerun_first_flight.txt)",
+  "first_flight_and_rtl_modules": "test_phase1_1_first_flight.py + test_phase1_2_rtl.py: 110 passed before the exit-code and no-timestamp cases were added; included in the targeted run",
+  "camera_gate_mutations": "8 of 8 caught (one after adding the no-timestamp case)",
+  "previous_full_suite": "1918 passed, 1 xfailed at 8f7c2c3 (phase_reports/phase_1/evidence/P1.2_offline_suite.txt); not rerun for this revision",
+  "secret_scan": "scripts/secret_scan.py over the changed files: see commit message"
  },
- "hashes": {
-  "config/first_flight_1uav.yaml": "1d5540f75a31a59f521eb0118bf1210d96d7c9d02f621f2b25a586af24a8bd6b",
-  "config/first_flight_2uav.yaml": "faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6",
-  "config/uavsim_link_failsafe_overlay.parm": "cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e",
-  "scripts/verify_link_failsafe.py": "a65eb1374bac9439d02def649ad2ba3063b4bcb1054955061a300bf0d06fe306"
- },
- "overlay_keys": {
-  "MAV_GCS_SYSID": 250,
-  "FS_GCS_ENABLE": 5,
-  "FS_DR_ENABLE": 1,
-  "FS_OPTIONS": 24
- },
- "sitl_binary": {
-  "status": "UNTRUSTED/UNAVAILABLE",
-  "candidates": [
-   "d4bf9df7...1e9d",
-   "202c2a8d...2ae7"
-  ],
-  "official_unpatched_reported": "a095e632...bd02"
- },
- "azure_vm": {
-  "used": false,
-  "final_power_state": "UNKNOWN (not accessible from this VM; not started)"
- },
- "evidence_live": null,
- "context_documents": "phases/mission/P1.2.md, roadmaps/MISSION_OVERVIEW.md, context/*, policies/* NOT FOUND on this VM or in Box",
- "next_task": "Webots: trusted SITL binary by rebuild-and-diff, then smoke_test.sh with the overlay, mission pin = P1.2 commit. User: authorize worker start and E-D1-LIVE-01 (EXECUTION_PLAN_DISARMED.md section 7)."
+ "artifacts": [
+  "phase_reports/phase_1/PHASE_1_2_FIRST_FLIGHT_READINESS.md",
+  "phase_reports/phase_1/PHASE_1_2_E_D1_STATUS.md",
+  "phase_reports/phase_1/evidence/P1.2_RESULT.json",
+  "phase_reports/phase_1/evidence/P1.2_camera_targeted.txt",
+  "phase_reports/phase_1/evidence/P1.2_camera_rerun_first_flight.txt",
+  "phase_reports/phase_1/evidence/P1.2_offline_suite.txt",
+  "sha256 config/first_flight_1uav.yaml e7ea263d49418f3839f75d215ee3d856e188aebe84e2d43e5ecab3870c38471f",
+  "sha256 config/first_flight_2uav.yaml faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6",
+  "sha256 config/uavsim_link_failsafe_overlay.parm cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e",
+  "sha256 arducopter patched (techfest-Main) 202c2a8d9e2ee2f5be33a7fc72cdb9d3d8b44bcceeea3c38c836e319065b2ae7",
+  "sha256 arducopter unpatched (RC1 launcher default) bc446d009e11b79df2b1c86138a47f1c34932189eed56aaa3b32795188445032",
+  "sha256 RC1 webots/acceptance/config.json 2904f3c8e5b44d51717fc5d7e275fa25d18c29fbf02f5d0672a18f34b3bb6746",
+  "git webots-release-rc1 58f5c5cf96d47bff6fece58d1291815464ce4b03"
+ ],
+ "blockers": [
+  "Owner decision: publish the unpublished commits to integration/p1-2-first-flight-rtl (no push authorized)",
+  "Webots pin 00f40c9 must move to the published P1.2 commit via a new versioned integration artifact (RC1 frozen)",
+  "W-DISARM-01 and W-E-D1-01 NOT_RUN: need run-specific runtime authorization, an exclusive worker slot, and PUSHPAK_AP_BIN set to the patched 202c2a8d binary (RC1 default is unpatched bc446d00)",
+  "Pushpak-Spot stopped; binary identity there unverified; startable only by the orchestrator",
+  "Live readback of RTL_*/RALLY_TOTAL and E-D1 keys; /proc flight-pin reads on the worker; pins file",
+  "Simulated first flight requires a written run-specific flight authorization after both disarmed stages pass"
+ ],
+ "next_action": "Owner authorizes publication of the P1.2 commit and one disarmed W-DISARM-01 run (techfest-Main or orchestrator-started Pushpak-Spot) with PUSHPAK_AP_BIN=$HOME/pushpak_webots_work/ardupilot_build_patched/arducopter webots/scripts/smoke_test.sh 1",
+ "vm_states_verified": false,
+ "cloud_spend_verified": false
 }

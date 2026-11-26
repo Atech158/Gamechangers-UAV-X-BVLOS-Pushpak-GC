@@ -40,6 +40,7 @@ flight_backend:
     leg_timeout_wall_s: 240.0
     wait_timeout_wall_s: 300.0
     return_mode: rtl                # ArduCopter RTL after verifying home = pad; landed on the pad and disarmed = success
+    require_camera: true            # Phase 1.2: own camera topic, identity-checked, no gap from HOLD to recovery
 gcs:
   id: GCS_0
   latitude_deg: 47.397742
@@ -96,7 +97,7 @@ logging:
   summary_file: mission_metrics.json
   telemetry_rate_hz: 5
 perception:
-  camera_pipeline_enabled: false   # 2F-1c flight test only; two camera streams are a separate test
+  camera_pipeline_enabled: true    # Phase 1.2: live frames are part of the first-flight acceptance (detector stays off)
   camera_frame_port: 15800
   confirm_frames: 2
   coverage_extent:

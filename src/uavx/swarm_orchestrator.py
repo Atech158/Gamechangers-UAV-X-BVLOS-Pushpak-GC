@@ -456,6 +456,8 @@ class SwarmOrchestrator:
         self.search_config = search_cfg or SearchConfig()
         self.mesh_config = mesh_cfg or MeshConfig()
         self.perception_config = perception_cfg or PerceptionConfig()
+        if self.short_hop is not None and self.short_hop.require_camera and not self.perception_config.camera_pipeline_enabled:
+            raise ValueError("short_hop.require_camera needs perception.camera_pipeline_enabled: true")
 
         self.global_chunk_map = GlobalChunkMap(
             x_min=self.search_config.forest_x_min,
@@ -2587,6 +2589,8 @@ class SwarmOrchestrator:
         res.update(vehicles=[v.name for v in active], plan_problems=problems, legs={}, phase="CHECK")
         self.mission_clock = self._build_mission_clock()
         self.mission_clock.start()
+        if hop.require_camera:
+            self._camera_watch_from = self.mission_clock.sim_elapsed_s    # Phase 1.2: camera health from HOLD on
         self._start_hop_safety()
         if problems:
             self._termination_reason = "SHORT_HOP_PLAN_REJECTED"
@@ -3267,6 +3271,7 @@ class SwarmOrchestrator:
             tl["recovery_status"] = "CONFIRMED_LANDED_DISARMED"
             logger.info("Recovery confirmed: every vehicle landed and disarmed.")
             self._judge_return()
+            self._judge_camera()
 
     def _judge_return(self) -> None:
         """Phase 1.2: with return_mode rtl the flight counts only if RTL itself landed the vehicle on its pad; a sent
@@ -3280,6 +3285,38 @@ class SwarmOrchestrator:
             self.safety_timeline["termination_before_recovery"] = self._termination_reason
             self._termination_reason = "SHORT_HOP_RETURN_NOT_VERIFIED"
             logger.error("Every vehicle is down, but the RTL return was not verified: %s", records)
+
+    def _judge_camera(self) -> None:
+        """Phase 1.2: with short_hop.require_camera a completed flight also needs, for every vehicle, frames accepted
+        from its own manifest camera topic, no identity fault and no camera gap since HOLD. Read-only evidence."""
+        if self.short_hop is None or not self.short_hop.require_camera:
+            return
+        verdict: Dict[str, Any] = {}
+        for u_id in self.drones:
+            h = self.camera_router.health.get(u_id) if self.camera_router is not None else None
+            problems = []
+            if self._camera_watch_from is None:
+                problems.append("camera was never watched (the flight did not reach HOLD)")
+            if h is None:
+                problems.append("no camera stream was routed (receiver not started or vehicle not routed)")
+            else:
+                if h.frames_accepted < 1:
+                    problems.append("no frame accepted from the vehicle's own camera topic")
+                faults = {k: n for k, n in h.rejected.items() if k in ("TOPIC_MISMATCH", "CLAIMED_BY_OTHER_ID")}
+                if faults:
+                    problems.append(f"camera identity fault {faults}")
+            gaps = self._camera_gaps.get(u_id, [])
+            if gaps:
+                problems.append(f"camera gaps (mission s) {gaps}")
+            verdict[u_id] = {"frames_accepted": h.frames_accepted if h else 0,
+                             "expected_topic": h.expected_topic if h else None,
+                             "rejected": dict(h.rejected) if h else {}, "problems": problems, "verified": not problems}
+        self.short_hop_result["camera"] = verdict
+        ok = bool(verdict) and all(v["verified"] for v in verdict.values())
+        if self._termination_reason == "SHORT_HOP_COMPLETE" and not ok:
+            self.safety_timeline["termination_before_recovery"] = self._termination_reason
+            self._termination_reason = "SHORT_HOP_CAMERA_NOT_VERIFIED"
+            logger.error("Every vehicle is down, but the camera was not verified: %s", verdict)
 
     # ------------------------------------------------------------------ Phase 2F-1c-A: per-vehicle evidence log
     def _vehicle_phase(self, u_id: str) -> str:
@@ -3857,9 +3894,10 @@ class SwarmOrchestrator:
             self.reporting.close()
             self.reporting, self.frame_receiver = None, None
             return
-        if len(self.uavsim_vehicles) > 1:
+        if len(self.uavsim_vehicles) > 1 or (self.short_hop is not None and self.short_hop.require_camera):
             # Phase 2F-1b: one bridge per vehicle into the same receiver; frames are accepted only from the declared
-            # vehicle's own manifest camera topic (FleetCameraRouter). Single-UAV routing is unchanged.
+            # vehicle's own manifest camera topic (FleetCameraRouter). Single-UAV routing is unchanged, except that
+            # Phase 1.2 (short_hop.require_camera) routes the one vehicle too, so its camera identity is evidenced.
             # 2G-1 fix: identities carry the manifest topic (UAVSimVehicle has camera_ros_topic, not camera_topic).
             self.camera_router = FleetCameraRouter({v.name: v.camera_topic for v in self.fleet_identities})
         self._reporting_task = asyncio.create_task(self._reporting_loop())

@@ -1,45 +1,78 @@
 # Phase 1.2: first one-UAV flight readiness
 
-25 Nov 2026, updated 26 Nov (step 8 = RTL). **P1.2 PARTIAL: offline engineering done; real disarmed acceptance and the simulated flight BLOCKED. Nothing here has run on ArduPilot or a simulator.** Replaces sections 1, 2 and 8 of `PHASE_1_1_FIRST_FLIGHT_READINESS.md`; its procedure, abort and acceptance sections still apply.
+Revision 3, 26 Nov 2026 (after the orchestrator P1.2 card). **P1.2 = PARTIAL (OFFLINE_PASS_RUNTIME_PENDING).** Code and offline tests pass; nothing in this file has run on ArduPilot or a simulator. W-DISARM-01, W-E-D1-01 and the simulated flight are NOT_RUN. Replaces sections 1, 2 and 8 of `PHASE_1_1_FIRST_FLIGHT_READINESS.md`; its procedure, abort and acceptance sections still apply.
+
+Phase card: `reference_original_kit/phases/mission/P1.2.md` (orchestrator package, read-only, outside the repo). Acceptance: "Disarmed SITL passes; one-UAV live logs show no separation/failsafe/RTF violations, correct camera and safe disarm."
 
 ## 1. Baseline
 | Item | Value |
 |---|---|
-| Mission commit | the commit adding this revision (parent `7c2ce19`, local); safety baseline before RTL `f2bf6a9` (pushed) |
-| Config | `config/first_flight_1uav.yaml` `1d5540f75a31a59f521eb0118bf1210d96d7c9d02f621f2b25a586af24a8bd6b` (adds `return_mode: rtl`; `f54e1fe8...` is void) |
-| Overlay | `config/uavsim_link_failsafe_overlay.parm` `cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e` |
-| Offline suite | see `evidence/P1.2_RESULT.json` |
-The perception commit `7c2ce19` sits below this revision; all of its behaviour is off in the first-flight files.
+| Branch | `dev/2h-relay` (local); remote `techfest/dev/2h-relay` = `f2bf6a9fd9046127cfb68387b819a5c847a34213` |
+| Mission commit | the commit adding this revision; below it `4878dd7`, `8f7c2c3` (RTL), `7c2ce19` (perception, off in first-flight files), all unpublished |
+| Config | `config/first_flight_1uav.yaml` sha256 `e7ea263d49418f3839f75d215ee3d856e188aebe84e2d43e5ecab3870c38471f` (rev 3: camera required; `1d5540f7...` and `f54e1fe8...` are void) |
+| Overlay | `config/uavsim_link_failsafe_overlay.parm` `cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e` (unchanged; byte-identical copy in Webots RC1 `webots/params/`) |
+| Two-UAV config | `config/first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6` (unchanged; not authorized before one-UAV success) |
 
-## 2. Flight and geometry (sysid 1, pad (-356, -15) in the 23 Nov Webots manifest)
-Take off to 20 m above home; hold 10 sim s; 40 m east to (-316, -15) (world ENU converted through the reported EKF origin); hold 20 sim s; **command ArduCopter RTL**; RTL lands; success only if disarmed, on the ground and within 2 m of the pad. Camera, search, relay and AI off.
-Checked offline on those pads: all points inside the geofence with 20 m to its west edge, at least 66 m from the forest edge (x = -250), under 100 m from the GCS, below the 40 m ceiling. LAND in place anywhere on this route is over the open apron.
+## 2. Flight profile (sysid 1, ardupilot_iris_gimbal_0)
+Take off to 20 m above home; hold 10 sim s; 40 m east (world ENU converted through the reported EKF3 origin, GPS global frame); hold 20 sim s; **ArduCopter RTL** (only if armed, airborne, GUIDED and fresh HOME_POSITION within 2 m of the pad; sent once, heartbeat-confirmed, then watched); success only if disarmed, on the ground and within 2 m of the pad, **and** the vehicle's own camera stream was verified (section 2b). Search, relay and the AI detector stay off. Offline geometry check: inside the geofence, 66 m from the forest edge, under 100 m from the GCS, below the 40 m ceiling.
 
-## 2a. RTL (added 26 Nov; ArduCopter 4.7.1 `mode_rtl.cpp`, `AP_Arming_Copter.cpp`)
-Arming sets home to the current position (the pad). RTL climbs to at least RTL_ALT_M (+RTL_CLIMB_MIN_M), never descends while returning, loiters RTL_LOIT_TIME, and lands only if RTL_ALT_FINAL_M is 0; a rally point replaces home. Its LAND phase is "landing", so FS_OPTIONS 24 keeps it landing under a radio failsafe.
-Mission side (`ArduPilotFlightInterface.rtl_to_home`): RTL only if armed, airborne and GUIDED and a fresh HOME_POSITION is within 2 m of the pad; sent once, confirmed by heartbeat mode; then only watched. Any other mode while armed = OPERATOR_OVERRIDE; simulated-time budget 300 s; landed off the pad or disarmed in the air = failure. If refused before sending, the existing guarded return flies and the run ends `SHORT_HOP_RETURN_NOT_VERIFIED` (exit 6), never complete. Gate: RTL_ALT_M 0.3-40, RTL_ALT_FINAL_M 0, climb within the ceiling, RTL_LOIT_TIME 0-10000 ms, RTL_ALT_TYPE 0, RALLY_TOTAL 0. One vehicle only; the two-UAV file keeps the staggered guided return.
+RTL source facts (ArduCopter 4.7.1 `dbe79216`): defaults `RTL_ALT_FINAL_M 0` (`config.h:415`), `RTL_CLIMB_MIN_M 0` (`config.h:427`), `RTL_LOIT_TIME 5000` (`config.h:439`), `RALLY_TOTAL 0` (`AP_Rally.cpp:34`). No parm file in the RC1 launch chain (iris.parm, pushpak_overlay, safety_overlay, E-D1 overlay) sets any RTL_* or RALLY_* key, so the defaults apply and pass the mission gate. This is a source reading; it must be confirmed by readback (`safety_param_probe.py` in RC1 already reads `RTL_ALT_M, RTL_ALT_FINAL_M, RTL_CLIMB_MIN_M, RTL_LOIT_TIME, RTL_ALT_TYPE, RALLY_TOTAL`).
 
-## 3. Gates
-See `PHASE_1_2_E_D1_STATUS.md` section 3. Evidence is offline:
-| Requirement | Evidence |
+## 2b. Camera gate (new in revision 3)
+Gap found: the first-flight config had `camera_pipeline_enabled: false`, and a single vehicle's frames bypassed the identity router, so "correct camera" could not be evidenced. Change (Mission-owned files only):
+- `short_hop.require_camera: true` (`fleet_safety.ShortHop`; boolean only; requires `perception.camera_pipeline_enabled: true`, else the mission refuses to start).
+- With it, the one vehicle's frames go through `FleetCameraRouter` (accepted only from its own manifest topic, e.g. `/ardupilot_iris_gimbal_0/gimbal_cam/image_raw`, the topic RC1's `manifest.py` declares and its controller sends); camera health is watched from HOLD.
+- After confirmed landing and disarm, `_judge_camera` records `short_hop_result.camera` (frames accepted, topic, rejections, problems). No frame accepted, any identity fault (topic mismatch / claimed by another id) or any camera gap turns `SHORT_HOP_COMPLETE` into `SHORT_HOP_CAMERA_NOT_VERIFIED` (exit 7).
+- Test contract changes (deliberate, from the new requirement, not to force a pass): `test_phase1_2_first_flight.py::test_first_flight_sequence_is_the_authorized_one` asserted the camera OFF and now asserts camera on + required + detector off; `test_camera_and_reporting_failures_never_end_the_flight_or_lose_the_summary` now expects `SHORT_HOP_CAMERA_NOT_VERIFIED` (still landed, summary still written) because it disables reporting; the 1.1 harness gets a socket-free fake camera on each vehicle's own topic. New tests: verified camera, silent / swapped-topic / no-timestamp stream (not accepted, same flight commands), config validation, exit 7. Targeted run 1102 passed + 1 failed (that contract test) before the update, module rerun 71 passed after; mutations 8/8.
+- Evidence only: the camera never changes a flight command (test asserts identical command sequences with and without a camera fault). The detector (`object_detection_enabled`) stays off. Camera pointing (mount command) is pre-existing behaviour whose failure is logged only.
+
+## 3. Gates (all fail closed; see `PHASE_1_2_E_D1_STATUS.md` section 3)
+Identity and spawn consistency; fresh telemetry, GPS, battery >= 60 %; EKF3 world frame vs raw GPS; failsafe parameters + disarmed drill + impostor of sysid 250; RTL parameters; RTF >= 0.50 over 15 s; flight pins (commit, files, running binaries, SITL's last overlay); camera topic attributable to the vehicle; no ground-truth reads; supervised recovery with exit codes 3/4/5/6/7.
+
+## 4. Simulator provenance (checked read-only on techfest-Main, 26 Nov 18:00 UTC)
+| Item | Finding | Grade |
+|---|---|---|
+| Webots RC1 tag `webots-release-rc1` | `58f5c5cf96d47bff6fece58d1291815464ce4b03` in this repo; worktree `/home/azureuser/uavx-webots-wfinal02` clean at it | VERIFIED |
+| Accepted SITL `202c2a8d9e2ee2f5be33a7fc72cdb9d3d8b44bcceeea3c38c836e319065b2ae7` | present **on this VM**: `/home/azureuser/pushpak_webots_work/ardupilot_build_patched/arducopter` (5,647,448 B, 2026-11-26 11:07 UTC, ELF x86-64, BuildID `aa73006c...`) and its build output `ardupilot_patched/build/sitl/bin/arducopter` (same hash). Source tree at `dbe792162d06cab66c3475fd5556bf7a120f119e` (Copter-4.7.1) with one modified file, `libraries/SITL/SIM_Webots_Python.cpp`; its +/- lines are identical to RC1's `webots/patches/ardupilot_sim_webots_python_last_wall_time.patch` | VERIFIED on this VM; NOT verified on Pushpak-Spot (stopped) |
+| Unpatched build | `ardupilot_build/arducopter` = `bc446d009e11b79df2b1c86138a47f1c34932189eed56aaa3b32795188445032` | VERIFIED |
+| **Launcher default** | RC1 `webots/scripts/common.sh` defaults `AP_BIN` to the **unpatched** `ardupilot_build/arducopter` (`bc446d00...`). The release-accepted `202c2a8d...` is used only with `PUSHPAK_AP_BIN=$WORK/ardupilot_build_patched/arducopter`. A smoke run without the override does not test the accepted binary | VERIFIED (Webots-owned; not changed) |
+| RC1 `webots/acceptance/config.json` | sha256 `2904f3c8e5b44d51717fc5d7e275fa25d18c29fbf02f5d0672a18f34b3bb6746`; `mission_commit: "00f40c9"` (stale), `companion_sysid: 245` | VERIFIED |
+| RC1 mission code | `webots_mission_preflight.py` inserts the RC1 worktree's own `src/` on `sys.path`, so W-DISARM-01 exercises the mission code bundled in RC1, not this commit. The flight must run from the P1.2 commit | VERIFIED (source) |
+| Smoke script | `webots/scripts/smoke_test.sh` sends no arm/mode/guidance command (up, passive MAVLink + camera evidence, preflight, clock sync, read-only probe, down); requires the E-D1 overlay in the effective list; fails on containers left | VERIFIED (source reading, not run) |
+| Image `pushpak/webots-integration:R2025a` | present locally, id `1377bc3f1c54`; webots-bin `76f8f2f7...` inside it NOT re-hashed | REPORTED |
+| Resources here | 16 CPU, 62 GiB RAM, 69 GiB free: meets RC1 minimums (8 CPU, 16 GiB, 10 GiB) | VERIFIED |
+
+## 5. Runtime status
+| Stage | Status |
 |---|---|
-| Identity, spawn consistency | sysid binding; ENU and geographic pad within 1 m; live position within 5 m |
-| Fresh telemetry, GPS, battery | refused when stale, missing or below 60 % |
-| World frame (EKF3) | refused unless EKF origin known and position agrees with raw GPS |
-| Failsafe parameters, drill, impostor of 250 | refused on any unknown |
-| RTF | at least 0.50, 0.499 refused |
-| Commit, file, binary, overlay hashes | `--flight-pins`; unreadable refuses |
-| Ground truth | planning never reads manifest targets; open-guard on judge, schedule and world files |
-| Exceptions | supervised recovery, exit 5; process death left to the autopilot |
-| Evidence, timestamps | liveness, telemetry log, safety timeline with wall and autopilot clocks |
+| W-DISARM-01 (disarmed smoke) | NOT_RUN: no run-specific authorization or exclusive slot; Pushpak-Spot stopped (orchestrator) |
+| W-E-D1-01 (disarmed heartbeat loss) | NOT_RUN: depends on W-DISARM-01 |
+| Simulated first flight | NOT_RUN: depends on both, plus a flight authorization |
 
-## 4. Missing before any authorization
-1. A TRUSTED ArduPilot SITL binary: Webots' own W-FINAL-02 marks both patched candidates (`d4bf9df7...`, `202c2a8d...`) UNTRUSTED and unreconciled; none exists on this VM. Then Webots acceptance PASS with the overlay, mission pin updated to the flight commit, webots-bin pin (76f8f2f7 / 3f75a857 reconciled as benign by Webots).
-2. E-D1-LIVE-01 on that binary: frame check, full readback (now incl. RTL_*), kill, freeze, stall, conflict, 10 min, all disarmed, exit 0. Webots' disarmed path is `webots/scripts/smoke_test.sh` (never arms; `run_acceptance.py run` arms).
-3. A running, identity-verified worker and a stated runtime and shutdown deadline: Pushpak-Spot is unreachable and no Azure CLI or credentials exist here.
-4. `/proc` reads on Pushpak-Spot and in the container.
-5. The pins file, written from the authorization.
-6. Accepted residual risks: LAND unproven with this code on Webots; RC mode-switch or stick input is not gated; host or simulator death takes the autopilot with it; EKF failure lands without position control.
+## 6. Exact commands once authorized (no arming in steps 1-3)
+On the authorized worker (techfest-Main qualifies on resources; Pushpak-Spot only after the orchestrator starts it), as azureuser:
+1. Provenance: `sha256sum $HOME/pushpak_webots_work/ardupilot_build_patched/arducopter` must print `202c2a8d...2ae7`; `git -C <webots worktree> rev-parse HEAD` must be the accepted Webots commit; `sha256sum webots/params/uavsim_link_failsafe_overlay.parm` must be `cc25b00f...`.
+2. W-DISARM-01: `cd <webots worktree> && PUSHPAK_AP_BIN=$HOME/pushpak_webots_work/ardupilot_build_patched/arducopter PYTHON=$HOME/uavx-env/bin/python webots/scripts/smoke_test.sh 1`; PASS = exit 0, `smoke_summary.json` all zero exits, `ed1_overlay_effective: true`, `safety_probe.json` shows RTL_ALT_FINAL_M 0, RALLY_TOTAL 0, RTL_ALT_TYPE 0, FS_OPTIONS 24, FS_GCS_ENABLE 5, FS_DR_ENABLE 1, MAV_GCS_SYSID 250, AHRS_EKF_TYPE 3, never armed. Then `docker ps -a` shows no `pushpak_webots`.
+3. W-E-D1-01: per `/home/azureuser/ed1_live/EXECUTION_PLAN_DISARMED.md` (E-D1-LIVE-01; `frame_check.py`, `effective_failsafe_readback.py`, `scripts/verify_link_failsafe.py`), all disarmed, against a fresh `up.sh 1` with the same `PUSHPAK_AP_BIN`, then `down.sh`.
+4. Only after 2 and 3 PASS and a written flight authorization (section 8): `up.sh 1` with the same override, then from the P1.2 mission checkout `~/uavx-env/bin/python scripts/run_swarm_mission.py --config config/first_flight_1uav.yaml --uavsim-manifest $HOME/pushpak_webots_work/runs/latest/manifest.json --flight-pins <pins file>` (exact CLI flags to be re-read from `scripts/run_swarm_mission.py --help` at that commit). Accept only exit 0 with `recovery_status CONFIRMED_LANDED_DISARMED`, return `RTL / LANDED_AT_SPAWN`, `short_hop_result.camera.*.verified true`, no separation, geofence, failsafe or RTF event. Then `down.sh`; stop or deallocate the worker.
 
-## 5. Authorization template (first flight; do not reuse other texts)
-> I authorize ONE single-UAV autonomous simulator flight, run `<RUN_ID>`, on `<worker, verified identity>`, Webots commit `<accepted sha>`, webots-bin `<sha256>`, arducopter `<sha256>`, vehicle ardupilot_iris_gimbal_0 (sysid 1) only, mission commit `<P1.2 commit>`, config/first_flight_1uav.yaml sha256 1d5540f75a31a59f521eb0118bf1210d96d7c9d02f621f2b25a586af24a8bd6b, overlay sha256 cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e, after E-D1-LIVE-01 passed with evidence `<sha256>`. Process death is handled by the autopilot link failsafe (LAND). I accept the residual risks in section 4.6. One attempt, no retry.
+## 7. Missing before any authorization
+1. Owner decision on publication (section 9) and Webots pin update from `00f40c9` to the published P1.2 commit, as a new versioned integration artifact (RC1 stays frozen).
+2. W-DISARM-01 and W-E-D1-01 PASS with evidence, on the accepted binary (with the `PUSHPAK_AP_BIN` override).
+3. A run-specific authorization naming the worker, its shutdown deadline and the hashes below.
+4. `/proc` reads of the running SITL from the mission process on that worker (flight pins); the pins file written from the authorization.
+5. Accepted residual risks: LAND unproven with this code on Webots; RC input not gated; host or simulator death takes the autopilot with it; EKF failure lands without position control.
+
+## 8. Authorization template (first flight; do not reuse other texts)
+> I authorize ONE single-UAV autonomous simulator flight, run `<RUN_ID>`, on `<worker, verified identity>`, shutdown by `<UTC>`, Webots commit `<accepted sha>`, webots-bin `<sha256>`, arducopter sha256 202c2a8d9e2ee2f5be33a7fc72cdb9d3d8b44bcceeea3c38c836e319065b2ae7 (via PUSHPAK_AP_BIN), vehicle ardupilot_iris_gimbal_0 (sysid 1) only, mission commit `<published P1.2 sha>`, config/first_flight_1uav.yaml sha256 e7ea263d49418f3839f75d215ee3d856e188aebe84e2d43e5ecab3870c38471f, overlay sha256 cc25b00fb05322f5a04c18927087b929b7a273a4a3cfa748689675665014662e, after W-DISARM-01 and W-E-D1-01 passed with evidence `<sha256s>`. I accept the residual risks in section 7.5. One attempt, no retry.
+
+## 9. Publication (owner decision; nothing pushed)
+Proposed branch `integration/p1-2-first-flight-rtl` (new, so `dev/2h-relay` is not repointed at the perception commit without review):
+```
+git -C /home/azureuser/uavx-project fetch techfest
+git -C /home/azureuser/uavx-project merge-base --is-ancestor techfest/dev/2h-relay <P1.2 sha>   # must succeed
+git -C /home/azureuser/uavx-project ls-remote techfest refs/heads/integration/p1-2-first-flight-rtl  # must be empty
+git -C /home/azureuser/uavx-project push techfest <P1.2 sha>:refs/heads/integration/p1-2-first-flight-rtl
+git -C /home/azureuser/uavx-project ls-remote techfest refs/heads/integration/p1-2-first-flight-rtl  # must print <P1.2 sha>
+```
+No force, no main. The untracked self-symlink `uavx-project`, `PHASE1_CODEBASE_AUDIT.md`, the `.ppm` and the modified `CURRENT_RUN_ID` are not in any commit.

@@ -412,5 +412,9 @@ def test_first_flight_sequence_is_the_authorized_one():
     cfg = load_mission_config(ONE)
     h, f = cfg.flight_backend.short_hop, cfg.flight_backend.fleet_safety
     assert (f["base_layer_alt_m"], h["hold_sim_s"], h["leg_east_m"], h["leg_north_m"], h["dwell_sim_s"]) == (20.0, 10.0, 40.0, 0.0, 20.0)
-    assert cfg.flight_backend.uavsim_vehicles == "1" and cfg.perception.camera_pipeline_enabled is False
+    assert cfg.flight_backend.uavsim_vehicles == "1"
+    # Phase 1.2 rev 3 (phase card: "correct camera"): live frames are required and identity-checked; the AI detector
+    # stays off. Before rev 3 this asserted camera_pipeline_enabled is False.
+    assert cfg.perception.camera_pipeline_enabled is True and h["require_camera"] is True
+    assert cfg.perception.object_detection_enabled is False
     assert SimpleNamespace(**f).min_prearm_rtf == 0.5
