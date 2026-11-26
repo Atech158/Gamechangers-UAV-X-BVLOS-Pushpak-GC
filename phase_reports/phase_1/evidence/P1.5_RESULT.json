@@ -3,22 +3,29 @@
   "workstream": "mission",
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "f0adabfc49434f7af3ef99eeba25a157c6e83a6c",
+  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T20:54:40.990632+00:00",
+  "timestamp_utc": "2026-11-26T23:11:38Z",
   "tests": {
-    "command": "timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/perception/objects.py src/uavx/perception/camera_pipeline.py",
-    "result": "61 passed, 1 skipped",
-    "log": "phase_reports/phase_1/evidence/P1.5_targeted_tests.txt"
+    "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
+    "mission_reporting_adapter": "3 passed (src/uavx/tests/test_p1_5_mission_reporting.py)",
+    "real_rgb_replay": "SKIPPED: no interpreter with ultralytics on this VM; test_phase1_5_detector.py::test_optional_real_checkpoint_replay stays skip-if-absent",
+    "runtime": "NOT_RUN"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_5_AI_INTEGRATION_REPORT.md",
-    "phase_reports/phase_1/evidence/P1.5_targeted_tests.txt"
+    "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
+    "src/uavx/perception/mission_reporting.py",
+    "src/uavx/tests/test_p1_5_mission_reporting.py"
   ],
   "blockers": [
-    "Reporting-owned service does not pass camera topic into FrameRef or configured vertical FOV into projection and coverage; user prohibits editing reporting modules.",
-    "Real RGB replay not run: no replay frame supplied; live camera accuracy and latency pending.",
-    "M001 model is not enabled or selected in mission configuration; deployment must explicitly configure interpreter, path, and trusted hash."
+    "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
+    "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
+    "Real RGB replay with M001 (sha c847a45d...) not run: needs a detector interpreter (P15_MODEL_PYTHON) and a replay frame",
+    "M001 not enabled in any mission config (object_model_path/sha/python must be set deliberately)",
+    "Base reporting coverage grid (P1.7-owned) still uses hfov with square pixels; correct for the 640x480 UAVSim camera"
   ],
-  "next_action": "Coordinate with reporting owner to propagate camera topic and configured vertical FOV through reporting and coverage."
+  "next_action": "Provide a detector interpreter with ultralytics and one real camera frame, then run test_optional_real_checkpoint_replay with P15_REAL_REPLAY_IMAGE, P15_MODEL_SHA256, P15_MODEL_PYTHON.",
+  "vm_states_verified": false,
+  "cloud_spend_verified": false
 }

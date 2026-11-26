@@ -25,3 +25,7 @@ timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/test
 ```
 
 Live acceptance remains pending an authorized runtime and genuine image evidence.
+
+## Claude review (commit f35508f2501530d66fa76426820ca59d100309d0) — PARTIAL
+
+The opt-in low-altitude verification (default off) and the airspace reservation were reviewed: they deny on stale or missing traffic, and per-tick revalidation holds and stops on unsafe. No change was needed. It is now **refused together with search.fleet_frame_routes**, because interrupted returns from verification approaches are not validated against fleet routes. Still open: nearest-free-searcher selection. Targeted set: 781 passed, 1 skipped ([evidence/P1.3-P1.6_targeted_tests_claude.txt](evidence/P1.3-P1.6_targeted_tests_claude.txt)). Runtime: NOT_RUN.

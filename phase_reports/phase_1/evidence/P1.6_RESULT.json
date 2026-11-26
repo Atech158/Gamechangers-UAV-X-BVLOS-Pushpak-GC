@@ -1,24 +1,28 @@
 {
   "phase_id": "P1.6",
   "workstream": "mission",
-  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
+  "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "348861afbd046e0db99389451f5ce150ceb093db",
+  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T21:49:25.424831+00:00",
+  "timestamp_utc": "2026-11-26T23:11:38Z",
   "tests": {
-    "targeted": "72 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt",
-    "switch_off_search": "8 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt",
-    "socket": "NOT RUN: sandbox lacks sockets; command in report"
+    "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
+    "runtime": "NOT_RUN"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_6_ARUCO_REPORT.md",
-    "phase_reports/phase_1/evidence/P1.6_targeted_tests.txt"
+    "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
+    "src/uavx/perception/verification.py",
+    "src/uavx/flight/airspace_reservation.py"
   ],
   "blockers": [
-    "Socket camera and fleet integration not run outside the sandbox.",
-    "Runtime camera evidence, authorized live acceptance, and prior phase dependencies remain unverified.",
-    "Existing task assignment does not establish nearest selection across all free searchers."
+    "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
+    "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
+    "Nearest-free-searcher selection for verification tasks not implemented (task goes to the vehicle at whose waypoint it is assigned)",
+    "perception.low_alt_verification is refused together with search.fleet_frame_routes (interrupted returns from verification approaches not validated)"
   ],
-  "next_action": "Run the documented socket camera tests outside the sandbox, then schedule authorized runtime acceptance."
+  "next_action": "Implement nearest-free-searcher assignment in VerificationCoordinator, then validate verification approaches against the fleet-route interrupted-return check.",
+  "vm_states_verified": false,
+  "cloud_spend_verified": false
 }
