@@ -102,3 +102,41 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
         routes[name].append(tuple(pads[name]))
     validate_routes(routes, min_separation_m, position_error_m)
     return lanes, routes
+
+
+def plan_gap_revisits(routes, lanes, cells, min_separation_m, position_error_m, *, merge_m, max_cells,
+                      inside=lambda x, y: True):
+    """Assign frame-coverage gap cells to the vehicle whose own lane block contains them.
+
+    routes: validated name -> [pad, lane points..., pad]; lanes: name -> [(a, b), ...]. A cell is merged onto a
+    merge_m grid, kept only inside its owner's lane block (+- merge_m / 2) and the caller's fence test, and visited
+    nearest-first after the vehicle's last lane point, at most max_cells per vehicle. The whole new route set,
+    including direct interrupted returns to the pad, must validate; otherwise ValueError (no revisit is flown).
+    Returns (name -> [cells], unassigned cells).
+    """
+    if not math.isfinite(merge_m) or merge_m <= 0 or int(max_cells) < 0:
+        raise ValueError('invalid revisit settings')
+    merged = sorted({((math.floor(x / merge_m) + .5) * merge_m, (math.floor(y / merge_m) + .5) * merge_m)
+                     for x, y in cells})
+    blocks = {n: (min(min(a[0], b[0]) for a, b in ls) - merge_m / 2, max(max(a[0], b[0]) for a, b in ls) + merge_m / 2)
+              for n, ls in lanes.items() if ls}
+    owned, unassigned = {n: [] for n in routes}, []
+    for c in merged:
+        owners = [n for n, (lo, hi) in blocks.items() if lo <= c[0] <= hi and n in routes]
+        if len(owners) == 1 and inside(*c):
+            owned[owners[0]].append(c)
+        else:
+            unassigned.append(c)
+    visits, new_routes = {}, {}
+    for name, route in routes.items():
+        here, todo, order = route[-2], list(owned[name]), []
+        while todo and len(order) < int(max_cells):
+            nxt = min(todo, key=lambda c: (math.dist(here, c), c))
+            todo.remove(nxt)
+            order.append(nxt)
+            here = nxt
+        unassigned.extend(todo)
+        visits[name] = order
+        new_routes[name] = list(route[:-1]) + order + [route[-1]]
+    validate_interrupted_returns(new_routes, min_separation_m, position_error_m)
+    return visits, unassigned

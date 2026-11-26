@@ -59,6 +59,7 @@ from uavx.planner.mission_planner import MissionPlanner, PoITaskState
 from uavx.reporting.link import ReportLinkConfig
 from uavx.perception.objects import ObjectDetectionWorker, SidecarObjectDetector
 from uavx.reporting.service import DetectionReportingService
+from uavx.perception.mission_reporting import MissionReportingService
 from uavx.safety.safety_monitor import SafetyMonitor, SafetyViolation
 from uavx.relay.relay_manager import RelayManager, SwarmPacket, LinkQuality
 from uavx.reconfig.reconfig_handler import ReconfigurationHandler, FailureEvent
@@ -189,6 +190,7 @@ class SwarmOrchestrator:
         self.landing_scheduler: Optional[LandingScheduler] = None
         self.camera_router: Optional[FleetCameraRouter] = None
         self.frame_coverage = None
+        self.fleet_frame_routes: Optional[Dict[str, Any]] = None   # Phase 1.4: validated 7-10 UAV search routes
         # Phase 2G-3: camera stream health during SEARCH (mission-clock seconds). A gap never stops the flight; lanes
         # flown inside a gap are recorded as not imaged (and, with revisits on, are flown again first).
         self.camera_events: List[Dict[str, Any]] = []
@@ -229,17 +231,26 @@ class SwarmOrchestrator:
                 selected = {v.name for v in self.uavsim_vehicles}
                 self.parked_identities = identities_from_vehicles(
                     v for v in self.uavsim_manifest.vehicles if v.name not in selected)
+                fleet_routes_on = bool(getattr(getattr(config, "search", None), "fleet_frame_routes", False))
+                if fleet_routes_on and len(self.uavsim_vehicles) <= 6:
+                    raise ValueError("search.fleet_frame_routes is for the 7-10 UAV horizontal-plan executor")
                 if len(self.uavsim_vehicles) > 6:
                     # Shared altitude is permitted only after the complete horizontal tracks validate.
                     from uavx.flight.fleet_transition_plan import Vehicle, make_plan
                     hop = getattr(fb_cfg, "short_hop", None)
-                    if not hop:
-                        raise ValueError("horizontal transition gate requires explicit short_hop waypoints")
-                    profile = ShortHop.from_dict(hop)
+                    if hop:
+                        profile = ShortHop.from_dict(hop)
+                        first = {v.name: (v.spawn_enu[0] + profile.leg_east_m, v.spawn_enu[1] + profile.leg_north_m)
+                                 for v in self.uavsim_vehicles}
+                    elif getattr(fb_cfg, "search_sweep", None) and fleet_routes_on:
+                        # Phase 1.4: the validated fleet frame routes; the launch track is pad -> first lane point.
+                        self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
+                        first = {n: tuple(r[1]) for n, r in self.fleet_frame_routes["routes"].items()}
+                    else:
+                        raise ValueError("horizontal transition gate requires explicit short_hop waypoints or a "
+                                         "search_sweep with search.fleet_frame_routes: true")
                     vehicles = [Vehicle(v.name, int(v.sysid), int(v.mavlink_endpoint.rsplit(":", 1)[-1]),
-                                        tuple(v.spawn_enu[:2]),
-                                        (v.spawn_enu[0] + profile.leg_east_m,
-                                         v.spawn_enu[1] + profile.leg_north_m))
+                                        tuple(v.spawn_enu[:2]), first[v.name])
                                 for v in self.uavsim_vehicles]
                     self.horizontal_transition_plan = make_plan(
                         vehicles, min_separation_m=config.safety.min_separation_m,
@@ -741,7 +752,15 @@ class SwarmOrchestrator:
                     out += spawn_frame_problems(self.uavsim_manifest, v)
         if cfg.enforce_min_separation:
             active = [v for v in self.fleet_identities if v.name in ids_]
-            if self.short_hop is None:
+            if self.short_hop is None and self.fleet_frame_routes is not None:
+                # Phase 1.4: re-check the complete routes (and direct interrupted returns) against the current R_SAFE.
+                from uavx.flight.fleet_search_plan import validate_interrupted_returns
+                try:
+                    validate_interrupted_returns({v.name: self.fleet_frame_routes["routes"][v.name] for v in active},
+                                                 self.config.safety.min_separation_m, cfg.position_error_m)
+                except (KeyError, ValueError) as exc:
+                    out.append(f"enforce_min_separation: fleet frame routes: {exc}")
+            elif self.short_hop is None:
                 out.append("enforce_min_separation: only the short_hop profile can be checked before takeoff")
             else:
                 targets = self.short_hop.targets(active, self.altitude_plan)
@@ -2738,6 +2757,81 @@ class SwarmOrchestrator:
                         for u, p in self.search_result.get("plans", {}).items()}
         return out
 
+    def _plan_fleet_frame_routes(self, config: Any, fb_cfg: Any) -> Dict[str, Any]:
+        """Phase 1.4: validated 7-10 UAV search routes at the shared layer, from the configured R_SAFE
+        (safety.min_separation_m), camera FOV, manifest ROI and geofence. Raises if any pair of complete routes or
+        direct interrupted returns to the pads could come closer than R_SAFE plus both position errors."""
+        from uavx.config import PerceptionConfig
+        from uavx.flight.fleet_search_plan import validate_interrupted_returns
+        sweep = SearchSweep.from_dict(fb_cfg.search_sweep)
+        if sweep.relays:
+            raise ValueError("search.fleet_frame_routes does not support relays")
+        perc = getattr(config, "perception", None) or PerceptionConfig()
+        if perc.low_alt_verification:
+            raise ValueError("search.fleet_frame_routes with perception.low_alt_verification is not validated yet")
+        alt = float(self.fleet_safety_cfg.base_layer_alt_m)
+        sep, err = float(config.safety.min_separation_m), float(self.fleet_safety_cfg.position_error_m)
+        lanes, routes = sweep.fleet_frame_plan(
+            self.fleet_identities, alt, getattr(self.uavsim_manifest, "roi", None), config.safety.geofence,
+            math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
+        validate_interrupted_returns(routes, sep, err)
+        return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err}
+
+    @staticmethod
+    def _fleet_route_plans(fr: Dict[str, Any], active: Sequence[Any], alts: Dict[str, float],
+                           sweep: SearchSweep) -> Dict[str, Dict[str, Any]]:
+        """Per-vehicle search plans in the strip-plan shape the search loop flies: the lane points of the route."""
+        plans = {}
+        for k, name in enumerate(sorted(fr["routes"], key=lambda n: (fr["routes"][n][0][0], n))):
+            if name not in {v.name for v in active}:
+                continue
+            route, lanes = fr["routes"][name], fr["lanes"][name]
+            xs = sorted(a[0] for a, _ in lanes)
+            path = sum(math.dist(a, b) for a, b in zip(route, route[1:]))
+            plans[name] = {"strip": (xs[0], xs[-1], min(min(a[1], b[1]) for a, b in lanes),
+                                     max(max(a[1], b[1]) for a, b in lanes)),
+                           "strip_index": k, "pad": tuple(route[0]), "altitude_m": alts[name],
+                           "lane_spacing_m": round(xs[1] - xs[0], 2) if len(xs) > 1 else 0.0,
+                           "path_m": round(path, 1), "est_sim_s": round(path / sweep.cruise_mps, 1),
+                           "waypoints": [tuple(p) for p in route[1:-1]], "route": "FLEET_FRAME_ROUTE"}
+        return plans
+
+    async def _fleet_gap_revisits(self, fr, plans, ids, sweep, fly_to, withdrawn, res) -> None:
+        """Phase 1.4: after every lane pass completed, frame-coverage gap cells inside each vehicle's own block are
+        visited only if the whole extended route set (with direct interrupted returns) still validates."""
+        from uavx.flight.fleet_search_plan import plan_gap_revisits
+        rv = res["frame_revisits"] = {"status": None, "cells": {}, "unassigned": 0, "outcomes": {}}
+        gf, m = self.config.safety.geofence, sweep.geofence_margin_m
+        try:
+            visits, unassigned = plan_gap_revisits(
+                {u: fr["routes"][u] for u in ids}, {u: fr["lanes"][u] for u in ids},
+                self.frame_coverage.uncovered_cells(), fr["min_separation_m"], fr["position_error_m"],
+                merge_m=sweep.lane_spacing_m(fr["altitude_m"]),
+                max_cells=self.search_config.fleet_revisit_max_cells,
+                inside=lambda x, y: gf.min_x_m + m <= x <= gf.max_x_m - m and gf.min_y_m + m <= y <= gf.max_y_m - m)
+        except ValueError as exc:
+            rv["status"] = f"REFUSED: {exc}"
+            logger.warning("Frame-gap revisits refused (none flown): %s", exc)
+            return
+        rv.update(status="PLANNED", unassigned=len(unassigned),
+                  cells={u: [list(c) for c in cs] for u, cs in visits.items() if cs})
+
+        async def revisit(u_id: str) -> str:
+            prev = tuple(plans[u_id]["waypoints"][-1])
+            for x, y in visits[u_id]:
+                out = await fly_to(u_id, x, y, plans[u_id]["altitude_m"], prev)
+                if out:
+                    return out
+                prev = (x, y)
+            return "COMPLETE"
+
+        todo = [u for u in ids if visits.get(u)]
+        for u_id, out in zip(todo, await asyncio.gather(*(revisit(u) for u in todo), return_exceptions=True)):
+            rv["outcomes"][u_id] = out if isinstance(out, str) else repr(out)
+            if rv["outcomes"][u_id] != "COMPLETE" and not withdrawn(u_id):
+                await self._dispatch(u_id, "hold", Owner.MISSION)   # recovered with the others
+        rv["status"] = "COMPLETE" if all(o == "COMPLETE" for o in rv["outcomes"].values()) else "INTERRUPTED"
+
     async def _run_search_sweep(self) -> None:
         """
         Phase 2G-1: each vehicle sweeps its own strip of the search area at its own layer (flight/search_sweep.py),
@@ -2765,12 +2859,21 @@ class SwarmOrchestrator:
                 lane_seen = lambda x, y0, y1, alt: history.lane_last_seen(x, y0, y1, min(footprint_m(alt)) / 2.0)
             except (CoverageHistoryError, ValueError) as exc:
                 history_problems.append(f"coverage history rejected: {exc}")
-        plans, relay_plan, problems, conn = plan_search_with_relays(
-            sweep, active, alts, roi, self.config.safety.geofence,
-            (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
-            sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
-            sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
-            lane_last_seen=lane_seen)
+        fleet_routes = self.fleet_frame_routes
+        if fleet_routes is not None:
+            # Phase 1.4 (7-10 UAV): fly exactly the routes validated at start-up (pad -> lane block -> pad, including
+            # direct interrupted returns); the strip planner, relays and lane-history ordering are not used.
+            plans, relay_plan, conn = self._fleet_route_plans(fleet_routes, active, alts, sweep), None, {}
+            problems = [f"{v.name}: no validated fleet route" for v in active if v.name not in plans]
+            if self.coverage_history_input is not None:
+                problems.append("coverage history is not supported with search.fleet_frame_routes")
+        else:
+            plans, relay_plan, problems, conn = plan_search_with_relays(
+                sweep, active, alts, roi, self.config.safety.geofence,
+                (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
+                sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
+                sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
+                lane_last_seen=lane_seen)
         problems = history_problems + problems
         # Phase 2H-6: report-network monitor (passive, always on) and optional relay recovery (default off).
         monitor: Optional[ConnectivityMonitor] = None
@@ -2832,6 +2935,12 @@ class SwarmOrchestrator:
             self._termination_reason = self._stop_request
             return
         res["phase"] = self._mission_phase = "SEARCH"
+        if fleet_routes is not None:
+            # Search segments are reserved against every airborne vehicle (not only verifiers).
+            self._airspace_reservations = AirspaceReservations(
+                fleet_routes["min_separation_m"], fleet_routes["position_error_m"],
+                self.config.safety.max_flight_speed_mps, separate_search=True)
+            res["reservations"] = {"granted": 0, "denied": 0, "released": 0, "holds": []}
         clock = self.mission_clock
         clock.update()
         sweep_start_sim = clock.sim_elapsed_s
@@ -2888,7 +2997,11 @@ class SwarmOrchestrator:
                 outcome = await self._verification_at_waypoint(u_id, alt)
                 if outcome:
                     return outcome
-            if self.verification is not None:
+            if fleet_routes is not None:
+                out = await reserve_segment(u_id, x, y, alt)
+                if out:
+                    return out
+            elif self.verification is not None:
                 st = self.drones[u_id].state
                 start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
                 if not self._reserve_airspace(u_id, (start, (x, y, alt))):
@@ -2908,10 +3021,37 @@ class SwarmOrchestrator:
                     return "BUDGET_EXHAUSTED"
                 st = drone.state
                 if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
+                    if fleet_routes is not None:
+                        # Arrived: the segment is released; an interrupted segment stays reserved (conservative).
+                        self._airspace_reservations.release(u_id)
+                        res["reservations"]["released"] += 1
                     return None
                 if time.monotonic() >= deadline:
                     return "LEG_TIMEOUT"
                 await asyncio.sleep(0.2)
+
+        async def reserve_segment(u_id: str, x: float, y: float, alt: float) -> Optional[str]:
+            """Phase 1.4: reserve the next segment; denied -> hold, bounded retries, then fleet recovery."""
+            rs, scfg = res["reservations"], self.search_config
+            retries = max(0, int(scfg.fleet_reservation_retries))
+            for attempt in range(retries + 1):
+                st = self.drones[u_id].state
+                if self._reserve_airspace(u_id, ((st.local_x_m, st.local_y_m, st.relative_altitude_m), (x, y, alt))):
+                    rs["granted"] += 1
+                    return None
+                rs["denied"] += 1
+                if attempt == 0:
+                    rs["holds"].append({"uav": u_id, "target": [round(x, 2), round(y, 2)]})
+                    await self._dispatch(u_id, "hold", Owner.MISSION)
+                if withdrawn(u_id):
+                    return withdrawn(u_id)
+                if self._progress_stopped():
+                    return "STOPPED"
+                if attempt < retries:
+                    await asyncio.sleep(max(0.0, float(scfg.fleet_reservation_retry_wall_s)))
+            self._request_stop("SEARCH_AIRSPACE_DENIED",
+                               f"{u_id}: segment to ({x:.1f}, {y:.1f}) not reserved after {retries} retries")
+            return "AIRSPACE_DENIED"
 
         def now_s() -> float:
             clock.update()
@@ -2941,8 +3081,8 @@ class SwarmOrchestrator:
                         credit(u_id, plan["waypoints"][i - 1], (x, y), alt, lane_start, t_end)
                     else:                             # 2G-3: flown inside a camera gap: NOT searched
                         leg["lanes_not_imaged"].append(tracker.lanes[i // 2].lane_id)
-            if not sweep.revisit:
-                return "COMPLETE"
+            if not sweep.revisit or fleet_routes is not None:
+                return "COMPLETE"     # Phase 1.4: fleet revisits are frame-gap routes, validated after the lane pass
             # Phase 2G-2: revisit rounds for targets that appear after first coverage (budget- and endurance-bounded)
             waits = 0
             while leg["revisit_rounds"] < sweep.max_revisit_rounds:
@@ -3094,6 +3234,9 @@ class SwarmOrchestrator:
                     res["connectivity_monitor_error"] = repr(exc)
                 res["connectivity"] = monitor.summary()
         outcomes = results[0] if isinstance(results[0], list) else [results[0]] * len(ids)
+        if (fleet_routes is not None and sweep.revisit and self.frame_coverage is not None
+                and not self._progress_stopped() and all(o == "COMPLETE" for o in outcomes)):
+            await self._fleet_gap_revisits(fleet_routes, plans, ids, sweep, fly_to, withdrawn, res)
         for r_id, r_out in zip(relay_ids, results[1:]):
             leg = res["relay"]["legs"].setdefault(r_id, {"station": relay_plan.relay_of[r_id], "on_station_sim_s": None})
             leg["outcome"] = r_out if isinstance(r_out, str) else repr(r_out)
@@ -4009,7 +4152,8 @@ class SwarmOrchestrator:
                 min(gf.max_alt_m, self.config.flight_backend.max_altitude_m),
                 self.search_sweep.min_revisit_interval_sim_s)
         gcs = self.config.gcs
-        self.reporting = DetectionReportingService(
+        # Phase 1.5: mission adapter: configured hfov/vfov and the declared camera topic reach object detections.
+        self.reporting = MissionReportingService(
             self.relay_manager, self._reporting_positions,
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
             Path(self.flight_logger.run_dir) / "reporting", extent,
@@ -4018,7 +4162,11 @@ class SwarmOrchestrator:
             deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
             confirm_frames=self.perception_config.confirm_frames,
             known_reported_marker_ids=self.known_reported_marker_ids,
-            object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m)
+            object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
+            hfov_rad=math.radians(self.perception_config.hfov_deg),
+            vfov_rad=math.radians(self.perception_config.vfov_deg),
+            camera_topics={v.name: v.camera_topic for v in
+                           (self.fleet_identities or identities_from_vehicles(self.uavsim_vehicles or []))})
         if self.perception_config.low_alt_verification:
             pipeline = self.reporting.pipeline
             pipeline.on_candidate = None
