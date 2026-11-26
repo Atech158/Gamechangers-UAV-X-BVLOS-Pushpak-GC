@@ -93,6 +93,7 @@ class FailsafeInputs:
     distance_to_target_m: Optional[float]      # None when no mission target is active
     heartbeat_age_wall_s: Optional[float] = None   # mode and armed state come from HEARTBEAT
     position_valid: bool = True                # False: position fields are not finite numbers
+    target_xy: Optional[Tuple[float, float]] = None   # the mission target the distance is to (new leg = new window)
 
 
 @dataclass
@@ -123,6 +124,7 @@ class FailsafeSupervisor:
         self._best_dist: Optional[float] = None
         self._best_sim: Optional[float] = None
         self._nav_fired = False
+        self._nav_target: Optional[Tuple[float, float]] = None
         self._battery_stale = False
         self._return_requested = False
         self._battery_stale_since: Optional[float] = None
@@ -359,6 +361,14 @@ class FailsafeSupervisor:
         d = i.distance_to_target_m
         if d is None:
             self._best_dist = self._best_sim = None
+            return None
+        if i.target_xy is not None and (self._nav_target is None
+                                        or math.dist(self._nav_target, i.target_xy) > self.p.nav_arrived_m):
+            # Harness finding 3: a new leg starts a new progress window; the best distance to the PREVIOUS target says
+            # nothing about progress towards this one. A vehicle that then makes no progress still trips the stall; a
+            # re-sent target within nav_arrived_m of the current one is the same leg and does not restart the window.
+            self._nav_target = tuple(i.target_xy)
+            self._best_dist, self._best_sim = d, i.sim_s
             return None
         if d <= self.p.nav_arrived_m:
             # Found live in Phase 2E: a hover on station longer than the window read as "no progress" and ended the mission.

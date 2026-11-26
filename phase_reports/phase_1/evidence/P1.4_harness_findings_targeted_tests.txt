@@ -1,0 +1,12 @@
+# HEAD aef1b8de18545cc514fb401462dc39a402b33978 + working-tree harness fixes; 2026-11-26T23:29:03Z
+# files: src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_p1_3_horizontal_executor.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_4_nav_stall_new_leg.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_p1_6_airspace_reservation.py src/uavx/tests/test_phase1_1_ed1_link_failsafe.py src/uavx/tests/test_phase1_1_ed1_secondary_failsafes.py src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase2d_fix_failsafe.py src/uavx/tests/test_phase2f_1b2_short_hop.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1c0_safety.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2g_1_search_sweep.py src/uavx/tests/test_phase2g_2_revisit.py src/uavx/tests/test_phase2g_3_camera_e2e.py 
+........................................................................ [ 11%]
+........................................................................ [ 23%]
+........................................................................ [ 34%]
+........................................................................ [ 46%]
+........................................................................ [ 58%]
+........................................................................ [ 69%]
+........................................................................ [ 81%]
+........................................................................ [ 92%]
+............................................                             [100%]
+620 passed in 491.89s (0:08:11)

@@ -92,6 +92,24 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
         for index, (a, b) in enumerate(lanes[name]):
             points.extend((a, b) if index % 2 == 0 else (b, a))
         routes[name] = points
+    if not uncovered:
+        # Harness finding 2: pads inside the area (e.g. a pad column at the GCS) make direct returns from the far
+        # x-blocks sweep across the near ones. Keep the x-block plan when it holds; otherwise use pad bands.
+        try:
+            validate_interrupted_returns({n: r + [r[0]] for n, r in routes.items()}, min_separation_m,
+                                         position_error_m)
+        except ValueError as first:
+            for axis in sorted((0, 1), key=lambda k: -(max(p[k] for p in pads.values())
+                                                        - min(p[k] for p in pads.values()))):
+                try:
+                    band_lanes = plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap,
+                                                min_separation_m + 2 * position_error_m, axis)
+                    band_routes = {n: _boustrophedon(pads[n], band_lanes[n]) + [tuple(pads[n])] for n in names}
+                    validate_interrupted_returns(band_routes, min_separation_m, position_error_m)
+                except ValueError:
+                    continue
+                return band_lanes, band_routes
+            raise first
     for cell in uncovered:
         if (len(cell) != 2 or not all(math.isfinite(v) for v in cell) or
                 not extent[0] <= cell[0] <= extent[1] or not extent[2] <= cell[1] <= extent[3]):
@@ -118,11 +136,13 @@ def plan_gap_revisits(routes, lanes, cells, min_separation_m, position_error_m, 
         raise ValueError('invalid revisit settings')
     merged = sorted({((math.floor(x / merge_m) + .5) * merge_m, (math.floor(y / merge_m) + .5) * merge_m)
                      for x, y in cells})
-    blocks = {n: (min(min(a[0], b[0]) for a, b in ls) - merge_m / 2, max(max(a[0], b[0]) for a, b in ls) + merge_m / 2)
-              for n, ls in lanes.items() if ls}
+    h = merge_m / 2
+    blocks = {n: tuple((min(min(a[k], b[k]) for a, b in ls) - h, max(max(a[k], b[k]) for a, b in ls) + h)
+                       for k in (0, 1)) for n, ls in lanes.items() if ls}
     owned, unassigned = {n: [] for n in routes}, []
     for c in merged:
-        owners = [n for n, (lo, hi) in blocks.items() if lo <= c[0] <= hi and n in routes]
+        owners = [n for n, box in blocks.items() if n in routes
+                  and all(lo <= c[k] <= hi for k, (lo, hi) in enumerate(box))]
         if len(owners) == 1 and inside(*c):
             owned[owners[0]].append(c)
         else:
@@ -140,3 +160,62 @@ def plan_gap_revisits(routes, lanes, cells, min_separation_m, position_error_m, 
         new_routes[name] = list(route[:-1]) + order + [route[-1]]
     validate_interrupted_returns(new_routes, min_separation_m, position_error_m)
     return visits, unassigned
+
+
+def _boustrophedon(pad, lanes):
+    """pad followed by the lanes, nearest lane end first, alternating direction."""
+    lanes = list(lanes)
+    if math.dist(pad, lanes[-1][0]) < math.dist(pad, lanes[0][0]) - 1e-9:
+        lanes.reverse()
+    a, b = lanes[0]
+    flip = math.dist(pad, b) < math.dist(pad, a) - 1e-9
+    points = [tuple(pad)]
+    for index, (a, b) in enumerate(lanes):
+        points.extend((b, a) if (index % 2 == 0) == flip else (a, b))
+    return points
+
+
+def plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap, need_m, axis):
+    """One band per vehicle across `axis` (0: x-bands, lanes along y; 1: y-bands, lanes along x).
+
+    Each band is a rectangle that CONTAINS its own pad, so the pad, every lane and every direct return from any
+    point of the route lie inside that convex band; adjacent bands are need_m (R_SAFE + 2 x position error) apart.
+    Lanes are placed on both edges of a band that borders a buffer (the 1-overlap footprint then images the
+    buffer from both sides when footprint >= need_m) and evenly in between. Raises when pads are outside the area
+    along the band axis or closer than need_m along it. The caller validates the routes.
+    """
+    vals = tuple(map(float, extent)) + (altitude_m, hfov_rad, aspect, overlap, need_m)
+    if (not all(math.isfinite(v) for v in vals) or not pads or altitude_m <= 0 or not 0 < hfov_rad < math.pi
+            or aspect <= 0 or not 0 <= overlap < 1 or need_m <= 0 or axis not in (0, 1)):
+        raise ValueError('invalid band parameters')
+    lo_u, hi_u = float(extent[2 * axis]), float(extent[2 * axis + 1])
+    lo_v, hi_v = float(extent[2 * (1 - axis)]), float(extent[2 * (1 - axis) + 1])
+    names = sorted(pads, key=lambda n: (pads[n][axis], n))
+    us = [float(pads[n][axis]) for n in names]
+    if not all(lo_v <= float(pads[n][1 - axis]) <= hi_v for n in names):
+        raise ValueError('pad outside the search area across the lanes: no band can contain it')
+    area_lo, area_hi = lo_u, hi_u
+    lo_u, hi_u = min(lo_u, us[0]), max(hi_u, us[-1])   # an end band reaches out to a pad beyond the area
+    if any(b - a < need_m - 1e-9 for a, b in zip(us, us[1:])):
+        raise ValueError(f'pads closer than {need_m:g} m along the band axis')
+    spacing = 2 * altitude_m * math.tan(hfov_rad / 2) * min(1, aspect) * (1 - overlap)
+    n, width = len(names), hi_u - lo_u
+    cuts = []   # buffer k lies between pad k and pad k+1, as near the equal-width cut as the pads allow
+    for k in range(1, n):
+        g = min(max(lo_u + k * width / n - need_m / 2, us[k - 1]), us[k] - need_m)
+        cuts.append((g, g + need_m))
+    edges = [lo_u] + [c for g in cuts for c in g] + [hi_u]
+    result = {}
+    for k, name in enumerate(names):
+        lo, hi = edges[2 * k], edges[2 * k + 1]
+        # outer area edges are inset half a lane spacing (no imaging outside the area); buffer edges are not
+        lo_a, hi_a = max(lo, area_lo), min(hi, area_hi)   # lanes image the area only
+        if hi_a < lo_a:
+            raise ValueError(f'{name}: band has no search area')
+        a = lo_a + (min(spacing / 2, (hi_a - lo_a) / 2) if lo_a == area_lo else 0.0)
+        b = hi_a - (min(spacing / 2, (hi_a - lo_a) / 2) if hi_a == area_hi else 0.0)
+        m = max(1, math.ceil((b - a) / spacing)) if b - a > 1e-6 else 0
+        positions = [a + i * (b - a) / m for i in range(m + 1)] if m else [a]
+        mk = (lambda u, v: (u, v)) if axis == 0 else (lambda u, v: (v, u))
+        result[name] = [(mk(u, lo_v), mk(u, hi_v)) for u in positions]
+    return result

@@ -144,9 +144,33 @@ def test_ten_uav_search_without_the_switch_stays_refused(safe, tmp_path):
         make(tmp_path, cfg_for(tmp_path, routes=False))
 
 
-def test_switch_with_six_or_fewer_vehicles_is_refused(safe, tmp_path):
-    with pytest.raises(ValueError, match="7-10 UAV"):
-        make(tmp_path, cfg_for(tmp_path, n=2), n=2)
+COLUMN = {i: {"spawn": {"enu": [0.0, 30.0 * i, 0.195, 0, 0, 0.04]}} for i in range(10)}   # pads at the GCS
+
+
+def test_six_uav_search_with_central_pad_column_flies_separated_pad_bands(safe, tmp_path, monkeypatch):
+    """Harness finding 2: six pads in a column INSIDE the area. Layered search breached R_SAFE; with the switch the
+    six vehicles fly validated pad bands at one layer, every airborne pair >= R_SAFE, under the horizontal executor."""
+    cfg = cfg_for(tmp_path, n=6, extent=[-250.0, 250.0, -250.0, 250.0])
+    orch = SwarmOrchestrator(config=cfg, sim_mode="sitl", is_smoke_test=True, custom_log_dir=str(tmp_path / "run"),
+                             uavsim_manifest=fleet_manifest(n=6, overrides=COLUMN))
+    assert orch.horizontal_transition_plan is not None and orch.fleet_safety_cfg.enforce_min_separation
+    dists = watch_separation(orch, monkeypatch)
+    asyncio.run(orch.run(max_duration_s=3000))
+    assert orch._termination_reason == "SEARCH_COMPLETE", orch.search_result.get("plan_problems")
+    alts = {round(s.relative_altitude_m) for s in orch.telemetry_map.values()}
+    assert dists and min(dists) >= orch.config.safety.min_separation_m
+    assert len({p["altitude_m"] for p in orch.search_result["plans"].values()}) == 1   # one shared layer
+    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED" and alts == {0}
+
+
+def test_switch_without_a_search_or_with_one_vehicle(safe, tmp_path):
+    with pytest.raises(ValueError, match="at least two"):
+        make(tmp_path, cfg_for(tmp_path, n=1), n=1)
+    with pytest.raises(ValueError, match="routes violate|interrupted returns"):
+        # ten pads in a column reach 20 m past the area edge, 30 m apart: no separated band for uav10 -> refused
+        SwarmOrchestrator(config=cfg_for(tmp_path, extent=[-250.0, 250.0, -250.0, 250.0]), sim_mode="sitl",
+                          is_smoke_test=True, custom_log_dir=str(tmp_path / "r2"),
+                          uavsim_manifest=fleet_manifest(n=10, overrides=COLUMN))
 
 
 def test_configured_r_safe_changes_the_plan(safe, tmp_path):
