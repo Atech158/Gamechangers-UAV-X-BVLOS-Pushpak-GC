@@ -228,7 +228,7 @@ class SwarmOrchestrator:
                 self.parked_identities = identities_from_vehicles(
                     v for v in self.uavsim_manifest.vehicles if v.name not in selected)
                 if len(self.uavsim_vehicles) > 6:
-                    # Additional feasibility gate; the existing executor still requires layers.
+                    # Shared altitude is permitted only after the complete horizontal tracks validate.
                     from uavx.flight.fleet_transition_plan import Vehicle, make_plan
                     hop = getattr(fb_cfg, "short_hop", None)
                     if not hop:
@@ -246,8 +246,12 @@ class SwarmOrchestrator:
                         ceiling_m=self._altitude_ceiling(config),
                         speed_mps=config.safety.max_flight_speed_mps,
                         step_s=config.mission.time_step_s)
-                self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
-                                                  ceiling_m=self._altitude_ceiling(config))
+                    self.fleet_safety_cfg.enforce_min_separation = True
+                    self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
+                        self._altitude_ceiling(config), self.horizontal_transition_plan.altitude_m)
+                else:
+                    self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
+                                                      ceiling_m=self._altitude_ceiling(config))
                 companion = fb_cfg.companion_heartbeat_sysid
                 if companion is not None:
                     taken = {int(v.sysid) for v in self.uavsim_manifest.vehicles}
@@ -693,6 +697,10 @@ class SwarmOrchestrator:
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
         launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities)
+        horizontal = getattr(self, "horizontal_transition_plan", None)
+        if horizontal is not None:
+            active_names = {v.name for v in active}
+            launch.waves = [[v.name] for v in horizontal.vehicles if v.name in active_names]
         self.launch_waves = launch.waves
         failures = fleet_preflight(
             connection_verified=self.fleet_connection_verified, fleet=active,
@@ -951,14 +959,54 @@ class SwarmOrchestrator:
             return
         logger.info("Fleet preflight passed. Launch waves %s, layers %s", self.launch_waves, self.altitude_plan.altitudes)
         self._mission_phase = "TAKEOFF"      # 2F-1c-B: whoever calls takeoff, the phase reflects the climb
-        for wave in self.launch_waves:
+        horizontal = getattr(self, "horizontal_transition_plan", None)
+        previous = []
+        for wave in self.launch_waves + ([[]] if horizontal is not None else []):
             if self._progress_stopped():
                 logger.warning("Stop requested (%s): no further launch wave is started.", self._stop_request)
                 return
+            if horizontal is not None and previous:
+                # A successful command acknowledgement alone does not prove a completed climb.
+                start = time.monotonic()
+                while True:
+                    await self._takeoff_safety_tick({})
+                    if self._progress_stopped():
+                        return
+                    states = {u: (self.drones[u].state.relative_altitude_m, bool(self.drones[u].state.armed))
+                              for u in previous}
+                    for u in previous:
+                        state = self.drones[u].state
+                        if not all(math.isfinite(value) for value in
+                                   (state.local_x_m, state.local_y_m, state.relative_altitude_m)):
+                            self._hop_safety_event(u, "TELEMETRY_INVALID", "non-finite position", True)
+                    if self._progress_stopped():
+                        return
+                    ready, blocking = horizontal_release(states, self.altitude_plan, cfg)
+                    ready = ready and all(armed for _, armed in states.values())
+                    if ready and time.monotonic() - start >= horizontal.step_s:
+                        break
+                    if time.monotonic() - start >= cfg.climb_timeout_wall_s:
+                        detail = f"climb progress or launch delay not confirmed: {blocking}"
+                        self.safety_timeline.setdefault("horizontal_launch_faults", []).append(
+                            {"reason": "STALL", "detail": detail, "epoch_s": time.time()})
+                        self._request_stop("HORIZONTAL_LAUNCH_STALL", detail)
+                        return
+                    await asyncio.sleep(min(self._tick_s(), max(0.01, horizontal.step_s)))
+            if not wave:
+                break  # Final vehicle must pass the same telemetry gate as earlier waves.
             wave = [u for u in wave if u in self._active_vehicle_ids()]
             alts = {u: self.altitude_plan.lock(u) for u in wave}
             # 2F-1c-B: each climb is a task watched every tick (deadline, signals, safety); no 240 s blind wait.
             results = await self._climb_wave_monitored(wave, alts, cfg.climb_timeout_wall_s)
+            if horizontal is not None:
+                previous.extend(wave)
+                failed = [u for u in wave if results.get(u) != "CLIMBED"]
+                if failed:
+                    detail = f"launch failed or stalled: {[(u, results.get(u)) for u in failed]}"
+                    self.safety_timeline.setdefault("horizontal_launch_faults", []).append(
+                        {"reason": "LAUNCH_FAILED", "detail": detail, "epoch_s": time.time()})
+                    self._request_stop("HORIZONTAL_LAUNCH_FAILED", detail)
+                    return
             for u_id in wave:
                 why = results.get(u_id)
                 if why in ("CLIMB_TIMEOUT", "TAKEOFF_FAILED"):
@@ -1321,6 +1369,9 @@ class SwarmOrchestrator:
             vehicles = [u for u in vehicles if u not in done_already]
         fleet = [v for v in self.fleet_identities if v.name in vehicles]
         sched = self.landing_scheduler = LandingScheduler(fleet, self.altitude_plan, cfg)
+        horizontal = getattr(self, "horizontal_transition_plan", None)
+        if horizontal is not None:
+            sched.order = [v.name for v in reversed(horizontal.vehicles) if v.name in sched.recs]
         for u_id, why in self._hop_emergency_landing.items():
             if u_id in sched.recs:   # 2F-1c0: already landing by failsafe; protect where it is, never re-command it
                 d = self.drones[u_id].state
