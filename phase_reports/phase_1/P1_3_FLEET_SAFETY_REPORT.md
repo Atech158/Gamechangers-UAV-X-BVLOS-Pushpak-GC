@@ -1,6 +1,6 @@
 # P1.3 fleet safety — PARTIAL
 
-Offline binding work is complete; ten-aircraft safe operation and the phase acceptance are not established. No simulator, ports, or aircraft were used. Source base: 80927be7086f03bfb861ef4f3ff534b3750413dd on dev/2h-relay; changes are uncommitted: the environment mounts .git read-only and git could not create index.lock. P1.2 remains offline complete and runtime pending.
+Offline binding work is complete; ten-aircraft safe operation and the phase acceptance are not established. No simulator, ports, or aircraft were used. Source: c629a393605b24b91d71832cc5217a9d10dca4b5 on dev/codex-p1x, with uncommitted changes; .git is read-only. P1.2 remains offline complete and runtime pending.
 
 ## Concrete gaps and findings
 
@@ -12,12 +12,12 @@ Offline binding work is complete; ten-aircraft safe operation and the phase acce
 
 ## Verification
 
-See [targeted test log](evidence/P1.3_targeted_tests.txt): 144 passed, 0 failed. New offline tests verify ten distinct identities, duplicate sysid and port rejection, the altitude-ceiling refusal, and close-track refusal. Existing selection tests were updated for the intentional limit change; their refusal assertions now check eleven. No full suite was run. Tests do not prove ten-aircraft execution, a fault rehearsal, or live acceptance.
+See [targeted test log](evidence/P1.3_targeted_tests.txt): 145 passed, 0 failed. The added evaluation-parameter test verifies that R_SAFE changes the track refusal and R_COMM changes both mission communications ranges, through load_evaluation_params and apply_evaluation_params. New offline tests verify ten distinct identities, duplicate sysid and port rejection, the altitude-ceiling refusal, and close-track refusal. Existing selection tests were updated for the intentional limit change; their refusal assertions now check eleven. No full suite was run. Tests do not prove ten-aircraft execution, a fault rehearsal, or live acceptance.
 
 SHA-256 of tested files:
 
 - src/uavx/flight/uavsim_binding.py: 8afd823ec71b13d3247e8dafeb08957743bb4cfde43117539928f5d24a75f50d
 - scripts/run_swarm_mission.py: f12332ab356cc884f80ee132ee483f0b13278121ce7b4457e08b24dd8eb08191
-- src/uavx/tests/test_phase1_3_fleet.py: a801d2e1c34f361c6be4cd53ae2cca842cfb520ce54121f9e2db80b525cb9976
+- src/uavx/tests/test_phase1_3_fleet.py: 43fe24e31a76728a9010633f8bfeebf165282d007eee0420f85f06ffdcd9875c
 
 Next: design and implement a fail-closed ten-aircraft horizontal-corridor plan compatible with the 40 m ceiling and existing safety gates, then exercise its actual execution with stepped fake vehicles and fault injection. Do not perform runtime work until its prerequisites and authorization are met.

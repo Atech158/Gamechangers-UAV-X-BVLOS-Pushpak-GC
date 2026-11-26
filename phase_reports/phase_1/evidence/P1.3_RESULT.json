@@ -4,19 +4,29 @@
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
   "run_class": "offline_unit",
-  "source_commit": "uncommitted worktree on dev/2h-relay, HEAD 80927be7086f03bfb861ef4f3ff534b3750413dd; .git is read-only",
-  "timestamp_utc": "2026-11-26T20:05:16Z",
+  "source_commit": "c629a393605b24b91d71832cc5217a9d10dca4b5 (dev/codex-p1x; uncommitted changes)",
+  "timestamp_utc": "2026-11-26T20:12:33.874504Z",
   "tests": {
     "status_label": "PARTIAL: offline plan and runtime pending",
     "command": "~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1b2_short_hop.py",
-    "result": "144 passed in 39.51s",
+    "result": "145 passed in 39.48s",
     "log": "phase_reports/phase_1/evidence/P1.3_targeted_tests.txt",
     "ten_vehicle_bindings": "PASS offline; duplicate sysid and port rejected",
     "safe_plan_and_fault_rehearsal": "NOT IMPLEMENTED",
-    "ten_vehicle_runtime_telemetry": "NOT_RUN"
+    "ten_vehicle_runtime_telemetry": "NOT_RUN",
+    "evaluation_parameters": "PASS offline: R_SAFE changes track refusal; R_COMM changes mission and GCS ranges; battery duration applied"
   },
-  "artifacts": ["phase_reports/phase_1/P1_3_FLEET_SAFETY_REPORT.md", "phase_reports/phase_1/evidence/P1.3_targeted_tests.txt", "phase_reports/phase_1/evidence/P1.3_RESULT.json"],
-  "blockers": ["Ten distinct altitude layers cannot fit the existing 40 m ceiling with the current vertical error budget.", "Ten-vehicle transition schedule and stepped fault rehearsal remain unimplemented.", "P1.2 live acceptance, RC1 provenance, W-DISARM-01, W-E-D1-01 and authorized scoped runtime remain pending.", "Referenced AGENT_CONSTITUTION.md absent from supplied package; official written separation provenance unresolved."],
+  "artifacts": [
+    "phase_reports/phase_1/P1_3_FLEET_SAFETY_REPORT.md",
+    "phase_reports/phase_1/evidence/P1.3_targeted_tests.txt",
+    "phase_reports/phase_1/evidence/P1.3_RESULT.json"
+  ],
+  "blockers": [
+    "Ten distinct altitude layers cannot fit the existing 40 m ceiling with the current vertical error budget.",
+    "Ten-vehicle transition schedule and stepped fault rehearsal remain unimplemented.",
+    "P1.2 live acceptance, RC1 provenance, W-DISARM-01, W-E-D1-01 and authorized scoped runtime remain pending.",
+    "Referenced AGENT_CONSTITUTION.md absent from supplied package; official written separation provenance unresolved."
+  ],
   "next_action": "Implement a fail-closed ten-vehicle horizontal-corridor plan within the existing ceiling, with stepped fake-backend transition and fault tests.",
   "vm_states_verified": false,
   "cloud_spend_verified": false
