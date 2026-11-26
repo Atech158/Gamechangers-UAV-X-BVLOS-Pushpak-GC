@@ -1,4 +1,5 @@
-$ ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1b2_short_hop.py
-........................................................................ [ 50%]
-........................................................................ [100%]
-144 passed in 39.51s
+~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1b2_short_hop.py
+........................................................................ [ 49%]
+........................................................................ [ 99%]
+.                                                                        [100%]
+145 passed in 39.48s

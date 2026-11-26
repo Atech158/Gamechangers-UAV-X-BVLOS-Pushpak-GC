@@ -34,3 +34,25 @@ def test_close_pad_tracks_refused_even_when_launch_is_staggered():
     fleet = identities_from_vehicles(vehicles)
     legs = {v.name: (v.pad, (v.pad[0] + 40, v.pad[1])) for v in fleet}
     assert min_separation_problems(legs, 20, FleetSafetyConfig())
+
+
+def test_evaluation_parameters_change_track_refusal_and_ranges(tmp_path):
+    from types import SimpleNamespace
+    from uavx.competition import apply_evaluation_params, load_evaluation_params
+
+    mission = SimpleNamespace(
+        safety=SimpleNamespace(min_separation_m=0, battery=SimpleNamespace(uav_max_flight_time_s=0)),
+        comms=SimpleNamespace(max_range_m=0, default_nominal_range_m=0),
+        gcs=SimpleNamespace(comm_range_m=0),
+    )
+    legs = {'a': ((0, 0), (10, 0)), 'b': ((0, 27), (10, 27))}
+    params_file = tmp_path / 'params.yaml'
+    params_file.write_text('R_SAFE: 20\nR_COMM: 50\nT_MAX_BATTERY: 20\n')
+    apply_evaluation_params(load_evaluation_params(params_file), mission)
+    assert not min_separation_problems(legs, mission.safety.min_separation_m, FleetSafetyConfig())
+    assert mission.comms.max_range_m == mission.gcs.comm_range_m == 50
+    params_file.write_text('R_SAFE: 30\nR_COMM: 100\nT_MAX_BATTERY: 15\n')
+    apply_evaluation_params(load_evaluation_params(params_file), mission)
+    assert min_separation_problems(legs, mission.safety.min_separation_m, FleetSafetyConfig())
+    assert mission.comms.max_range_m == mission.gcs.comm_range_m == 100
+    assert mission.safety.battery.uav_max_flight_time_s == 900
