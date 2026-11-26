@@ -1,0 +1,56 @@
+.........................FF..                                            [100%]
+=================================== FAILURES ===================================
+_____ test_pipeline_on_with_no_frames_measures_nothing_and_claims_nothing ______
+
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-87/test_pipeline_on_with_no_frame0')
+sim_backend = <class 'uavx.tests.test_phase2d_compliance.SimBackend'>
+
+    def test_pipeline_on_with_no_frames_measures_nothing_and_claims_nothing(tmp_path, sim_backend):
+        orch, summary = run_mission(tmp_path, enable=True)
+        assert summary.termination_reason == "ALL_POIS_COMPLETED"
+>       block = summary.detection_to_gcs["detection_to_gcs"]
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       TypeError: 'NoneType' object is not subscriptable
+
+src/uavx/tests/test_phase2e_targets_and_integration.py:211: TypeError
+----------------------------- Captured stdout call -----------------------------
+[T+010.2s] [ARRIVED] v reached VAL_WP_1 -> Starting 3.0s stationary dwell hold
+[T+016.3s] [COMPLETE] VAL_WP_1 survey complete -> 5 packets queued for mesh delivery
+[T+026.4s] [ARRIVED] v reached VAL_WP_2 -> Starting 3.0s stationary dwell hold
+[T+032.5s] [COMPLETE] VAL_WP_2 survey complete -> 5 packets queued for mesh delivery
+[T+036.6s] [FINISH] All 2 POIs completed | PDR 1.000 (10/10 packets) | Safety violations so far: 0 (speed samples: 0)
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:3937 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+_____________ test_a_failure_in_reporting_cannot_touch_the_flight ______________
+
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-87/test_a_failure_in_reporting_ca0')
+sim_backend = <class 'uavx.tests.test_phase2d_compliance.SimBackend'>
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x77438a972470>
+
+    def test_a_failure_in_reporting_cannot_touch_the_flight(tmp_path, sim_backend, monkeypatch):
+        from uavx.reporting import service as service_mod
+    
+        def explode(self, frame):
+            raise RuntimeError("synthetic reporting failure")
+        monkeypatch.setattr(service_mod.DetectionReportingService, "tick", lambda self: explode(self, None))
+        orch, summary = run_mission(tmp_path, enable=True)
+        assert summary.termination_reason == "ALL_POIS_COMPLETED" and summary.rts_outcome == "LANDED_AT_SPAWN"
+>       assert orch.reporting_tick_errors > 0
+E       assert 0 > 0
+E        +  where 0 = <uavx.swarm_orchestrator.SwarmOrchestrator object at 0x77438a9de510>.reporting_tick_errors
+
+src/uavx/tests/test_phase2e_targets_and_integration.py:224: AssertionError
+----------------------------- Captured stdout call -----------------------------
+[T+010.2s] [ARRIVED] v reached VAL_WP_1 -> Starting 3.0s stationary dwell hold
+[T+016.3s] [COMPLETE] VAL_WP_1 survey complete -> 5 packets queued for mesh delivery
+[T+026.4s] [ARRIVED] v reached VAL_WP_2 -> Starting 3.0s stationary dwell hold
+[T+032.5s] [COMPLETE] VAL_WP_2 survey complete -> 5 packets queued for mesh delivery
+[T+036.6s] [FINISH] All 2 POIs completed | PDR 1.000 (10/10 packets) | Safety violations so far: 0 (speed samples: 0)
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:3937 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2e_targets_and_integration.py::test_pipeline_on_with_no_frames_measures_nothing_and_claims_nothing
+FAILED src/uavx/tests/test_phase2e_targets_and_integration.py::test_a_failure_in_reporting_cannot_touch_the_flight
+2 failed, 27 passed in 11.52s
+
+EXIT_CODE=1

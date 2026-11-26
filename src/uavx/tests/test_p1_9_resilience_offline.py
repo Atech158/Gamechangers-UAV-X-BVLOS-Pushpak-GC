@@ -80,10 +80,127 @@ def test_wave_exception_stops_and_records(tmp_path):
     assert "injected wave crash" in json.loads(path.read_text())["detail"]
 
 
-@pytest.mark.xfail(strict=True, reason="P1.9 GAP: independent safety-tick hang watchdog and aircraft recovery not established")
 def test_blocked_safety_tick_has_independent_recovery():
-    # A frozen simulation clock monitor requires the caller to run; it cannot detect a blocked caller.
-    assert hasattr(SimProgressMonitor, "independent_tick_watchdog")
+    import time
+    from uavx.resilience.safety_watchdog import SafetyTickWatchdog
+    async def run():
+        calls = []
+        watchdog = SafetyTickWatchdog(asyncio.get_running_loop(), lambda: calls.append("recovery"),
+                                      lambda: calls.append("fallback"), .05, .3)
+        watchdog.start()
+        time.sleep(.12)  # blocks the safety tick and the event loop
+        await asyncio.sleep(.08)
+        watchdog.stop()
+        assert calls == ["recovery"]
+        assert not watchdog.thread.is_alive()
+    asyncio.run(run())
+
+
+def test_watchdog_healthy_and_blocked_loop():
+    import time
+    from uavx.resilience.safety_watchdog import SafetyTickWatchdog
+    async def run():
+        calls = []
+        watchdog = SafetyTickWatchdog(asyncio.get_running_loop(), lambda: calls.append("recovery"),
+                                      lambda: calls.append("fallback"), .05, .05)
+        watchdog.start()
+        for _ in range(8):
+            await asyncio.sleep(.02)
+            watchdog.heartbeat()
+        assert calls == []
+        time.sleep(.2)
+        assert calls == ["fallback"]
+        await asyncio.sleep(.02)
+        watchdog.stop()
+        assert calls == ["fallback", "recovery"]
+        assert not watchdog.thread.is_alive()
+    asyncio.run(run())
+
+
+def test_orchestrator_blocked_tick_requests_recovery_once():
+    import time
+    from types import SimpleNamespace
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    async def run():
+        calls = []
+        orch = SimpleNamespace(_hop_safety_task=None, _safety_watchdog=None,
+                               flight_profile=SimpleNamespace(safety_tick_wall_s=.02),
+                               safety_watchdog_threshold_s=.05, safety_watchdog_grace_s=.3,
+                               _safety_tick_hang_recovery=lambda: calls.append("recovery"),
+                               _safety_tick_hang_fallback=lambda: calls.append("fallback"))
+        async def tick():
+            time.sleep(.12)
+        orch._hop_safety_tick = tick
+        orch._hop_safety_loop = lambda: SwarmOrchestrator._hop_safety_loop(orch)
+        SwarmOrchestrator._start_hop_safety(orch)
+        await asyncio.sleep(.16)
+        await SwarmOrchestrator._stop_hop_safety(orch)
+        assert calls == ["recovery"]
+        assert orch._safety_watchdog is None
+    asyncio.run(run())
+
+
+def test_watchdog_fallback_uses_serialized_safe_landing():
+    from concurrent.futures import ThreadPoolExecutor
+    from types import SimpleNamespace
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    calls = []
+    state = SimpleNamespace(flight_mode="GUIDED", armed=True, relative_altitude_m=10,
+                            local_x_m=0, local_y_m=0)
+    iface = SimpleNamespace(telemetry=state, position_received=True,
+                            set_mode=lambda mode, timeout_s: calls.append(mode))
+    executor = ThreadPoolExecutor(max_workers=1)
+    drone = SimpleNamespace(iface=iface, state=state, safe_landing_zone=SimpleNamespace(contains=lambda x, y: True),
+                            _executor=executor, rts_requested=False)
+    orch = SimpleNamespace(drones={"u1": drone}, vehicle_outcomes={}, failsafe_supervisors={})
+    SwarmOrchestrator._safety_tick_hang_fallback(orch)
+    executor.shutdown(wait=True)
+    assert calls == ["LAND"] and drone.rts_requested
+    orch.drones["u2"] = drone
+    SwarmOrchestrator._safety_tick_hang_fallback(orch)
+    assert calls == ["LAND"]  # fleet separation cannot be supervised while the loop is blocked
+
+
+@pytest.mark.parametrize("failure", [True, False])
+def test_reporting_cannot_block_safety(failure):
+    import time
+    from types import SimpleNamespace
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    async def run():
+        calls = []
+        def report():
+            if failure:
+                raise RuntimeError("report failure")
+            time.sleep(2)
+        orch = SimpleNamespace(reporting=object(), reporting_tick_errors=0, _reporting_tick=report)
+        task = asyncio.create_task(SwarmOrchestrator._reporting_loop(orch))
+        await asyncio.sleep(.02)
+        orch.reporting = None  # prevent another reporting tick while exercising safety
+        start = time.monotonic()
+        from uavx.safety.failsafe_policy import FailsafeAction
+        async def dispatch(uav, action, owner):
+            calls.append(action)
+            return True
+        orch._dispatch = dispatch
+        orch._guidance_suspended = set()
+        orch._hop_emergency_landing = {}
+        orch._hop_safety_event = lambda *args, **kwargs: None
+        decision = SimpleNamespace(action=FailsafeAction.FORCED_LAND, events=[], detail="critical")
+        drone = SimpleNamespace(rts_requested=False)
+        orch.landing_scheduler = None
+        try:
+            await SwarmOrchestrator._apply_hop_failsafe(orch, "u1", drone, decision, False)
+            assert time.monotonic() - start < .1 and calls == ["forced_land"]
+        finally:
+            orch.reporting = None
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        if getattr(orch, "_reporting_worker", None):
+            while not orch._reporting_worker.done():
+                await asyncio.sleep(.05)
+            await asyncio.gather(orch._reporting_worker, return_exceptions=True)
+        orch._reporting_executor.shutdown(wait=False)
+    asyncio.run(run())
 
 
 @pytest.mark.xfail(strict=True, reason="P1.9 GAP: mission-process death recovery requires external autopilot failsafe verification")

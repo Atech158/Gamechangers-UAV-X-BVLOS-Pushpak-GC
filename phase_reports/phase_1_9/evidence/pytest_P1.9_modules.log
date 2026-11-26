@@ -1,3 +1,26 @@
-........................................................................ [ 53%]
-...............................................................          [100%]
-135 passed in 14.72s
+23 impor................................................................ [  7%]
+........................................................................ [ 15%]
+.............................................F.FFFFFFFFFFFFFFFFFFFF..... [ 22%]
+..........F............................................................. [ 30%]
+........................................................................ [ 38%]
+...................................................................x.... [ 45%]
+.....F..F.....=124
+test_phase2b_ardupilot_backend: incomplete (timeout); exit=124
+test_phase2d_compliance: incomplete (timeout); exit=124
+test_phase2e_targets_and_integration: 2 failed, 27 passed in 11.52s; exit=1
+test_phase2e_watchdog: 30 passed in 13.44s; exit=0
+test_phase2f_1b2_short_hop: 12 passed in 24.27s; exit=0
+test_phase2f_1b_fleet_safety: 68 passed in 2.95s; exit=0
+test_phase2f_1c0_safety: 24 passed in 32.57s; exit=0
+test_phase2f_1c_a_evidence: 35 passed in 7.77s; exit=0
+test_phase2f_1c_b_climb: incomplete (timeout); exit=124
+test_phase2f_1c_c_landing: 100 passed in 20.77s; exit=0
+test_phase2f_1c_d_resilience: incomplete (timeout); exit=124
+test_phase2f_1c_e_recovery_supervisor: incomplete (timeout); exit=124
+test_phase2f_1s_single_uav: 13 passed in 14.84s; exit=0
+test_phase2f_multi_uav: 59 passed in 13.35s; exit=0
+test_phase2g_1_search_sweep: 3 failed, 26 passed in 12.93s; exit=1
+test_phase2g_3_camera_e2e: 3 failed, 10 passed in 72.96s (0:01:12); exit=124
+test_phase2h_1b_relay_mission: 7 passed in 7.07s; exit=0
+test_phase2h_4_campaign: 27 passed in 30.93s; exit=0
+Totals: {'passed': 544, 'failed': 30, 'xfailed': 1, 'skipped': 0}
