@@ -1,0 +1,58 @@
+..........FFF                                                            [100%]
+=================================== FAILURES ===================================
+______ test_full_mission_frames_to_gcs_with_real_perception_and_transport ______
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-79/test_full_mission_frames_to_gc0')
+
+    def test_full_mission_frames_to_gcs_with_real_perception_and_transport(kin, tmp_path):
+        orch, summary, bridge, rep = mission(tmp_path)
+        assert orch._termination_reason == "SEARCH_COMPLETE"
+        assert orch.search_result["legs"][V := "ardupilot_iris_gimbal_0"]["lanes_not_imaged"] == []
+>       assert bridge.sent > 100
+E       assert 0 > 100
+E        +  where 0 = <Bridge(Thread-1, stopped daemon 134401706931904)>.sent
+
+src/uavx/tests/test_phase2g_3_camera_e2e.py:345: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:3937 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+_ test_dead_camera_stream_mid_search_never_stops_the_flight_and_marks_lanes_not_imaged _
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-79/test_dead_camera_stream_mid_se0')
+
+    def test_dead_camera_stream_mid_search_never_stops_the_flight_and_marks_lanes_not_imaged(kin, tmp_path):
+        orch, summary, bridge, rep = mission(tmp_path, stop_after_sim=100.0 + 15.0)   # dies during the transit
+        V = "ardupilot_iris_gimbal_0"
+>       assert orch._termination_reason == "SEARCH_INCOMPLETE_IMAGING"
+E       AssertionError: assert 'OPERATOR_SIGTERM' == 'SEARCH_INCOMPLETE_IMAGING'
+E         
+E         - SEARCH_INCOMPLETE_IMAGING
+E         + OPERATOR_SIGTERM
+
+src/uavx/tests/test_phase2g_3_camera_e2e.py:363: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:3937 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:3064 === STOP REQUESTED: OPERATOR_SIGTERM in phase SEARCH. No further mission progression; staggered recovery follows.  ===
+____ test_corrupt_frame_and_reconnect_are_survived_and_detection_continues _____
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-79/test_corrupt_frame_and_reconne0')
+
+    def test_corrupt_frame_and_reconnect_are_survived_and_detection_continues(kin, tmp_path):
+        orch, summary, bridge, rep = mission(tmp_path, drop_and_garbage_at_sim=100.0 + 20.0)
+>       assert bridge.reconnects >= 2                                            # dropped by the receiver, reconnected
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       assert 0 >= 2
+E        +  where 0 = <Bridge(Thread-5, stopped daemon 134401706931904)>.reconnects
+
+src/uavx/tests/test_phase2g_3_camera_e2e.py:372: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:3937 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2g_3_camera_e2e.py::test_full_mission_frames_to_gcs_with_real_perception_and_transport
+FAILED src/uavx/tests/test_phase2g_3_camera_e2e.py::test_dead_camera_stream_mid_search_never_stops_the_flight_and_marks_lanes_not_imaged
+FAILED src/uavx/tests/test_phase2g_3_camera_e2e.py::test_corrupt_frame_and_reconnect_are_survived_and_detection_continues
+3 failed, 10 passed in 72.96s (0:01:12)
+
+EXIT_CODE=124

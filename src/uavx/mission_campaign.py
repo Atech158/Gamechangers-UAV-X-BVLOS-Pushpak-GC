@@ -103,6 +103,7 @@ class CampaignConfig:
 
     @property
     def recharge_enabled(self) -> bool:
+        """Zero disables recharge; it never replenishes energy instantly."""
         return self.recharge_full_s > 0
 
 
@@ -198,7 +199,10 @@ def next_ready_time(cfg: CampaignConfig, state: CampaignState) -> Optional[float
 def evaluate(cfg: CampaignConfig, state: CampaignState) -> Tuple[str, str]:
     """CONTINUE | WAIT | COMPLETE | BUDGET_EXHAUSTED | FLEET_EXHAUSTED, with a reason."""
     missing = sorted(set(cfg.marker_ids) - set(state.delivered))
-    if not missing and state.sim_now_s >= cfg.last_poi_spawn_s:
+    if state.sim_now_s >= cfg.max_campaign_sim_s:
+        return "BUDGET_EXHAUSTED", f"max_campaign_sim_s {cfg.max_campaign_sim_s:.0f} reached; missing {missing}"
+    unused = [v.name for v in state.vehicles.values() if v.sorties == 0]
+    if not missing and not unused and state.sim_now_s >= cfg.last_poi_spawn_s:
         return "COMPLETE", "every marker delivered and POI spawning is over"
     if len(state.waves) >= cfg.max_waves:
         return "BUDGET_EXHAUSTED", f"max_waves {cfg.max_waves} reached; missing {missing}"

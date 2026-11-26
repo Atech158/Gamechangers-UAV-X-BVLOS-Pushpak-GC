@@ -9,6 +9,7 @@ Central simulation and coordination engine executing:
 
 from __future__ import annotations
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import logging
 import math
 import os
@@ -58,6 +59,7 @@ from uavx.flight.fleet_safety import (
 )
 from uavx.perception.camera_source import FrameReceiver
 from uavx.planner.mission_planner import MissionPlanner, PoITaskState
+from uavx.resilience.safety_watchdog import SafetyTickWatchdog
 from uavx.reporting.link import ReportLinkConfig
 from uavx.perception.objects import ObjectDetectionWorker, SidecarObjectDetector
 from uavx.reporting.service import DetectionReportingService
@@ -365,6 +367,9 @@ class SwarmOrchestrator:
         self._stop_signals_received: int = 0
         self._signals_installed: List[Any] = []
         self._hop_safety_task: Optional[asyncio.Task] = None
+        self._safety_watchdog = None
+        self.safety_watchdog_threshold_s = None
+        self.safety_watchdog_grace_s = None
         self.telemetry_log: Optional[FleetTelemetryLog] = None          # 2F-1c-A per-vehicle evidence log
         self.climb_status: Dict[str, str] = {}                           # 2F-1c-B per-vehicle climb state
         self.battery_evidence: Dict[str, Dict[str, Any]] = {}            # 2F-1c-C latest assessment per vehicle
@@ -4538,9 +4543,17 @@ class SwarmOrchestrator:
     def _start_hop_safety(self) -> None:
         if self._hop_safety_task is None:
             self._hop_safety_stop = asyncio.Event()
+            period = self.flight_profile.safety_tick_wall_s if self.flight_profile else 0.5
+            self._safety_watchdog = SafetyTickWatchdog(
+                asyncio.get_running_loop(), self._safety_tick_hang_recovery, self._safety_tick_hang_fallback,
+                self.safety_watchdog_threshold_s or 3 * period, self.safety_watchdog_grace_s or 3 * period)
+            self._safety_watchdog.start()
             self._hop_safety_task = asyncio.create_task(self._hop_safety_loop(), name="hop-safety")
 
     async def _stop_hop_safety(self) -> None:
+        if self._safety_watchdog is not None:
+            self._safety_watchdog.stop()
+            self._safety_watchdog = None
         if self._hop_safety_task is not None:
             self._hop_safety_stop.set()
             await asyncio.gather(self._hop_safety_task, return_exceptions=True)
@@ -4551,6 +4564,7 @@ class SwarmOrchestrator:
         while not self._hop_safety_stop.is_set():
             try:
                 await self._hop_safety_tick()
+                self._safety_watchdog.heartbeat()
             except Exception as exc:  # noqa: BLE001
                 logger.critical("Hop safety tick raised %r: stopping mission progression", exc)
                 self._request_stop("SAFETY_MONITOR_FAULT", repr(exc))
@@ -4558,6 +4572,48 @@ class SwarmOrchestrator:
                 await asyncio.wait_for(self._hop_safety_stop.wait(), timeout=period)
             except asyncio.TimeoutError:
                 pass
+
+    def _safety_tick_hang_recovery(self) -> None:
+        if (self._lease_task is not None and self._lease_renewed_at is not None
+                and time.monotonic() - self._lease_renewed_at > COMPANION_LEASE_WALL_S):
+            self._lease_lapse("mission supervision lease expired while the loop was stalled")
+            return
+        self.safety_timeline["safety_events"].append(
+            {"kind": "SafetyTickHang", "phase": self._mission_phase, "epoch_s": round(time.time(), 3)})
+        self._request_stop("SAFETY_TICK_HANG")
+
+    def _safety_tick_hang_fallback(self) -> None:
+        # Submit through the existing per-vehicle single-thread executor: pymavlink is not thread-safe.
+        # Recheck the existing open-ground and operator-mode policy inside that executor.
+        # The normal scheduler enforces fleet separation. With multiple airborne vehicles and a
+        # blocked loop it cannot certify simultaneous descents, so leave their autopilots in control.
+        airborne = [d for d in list(self.drones.values())
+                    if getattr(d.state, "armed", False) or getattr(d.state, "relative_altitude_m", 0) > 0.5]
+        if len(airborne) > 1:
+            logger.critical("SafetyTickHang: fleet descent cannot be separated; operator action required")
+            return
+        for u_id, drone in list(self.drones.items()):
+            if u_id in self.vehicle_outcomes or getattr(self.failsafe_supervisors.get(u_id), "operator_latched", False):
+                continue
+            executor = getattr(drone, "_executor", None)
+            if executor is None:
+                logger.critical("[%s] SafetyTickHang: no serialized flight interface; operator action required", u_id)
+                continue
+            def land_if_safe(d=drone, uid=u_id):
+                iface = d.iface
+                state = iface.telemetry
+                zone = d.safe_landing_zone
+                if (state.flight_mode == "GUIDED" and (state.armed or state.relative_altitude_m > 0.5)
+                        and getattr(iface, "position_received", False) and zone is not None
+                        and zone.contains(state.local_x_m, state.local_y_m)):
+                    d.rts_requested = True
+                    iface.set_mode("LAND", timeout_s=15.0)
+                else:
+                    logger.critical("[%s] SafetyTickHang: landing conditions unconfirmed; operator action required", uid)
+            try:
+                executor.submit(land_if_safe)
+            except RuntimeError:
+                logger.exception("[%s] SafetyTickHang: flight executor unavailable", u_id)
 
     def _hop_safety_event(self, u_id: str, kind: str, detail: str, needs_recovery: bool) -> None:
         key = (u_id, kind)
@@ -5651,9 +5707,14 @@ class SwarmOrchestrator:
 
     async def _reporting_loop(self) -> None:
         """Independent of the mission loop, so reports still flow during the return. A failure here cannot touch flight."""
+        self._reporting_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="reporting")
         while self.reporting is not None:
             try:
-                self._reporting_tick()
+                work = self._reporting_prepare() if hasattr(self, "_reporting_prepare") else self._reporting_tick
+                self._reporting_worker = asyncio.get_running_loop().run_in_executor(self._reporting_executor, work)
+                while not self._reporting_worker.done():
+                    await asyncio.sleep(0.05)
+                self._reporting_worker.result()
             except Exception:
                 self.reporting_tick_errors += 1
                 if self.reporting_tick_errors <= 5:
@@ -5682,15 +5743,17 @@ class SwarmOrchestrator:
             break
         return getattr(drone.iface, "gimbal_q", None)
 
-    def _reporting_tick(self) -> None:
+    def _reporting_prepare(self):
+        """Capture flight and camera state on the event loop before reporting work."""
+        poses = []
         for uav_id, drone in self.drones.items():
             sim_s = getattr(drone.iface, "position_time_s", getattr(drone, "sim_time_s", None))
             if sim_s is None:
                 continue
             state = drone.state
             self.telemetry_map.setdefault(uav_id, state)
-            self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
-                                                          state.yaw_deg, SwarmOrchestrator._camera_attitude(self, uav_id, drone)))
+            poses.append((uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
+                                             state.yaw_deg, SwarmOrchestrator._camera_attitude(self, uav_id, drone))))
             clock = getattr(self.reporting, "clock", None)
             if clock is not None and hasattr(clock, "observe_autopilot"):
                 clock.observe_autopilot(uav_id, sim_s)
@@ -5701,27 +5764,47 @@ class SwarmOrchestrator:
             for u_id in self.vehicle_outcomes:
                 self.camera_router.isolate(u_id)
             frames = self.camera_router.route(frames)
-        for frame in frames:
-            self.reporting.process_frame(frame)
-        if self.frame_coverage is not None:
-            accepted_ids = {id(frame) for frame in frames}
-            for frame in frames_before_routing:
-                if id(frame) not in accepted_ids:
-                    reason = ("camera_identity" if self.frame_coverage.topics.get(frame.uav_id) != frame.topic
-                              else "camera_router")
-                    self.frame_coverage.rejected[reason] += 1
-                    continue
-                mapped = self.reporting.clock.autopilot_time_for(frame.uav_id, frame.stamp_s)
-                found = self.reporting.poses.at(frame.uav_id, mapped) if mapped is not None else None
-                self.frame_coverage.observe(frame, found[0] if found else None, found[1] if found else None)
-        self.reporting.tick()
+        service = self.reporting
+        coverage = self.frame_coverage
+        def work():
+            for uav_id, pose in poses:
+                service.update_pose(uav_id, pose)
+            for frame in frames:
+                service.process_frame(frame)
+            if coverage is not None:
+                accepted_ids = {id(frame) for frame in frames}
+                for frame in frames_before_routing:
+                    if id(frame) not in accepted_ids:
+                        reason = ("camera_identity" if coverage.topics.get(frame.uav_id) != frame.topic
+                                  else "camera_router")
+                        coverage.rejected[reason] += 1
+                        continue
+                    mapped = service.clock.autopilot_time_for(frame.uav_id, frame.stamp_s)
+                    found = service.poses.at(frame.uav_id, mapped) if mapped is not None else None
+                    coverage.observe(frame, found[0] if found else None, found[1] if found else None)
+            service.tick()
+        return work
+
+    def _reporting_tick(self) -> None:
+        """Run one reporting tick synchronously for existing callers."""
+        SwarmOrchestrator._reporting_prepare(self)()
 
     async def _stop_detection_reporting(self, summary: SwarmMetricsSummary) -> None:
         if self.reporting is None:
             return
-        service, self.reporting = self.reporting, None
+        service = self.reporting
         if self._reporting_task is not None:
             self._reporting_task.cancel()
+            # Cancellation cannot stop a running worker; wait for it before closing the service.
+            await asyncio.gather(self._reporting_task, return_exceptions=True)
+            if getattr(self, "_reporting_worker", None) is not None:
+                while not self._reporting_worker.done():
+                    await asyncio.sleep(0.05)
+                await asyncio.gather(self._reporting_worker, return_exceptions=True)
+            self._reporting_task = None
+            if getattr(self, "_reporting_executor", None) is not None:
+                self._reporting_executor.shutdown(wait=False)
+        self.reporting = None
         self.frame_receiver.stop()
         report = service.summary()
         report["camera"]["frames_received"] = self.frame_receiver.frames_received

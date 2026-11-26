@@ -1,0 +1,44 @@
+...........................x............................................ [  6%]
+...................................................F.................... [ 12%]
+...................................................................x.... [ 19%]
+........................................................................ [ 25%]
+........................................................................ [ 32%]
+........................................................................ [ 38%]
+........................................................................ [ 45%]
+........................................................................ [ 51%]
+........................................................................ [ 58%]
+........................................................................ [ 64%]
+........................................................................ [ 71%]
+........................................................................ [ 77%]
+........................................................................ [ 84%]
+........................................................................ [ 90%]
+........................................................................ [ 97%]
+.................................                                        [100%]
+=================================== FAILURES ===================================
+______________ test_a_thawed_mission_ends_instead_of_carrying_on _______________
+
+pad = <class 'uavx.tests.test_phase1_1_first_flight.Pad'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-99/test_a_thawed_mission_ends_ins0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7d4054308eb0>
+
+    def test_a_thawed_mission_ends_instead_of_carrying_on(pad, tmp_path, monkeypatch):  # noqa: F811
+        import uavx.swarm_orchestrator as om
+        monkeypatch.setattr(om, "COMPANION_LEASE_WALL_S", 0.6)
+        orch = make(tmp_path)
+        at_phase(orch, "HOLD", lambda o: time.sleep(1.5), when=all_called("takeoff"))      # the whole process freezes
+        run(orch)
+>       assert orch._termination_reason == "SUPERVISION_LAPSED"
+E       AssertionError: assert 'SAFETY_TICK_HANG' == 'SUPERVISION_LAPSED'
+E         
+E         - SUPERVISION_LAPSED
+E         + SAFETY_TICK_HANG
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:499: AssertionError
+------------------------------ Captured log call -------------------------------
+CRITICAL uavx.resilience.safety_watchdog:safety_watchdog.py:36 SafetyTickHang: safety tick completion deadline exceeded
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:3178 [ardupilot_iris_gimbal_0] SafetyTickHang: no serialized flight interface; operator action required
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:3064 === STOP REQUESTED: SAFETY_TICK_HANG in phase HOLD. No further mission progression; staggered recovery follows.  ===
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:846 COMPANION LEASE LAPSED: mission supervision was not running for 1.8 s. Mission progression ends.
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_thawed_mission_ends_instead_of_carrying_on
+1 failed, 1110 passed, 2 xfailed in 986.47s (0:16:26)

@@ -4,17 +4,18 @@
   "verdict": "PARTIAL",
   "status": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "8a86200fc59799caadf3d3e9368cc36a68382540",
+  "source_commit": "585b2cf73b49a89e63b95c564f0e5bb219a663b9",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T20:15:50.434169+00:00",
+  "timestamp_utc": "2026-11-26T20:37:24.882501+00:00",
   "runtime": "NOT_RUN",
   "tests": {
     "p1_9": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py -q",
-      "passed": 15,
+      "passed": 23,
       "failed": 0,
-      "xfailed": 2,
-      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9.log"
+      "xfailed": 1,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9.log",
+      "note": "Collected before the final camera-gap test was added; see follow-up test log."
     },
     "p1_7": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2_dtn_routing.py src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2e_targets_and_integration.py src/uavx/tests/test_p1_7_acceptance.py -q",
@@ -30,10 +31,28 @@
       "log": "phase_reports/phase_1_9/evidence/pytest_P1.8.log"
     },
     "modules": {
-      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2_dtn_routing.py src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2h_1b_relay_mission.py -q",
-      "passed": 135,
+      "command": "rg -l 'swarm_orchestrator|safety_watchdog' src/uavx/tests -g 'test*.py' | xargs (pytest per file, 50s timeout)",
+      "files_invoked": 23,
+      "passed": 544,
+      "failed": 30,
+      "xfailed": 1,
+      "skipped": 0,
+      "timed_out_files": 7,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_modules.log",
+      "note": "Counts only completed summaries; UDP and camera sockets denied by sandbox. Timeout files incomplete; SIGTERM may be handled by mission tests."
+    },
+    "p1_9_campaign_followup": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_campaign_followup.py -q",
+      "passed": 3,
       "failed": 0,
-      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_modules.log"
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_campaign_followup.log"
+    },
+    "lease_and_combined": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase1_1_ed1_link_failsafe.py src/uavx/tests/test_p1_9_*.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
+      "passed": 127,
+      "failed": 21,
+      "xfailed": 1,
+      "note": "21 failures are socket creation denied by sandbox; thawed-mission regression passed. This run preceded the new follow-up test file."
     }
   },
   "artifacts": [
@@ -43,22 +62,23 @@
     "phase_reports/phase_1_9/decisions/P1.7_P1.8_ENGINEERING_DECISIONS_chatgpt_20261127.md"
   ],
   "blockers": [
-    "B: blocking reporting and priority across relay/search unproved",
     "C: interrupted-wave external delivery reconciliation incomplete",
-    "D: real multi-wave camera/model fault integration unproved",
-    "E: independent watchdog and recovery absent",
+    "D: model-fault integration across waves remains unproved; camera-gap path tested offline",
     "F: external autopilot response after process death requires runtime verification",
-    "Evaluation parameters: legacy relay 550 m rule and explicit search sweep range/endurance overrides remain"
+    "Evaluation parameters: legacy relay 550 m rule and explicit search sweep range/endurance overrides remain",
+    "B: wider relay/search priority and runtime unverified",
+    "E: simultaneous fleet fallback cannot be separated while event loop is blocked; real aircraft recovery unverified",
+    "21 lease-file tests could not create sandbox UDP sockets"
   ],
-  "next_action": "Complete offline gaps and obtain authorized runtime verification.",
+  "next_action": "Complete model-fault and recovery integration evidence; rerun socket-dependent tests outside sandbox and verify runtime.",
   "vm_states_verified": false,
   "cloud_spend_verified": false,
   "gap_status": {
     "A": "PASS_OFFLINE_MODEL",
-    "B": "PARTIAL",
+    "B": "PASS_OFFLINE_SAME_TICK_ISOLATION",
     "C": "PARTIAL",
-    "D": "PARTIAL",
-    "E": "OPEN",
+    "D": "PARTIAL_CAMERA_GAP_PASS_MODEL_UNPROVED",
+    "E": "PARTIAL_OFFLINE_MULTI_AIRCRAFT_FALLBACK",
     "F": "PARTIAL"
   }
 }
