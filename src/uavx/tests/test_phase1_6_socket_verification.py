@@ -7,6 +7,7 @@ from uavx.perception.camera_pipeline import CameraPipeline, PoseHistory, SimCloc
 from uavx.perception.camera_source import FrameReceiver, encode_frame
 from uavx.perception.candidates import CandidateTracker
 from uavx.perception.verification import VerificationCoordinator
+from uavx.flight.airspace_reservation import AirspaceReservations
 from uavx.tests.test_phase2e_camera_pipeline import feed_pose, frame_of, pose_at, render
 
 
@@ -37,3 +38,18 @@ def test_socket_frames_create_candidate_then_confirmation():
         assert coordinator.gate.events[0]['marker_id'] == 4
     finally:
         receiver.stop()
+
+
+def test_socket_camera_confirmation_with_reserved_approach():
+    """Exercise the camera transport while the verifier holds its route grant."""
+    airspace = AirspaceReservations(20, 1, 5)
+    route = airspace.make(((0, 0, 20), (0, 0, 10), (0, 0, 20)), 0, verification=True)
+    other = airspace.make(((100, 0, 20), (100, 100, 20)), 0)
+    assert airspace.grant('traffic', other, {})
+    assert airspace.grant('verifier', route, {'traffic': True}, verification=True)
+    try:
+        test_socket_frames_create_candidate_then_confirmation()
+        crossing = airspace.make(((100, 0, 20), (0, 0, 20)), 1)
+        assert not airspace.grant('traffic', crossing, {'verifier': True})
+    finally:
+        airspace.release('verifier')
