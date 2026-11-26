@@ -1,14 +1,22 @@
 {
   "phase_id": "P1.9",
   "workstream": "mission",
-  "verdict": "PARTIAL",
-  "status": "PARTIAL",
+  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
+  "status": "OFFLINE_PASS_RUNTIME_PENDING",
   "evidence_grade": "VERIFIED",
-  "source_commit": "3be2e81",
+  "source_commit": "e46fc80",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T20:37:24.882501+00:00",
+  "timestamp_utc": "2026-11-26T23:09:15.958899+00:00",
   "runtime": "NOT_RUN",
   "tests": {
+    "p1_9_bcd_final": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_bcd.py src/uavx/tests/test_p1_9_campaign_followup.py src/uavx/tests/test_p1_9_evaluation_params.py src/uavx/tests/test_p1_9_resilience_offline.py src/uavx/tests/test_phase2h_1b_relay_mission.py src/uavx/tests/test_phase2g_1_search_sweep.py -q",
+      "passed": 66,
+      "failed": 0,
+      "xfailed": 1,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_bcd_final.log",
+      "note": "Closes gaps B and D: two new tests in test_p1_9_bcd.py drive the real SwarmOrchestrator (relay search mission for B, camera-enabled search sweep for D); no production code changed. Supersedes p1_9/p1_9_campaign_followup/working_tree_targeted counts below for B/D status."
+    },
     "p1_9": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py -q",
       "passed": 23,
@@ -82,22 +90,29 @@
     "phase_reports/phase_1_9/decisions/P1.7_P1.8_ENGINEERING_DECISIONS_chatgpt_20261127.md"
   ],
   "blockers": [
-    "B: same-tick recovery priority over relay reassignment and lane dispatch not tested",
-    "D: model worker failure during a live sweep and subsequent wave not tested",
-    "Camera end-to-end regression requires socket-enabled rerun",
-    "E: real multi-aircraft fallback and blocked-loop recovery require runtime test",
-    "F: autopilot response to process death requires runtime test"
+    "E (runtime-only): watchdog fallback behavior and simultaneous multi-vehicle descent on real hardware; closed by staged flight W-E-D1-01",
+    "F (runtime-only): actual autopilot response to companion/process death; closed by staged Spot fault-injection test (kill companion process, record link-loss response and safe outcome)"
   ],
-  "next_action": "Complete B and D integration tests and rerun camera regression with sockets, then staged runtime tests.",
+  "next_action": "No further offline work identified for this card. Run W-E-D1-01 (E) and the staged Spot fault-injection test (F) under run-specific user-approved authorization; only the policy scheduler may choose the next phase.",
   "vm_states_verified": false,
   "cloud_spend_verified": false,
   "gap_status": {
     "A": "PASS_OFFLINE_MODEL",
-    "B": "PARTIAL",
+    "B": "PASS_OFFLINE_SAME_TICK_PRECEDENCE",
     "C": "PASS_OFFLINE_RECEIPT_RECONCILIATION",
-    "D": "PARTIAL_MARKER_ONLY_REPLAN",
-    "E": "PARTIAL_OFFLINE_MULTI_AIRCRAFT_FALLBACK",
-    "F": "PARTIAL"
+    "D": "PASS_OFFLINE_MARKER_ONLY_CLASSIFICATION",
+    "E": "RUNTIME_ONLY_REMAINING",
+    "F": "RUNTIME_ONLY_REMAINING"
   },
-  "source_tree": "working tree"
+  "fault_class_closure": {
+    "stale_or_foreign_telemetry": "PASS_OFFLINE",
+    "mission_crash": "PASS_OFFLINE (runtime remainder shared with F)",
+    "safety_tick_hang": "PASS_OFFLINE (runtime remainder shared with E)",
+    "gcs_relay_loss_and_partition": "PASS_OFFLINE",
+    "sensor_camera_model_fault": "PASS_OFFLINE (camera e2e passes externally at e46fc80, 1443 passed; this sandbox's own socket restriction is not a code gap)",
+    "rtf_degradation_or_prearm_abort": "PASS_OFFLINE",
+    "bounded_cleanup_and_logging": "PASS_OFFLINE (hard process death / durable logs under blocked I/O are runtime-only)"
+  },
+  "note": "B and D closed in this worktree (dev/p1-9) on top of e46fc80 by test_p1_9_bcd.py; no production code changed. See P1_9_FAULT_MATRIX.md 'B and D closed offline' section and P1_9_RESILIENCE_REPORT.md for the same.",
+  "source_tree": "working tree (dev/p1-9, B/D offline closure)"
 }

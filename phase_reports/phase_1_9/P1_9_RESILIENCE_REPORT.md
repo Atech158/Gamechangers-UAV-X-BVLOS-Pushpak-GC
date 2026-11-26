@@ -1,6 +1,8 @@
 # P1.9 resilience report
 
-STATUS: PARTIAL. Runtime: NOT_RUN. Source HEAD: 09b7dd5a30d12ab48a262470093ec5463f7330dc; follow-up changes are uncommitted. No flight or simulator was run.
+STATUS: OFFLINE_PASS_RUNTIME_PENDING (superseded by "B and D closed offline" below; earlier paragraphs describe
+prior snapshots). Runtime: NOT_RUN. Source HEAD: 09b7dd5a30d12ab48a262470093ec5463f7330dc; follow-up changes are
+uncommitted at the time of writing, below. No flight or simulator was run.
 
 ReportLink now models ACK loss or simulated transit delay independently of evidence delivery. Sources retain reports through bounded retries, and duplicate verified reports trigger another ACK while the GCS retains one verified receipt. Restart now rejects a record clock behind a completed wave, restores unresolved and delivered markers, and saves subsequent waves to the resumed record. The in-flight record continues to refuse automatic restart when recovery is unconfirmed.
 
@@ -36,3 +38,13 @@ Grokbot's supplied out-of-sandbox base-tree regression reports 1337 passed, 2 xf
 
 
 Run 09 supersedes the range-clamp claims above: legacy relay 550 m behavior is a non-competition path; the competition reporting service supplies the loaded strict range. The camera end-to-end test could not bind a socket in this sandbox; the sweep and rotation clamps were removed. ACK processing cancels queued or in-flight retry copies, addressing a retry queued before ACK processing; camera verification remains pending. B has no requested integrated priority test. C adds explicit confirmed recovery and GCS-receipt reconciliation for an interrupted wave. D records marker-only lanes and flags them for replanning, but an actual worker failure during a sweep has not been integrated into a test. STATUS: PARTIAL; runtime NOT_RUN.
+
+## B and D closed offline (worktree dev/p1-9, base e46fc80), 2026-11-26
+
+STATUS: **OFFLINE_PASS_RUNTIME_PENDING**; runtime NOT_RUN. Two new tests in `src/uavx/tests/test_p1_9_bcd.py` close the two remaining offline gaps; no production code changed (the existing orchestrator and connectivity-monitor logic already behaved correctly — these tests prove it by driving the real `SwarmOrchestrator`, replacing the earlier hand-built-state proof).
+
+B: `test_recovery_preempts_pending_relay_reassignment_and_search_dispatch` puts a battery-critical event on one searcher on the same hop-safety tick as a relay-link failure that makes a reassignment pending for the fleet. The independent hop-safety task (its own `asyncio.Task`, polled on its own clock, started before SEARCH) requests the stop at once, without waiting on the search/relay `asyncio.gather`; the vehicle needing recovery is excluded from `ConnectivityMonitor.relay_recovery`'s candidate pool (it reports `active=False`), so a *different* vehicle takes the failed relay's station while the recovering one is left with its one already-in-flight leg, `SUSPENDED`, and no further command. Fleet recovery still reaches `CONFIRMED_LANDED_DISARMED`.
+
+D: `test_object_detector_failure_mid_sweep_marks_remaining_lanes_marker_only` runs the real single-UAV camera-enabled 4-lane sweep with a worker double whose `.health` flips `READY` -> `FAILED` once 2 lanes are already observed (camera freshness itself is stubbed True, isolating this from the separately-covered camera-transport path). The real `observed_lanes` output shows `OBJECTS_AND_MARKERS` for the first 2 lanes and `MARKER_ONLY` for the last 2; feeding that output through `mission_campaign.apply_wave` confirms only the first 2 are merged into `CoverageHistory` (`coverage_lanes_merged == 2`) and the `MARKER_ONLY` pair is recorded separately and never credited (`CoverageHistory.lane_last_seen` is `None` for them), so they remain due for a revisit.
+
+P1.9 + touched modules: 66 passed, 1 xfailed (`phase_reports/phase_1_9/evidence/pytest_P1.9_bcd_final.log`). Fault-class table: every card fault class (stale/foreign telemetry, mission crash, safety-tick hang, GCS/relay loss + partition, sensor/camera/model fault, RTF degradation/pre-arm abort, bounded cleanup and logging) now has a real passing offline test; see `P1_9_FAULT_MATRIX.md`'s closure summary. Only runtime-only items remain, each requiring a real aircraft (not Webots/SITL, which this card does not call for): **E** — watchdog fallback behavior and simultaneous multi-vehicle descent on real hardware, closed by staged flight **W-E-D1-01**; **F** — actual autopilot response to companion/process death, closed by a staged Spot fault-injection test (kill the companion process, record the link-loss response and safe outcome). No failsafe gate was changed or loosened to reach this status.
