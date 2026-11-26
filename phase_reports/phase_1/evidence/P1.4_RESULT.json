@@ -1,0 +1,15 @@
+{
+  "phase_id": "P1.4",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "evidence_grade": "VERIFIED",
+  "source_commit": "2ef7f7c3d1eaeb4576261ca328fd6a837d382db2 (uncommitted changes)",
+  "run_class": "offline_unit",
+  "timestamp_utc": "2026-11-26T20:39:37Z",
+  "tests": {"focused": "4 passed", "targeted": "interrupted; two failures displayed, diagnostics unavailable", "runtime": "NOT_RUN"},
+  "artifacts": ["phase_reports/phase_1/P1_4_COVERAGE_REPORT.md", "phase_reports/phase_1/evidence/P1.4_targeted_tests.txt", "src/uavx/search/frame_coverage.py", "src/uavx/tests/test_p1_4_frame_coverage.py"],
+  "blockers": ["Frame coverage and safe lanes are not integrated into the mission", "Existing lane-based history does not meet frame-only acceptance", "Broad test run interrupted with failures", "Runtime and prior phase dependencies not verified"],
+  "next_action": "Integrate frame coverage into the mission acquisition and revisit paths, then validate fleet routes and rerun tests.",
+  "vm_states_verified": false,
+  "cloud_spend_verified": false
+}

@@ -1,0 +1,118 @@
+"""Offline frame-observation coverage. Inputs are camera and autopilot data only.
+
+This module does not read files or issue flight commands. Coordinates are ENU and
+pose timestamps must use the same clock as image timestamps.
+"""
+import math
+from collections import Counter
+
+from uavx.perception.camera_pipeline import decode_frame, FrameRejected, camera_off_nadir_deg, project_pixel_to_ground
+
+
+class FrameCoverage:
+    def __init__(self, extent, cell_m, topics, hfov_rad, max_pose_age_s, max_tilt_deg, min_altitude_m, max_altitude_m):
+        self.extent = tuple(map(float, extent))
+        self.cell_m = float(cell_m)
+        self.topics = dict(topics)
+        self.hfov = float(hfov_rad)
+        self.max_age = float(max_pose_age_s)
+        self.max_tilt = float(max_tilt_deg)
+        self.min_alt = float(min_altitude_m)
+        self.max_alt = float(max_altitude_m)
+        x0, x1, y0, y1 = self.extent
+        if (not all(map(math.isfinite, (*self.extent, self.cell_m, self.hfov, self.max_age, self.max_tilt, self.min_alt, self.max_alt)))
+                or x0 >= x1 or y0 >= y1 or self.cell_m <= 0 or not 0 < self.hfov < math.pi
+                or self.max_age < 0 or not 0 <= self.max_tilt < 90 or not 0 < self.min_alt <= self.max_alt
+                or not self.topics or any(not k or not v for k, v in self.topics.items()) or len(set(self.topics.values())) != len(self.topics)):
+            raise ValueError('invalid frame coverage configuration')
+        self.nx = math.ceil((x1-x0)/self.cell_m)
+        self.ny = math.ceil((y1-y0)/self.cell_m)
+        self.last = {}
+        self.count = Counter()
+        self.rejected = Counter()
+        self.accepted = 0
+        self._last_frame = {}
+
+    def observe(self, frame, pose):
+        def reject(reason):
+            self.rejected[reason] += 1
+            return False
+        if self.topics.get(frame.uav_id) != frame.topic:
+            return reject('camera_identity')
+        try:
+            decode_frame(frame)
+        except (FrameRejected, ValueError):
+            return reject('invalid_image')
+        if frame.stamp_s <= self._last_frame.get(frame.uav_id, -math.inf):
+            return reject('timestamp_order')
+        values = (pose.autopilot_s, pose.x, pose.y, pose.z, pose.yaw_deg)
+        if not all(math.isfinite(v) for v in values) or abs(frame.stamp_s-pose.autopilot_s) > self.max_age:
+            return reject('pose_sync')
+        x0, x1, y0, y1 = self.extent
+        if not (x0 <= pose.x <= x1 and y0 <= pose.y <= y1):
+            return reject('geofence')
+        if not self.min_alt <= pose.z <= self.max_alt:
+            return reject('altitude')
+        q = pose.gimbal_q
+        if q is None or len(q) != 4 or not all(math.isfinite(v) for v in q) or abs(sum(v*v for v in q)-1) > 0.01:
+            return reject('attitude')
+        if camera_off_nadir_deg(q) > self.max_tilt:
+            return reject('attitude')
+        try:
+            polygon = [project_pixel_to_ground(u, v, frame.width, frame.height, pose, self.hfov)
+                       for u, v in ((0, 0), (frame.width, 0), (frame.width, frame.height), (0, frame.height))]
+        except ValueError:
+            return reject('footprint')
+        # Count cell centres inside the convex footprint and the configured geofence.
+        for i in range(self.nx):
+            for j in range(self.ny):
+                x = x0 + (i + .5)*self.cell_m
+                y = y0 + (j + .5)*self.cell_m
+                if x > x1 or y > y1:
+                    continue
+                cross = [(polygon[(k+1)%4][0]-polygon[k][0])*(y-polygon[k][1]) -
+                         (polygon[(k+1)%4][1]-polygon[k][1])*(x-polygon[k][0]) for k in range(4)]
+                if all(c >= -1e-9 for c in cross) or all(c <= 1e-9 for c in cross):
+                    self.last[(i, j)] = max(frame.stamp_s, self.last.get((i, j), -math.inf))
+                    self.count[(i, j)] += 1
+        self._last_frame[frame.uav_id] = frame.stamp_s
+        self.accepted += 1
+        return True
+
+    def stats(self):
+        total = sum(1 for i in range(self.nx) for j in range(self.ny)
+                    if self.extent[0] + (i+.5)*self.cell_m <= self.extent[1]
+                    and self.extent[2] + (j+.5)*self.cell_m <= self.extent[3])
+        return {'cells_total': total, 'cells_observed': len(self.last),
+                'fraction_observed': len(self.last)/total if total else 0.0,
+                'cells_revisited': sum(n > 1 for n in self.count.values()),
+                'accepted_frames': self.accepted, 'rejected_frames': dict(self.rejected)}
+
+
+def plan_lanes(extent, fleet, altitude_m, hfov_rad, aspect, overlap, min_separation_m):
+    """Plan disjoint parallel search lanes; transit and live separation need separate gates.
+
+    Each vehicle receives a contiguous strip. Adjacent strips have a separation
+    buffer; callers must validate the resulting coverage gaps and all transits.
+    """
+    x0, x1, y0, y1 = map(float, extent)
+    vals = (x0, x1, y0, y1, altitude_m, hfov_rad, aspect, overlap, min_separation_m)
+    if (not all(math.isfinite(v) for v in vals) or x0 >= x1 or y0 >= y1 or not fleet
+            or len(set(fleet)) != len(fleet) or altitude_m <= 0 or not 0 < hfov_rad < math.pi
+            or aspect <= 0 or not 0 <= overlap < 1 or min_separation_m <= 0):
+        raise ValueError('invalid lane parameters')
+    spacing = 2 * altitude_m * math.tan(hfov_rad / 2) * min(1, aspect) * (1-overlap)
+    width = (x1-x0) / len(fleet)
+    # Each strip's lane centres stay half a safety distance from shared borders.
+    if len(fleet) > 1 and width < min_separation_m:
+        raise ValueError('area too narrow for separated strips')
+    result = {}
+    for k, name in enumerate(fleet):
+        lo = x0 + k*width + (min_separation_m/2 if k else 0)
+        hi = x0 + (k+1)*width - (min_separation_m/2 if k < len(fleet)-1 else 0)
+        if hi < lo:
+            raise ValueError('no room for search lanes')
+        n = max(1, math.ceil((hi-lo)/spacing))
+        step = (hi-lo)/n
+        result[name] = [((lo+(i+.5)*step, y0), (lo+(i+.5)*step, y1)) for i in range(n)]
+    return result
