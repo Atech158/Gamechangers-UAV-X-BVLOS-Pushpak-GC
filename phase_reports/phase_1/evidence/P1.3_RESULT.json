@@ -4,7 +4,7 @@
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
   "run_class": "offline_unit",
-  "source_commit": "7a16783c1bb7933028f3112b0dc5a5a2d62fdad4 (dev/codex-p1x)",
+  "source_commit": "50073d392c404ddd8f6af8712e2495a5a1ab79ef",
   "timestamp_utc": "2026-11-26T20:22:21.830930+00:00",
   "tests": {
     "status_label": "PARTIAL: horizontal planner offline; executor and runtime pending",
@@ -14,7 +14,10 @@
     "ten_vehicle_bindings": "PASS offline; duplicate sysid and port rejected",
     "safe_plan_and_fault_rehearsal": "PASS for conservative offline model; no telemetry-driven executor",
     "ten_vehicle_runtime_telemetry": "NOT_RUN",
-    "evaluation_parameters": "PASS offline: R_SAFE changes track refusal; R_COMM changes mission and GCS ranges; battery duration applied"
+    "evaluation_parameters": "PASS offline: R_SAFE changes track refusal; R_COMM changes mission and GCS ranges; battery duration applied",
+    "shared_altitude": "PASS: locking, removal, invalid ceiling and override",
+    "shared_altitude_command": "timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_shared_altitude_plan.py src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase2f_1b_fleet_safety.py (72 passed)",
+    "requested_executor_command": "timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase2f_1b2_short_hop.py src/uavx/tests/test_phase2f_1c0_safety.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_shared_altitude_plan.py src/uavx/tests/test_fleet_transition_plan.py"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_3_FLEET_SAFETY_REPORT.md",
@@ -22,6 +25,7 @@
     "phase_reports/phase_1/evidence/P1.3_RESULT.json"
   ],
   "blockers": [
+    "Shared altitude mode is implemented but deliberately not connected: live launch gating, stall detection, ordered recovery and requested 10-vehicle tests remain unfinished.",
     "Requested targeted test run interrupted after a failure; failure details and final result unavailable.",
     "Existing executor requires ten distinct altitude layers and refuses the 40 m ceiling; no horizontal-plan executor is implemented.",
     "Telemetry-driven fault handling and ten-vehicle runtime acceptance remain unverified.",
