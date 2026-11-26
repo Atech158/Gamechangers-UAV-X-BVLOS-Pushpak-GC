@@ -24,7 +24,7 @@ Fix, opt-in (`flight_backend.local_frame: manifest_origin`, on in both first-fli
 In flight: a radio, battery, EKF, dead-reckoning or crash announcement, or a frame fault, ends progression; failsafe texts are logged with wall and autopilot time.
 
 ## 4. Configurations
-`first_flight_1uav.yaml` `f54e1fe8891d2f84ba41d09b232928c7c3206252c988b8f9d4c07436213f48db`; `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
+`first_flight_1uav.yaml` `1d5540f75a31a59f521eb0118bf1210d96d7c9d02f621f2b25a586af24a8bd6b` (26 Nov, `return_mode: rtl`; `f54e1fe8...` at `f2bf6a9` is void); `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
 
 ## 5. Not established
 Anything live: overlay effect, drill, frame, LAND or the override protection. Webots acceptance. RC input other than failsafes (mode switch, sticks, a UDP packet to 5501+10i) is not gated. The pins need a commit containing this code and an accepted Webots build.
