@@ -779,6 +779,10 @@ class ShortHop:
     # verifying home is the pad, single vehicle only, guarded return if that cannot be verified
     return_mode: str = "guided"
     rtl_pad_tolerance_m: float = 2.0
+    # Phase 1.2: the flight is accepted only if the vehicle's own camera stream (manifest topic, identity-checked by
+    # FleetCameraRouter) delivered frames with no recorded gap from HOLD to recovery. Evidence only: a camera
+    # problem never changes a flight command; it turns a completed flight into SHORT_HOP_CAMERA_NOT_VERIFIED.
+    require_camera: bool = False
 
     @classmethod
     def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "ShortHop":
@@ -790,6 +794,11 @@ class ShortHop:
                 if value not in ("guided", "rtl"):
                     raise ValueError(f"short_hop.return_mode {value!r}: guided or rtl")
                 hop.return_mode = value
+                continue
+            if key == "require_camera":
+                if not isinstance(value, bool):
+                    raise ValueError(f"short_hop.require_camera {value!r}: true or false")
+                hop.require_camera = value
                 continue
             setattr(hop, key, float(value))
         if not 0.5 <= hop.rtl_pad_tolerance_m <= 5.0:

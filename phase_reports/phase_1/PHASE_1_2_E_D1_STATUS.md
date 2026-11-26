@@ -24,7 +24,7 @@ Fix, opt-in (`flight_backend.local_frame: manifest_origin`, on in both first-fli
 In flight: a radio, battery, EKF, dead-reckoning or crash announcement, or a frame fault, ends progression; failsafe texts are logged with wall and autopilot time.
 
 ## 4. Configurations
-`first_flight_1uav.yaml` `1d5540f75a31a59f521eb0118bf1210d96d7c9d02f621f2b25a586af24a8bd6b` (26 Nov, `return_mode: rtl`; `f54e1fe8...` at `f2bf6a9` is void); `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
+`first_flight_1uav.yaml` `e7ea263d49418f3839f75d215ee3d856e188aebe84e2d43e5ecab3870c38471f` (26 Nov rev 3: `return_mode: rtl`, `require_camera: true`, camera pipeline on; `1d5540f7...` and `f54e1fe8...` are void); `first_flight_2uav.yaml` `faff56fd4e89d9ce835d3536fb5d86878d318916aae8b34a42b69e44e1547da6`. Earlier hashes are void. Flight sequence and limits unchanged. Pads (INT-02 manifest): sysid 1 (-356, -15), sysid 6 (-356, 15); leg ends x = -316, 66 m short of the forest.
 
 ## 5. Not established
 Anything live: overlay effect, drill, frame, LAND or the override protection. Webots acceptance. RC input other than failsafes (mode switch, sticks, a UDP packet to 5501+10i) is not gated. The pins need a commit containing this code and an accepted Webots build.
@@ -39,4 +39,11 @@ Anything live: overlay effect, drill, frame, LAND or the override protection. We
 - The pre-arm gate (and the disarmed verifier) also checks the RTL parameters, because both the mission's RTL and the radio failsafe's RTL use them: see `PHASE_1_2_FIRST_FLIGHT_READINESS.md` 2a. Expected values are ArduCopter defaults; never read back on Webots.
 - FS_OPTIONS 24 re-checked against the source: bit 8 read only in the radio, battery and GCS handlers behind `is_landing()`; RTL's LAND phase is landing. Unchanged.
 - The project context files named in the P1.2 brief (`phases/mission/P1.2.md`, `roadmaps/MISSION_OVERVIEW.md`, `context/*`, `policies/*`) do not exist on this VM or in the PUSHPAK-UAVX Box folder (searched 26 Nov). This work rests on Git, the ArduPilot source and the user's briefs.
-- Real disarmed acceptance: **BLOCKED**, see readiness section 4.
+- Real disarmed acceptance: superseded by section 8.
+
+## 8. Update 26 Nov (orchestrator P1.2 card): E-D1 runtime status
+- The phase card and context now exist read-only in the orchestrator package outside the repo (`reference_original_kit/phases/mission/P1.2.md`, `phase_context/P1.2_CONTEXT.md`, `WEBOTS_RC1_INTEGRATION_HANDOFF.md`); section 7's "not found" applied to this VM and Box before that package arrived.
+- Overlay: RC1 (`webots-release-rc1` = `58f5c5cf96d47bff6fece58d1291815464ce4b03`) `webots/params/uavsim_link_failsafe_overlay.parm` is byte-identical (`cc25b00f...`). RC1 `in_container.sh` loads it last by default; `smoke_test.sh` fails unless it is in the run's effective overlay list. Companion acceptance sysid 245 (RC1 config) is distinct from the safety heartbeat 250.
+- SITL binary: the release-accepted `202c2a8d9e2ee2f5be33a7fc72cdb9d3d8b44bcceeea3c38c836e319065b2ae7` is present on techfest-Main, built from Copter-4.7.1 `dbe79216` plus a change identical to RC1's patch. RC1's launcher defaults to the unpatched `bc446d00...` build; W-DISARM-01 and W-E-D1-01 must set `PUSHPAK_AP_BIN` to the patched path (readiness section 6). Not checked on Pushpak-Spot (stopped).
+- RC1 `safety_param_probe.py` already reads the RTL and rally parameters; no RC1 parm file sets them, so 4.7.1 defaults (RTL_ALT_FINAL_M 0, RALLY_TOTAL 0) are expected. Source reading, not readback.
+- W-DISARM-01: **NOT_RUN**. W-E-D1-01 (E-D1-LIVE-01): **NOT_RUN**. Reason: no run-specific runtime authorization or exclusive slot in this session; Pushpak-Spot stopped and startable only by the orchestrator. No simulator, container or SITL was started.

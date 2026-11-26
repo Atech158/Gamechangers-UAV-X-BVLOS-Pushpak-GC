@@ -87,8 +87,41 @@ class Pad(SafeFake):
         return Pad.drill
 
 
+class FakeCamera:
+    """Phase 1.2: stands in for FrameReceiver (no socket). Each drain() yields one small frame per manifest vehicle on
+    that vehicle's own manifest topic, unless the test changes `topic_of` (identity fault) or sets `silent`."""
+    topic_of = staticmethod(lambda name: f"/{name}/gimbal_cam/image_raw")
+    silent = False
+    no_stamp = False
+    names: list = []
+
+    def __init__(self, host="127.0.0.1", port=15800, queue_per_uav=8):
+        self.seq, self.frames_received, self.frames_dropped = 0, 0, 0
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+    def drain(self):
+        from uavx.perception.camera_pipeline import RawCameraFrame
+        if FakeCamera.silent:
+            return []
+        self.seq += 1
+        stamp = float("nan") if FakeCamera.no_stamp else self.seq * 0.05
+        out = [RawCameraFrame(n, FakeCamera.topic_of(n), self.seq, stamp, 4, 4, "mono8", 4, bytes(16))
+               for n in FakeCamera.names]
+        self.frames_received += len(out)
+        return out
+
+
 @pytest.fixture
 def pad(monkeypatch, fleet_fake):  # noqa: F811
+    FakeCamera.topic_of, FakeCamera.silent = staticmethod(lambda name: f"/{name}/gimbal_cam/image_raw"), False
+    FakeCamera.no_stamp = False
+    FakeCamera.names = [v["name"] for v in manifest()["vehicles"]]
+    monkeypatch.setattr(orch_mod, "FrameReceiver", FakeCamera)
     HopFake.frozen_sysids, HopFake.recovery_order = set(), []
     SafeFake.ages, SafeFake.rts_delay_s, SafeFake.rts_hang, SafeFake.loops = {}, {}, set(), []
     Pad.rtf, Pad.link_loss, Pad.offset = 1.0, "LAND_ON_COMPANION_LOSS", 0.0
@@ -151,6 +184,10 @@ def test_configs_keep_every_approved_limit():
         assert new["flight_backend"].pop("companion_heartbeat_sysid") == 250
         if path == ONE:
             assert new["flight_backend"]["short_hop"].pop("return_mode") == "rtl"      # Phase 1.2: step 8 is RTL
+            assert new["flight_backend"]["short_hop"].pop("require_camera") is True   # Phase 1.2: camera evidenced
+            assert new["perception"].pop("camera_pipeline_enabled") is True
+            assert base["perception"].pop("camera_pipeline_enabled") is False
+            assert "object_detection_enabled" not in new["perception"]               # detector stays off
         for d in (new, base):
             d["mission"].pop("name"), d["flight_backend"].pop("uavsim_vehicles")
         assert new == base
@@ -499,7 +536,8 @@ def test_cli_crash_is_exit_5_not_0(monkeypatch):
 
 
 @pytest.mark.parametrize("reason,code", [("MISSION_FAULT", 5), ("RECOVERY_UNCONFIRMED", 3),
-                                         ("RECOVERY_OPERATOR_INTERVENTION", 4), ("SHORT_HOP_RETURN_NOT_VERIFIED", 6)])
+                                         ("RECOVERY_OPERATOR_INTERVENTION", 4), ("SHORT_HOP_RETURN_NOT_VERIFIED", 6),
+                                         ("SHORT_HOP_CAMERA_NOT_VERIFIED", 7)])
 def test_cli_exit_codes(monkeypatch, reason, code):
     from unittest.mock import MagicMock
     from uavx.telemetry.metrics_logger import SwarmMetricsSummary
@@ -537,7 +575,9 @@ def test_camera_and_reporting_failures_never_end_the_flight_or_lose_the_summary(
     orch._start_detection_reporting = lambda: None
     orch._stop_detection_reporting = bad_stop
     summary = run(orch)
-    assert summary.termination_reason == "SHORT_HOP_COMPLETE"
+    # Phase 1.2: the flight still ends normally (landed, summary written); with reporting never started there is no
+    # camera evidence, so the first flight is not accepted, which is what the 1-UAV config now requires.
+    assert summary.termination_reason == "SHORT_HOP_CAMERA_NOT_VERIFIED"
     landed(orch, pad)
     assert "reporting summary bug" in orch.safety_timeline["reporting_summary_error"]
     assert orch.metrics_logger.summary_file and os.path.exists(orch.metrics_logger.summary_file)
@@ -578,3 +618,49 @@ def test_geofence_breach_stops_progression_and_recovers(pad, tmp_path):
     run(orch)
     assert orch._termination_reason == "SAFETY_RECOVERY_REQUIRED"
     landed(orch, pad)
+
+
+# ------------------------------------------------------------------------------------------------ Phase 1.2 camera gate
+def test_first_flight_camera_is_identity_checked_and_evidenced(pad, tmp_path):
+    orch = make(tmp_path)
+    summary = run(orch)
+    assert summary.termination_reason == "SHORT_HOP_COMPLETE"
+    landed(orch, pad)
+    cam = orch.short_hop_result["camera"][V0]
+    assert cam["verified"] and cam["frames_accepted"] > 0 and cam["expected_topic"] == f"/{V0}/gimbal_cam/image_raw"
+    assert orch.camera_router is not None and set(orch.camera_router.health) == {V0}
+
+
+@pytest.mark.parametrize("fault", ["silent", "swapped_topic", "no_timestamp"])
+def test_first_flight_without_its_own_camera_is_not_accepted_but_flies_the_same(pad, tmp_path, fault):
+    ref = make(tmp_path / "ref")
+    run(ref)
+    ref_cmds = [c[0] for c in pad.instances[-1].calls if "camera" not in c[0]]
+    if fault == "silent":
+        FakeCamera.silent = True
+    elif fault == "no_timestamp":
+        FakeCamera.no_stamp = True     # frames arrive (no gap) but none is accepted
+    else:
+        FakeCamera.topic_of = staticmethod(lambda name: f"/{V5 if name == V0 else V0}/gimbal_cam/image_raw")
+    orch = make(tmp_path / "bad")
+    summary = run(orch)
+    assert summary.termination_reason == "SHORT_HOP_CAMERA_NOT_VERIFIED"
+    landed(orch, pad)
+    assert [c[0] for c in pad.instances[-1].calls if "camera" not in c[0]] == ref_cmds   # same flight commands
+    cam = orch.short_hop_result["camera"][V0]
+    assert not cam["verified"]
+    if fault == "no_timestamp":
+        assert cam["problems"] == ["no frame accepted from the vehicle's own camera topic"]
+    if fault == "swapped_topic":
+        assert cam["rejected"].get("TOPIC_MISMATCH") and any("identity fault" in p for p in cam["problems"])
+
+
+def test_require_camera_needs_the_pipeline_and_a_boolean(pad, tmp_path):
+    from uavx.flight.fleet_safety import ShortHop
+    with pytest.raises(ValueError, match="true or false"):
+        ShortHop.from_dict({"require_camera": "yes"})
+
+    def off(cfg):
+        cfg.perception.camera_pipeline_enabled = False
+    with pytest.raises(ValueError, match="camera_pipeline_enabled"):
+        make(tmp_path, mutate=off)
