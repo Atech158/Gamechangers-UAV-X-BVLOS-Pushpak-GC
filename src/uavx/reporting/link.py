@@ -227,6 +227,12 @@ class ReportLink:
             if self.relay.find_route_to_gcs(source, graph=reverse, max_range_m=self.config.max_range_m):
                 self._acked[packet_id] = now_s
                 self._packets.pop(packet_id, None)
+                # A timeout may enqueue a retry before this acknowledgement is processed.
+                for node, queue in self._queues.items():
+                    self._queues[node] = deque(m for m in queue if m.packet_id != packet_id)
+                for node, transfer in list(self._active.items()):
+                    if transfer.message.packet_id == packet_id:
+                        del self._active[node]
                 self._emit("AckReceivedBySource", {"packet_id": packet_id, "received_by_uav_at_s": now_s})
 
     def _start_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:

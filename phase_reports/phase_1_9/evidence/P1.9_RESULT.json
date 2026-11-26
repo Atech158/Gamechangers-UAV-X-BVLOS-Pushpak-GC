@@ -4,7 +4,7 @@
   "verdict": "PARTIAL",
   "status": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "585b2cf73b49a89e63b95c564f0e5bb219a663b9",
+  "source_commit": "3be2e81",
   "run_class": "offline_unit",
   "timestamp_utc": "2026-11-26T20:37:24.882501+00:00",
   "runtime": "NOT_RUN",
@@ -53,6 +53,26 @@
       "failed": 21,
       "xfailed": 1,
       "note": "21 failures are socket creation denied by sandbox; thawed-mission regression passed. This run preceded the new follow-up test file."
+    },
+    "grokbot_rerun": {
+      "passed": 1337,
+      "xfailed": 2,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_grokbot_rerun_run07.log",
+      "note": "User-provided out-of-sandbox result at 3be2e81; predates working-tree changes."
+    },
+    "working_tree_targeted": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
+      "passed": 59,
+      "xfailed": 1,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_working_tree.log",
+      "note": "Combined suite; the final routing proof was also rerun separately after its test was strengthened."
+    },
+    "run09_regressions": {
+      "passed": 4,
+      "failed": 1,
+      "note": "Four routing tests passed; camera e2e failed at socket bind with EPERM and requires Grokbot rerun."
     }
   },
   "artifacts": [
@@ -62,23 +82,22 @@
     "phase_reports/phase_1_9/decisions/P1.7_P1.8_ENGINEERING_DECISIONS_chatgpt_20261127.md"
   ],
   "blockers": [
-    "C: interrupted-wave external delivery reconciliation incomplete",
-    "D: model-fault integration across waves remains unproved; camera-gap path tested offline",
-    "F: external autopilot response after process death requires runtime verification",
-    "Evaluation parameters: legacy relay 550 m rule and explicit search sweep range/endurance overrides remain",
-    "B: wider relay/search priority and runtime unverified",
-    "E: simultaneous fleet fallback cannot be separated while event loop is blocked; real aircraft recovery unverified",
-    "21 lease-file tests could not create sandbox UDP sockets"
+    "B: same-tick recovery priority over relay reassignment and lane dispatch not tested",
+    "D: model worker failure during a live sweep and subsequent wave not tested",
+    "Camera end-to-end regression requires socket-enabled rerun",
+    "E: real multi-aircraft fallback and blocked-loop recovery require runtime test",
+    "F: autopilot response to process death requires runtime test"
   ],
-  "next_action": "Complete model-fault and recovery integration evidence; rerun socket-dependent tests outside sandbox and verify runtime.",
+  "next_action": "Complete B and D integration tests and rerun camera regression with sockets, then staged runtime tests.",
   "vm_states_verified": false,
   "cloud_spend_verified": false,
   "gap_status": {
     "A": "PASS_OFFLINE_MODEL",
-    "B": "PASS_OFFLINE_SAME_TICK_ISOLATION",
-    "C": "PARTIAL",
-    "D": "PARTIAL_CAMERA_GAP_PASS_MODEL_UNPROVED",
+    "B": "PARTIAL",
+    "C": "PASS_OFFLINE_RECEIPT_RECONCILIATION",
+    "D": "PARTIAL_MARKER_ONLY_REPLAN",
     "E": "PARTIAL_OFFLINE_MULTI_AIRCRAFT_FALLBACK",
     "F": "PARTIAL"
-  }
+  },
+  "source_tree": "working tree"
 }

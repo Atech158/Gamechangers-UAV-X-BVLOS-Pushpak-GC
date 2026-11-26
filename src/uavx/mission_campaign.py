@@ -270,8 +270,12 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
             # credit with the lane's START time: the conservative (older) end of the observation
             try:
                 x0 = float(lane["x"])
-                if state.coverage.credit_segment((x0, float(lane["y0"])),
-                                                 (float(lane.get("x1", x0)), float(lane["y1"])), hw, t0):
+                a = (x0, float(lane["y0"]))
+                b = (float(lane.get("x1", x0)), float(lane["y1"]))
+                if lane.get("coverage_kind") == "MARKER_ONLY":
+                    for cell in state.coverage.segment_cells(a, b, hw):
+                        state.coverage.unresolved[cell] = max(state.coverage.unresolved.get(cell, 0.0), t0)
+                elif state.coverage.credit_segment(a, b, hw, t0):
                     merged += 1
             except (KeyError, TypeError, ValueError, CoverageHistoryError):
                 rejected += 1
@@ -291,6 +295,7 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
             del state.unresolved[m]               # delivered later: resolved
     state.waves.append({"index": req.index, "vehicles": list(req.vehicles), "known_in": list(req.known_reported_marker_ids),
                         "coverage_lanes_merged": merged, "coverage_lanes_rejected": rejected,
+                        "marker_only_lanes": [dict(l) for l in res.observed_lanes if l.get("coverage_kind") == "MARKER_ONLY"],
                         "termination": res.termination_reason, "recovery": res.recovery_status,
                         "delivered": list(res.delivered_marker_ids), "detected": list(res.detected_marker_ids),
                         "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s),
@@ -459,7 +464,9 @@ UNSAFE_VERDICTS = ("STOPPED_UNSAFE", "STOPPED_INCONSISTENT")
 
 
 def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tuple[str, int]], run_wave: RunWave,
-                    search_extent: Optional[Tuple[float, float, float, float]] = None, **kw: Any) -> MissionCampaign:
+                    search_extent: Optional[Tuple[float, float, float, float]] = None,
+                    gcs_received_marker_ids: Iterable[int] = (), recovery_confirmed: bool = False,
+                    **kw: Any) -> MissionCampaign:
     """
     Rebuild a campaign from its record after an orchestrator/process restart. EXPLICIT only (the runner's --resume):
     nothing resumes flight by itself. Refused (CampaignResumeError) when the record is corrupt, of another schema, ended
@@ -473,12 +480,12 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
     problems: List[str] = []
     if rec.get("schema") != RECORD_SCHEMA:
         problems.append(f"record schema {rec.get('schema')!r} != {RECORD_SCHEMA}")
-    if rec.get("verdict") in UNSAFE_VERDICTS:
+    if rec.get("verdict") in UNSAFE_VERDICTS and not (recovery_confirmed and rec.get("verdict") == "STOPPED_UNSAFE" and (rec.get("waves") or [{}])[-1].get("error")):
         problems.append(f"record ended {rec.get('verdict')}: {rec.get('detail')} (operator review required)")
-    if rec.get("in_flight_unconfirmed"):
+    if rec.get("in_flight_unconfirmed") and not recovery_confirmed:
         problems.append(f"unconfirmed vehicles require recovery: {rec['in_flight_unconfirmed']}")
     waves = rec.get("waves") or []
-    if waves and (waves[-1].get("error") or waves[-1].get("recovery") != SAFE_RECOVERY):
+    if waves and (waves[-1].get("error") or waves[-1].get("recovery") != SAFE_RECOVERY) and not (recovery_confirmed and waves[-1].get("error")):
         problems.append(f"last wave {waves[-1].get('index')} did not recover safely: {waves[-1].get('recovery')!r}")
     ends = [w.get("sim_end_s") for w in waves if isinstance(w.get("sim_end_s"), (int, float))]
     if any(b < a - cfg.clock_tolerance_s for a, b in zip(ends, ends[1:])):
@@ -490,7 +497,7 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
     names = sorted(n for n, _ in fleet)
     if sorted((rec.get("vehicles") or {}).keys()) != names:
         problems.append("record fleet differs from this fleet")
-    delivered = rec.get("delivered_marker_ids") or []
+    delivered = list(set(rec.get("delivered_marker_ids") or []) | set(gcs_received_marker_ids))
     if not set(delivered) <= set(cfg.marker_ids):
         problems.append(f"delivered markers {delivered} not in {list(cfg.marker_ids)}")
     extent = tuple(float(v) for v in search_extent) if search_extent is not None else None
