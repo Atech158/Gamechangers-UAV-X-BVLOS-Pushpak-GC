@@ -100,6 +100,15 @@ class FrameCoverage:
                 'cells_revisited': len(self.revisits), 'revisit_count': sum(self.revisits.values()),
                 'accepted_frames': self.accepted, 'rejected_frames': dict(self.rejected)}
 
+    def uncovered_cells(self):
+        """Return centres of geofenced cells with no accepted image observation."""
+        x0, x1, y0, y1 = self.extent
+        return [(x0 + (i + .5)*self.cell_m, y0 + (j + .5)*self.cell_m)
+                for i in range(self.nx) for j in range(self.ny)
+                if x0 + (i + .5)*self.cell_m <= x1
+                and y0 + (j + .5)*self.cell_m <= y1
+                and (i, j) not in self.last]
+
 
 def plan_lanes(extent, fleet, altitude_m, hfov_rad, aspect, overlap, min_separation_m):
     """Plan disjoint parallel search lanes; transit and live separation need separate gates.
