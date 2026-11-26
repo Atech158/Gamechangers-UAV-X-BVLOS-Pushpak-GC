@@ -45,6 +45,7 @@ from uavx.flight.uavsim_binding import (
 )
 from uavx.search.frame_coverage import FrameCoverage
 from uavx.perception.camera_pipeline import PoseSample
+from uavx.perception.verification import VerificationCoordinator, TrafficPosition, plan_approach
 from uavx.perception.camera_router import FleetCameraRouter
 from uavx.safety.flight_pins import flight_pin_problems
 from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S, prearm_failsafe_problems
@@ -481,6 +482,11 @@ class SwarmOrchestrator:
         self.search_config = search_cfg or SearchConfig()
         self.mesh_config = mesh_cfg or MeshConfig()
         self.perception_config = perception_cfg or PerceptionConfig()
+        self.verification = None
+        self._verification_active_paths = {}
+        if self.perception_config.low_alt_verification:
+            if not self.perception_config.camera_pipeline_enabled or self.perception_config.verify_max_alt_m is None or self.search_sweep is None:
+                raise ValueError("low_alt_verification requires camera, verification altitude and search sweep")
         if self.short_hop is not None and self.short_hop.require_camera and not self.perception_config.camera_pipeline_enabled:
             raise ValueError("short_hop.require_camera needs perception.camera_pipeline_enabled: true")
 
@@ -2876,6 +2882,10 @@ class SwarmOrchestrator:
             if budget_used():
                 budget_hit.add(u_id)
                 return "BUDGET_EXHAUSTED"
+            if self.verification is not None and u_id in plans:
+                outcome = await self._verification_at_waypoint(u_id, alt)
+                if outcome:
+                    return outcome
             lat, lon = local_xy_to_gps(x, y)
             if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
                 return "NOT_SENT"
@@ -3244,6 +3254,11 @@ class SwarmOrchestrator:
         self._link_protection_tick()
         self._autopilot_failsafe_tick()
         self._separation_tick(sim)
+        for u_id, (xy, alt, ceiling) in list(self._verification_active_paths.items()):
+            if not self._verification_path(u_id, xy, alt, ceiling):
+                self._verification_active_paths.pop(u_id, None)
+                await self._dispatch(u_id, "hold", Owner.MISSION)
+                self._request_stop("VERIFICATION_UNSAFE", u_id)
         sched = self.landing_scheduler if recovering else None
         for u_id, drone in list(self.drones.items()):
             if u_id in self.vehicle_outcomes:
@@ -3997,6 +4012,25 @@ class SwarmOrchestrator:
             confirm_frames=self.perception_config.confirm_frames,
             known_reported_marker_ids=self.known_reported_marker_ids,
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m)
+        if self.perception_config.low_alt_verification:
+            pipeline = self.reporting.pipeline
+            pipeline.on_candidate = None
+            self.verification = VerificationCoordinator(pipeline, self.reporting.candidates,
+                distance_m=self.perception_config.verification_association_m,
+                max_age_s=self.perception_config.verification_candidate_max_age_s,
+                timeout_s=self.perception_config.verification_timeout_s)
+            coordinator = self.verification
+            def assigned_confirmation(detection, observation, pose):
+                eligible = [c for c in coordinator.tracker.items if c.state != "VERIFIED"
+                            and 0 <= detection.details["frame_stamp_s"] - c.last_s <= coordinator.gate.max_age_s
+                            and math.dist(c.enu, detection.estimated_enu) <= coordinator.gate.distance_m]
+                assigned = len(eligible) == 1 and any(
+                    t.status == "ASSIGNED" and t.uav_id == detection.uav_id
+                    and t.candidate_id == eligible[0].candidate_id for t in coordinator.queue.tasks.values())
+                if len(eligible) > 1:
+                    coordinator.gate(detection, observation, pose)  # record ambiguity
+                return assigned and coordinator.confirmation(detection, observation, pose)
+            pipeline.confirmation_gate = assigned_confirmation
         self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
         try:
             self.frame_receiver.start()
@@ -4006,6 +4040,7 @@ class SwarmOrchestrator:
                          self.perception_config.camera_frame_port, exc)
             self.reporting.close()
             self.reporting, self.frame_receiver = None, None
+            self.verification = None
             return
         if len(self.uavsim_vehicles) > 1 or (self.short_hop is not None and self.short_hop.require_camera):
             # Phase 2F-1b: one bridge per vehicle into the same receiver; frames are accepted only from the declared
@@ -4063,6 +4098,85 @@ class SwarmOrchestrator:
     def _camera_stale_now(self, u_id: str) -> bool:
         gaps = self._camera_gaps.get(u_id, [])
         return self.reporting is not None and bool(gaps) and gaps[-1][1] is None
+
+    def _verification_path(self, u_id, target_xy, altitude, ceiling):
+        """Refuse missing or stale airborne traffic, including isolated vehicles."""
+        now = time.monotonic()
+        traffic = {}
+        for other, drone in self.drones.items():
+            st = drone.state
+            if not (st.armed or st.relative_altitude_m > 0.5):
+                continue
+            if not self._positions_fresh([other])[other]:
+                return None
+            if other != u_id:
+                traffic[other] = TrafficPosition((st.local_x_m, st.local_y_m, st.relative_altitude_m), now)
+        if u_id not in self.drones or not self._positions_fresh([u_id])[u_id]:
+            return None
+        st = self.drones[u_id].state
+        return plan_approach((st.local_x_m, st.local_y_m, st.relative_altitude_m), target_xy,
+                             altitude, self.config.safety, ceiling, traffic, now, 0.0)
+
+    async def _verification_at_waypoint(self, u_id, search_alt):
+        coordinator = self.verification
+        stamp = self.reporting.clock.now()
+        if stamp is None or self._progress_stopped():
+            return None
+        st = self.drones[u_id].state
+        tasks = coordinator.queue.assign(coordinator.tracker.items,
+                  {u_id: (st.local_x_m, st.local_y_m, st.relative_altitude_m)}, stamp)
+        if not tasks:
+            return None
+        task = tasks[0]
+        candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
+        altitude = min(self.perception_config.verify_max_alt_m, search_alt)
+        deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        async def abort(reason):
+            self._verification_active_paths.pop(u_id, None)
+            if task.status != "COMPLETED":
+                task.status = "ABANDONED"
+            await self._dispatch(u_id, "hold", Owner.MISSION)
+            if reason == "unsafe":
+                self._request_stop("VERIFICATION_UNSAFE", u_id)
+                return "VERIFICATION_UNSAFE"
+            return "STOPPED" if reason == "stopped" else None
+        def safe(xy, alt, ceiling):
+            return self._verification_path(u_id, xy, alt, ceiling)
+        if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
+            task.status = "ABANDONED"
+            return None
+        self._verification_active_paths[u_id] = (candidate.enu, altitude, self.perception_config.verify_max_alt_m)
+        lat, lon = local_xy_to_gps(*candidate.enu)
+        if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, altitude):
+            return await abort("unsafe")
+        while task.status == "ASSIGNED" and time.monotonic() < deadline:
+            if self._progress_stopped():
+                return await abort("stopped")
+            if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
+                return await abort("unsafe")
+            await asyncio.sleep(self._tick_s())
+        if not await self._dispatch(u_id, "hold", Owner.MISSION):
+            return await abort("unsafe")
+        st = self.drones[u_id].state
+        xy = (st.local_x_m, st.local_y_m)
+        ceiling = max(self.perception_config.verify_max_alt_m, search_alt)
+        if not safe(xy, search_alt, ceiling):
+            return await abort("unsafe")
+        self._verification_active_paths[u_id] = (xy, search_alt, ceiling)
+        lat, lon = local_xy_to_gps(*xy)
+        if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, search_alt):
+            return await abort("unsafe")
+        return_deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        while abs(self.drones[u_id].state.relative_altitude_m - search_alt) > 1.0:
+            if self._progress_stopped():
+                return await abort("stopped")
+            if not safe(xy, search_alt, ceiling) or time.monotonic() >= return_deadline:
+                return await abort("unsafe")
+            await asyncio.sleep(self._tick_s())
+        self._verification_active_paths.pop(u_id, None)
+        if task.status == "ASSIGNED":
+            task.status = "ABANDONED"
+        return None
 
     def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:
         return {u: (t.local_x_m, t.local_y_m, t.relative_altitude_m) for u, t in self.telemetry_map.items()

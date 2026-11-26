@@ -3,20 +3,21 @@
   "workstream": "mission",
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "929bee3f5e3048205fd79984ace5adbce70392ad",
+  "source_commit": "38c178b7ea6c7aca62d7645f5f92acacdb1a5eb8",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T21:09:52.466883+00:00",
+  "timestamp_utc": "2026-11-26T21:31:23.920347+00:00",
   "tests": {
-    "targeted": "63 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt"
+    "targeted": "68 passed; phase_reports/phase_1/evidence/P1.6_targeted_tests.txt",
+    "socket": "NOT RUN; command in report"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_6_ARUCO_REPORT.md",
     "phase_reports/phase_1/evidence/P1.6_targeted_tests.txt"
   ],
   "blockers": [
-    "Coordinator and approach planner are not integrated with the mission loop or continuous fleet safety.",
-    "Synthetic images only; no authorized runtime camera evidence or end-to-end reporting clock verification.",
+    "Moving fleet paths are not reserved; periodic position checks cannot guarantee separation between ticks.",
+    "No full KinematicFake mission with socket camera, runtime camera evidence or authorized live acceptance.",
     "Prior phase and runtime dependencies not verified."
   ],
-  "next_action": "Integrate the coordinator and continuously revalidated approach with the mission and fleet safety paths, then run offline integration tests."
+  "next_action": "Implement coordinated traffic path reservation and run the full camera/fleet integration suite outside the socket-restricted sandbox."
 }

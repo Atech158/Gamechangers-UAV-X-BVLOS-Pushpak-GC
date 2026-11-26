@@ -266,6 +266,10 @@ class PerceptionConfig:
     # None = a marker is confirmed and reported from any altitude (unchanged). A number: only from at or below it; higher
     # sightings are candidates, and the 10 s reporting clock starts at the low-altitude confirmation.
     verify_max_alt_m: Optional[float] = None
+    low_alt_verification: bool = False
+    verification_timeout_s: float = 60.0
+    verification_association_m: float = 8.0
+    verification_candidate_max_age_s: float = 120.0
     coverage_max_pose_age_s: float = 1.0
     coverage_max_tilt_deg: float = 30.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
@@ -543,6 +547,10 @@ def load_mission_config(
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
             object_frame_stride=int(perc.get("object_frame_stride", 1)),
             verify_max_alt_m=float(perc["verify_max_alt_m"]) if perc.get("verify_max_alt_m") is not None else None,
+            low_alt_verification=perc.get("low_alt_verification", False) is True,
+            verification_timeout_s=float(perc.get("verification_timeout_s", 60.0)),
+            verification_association_m=float(perc.get("verification_association_m", 8.0)),
+            verification_candidate_max_age_s=float(perc.get("verification_candidate_max_age_s", 120.0)),
             coverage_extent=tuple(float(v) for v in perc["coverage_extent"]) if perc.get("coverage_extent") else None,
         )
 
