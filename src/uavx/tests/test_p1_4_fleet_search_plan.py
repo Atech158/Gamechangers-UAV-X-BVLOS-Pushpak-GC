@@ -2,7 +2,7 @@ import math
 
 import pytest
 
-from uavx.flight.fleet_search_plan import make_search_routes, validate_routes
+from uavx.flight.fleet_search_plan import make_search_routes, validate_routes, validate_interrupted_returns
 from uavx.tests.test_p1_4_frame_coverage import coverage, frame, pose
 
 
@@ -24,6 +24,17 @@ def test_crossing_routes_and_configured_separation_are_enforced():
     assert validate_routes(routes, 20, 1)
     with pytest.raises(ValueError, match='separation'):
         validate_routes(routes, 30, 1)
+
+
+def test_interrupted_return_envelope_rejects_hidden_crossing():
+    routes = {'a': [(0, 0), (0, 10), (10, 10), (10, 0), (0, 0)],
+              'b': [(5, 6), (5, 7)]}
+    # The planned return clears b, while an interrupted return does not.
+    assert validate_routes(routes, 1, 0)
+    with pytest.raises(ValueError, match='interrupted returns'):
+        validate_interrupted_returns(routes, 1, 0)
+    assert validate_interrupted_returns({'a': [(0, 0), (0, 10)],
+                                         'b': [(10, 0), (10, 10)]}, 2, 0)
 
 
 def test_revisits_are_unobserved_cells_after_lanes_and_before_return():

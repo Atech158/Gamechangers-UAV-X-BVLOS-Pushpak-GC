@@ -20,6 +20,16 @@ def test_crossing_and_stale_reservations_deny():
     assert not scenario(stale=True, traffic_y=200)[2]
 
 
+def test_strict_search_reservations_deny_crossing_until_release():
+    manager = AirspaceReservations(20, 1, 5, separate_search=True)
+    first = manager.make(((0, 0, 20), (100, 0, 20)), 0)
+    second = manager.make(((50, -50, 20), (50, 50, 20)), 0)
+    assert manager.grant('a', first, {})
+    assert not manager.grant('b', second, {'a': True, 'b': True})
+    manager.release('a')
+    assert manager.grant('b', second, {'b': True})
+
+
 def test_clear_approach_and_future_traffic_are_reserved_until_release():
     manager, _, granted = scenario(traffic_y=200)
     assert granted

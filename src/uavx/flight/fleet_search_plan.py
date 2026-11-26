@@ -35,6 +35,42 @@ def validate_routes(routes, min_separation_m, position_error_m):
     return True
 
 
+def validate_interrupted_returns(routes, min_separation_m, position_error_m):
+    """Check direct return from every point on each route against all traffic.
+
+    A return from a segment sweeps the triangle formed by its endpoints and
+    the pad. Compare all such triangles, including containment, so the check
+    is independent of the order and timing of interrupted returns.
+    """
+    validate_routes(routes, min_separation_m, position_error_m)
+    need = min_separation_m + 2 * position_error_m
+
+    def inside(p, tri):
+        def cross(a, b, c):
+            return (b[0]-a[0])*(c[1]-a[1]) - (b[1]-a[1])*(c[0]-a[0])
+        area = cross(*tri)
+        if abs(area) < 1e-9:
+            return False  # degenerate triangles are covered by edge distances
+        signs = [cross(tri[i], tri[(i+1) % 3], p) for i in range(3)]
+        return all(v >= -1e-9 for v in signs) or all(v <= 1e-9 for v in signs)
+
+    def conflict(a, b):
+        if any(inside(p, b) for p in a) or any(inside(p, a) for p in b):
+            return True
+        return any(_segment_distance(a[i], a[(i+1) % 3], b[j], b[(j+1) % 3]) < need - 1e-9
+                   for i in range(3) for j in range(3))
+
+    names = sorted(routes)
+    for i, name in enumerate(names):
+        a = routes[name]
+        for other in names[i+1:]:
+            b = routes[other]
+            if any(conflict((a[0], p, q), (b[0], r, s))
+                   for p, q in zip(a, a[1:]) for r, s in zip(b, b[1:])):
+                raise ValueError(f'{name}/{other}: interrupted returns violate separation {need:g} m')
+    return True
+
+
 def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
                        min_separation_m, position_error_m, uncovered=()):
     """Produce pad, contiguous lane block, uncovered cell visits, and pad routes.
