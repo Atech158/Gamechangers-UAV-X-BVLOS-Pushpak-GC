@@ -17,3 +17,9 @@ timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/test
 ```
 
 Evidence: [test log](evidence/P1.3_targeted_tests.txt). Live telemetry, vehicle dynamics, actual ten-vehicle geometry and runtime acceptance remain unverified. Runtime prerequisites include P1.2 live acceptance, RC1 provenance, W-DISARM-01 and W-E-D1-01. The referenced AGENT_CONSTITUTION.md was absent from the supplied package; official written separation provenance remains unresolved.
+
+## Claude review and merge — OFFLINE COMPLETE, RUNTIME PENDING (commit f35508f2501530d66fa76426820ca59d100309d0, dev/2h-relay)
+
+Codex's dev/codex-p1x (28747cc) was reviewed and fast-forward merged into dev/2h-relay. No failsafe, geofence or separation gate is weakened: the >6 path forces enforce_min_separation on, R_SAFE is always safety.min_separation_m (the evaluation-params path), the 1-6 UAV layered path is unchanged, and there are no ground-truth reads. config/fleet_10uav.yaml is an offline planner fixture only (its 20 m is fixture data, not used by production code). The previous evidence/P1.3_RESULT.json was **schema-invalid** (verdict/evidence_grade values not in the schema); it is replaced by a valid one (verdict PARTIAL, status label OFFLINE_PASS_RUNTIME_PENDING).
+
+7-10 vehicles may now fly either short_hop or a search_sweep with search.fleet_frame_routes (P1.4); anything else is still refused. Targeted set: **781 passed, 1 skipped, 0 failed** (timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider <29 files listed in the log header>; log [evidence/P1.3-P1.6_targeted_tests_claude.txt](evidence/P1.3-P1.6_targeted_tests_claude.txt)). Acceptance (ten identities and >= R_SAFE separation in telemetry through transitions) needs a live run: NOT_RUN.

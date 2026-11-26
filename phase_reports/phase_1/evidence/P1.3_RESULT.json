@@ -1,30 +1,33 @@
 {
   "phase_id": "P1.3",
   "workstream": "mission",
-  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
-  "evidence_grade": "OFFLINE",
+  "verdict": "PARTIAL",
+  "evidence_grade": "VERIFIED",
+  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
   "run_class": "offline_unit",
-  "source_commit": "ba367022044861f7515a02a84f4ab687f8d28242",
-  "timestamp_utc": "2026-11-26T20:22:21.830930+00:00",
+  "timestamp_utc": "2026-11-26T23:11:38Z",
   "tests": {
-    "focused": "82 passed; see report for exact command",
-    "expanded": "Interrupted after 156 progress markers without final result in socket-restricted sandbox; rerun command in report",
-    "ten_vehicle_fake": "PASS",
+    "status_label": "OFFLINE COMPLETE - RUNTIME PENDING (OFFLINE_PASS_RUNTIME_PENDING)",
+    "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
+    "ten_vehicle_fake": "PASS (short hop and search routes)",
     "stalled_and_stale": "PASS",
-    "runtime_telemetry": "NOT_RUN"
+    "r_safe_from_config": "PASS (R_SAFE 30/45 rejects 27/40 m geometry that passes at 20)",
+    "runtime_telemetry": "NOT_RUN",
+    "review": "Claude review of 80927be..28747cc: no failsafe/geofence/separation gate weakened; enforce_min_separation forced on for >6; R_SAFE from safety.min_separation_m; previous result file was schema-invalid (verdict/evidence_grade values) and is corrected here"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_3_FLEET_SAFETY_REPORT.md",
-    "phase_reports/phase_1/evidence/P1.3_targeted_tests.txt",
-    "phase_reports/phase_1/evidence/P1.3_RESULT.json"
+    "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
+    "src/uavx/flight/fleet_transition_plan.py",
+    "src/uavx/tests/test_p1_3_horizontal_executor.py"
   ],
   "blockers": [
-    "Expanded regression requires rerun outside socket-restricted sandbox.",
-    "Actual ten-vehicle runtime and live separation acceptance not run.",
-    "P1.2 live acceptance, RC1 provenance, W-DISARM-01 and W-E-D1-01 pending.",
-    "Official written separation provenance remains unresolved."
+    "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
+    "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
+    "Telemetry proof of ten independent identities and >= R_SAFE separation through transitions requires a live 10-UAV run",
+    "Official written separation provenance unresolved (AGENT_CONSTITUTION.md absent from package)"
   ],
-  "next_action": "Run the expanded targeted test command in the report outside the socket-restricted sandbox.",
+  "next_action": "After P1.2 runtime acceptance on Pushpak-Spot: authorized disarmed 10-vehicle binding check, then a 7-10 UAV short-hop rehearsal with telemetry separation logs.",
   "vm_states_verified": false,
   "cloud_spend_verified": false
 }

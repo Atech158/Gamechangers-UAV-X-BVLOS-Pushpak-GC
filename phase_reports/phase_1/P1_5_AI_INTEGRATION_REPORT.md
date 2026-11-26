@@ -25,3 +25,14 @@ M001 is the recommended candidate per the dataset comparison report. Backup `/ho
 - Reporting-owned service does not pass camera topic into FrameRef or configured vertical FOV into projection and coverage; user prohibits editing reporting modules.
 - Real RGB replay not run: no replay frame supplied; live camera accuracy and latency pending.
 - M001 model is not enabled or selected in mission configuration; deployment must explicitly configure interpreter, path, and trusted hash.
+
+## Camera topic and configured FOV integration (commit f35508f2501530d66fa76426820ca59d100309d0) — PARTIAL
+
+The orchestrator now builds `MissionReportingService` (src/uavx/perception/mission_reporting.py, mission-owned). It subclasses the P1.7-owned `reporting/service.py`, which is **unchanged**, and overrides only the object-detection submit and drain steps:
+- FrameRef.camera_topic is the vehicle's declared manifest topic.
+- Boxes are projected with the configured hfov_deg and vfov_deg, which are now also passed to the service; before, the service used its default hfov.
+- With the default 640x480 square-pixel camera, ground positions are identical.
+
+Tests: `test_p1_5_mission_reporting.py`, 3 passed. They check that the topic is present in ObjectDetection events, that positions are unchanged at the default FOV, and that a configured 60 deg vfov changes the projection. Targeted set: 781 passed, 1 skipped.
+
+Real RGB replay with M001 was **not run**. The checkpoint is present (`/home/azureuser/uavx-artifacts/models/m001/best.pt`), but this VM has no interpreter with ultralytics; the replay test stays skip-if-absent.

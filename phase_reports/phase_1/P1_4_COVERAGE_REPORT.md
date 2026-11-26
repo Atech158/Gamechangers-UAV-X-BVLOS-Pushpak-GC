@@ -27,3 +27,18 @@ Added an opt-in strict mode to `AirspaceReservations` that checks search segment
 The requested `search.fleet_frame_routes` switch, pre-takeoff route integration, bounded reservation retry, in-flight reservation and recovery enforcement, frame-gap revisit execution, time-stepped fleet integration and socket tests remain outstanding. The existing >6 search rejection stays in effect. Do not treat the primitive tests as a ten-vehicle execution or runtime acceptance.
 
 Focused sandbox command: `timeout 600 /home/azureuser/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_6_airspace_reservation.py src/uavx/tests/test_fleet_transition_plan.py` — 18 passed, recorded in `evidence/P1.4_targeted_tests.txt`. The external targeted command above still needs its socket-capable rerun; runtime was not run.
+
+## Executor wiring — OFFLINE COMPLETE, RUNTIME PENDING (commit f35508f2501530d66fa76426820ca59d100309d0)
+
+- Switch: `search.fleet_frame_routes` (default false). Off: 1-6 UAV search unchanged; 7-10 UAV search refused. On with <= 6 vehicles: refused. Also refused with relays, coverage history, or perception.low_alt_verification.
+- Start-up: `SearchSweep.fleet_frame_plan` routes at the shared layer from configured R_SAFE, position error, hfov/vfov, ROI and geofence, plus `validate_interrupted_returns` (direct return from any point). The P1.3 launch track is pad -> first lane point, and the launch order is the P1.3 plan order. The pre-arm enforce_min_separation gate re-validates the routes against the current R_SAFE.
+- Flight: the search loop flies exactly each route's lane points. Every segment is reserved in `AirspaceReservations(separate_search=True)` before dispatch and released on arrival; an interrupted segment stays reserved. If a reservation is denied, the vehicle holds and retries (`fleet_reservation_retries` x `fleet_reservation_retry_wall_s`). If still denied, the stop is `SEARCH_AIRSPACE_DENIED` and the existing supervised recovery runs in reverse plan order.
+- Revisits: unvalidated lane-tracker revisits are off in this mode. After every lane pass completes, frame-coverage gap cells go only to the vehicle whose lane block contains them, at most `fleet_revisit_max_cells` each, and are flown only if the whole extended route set passes the interrupted-return check. Otherwise none are flown (status REFUSED). Cells outside every block are reported as unassigned.
+- Tests (fakes): `src/uavx/tests/test_p1_4_fleet_search_executor.py`, 7 passed. They cover:
+  - 10 UAVs flying every lane point in route order, with separation >= R_SAFE at every recorded tick, granted = released = segments, launch and recovery in plan order, and all vehicles disarmed;
+  - a denied reservation causing hold, 3 bounded retries and then fleet recovery, with the denied segment never flown;
+  - a gap revisit flown and reserved, and an out-of-block cell left unassigned;
+  - the switch off or with <= 6 vehicles being refused;
+  - R_SAFE 20/30 changing the lanes, and 45 refused.
+- Targeted set: 781 passed, 1 skipped ([evidence/P1.3-P1.6_targeted_tests_claude.txt](evidence/P1.3-P1.6_targeted_tests_claude.txt)).
+- Open: inter-strip R_SAFE buffers can leave imaging gaps; reservation clearance assumes a 1 m position error; runtime NOT_RUN.
