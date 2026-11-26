@@ -26,3 +26,11 @@ SHA-256 of changed source and fixture files:
 ## Repair turn 2 assessment
 
 No executor changes were made. The plan provides stepped states, but no start-time schedule; the existing launch preflight validates distinct altitude layers, while the landing scheduler orders recovery by layer and sysid. Connecting a shared altitude safely requires integrating live position freshness and error margins, bounded progress, and ordered recovery into those gates. The requested ten-vehicle fake-backend execution and fault-recovery tests have not been implemented.
+
+## Executor work update
+
+Added an explicit shared-altitude plan with ceiling, minimum altitude and override validation, and preserved locking and pre-takeoff removal. It is not connected to flight execution: the greater-than-six refusal remains in place. The executor still needs telemetry-gated serial launch, bounded stall detection, enforced separation, plan-ordered recovery and the requested ten-vehicle fake-backend scenarios. The planner has no explicit start-delay field, and its serial transit model differs from the current launch loop, which holds all aircraft at their pads until all climbs finish.
+
+Offline command: `timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_shared_altitude_plan.py src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase2f_1b_fleet_safety.py` — 72 passed.
+
+Requested socket-dependent regression command (not run): `timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase2f_1b2_short_hop.py src/uavx/tests/test_phase2f_1c0_safety.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_shared_altitude_plan.py src/uavx/tests/test_fleet_transition_plan.py`. The requested new executor tests have not been written.

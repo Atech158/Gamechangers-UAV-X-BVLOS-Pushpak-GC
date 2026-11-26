@@ -180,6 +180,7 @@ class AltitudePlan:
 
     def __init__(self, cfg: FleetSafetyConfig, vehicles: Sequence[VehicleIdentity], ceiling_m: float):
         self.cfg = cfg
+        self._shared_altitude = None
         self.ceiling_m = min(float(ceiling_m), cfg.max_layer_alt_m)
         self._vehicles: Dict[str, VehicleIdentity] = {}
         for v in vehicles:
@@ -190,6 +191,24 @@ class AltitudePlan:
         self.locked: Dict[str, float] = {}
         self._assign()
 
+    @classmethod
+    def shared(cls, cfg: FleetSafetyConfig, vehicles: Sequence[VehicleIdentity],
+               ceiling_m: float, altitude_m: float) -> "AltitudePlan":
+        """Build a shared layer for a separately validated horizontal transition plan."""
+        obj = cls.__new__(cls)
+        obj.cfg = cfg
+        obj.ceiling_m = min(float(ceiling_m), cfg.max_layer_alt_m)
+        obj._shared_altitude = float(altitude_m)
+        obj._vehicles = {}
+        for v in vehicles:
+            if v.name in obj._vehicles:
+                raise AltitudePlanError(f"Duplicate vehicle {v.name!r} in altitude plan")
+            obj._vehicles[v.name] = v
+        obj.altitudes = {}
+        obj.locked = {}
+        obj._assign()
+        return obj
+
     # -- assignment -------------------------------------------------------------
     def _override_for(self, v: VehicleIdentity) -> Optional[float]:
         o = self.cfg.altitude_overrides
@@ -199,6 +218,18 @@ class AltitudePlan:
         return hits[0] if hits else None
 
     def _assign(self) -> None:
+        if self._shared_altitude is not None:
+            for v in self._vehicles.values():
+                override = self._override_for(v)
+                if override is not None and override != self._shared_altitude:
+                    raise AltitudePlanError(f"Altitude override for {v.name!r} conflicts with shared altitude")
+            known = {v.name for v in self._vehicles.values()} | {str(v.sysid) for v in self._vehicles.values()}
+            unknown = sorted(k for k in self.cfg.altitude_overrides if k not in known)
+            if unknown:
+                raise AltitudePlanError(f"Altitude override for vehicle(s) not in the fleet: {unknown}")
+            self.altitudes = {name: self._shared_altitude for name in self._vehicles}
+            self.validate()
+            return
         known = {v.name for v in self._vehicles.values()} | {str(v.sysid) for v in self._vehicles.values()}
         unknown = sorted(k for k in self.cfg.altitude_overrides if k not in known)
         if unknown:
@@ -260,6 +291,8 @@ class AltitudePlan:
             if alt < self.cfg.min_layer_alt_m or alt > self.ceiling_m:
                 raise AltitudePlanError(f"Altitude {alt} m for {name!r} outside [{self.cfg.min_layer_alt_m}, "
                                         f"{self.ceiling_m}] m")
+        if self._shared_altitude is not None:
+            return
         for (n1, a1), (n2, a2) in zip(items, items[1:]):
             if a2 - a1 < sep:
                 raise AltitudePlanError(f"Altitudes of {n1!r} ({a1} m) and {n2!r} ({a2} m) are closer than the "
