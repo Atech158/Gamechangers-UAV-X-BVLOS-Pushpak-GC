@@ -39,3 +39,7 @@ No runtime or simulator was run. The in-flight record is conservative: it does n
 | F | PARTIAL | Optional overlay config and conservative stale record do not establish actual autopilot behavior after process death; strict xfail retained. |
 
 Externally rerun P1.7: 159 passed, before these follow-up code changes; its log is preserved. The follow-up P1.9 module suite has 73 passes and two failures because camera receiver sockets were denied by this sandbox. Runtime remains NOT_RUN.
+
+## Parameter follow-up at 8a86200 (uncommitted)
+
+Official R_COMM is updated to 100 m with owner-confirmed provenance. Both run entry points resolve the evaluation file at run start (CLI, environment, official path) and fail closed on missing or invalid input; the relay manager's ordinary range defaults to the mission value. Offline reload tests exercise 75/25/900 and then 60 m. Legacy relay routing still permits 550 m on named relay/GCS edges when called without an explicit range; report routing supplies an explicit range. Search sweep may explicitly override the configured range or endurance. Those paths need a separate safe reconciliation and are not claimed dynamic. B remains PARTIAL and E OPEN: synchronous reporting can block the loop; a blocked loop cannot execute its existing asyncio recovery. No watchdog or recovery claim is made.

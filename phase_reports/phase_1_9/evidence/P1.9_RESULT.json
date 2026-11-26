@@ -4,14 +4,14 @@
   "verdict": "PARTIAL",
   "status": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "09b7dd5a30d12ab48a262470093ec5463f7330dc",
+  "source_commit": "8a86200fc59799caadf3d3e9368cc36a68382540",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T20:00:38.805968+00:00",
+  "timestamp_utc": "2026-11-26T20:15:50.434169+00:00",
   "runtime": "NOT_RUN",
   "tests": {
     "p1_9": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py -q",
-      "passed": 12,
+      "passed": 15,
       "failed": 0,
       "xfailed": 2,
       "log": "phase_reports/phase_1_9/evidence/pytest_P1.9.log"
@@ -30,24 +30,25 @@
       "log": "phase_reports/phase_1_9/evidence/pytest_P1.8.log"
     },
     "modules": {
-      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2h_5_coverage.py -q",
-      "passed": 73,
-      "failed": 2,
-      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_modules.log",
-      "note": "Two coverage tests failed because camera socket creation was denied by the sandbox."
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2_dtn_routing.py src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2h_1b_relay_mission.py -q",
+      "passed": 135,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_modules.log"
     }
   },
   "artifacts": [
     "phase_reports/phase_1_9/P1_9_RESILIENCE_REPORT.md",
     "phase_reports/phase_1_9/P1_9_FAULT_MATRIX.md",
-    "phase_reports/phase_1_9/evidence/sha256sums_P1.9.txt"
+    "phase_reports/phase_1_9/evidence/sha256sums_P1.9.txt",
+    "phase_reports/phase_1_9/decisions/P1.7_P1.8_ENGINEERING_DECISIONS_chatgpt_20261127.md"
   ],
   "blockers": [
     "B: blocking reporting and priority across relay/search unproved",
     "C: interrupted-wave external delivery reconciliation incomplete",
     "D: real multi-wave camera/model fault integration unproved",
     "E: independent watchdog and recovery absent",
-    "F: external autopilot response after process death requires runtime verification"
+    "F: external autopilot response after process death requires runtime verification",
+    "Evaluation parameters: legacy relay 550 m rule and explicit search sweep range/endurance overrides remain"
   ],
   "next_action": "Complete offline gaps and obtain authorized runtime verification.",
   "vm_states_verified": false,
