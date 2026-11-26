@@ -3,13 +3,12 @@
   "workstream": "mission",
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "e5925e1c59d6b3ff6c8fd628a4b570406b39864c (uncommitted changes)",
+  "source_commit": "6f35b278f75ca7d47733cd5e228a1ae9b25bbf3f (uncommitted changes)",
   "run_class": "offline_unit",
   "timestamp_utc": "2026-11-26T20:39:37Z",
   "tests": {
-    "focused": "31 passed, 10 deselected (sandbox)",
-    "expanded": "interrupted after failures; inconclusive",
-    "socket_tests": "external rerun pending",
+    "focused": "18 passed (sandbox)",
+    "socket_tests": "NOT_RUN; external rerun pending",
     "runtime": "NOT_RUN"
   },
   "artifacts": [
@@ -21,11 +20,12 @@
     "src/uavx/tests/test_p1_4_fleet_search_plan.py"
   ],
   "blockers": [
-    "Candidate planner is not wired to the 7-10 UAV executor; existing pre-takeoff refusal remains",
-    "Emergency recovery and frame-gap revisit routes are not enforced by the executor",
-    "Configured coverage target, time-stepped execution, socket integration tests and runtime evidence pending"
+    "7-10 UAV search remains rejected before takeoff; switch and route executor not implemented",
+    "Interrupted-return validation and strict search reservations are not wired into flight or recovery",
+    "Bounded reservation retry, frame-gap revisits and ten-UAV integration/socket tests remain unimplemented",
+    "Simulator runtime evidence pending"
   ],
-  "next_action": "Implement and validate preflight-to-executor route enforcement, including interrupted recovery and frame-based revisits.",
+  "next_action": "Integrate conservative route and interrupted-return validation with the existing launch, search and recovery executor before enabling the switch.",
   "vm_states_verified": false,
   "cloud_spend_verified": false
 }

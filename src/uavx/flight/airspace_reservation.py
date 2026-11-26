@@ -19,12 +19,13 @@ class Reservation:
 
 
 class AirspaceReservations:
-    def __init__(self, min_separation_m, position_error_m, speed_mps):
+    def __init__(self, min_separation_m, position_error_m, speed_mps, *, separate_search=False):
         if (not all(math.isfinite(v) for v in (min_separation_m, position_error_m, speed_mps))
                 or min_separation_m <= 0 or position_error_m < 0 or speed_mps <= 0):
             raise ValueError('invalid reservation parameters')
         self.clearance = min_separation_m + 2 * position_error_m
         self.speed = speed_mps
+        self.separate_search = separate_search
         self.routes = {}
 
     def make(self, points, now, *, verification=False, dwell_s=0):
@@ -47,7 +48,7 @@ class AirspaceReservations:
             if other == name:
                 continue
             existing = self.routes[other]
-            if not (verification or existing.verification):
+            if not (self.separate_search or verification or existing.verification):
                 continue
             if any(_segment_distance(a[:2], b[:2], c[:2], d[:2]) < self.clearance
                    for a, b in zip(route.points, route.points[1:])
