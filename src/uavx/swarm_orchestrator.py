@@ -232,9 +232,14 @@ class SwarmOrchestrator:
                 self.parked_identities = identities_from_vehicles(
                     v for v in self.uavsim_manifest.vehicles if v.name not in selected)
                 fleet_routes_on = bool(getattr(getattr(config, "search", None), "fleet_frame_routes", False))
-                if fleet_routes_on and len(self.uavsim_vehicles) <= 6:
-                    raise ValueError("search.fleet_frame_routes is for the 7-10 UAV horizontal-plan executor")
-                if len(self.uavsim_vehicles) > 6:
+                # Harness finding 2: layered 1-6 UAV search (5 m layer steps) cannot hold a 3-D R_SAFE when tracks
+                # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
+                # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
+                fleet_route_search = (fleet_routes_on and bool(getattr(fb_cfg, "search_sweep", None))
+                                      and not getattr(fb_cfg, "short_hop", None))
+                if fleet_route_search and len(self.uavsim_vehicles) < 2:
+                    raise ValueError("search.fleet_frame_routes needs a fleet of at least two vehicles")
+                if len(self.uavsim_vehicles) > 6 or fleet_route_search:
                     # Shared altitude is permitted only after the complete horizontal tracks validate.
                     from uavx.flight.fleet_transition_plan import Vehicle, make_plan
                     hop = getattr(fb_cfg, "short_hop", None)
@@ -242,7 +247,7 @@ class SwarmOrchestrator:
                         profile = ShortHop.from_dict(hop)
                         first = {v.name: (v.spawn_enu[0] + profile.leg_east_m, v.spawn_enu[1] + profile.leg_north_m)
                                  for v in self.uavsim_vehicles}
-                    elif getattr(fb_cfg, "search_sweep", None) and fleet_routes_on:
+                    elif fleet_route_search:
                         # Phase 1.4: the validated fleet frame routes; the launch track is pad -> first lane point.
                         self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
                         first = {n: tuple(r[1]) for n, r in self.fleet_frame_routes["routes"].items()}
@@ -1889,6 +1894,7 @@ class SwarmOrchestrator:
             rts_active=bool(drone.rts_requested), distance_to_target_m=dist,
             heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
             position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
+            target_xy=None if target is None else (float(target[0]), float(target[1])),
         )
 
     @staticmethod
@@ -2786,12 +2792,15 @@ class SwarmOrchestrator:
             if name not in {v.name for v in active}:
                 continue
             route, lanes = fr["routes"][name], fr["lanes"][name]
-            xs = sorted(a[0] for a, _ in lanes)
+            # lanes run along y (x-blocks) or along x (pad bands); the spacing is across the lanes
+            across = 0 if abs(lanes[0][0][0] - lanes[0][1][0]) < abs(lanes[0][0][1] - lanes[0][1][1]) else 1
+            us = sorted(a[across] for a, _ in lanes)
             path = sum(math.dist(a, b) for a, b in zip(route, route[1:]))
-            plans[name] = {"strip": (xs[0], xs[-1], min(min(a[1], b[1]) for a, b in lanes),
-                                     max(max(a[1], b[1]) for a, b in lanes)),
+            pts = [p for ab in lanes for p in ab]
+            plans[name] = {"strip": (min(p[0] for p in pts), max(p[0] for p in pts),
+                                     min(p[1] for p in pts), max(p[1] for p in pts)),
                            "strip_index": k, "pad": tuple(route[0]), "altitude_m": alts[name],
-                           "lane_spacing_m": round(xs[1] - xs[0], 2) if len(xs) > 1 else 0.0,
+                           "lane_spacing_m": round(us[1] - us[0], 2) if len(us) > 1 else 0.0,
                            "path_m": round(path, 1), "est_sim_s": round(path / sweep.cruise_mps, 1),
                            "waypoints": [tuple(p) for p in route[1:-1]], "route": "FLEET_FRAME_ROUTE"}
         return plans
