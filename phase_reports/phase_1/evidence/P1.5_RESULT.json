@@ -1,0 +1,24 @@
+{
+  "phase_id": "P1.5",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "evidence_grade": "VERIFIED",
+  "source_commit": "f0adabfc49434f7af3ef99eeba25a157c6e83a6c",
+  "run_class": "offline_unit",
+  "timestamp_utc": "2026-11-26T20:54:40.990632+00:00",
+  "tests": {
+    "command": "timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/perception/objects.py src/uavx/perception/camera_pipeline.py",
+    "result": "61 passed, 1 skipped",
+    "log": "phase_reports/phase_1/evidence/P1.5_targeted_tests.txt"
+  },
+  "artifacts": [
+    "phase_reports/phase_1/P1_5_AI_INTEGRATION_REPORT.md",
+    "phase_reports/phase_1/evidence/P1.5_targeted_tests.txt"
+  ],
+  "blockers": [
+    "Reporting-owned service does not pass camera topic into FrameRef or configured vertical FOV into projection and coverage; user prohibits editing reporting modules.",
+    "Real RGB replay not run: no replay frame supplied; live camera accuracy and latency pending.",
+    "M001 model is not enabled or selected in mission configuration; deployment must explicitly configure interpreter, path, and trusted hash."
+  ],
+  "next_action": "Coordinate with reporting owner to propagate camera topic and configured vertical FOV through reporting and coverage."
+}
