@@ -104,7 +104,7 @@ def main():
                              "and staggered recovery begins (runbook: T0 + 720). Default: process start + "
                              "short_hop.deadline_wall_s. Recovery is never cut short by it.")
     parser.add_argument("--uavsim-vehicles", type=str, default=None,
-                        help="Phase 2F multi-UAV: a count (e.g. 2) or comma list of manifest names/sysids, at most 6. "
+                        help="Phase 2F multi-UAV: a count (e.g. 2) or comma list of manifest names/sysids, at most 10. "
                              "Overrides --uavsim-vehicle. Default: single-UAV mode")
     parser.add_argument("--flight-pins", type=str, default=None,
                         help="Authorized commit, file, binary and overlay hashes (uavx/safety/flight_pins.py). Required when "

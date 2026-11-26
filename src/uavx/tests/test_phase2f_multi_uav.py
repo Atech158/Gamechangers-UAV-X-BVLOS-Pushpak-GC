@@ -206,14 +206,14 @@ def test_name_and_sysid_selection_keep_given_order():
 
 
 @pytest.mark.parametrize("selection, message", [
-    (7, "at most 6"), ("1,2,3,4,5,6,7", "at most 6"), (0, "at least 1"),
+    (11, "at most 10"), ("1,2,3,4,5,6,7,8,9,10,11", "at most 10"), (0, "at least 1"),
     ("1,1", "repeats"), ("ardupilot_iris_gimbal_9", "not found"),
 ])
 def test_invalid_selections_rejected(selection, message):
     m = load_uavsim_manifest(fleet_manifest(n=8))
     with pytest.raises(ValueError, match=message):
         select_uavsim_vehicles(m, selection)
-    assert MAX_FLEET_VEHICLES == 6
+    assert MAX_FLEET_VEHICLES == 10
 
 
 def test_count_beyond_manifest_rejected():

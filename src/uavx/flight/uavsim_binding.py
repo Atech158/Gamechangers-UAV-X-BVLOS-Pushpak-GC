@@ -83,7 +83,7 @@ def _reject_shared_identity(chosen: Sequence[UAVSimVehicle], everyone: Sequence[
                 validate_fleet_identity([c, o])
 
 
-MAX_FLEET_VEHICLES = 6  # Phase 2F hard limit (2 -> 4 -> 6). 8 and 10 vehicles are a later, dedicated phase.
+MAX_FLEET_VEHICLES = 10  # Binding limit; flight planning and all safety gates still apply.
 
 
 def world_origin_from_manifest(manifest: UAVSimManifest) -> Tuple[float, float]:
