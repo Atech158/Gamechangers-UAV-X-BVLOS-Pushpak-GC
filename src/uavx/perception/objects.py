@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace, asdict, is_dataclass
 from pathlib import Path
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
@@ -43,6 +43,7 @@ class FrameRef:
     width: int
     height: int
     pose: Any = None               # PoseSample at the frame, or None: then no ground position is claimed
+    camera_topic: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -61,10 +62,15 @@ class ObjectDetectionResult:
     boxes: Tuple[ObjectBox, ...] = ()
     inference_ms: Optional[float] = None
     error: Optional[str] = None
+    model_id: Optional[str] = None
+    model_sha256: Optional[str] = None
+    unknown_classes: int = 0
 
     def event(self) -> Dict[str, Any]:
         f = self.frame
         return {"observation_id": f.observation_id, "uav_id": f.uav_id, "frame_seq": f.frame_seq, "stamp_s": f.stamp_s,
+                "camera_topic": f.camera_topic, "pose": asdict(f.pose) if is_dataclass(f.pose) else f.pose,
+                "model_id": self.model_id, "model_sha256": self.model_sha256,
                 "status": self.status, "inference_ms": self.inference_ms, "error": self.error,
                 "boxes": [{"class": b.class_name, "confidence": round(b.confidence, 3),
                            "xyxy_px": [round(v, 1) for v in b.xyxy_px], "ground_enu": b.ground_enu} for b in self.boxes]}
@@ -142,7 +148,7 @@ class SidecarObjectDetector:
         if names != CLASS_NAMES:
             self.shutdown()
             raise ObjectDetectorError("CLASS_MAP_MISMATCH", str(names))
-        return {"backend": "sidecar", "weights_sha256": h, "names": names}
+        return {"backend": "sidecar", "model_id": Path(self.weights).parent.name, "weights_sha256": h, "names": names}
 
     def _readline(self, limit_s: float) -> bytes:
         end, fd = time.monotonic() + limit_s, self._proc.stdout.fileno()
@@ -177,12 +183,20 @@ class SidecarObjectDetector:
                 raise ValueError("answer for another frame")
             if ans.get("error"):
                 return ObjectDetectionResult(frame, "ERROR", error=str(ans["error"])[:200])
-            boxes = parse_boxes(ans["boxes"], frame.width, frame.height)
+            known = []
+            unknown = 0
+            for item in ans["boxes"]:
+                c = item[0]
+                if isinstance(c, bool) or not isinstance(c, (int, float)) or not np.isfinite(c) or int(c) != c or int(c) not in CLASS_NAMES:
+                    unknown += 1
+                else:
+                    known.append(item)
+            boxes = parse_boxes(known, frame.width, frame.height)
         except Exception as exc:  # noqa: BLE001   the stream may be out of step: end this process, never guess
             self.shutdown()
             status = "TIMEOUT" if isinstance(exc, TimeoutError) else "ERROR"
             return ObjectDetectionResult(frame, status, error=repr(exc)[:200])
-        return ObjectDetectionResult(frame, "OK" if boxes else "EMPTY", boxes, round((time.monotonic() - t0) * 1e3, 1))
+        return ObjectDetectionResult(frame, "OK" if boxes else "EMPTY", boxes, round((time.monotonic() - t0) * 1e3, 1), unknown_classes=unknown)
 
     def interrupt(self) -> None:
         """From any thread: end the process. Never closes a pipe: the worker may hold its descriptor, and a reused
@@ -213,6 +227,7 @@ class WorkerStats:
     refused: int = 0
     results: Dict[str, int] = field(default_factory=dict)
     discarded_results: int = 0
+    unknown_classes: int = 0
 
 
 class ObjectDetectionWorker:
@@ -220,8 +235,9 @@ class ObjectDetectionWorker:
 
     MAX_RESULTS = 200
 
-    def __init__(self, detector: Any, max_consecutive_errors: int = 3, frame_stride: int = 1):
+    def __init__(self, detector: Any, max_consecutive_errors: int = 3, frame_stride: int = 1, max_pending: int = 32):
         self.detector, self.max_errors, self.stride = detector, max(1, max_consecutive_errors), max(1, int(frame_stride))
+        self.max_pending = max(1, int(max_pending))
         self.stats, self.health, self.failure, self.identity = WorkerStats(), "STARTING", None, None
         self._pending: Dict[str, Tuple[np.ndarray, FrameRef]] = {}
         self._order: Deque[str] = deque()
@@ -245,6 +261,9 @@ class ObjectDetectionWorker:
             if frame.uav_id in self._pending:
                 self.stats.replaced += 1
             else:
+                if len(self._order) >= self.max_pending:
+                    del self._pending[self._order.popleft()]
+                    self.stats.replaced += 1
                 self._order.append(frame.uav_id)
             self._pending[frame.uav_id] = (image, frame)
             self._cv.notify()
@@ -288,12 +307,19 @@ class ObjectDetectionWorker:
                 if self._stop:
                     break
                 image, frame = self._pending.pop(self._order.popleft())
+            started = time.monotonic()
             try:
                 r = self.detector.detect(image, frame)
             except Exception as exc:  # noqa: BLE001
                 r = ObjectDetectionResult(frame, "ERROR", error=repr(exc)[:200])
+            identity = self.identity or {}
+            r = replace(r, frame=frame, inference_ms=(time.monotonic() - started) * 1000,
+                        model_id=identity.get("model_id", identity.get("backend")),
+                        model_sha256=identity.get("weights_sha256"),
+                        boxes=r.boxes if r.status in ("OK", "EMPTY") else ())
             errors = 0 if r.status in ("OK", "EMPTY") else errors + 1
             with self._cv:
+                self.stats.unknown_classes += r.unknown_classes
                 self.stats.results[r.status] = self.stats.results.get(r.status, 0) + 1
                 if len(self._results) == self.MAX_RESULTS:
                     self.stats.discarded_results += 1
@@ -316,7 +342,7 @@ class ObjectDetectionWorker:
         s = self.stats
         return {"health": self.health, "failure": self.failure, "identity": self.identity, "submitted": s.submitted,
                 "replaced": s.replaced, "refused": s.refused, "results": dict(s.results),
-                "discarded_results": s.discarded_results}
+                "discarded_results": s.discarded_results, "unknown_classes": s.unknown_classes}
 
 
 def with_ground(result: ObjectDetectionResult, project: Callable[..., Tuple[float, float]]) -> ObjectDetectionResult:
@@ -331,4 +357,4 @@ def with_ground(result: ObjectDetectionResult, project: Callable[..., Tuple[floa
             except ValueError:
                 pos = None
         boxes.append(ObjectBox(b.class_id, b.class_name, b.confidence, b.xyxy_px, pos))
-    return ObjectDetectionResult(f, result.status, tuple(boxes), result.inference_ms, result.error)
+    return replace(result, boxes=tuple(boxes))
