@@ -783,6 +783,11 @@ class ShortHop:
     # FleetCameraRouter) delivered frames with no recorded gap from HOLD to recovery. Evidence only: a camera
     # problem never changes a flight command; it turns a completed flight into SHORT_HOP_CAMERA_NOT_VERIFIED.
     require_camera: bool = False
+    # Phase 1.2: RTF acceptance (the Webots RC1 rtf_gate: below 0.50 for 15 s is a violation). 0 = off. Evidence only:
+    # measured on the mission clock (3 s windows) from HOLD to confirmed landing; a sustained low RTF never changes a
+    # flight command; it turns a completed flight into SHORT_HOP_RTF_NOT_VERIFIED.
+    min_rtf: float = 0.0
+    low_rtf_hold_wall_s: float = 15.0
 
     @classmethod
     def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "ShortHop":
@@ -808,6 +813,10 @@ class ShortHop:
                              f"max_leg_m {hop.max_leg_m}")
         if min(hop.hold_sim_s, hop.dwell_sim_s) < 0:
             raise ValueError("short_hop hold and dwell must be non-negative")
+        if not (math.isfinite(hop.min_rtf) and 0.0 <= hop.min_rtf <= 1.0):
+            raise ValueError(f"short_hop.min_rtf {hop.min_rtf}: 0 (off) to 1")
+        if not (math.isfinite(hop.low_rtf_hold_wall_s) and hop.low_rtf_hold_wall_s > 0):
+            raise ValueError(f"short_hop.low_rtf_hold_wall_s {hop.low_rtf_hold_wall_s}: must be positive")
         if hop.deadline_wall_s <= 0 or hop.safety_tick_wall_s <= 0 or hop.recovery_confirm_wall_s < 0:
             raise ValueError("short_hop deadline and safety tick must be positive, recovery confirmation non-negative")
         return hop

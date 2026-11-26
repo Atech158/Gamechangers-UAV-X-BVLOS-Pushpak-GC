@@ -1,0 +1,1876 @@
+# cmd: /usr/bin/python3 -m pytest -q -p no:cacheprovider   (pyproject testpaths: tests, src/uavx/tests)
+# parent HEAD=4c933ce7074ed9091953a16bc22265fa3c8529c7; tree = HEAD + the P1.2 RTF-gate change committed on top; start=2026-11-26T19:12:30Z
+# f2bc0d7470c78f4b126380095df0d7a2c4897f265bfb299339adc5147baff435  src/uavx/timebase.py
+# e0225ca22cc2b70e85cce42dd05f7fbf0fdce6aa3147405f1759ce3a73357dae  src/uavx/swarm_orchestrator.py
+# 2eaab121c5568ff70a63d6a7f5ca879b58f6d8db42ec73b20913e21ddc374a33  src/uavx/flight/fleet_safety.py
+# 9c8aab635c04b56bb374407754426af8d6fe7165195ae68f69812a83d75aeb47  scripts/run_swarm_mission.py
+# aed957d4d0bb070f568d36630abec6058703cba3bcc1f38de3e72973f5b5d513  config/first_flight_1uav.yaml
+# 4e63e96b43d8d9620e542248135a781c68cf2685f71e37897edd5de7b92c54aa  src/uavx/tests/test_phase1_1_first_flight.py
+.FFFFFFF.FFF.......F.....FFFFFF.FFFFFFFFFFFFF.......................FFFF [  3%]
+FFF.....FFFFFFFFFFF..................................................... [  7%]
+........................................................................ [ 11%]
+........................................................................ [ 14%]
+........................................................................ [ 18%]
+........................................................................ [ 22%]
+........................................................................ [ 26%]
+........................................................................ [ 29%]
+........................................................................ [ 33%]
+..............................................x......................... [ 37%]
+........................................................................ [ 41%]
+........................................................................ [ 44%]
+........................................................................ [ 48%]
+........................................................................ [ 52%]
+........................................................................ [ 55%]
+........................................................................ [ 59%]
+........................................................................ [ 63%]
+........................................................................ [ 67%]
+........................................................................ [ 70%]
+........................................................................ [ 74%]
+........................................................................ [ 78%]
+........................................................................ [ 82%]
+........................................................................ [ 85%]
+........................................................................ [ 89%]
+........................................................................ [ 93%]
+........................................................................ [ 96%]
+..........................................................               [100%]
+=================================== FAILURES ===================================
+____________________ test_probe_refuses_any_other_fleet[m0] ____________________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f0/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f0')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f0')
+m = {'created': '2026-11-20T16:34:06+0000', 'gcs': {'distance_to_roi_m': 365.0, 'geo': [-35.389138, 149.2151660427355], 'p...89221, 149.21643323]], 'centre_enu': [0.0, 0.0], 'centre_geo': [-35.389138, 149.219188], 'id': 'roi_forest', ...}, ...}
+
+    @pytest.mark.parametrize("m", [manifest(1, first=1),                       # only vehicle 1 (sysid 2): refused
+                                   {**manifest(2), "vehicles": manifest(2)["vehicles"] + manifest(1)["vehicles"]},
+                                   {**manifest(1), "vehicles": []}])
+    def test_probe_refuses_any_other_fleet(run, tmp_path, m):
+        p = tmp_path / "m.json"
+        p.write_text(json.dumps(m))
+        r = probe(run, "state", "--manifest", str(p), "--seconds", "0.2")
+>       assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "BLOCKED_UNEXPECTED_FLEET"
+E       assert (1 == 2)
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f0/a...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:94: AssertionError
+____________________ test_probe_refuses_any_other_fleet[m1] ____________________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f1/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f1')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f1')
+m = {'created': '2026-11-20T16:34:06+0000', 'gcs': {'distance_to_roi_m': 365.0, 'geo': [-35.389138, 149.2151660427355], 'p...89221, 149.21643323]], 'centre_enu': [0.0, 0.0], 'centre_geo': [-35.389138, 149.219188], 'id': 'roi_forest', ...}, ...}
+
+    @pytest.mark.parametrize("m", [manifest(1, first=1),                       # only vehicle 1 (sysid 2): refused
+                                   {**manifest(2), "vehicles": manifest(2)["vehicles"] + manifest(1)["vehicles"]},
+                                   {**manifest(1), "vehicles": []}])
+    def test_probe_refuses_any_other_fleet(run, tmp_path, m):
+        p = tmp_path / "m.json"
+        p.write_text(json.dumps(m))
+        r = probe(run, "state", "--manifest", str(p), "--seconds", "0.2")
+>       assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "BLOCKED_UNEXPECTED_FLEET"
+E       assert (1 == 2)
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f1/a...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:94: AssertionError
+____________________ test_probe_refuses_any_other_fleet[m2] ____________________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f2/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f2')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f2')
+m = {'created': '2026-11-20T16:34:06+0000', 'gcs': {'distance_to_roi_m': 365.0, 'geo': [-35.389138, 149.2151660427355], 'p...89221, 149.21643323]], 'centre_enu': [0.0, 0.0], 'centre_geo': [-35.389138, 149.219188], 'id': 'roi_forest', ...}, ...}
+
+    @pytest.mark.parametrize("m", [manifest(1, first=1),                       # only vehicle 1 (sysid 2): refused
+                                   {**manifest(2), "vehicles": manifest(2)["vehicles"] + manifest(1)["vehicles"]},
+                                   {**manifest(1), "vehicles": []}])
+    def test_probe_refuses_any_other_fleet(run, tmp_path, m):
+        p = tmp_path / "m.json"
+        p.write_text(json.dumps(m))
+        r = probe(run, "state", "--manifest", str(p), "--seconds", "0.2")
+>       assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "BLOCKED_UNEXPECTED_FLEET"
+E       assert (1 == 2)
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/test_probe_refuses_any_other_f2/a...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:94: AssertionError
+_____________ test_manual_land_gate_subcommand_needs_two_vehicles ______________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_manual_land_gate_subcomma0/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_manual_land_gate_subcomma0')}
+
+    def test_manual_land_gate_subcommand_needs_two_vehicles(run):
+        r = probe(run, "gate", "--manifest", str(run["R"] / "manifest.json"), "--seconds", "0.2", "--target", "0")
+>       assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "BLOCKED_GATE_NEEDS_TWO_VEHICLES"
+E       assert (1 == 2)
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/test_manual_land_gate_subcomma0/a...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:99: AssertionError
+__________ test_probe_state_single_vehicle_true_with_fresh_on_ground ___________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_state_single_vehicl0/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_state_single_vehicl0')}
+
+    @ESS.needs_ports
+    def test_probe_state_single_vehicle_true_with_fresh_on_ground(run):
+        t = ESS.Telemetry(ESS.origin(), 4.5)
+        t.start()
+        time.sleep(0.3)
+        r = probe(run, "state", "--manifest", str(run["R"] / "manifest.json"), "--seconds", "3")
+        t.join()
+>       out = json.loads(r.stdout)
+              ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_1s_tools.py:109: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______ test_probe_state_single_vehicle_unknown_without_extended_sys_state ______
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_state_single_vehicl1/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_state_single_vehicl1')}
+
+    @ESS.needs_ports
+    def test_probe_state_single_vehicle_unknown_without_extended_sys_state(run):
+        t = ESS.Telemetry(ESS.origin(), 4.5, ess={1: False, 2: False})
+        t.start()
+        time.sleep(0.3)
+        r = probe(run, "state", "--manifest", str(run["R"] / "manifest.json"), "--seconds", "3")
+        t.join()
+>       assert r.returncode == 1 and json.loads(r.stdout)["verdict"] == "UNKNOWN"
+                                     ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_1s_tools.py:120: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+__________________________ test_route_fleet_size[1-0] __________________________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fleet_size_1_0_0/assets'), 'R': PosixPath('/tmp/pytest-... 'C': 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fleet_size_1_0_0')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fleet_size_1_0_0')
+fleet = '1', rc = 0
+
+    @pytest.mark.parametrize("fleet, rc", [("1", 0), ("2", 1)])     # fleet 2 without vehicle 2 heartbeats must FAIL
+    def test_route_fleet_size(run, tmp_path, fleet, rc):
+        since = _route_csv(tmp_path / "a.csv")
+        r = probe(run, "route", "--command", "511", "--fleet", fleet, "--csv", str(tmp_path / "a.csv"), "--target", "1",
+                  "--since", str(since))
+>       assert r.returncode == rc, r.stdout
+E       AssertionError: 
+E       assert 1 == 0
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/test_route_fleet_size_1_0_0/asset...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:148: AssertionError
+___________________ test_route_refuses_target_outside_fleet ____________________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_refuses_target_outs0/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_refuses_target_outs0')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_refuses_target_outs0')
+
+    def test_route_refuses_target_outside_fleet(run, tmp_path):
+        since = _route_csv(tmp_path / "a.csv")
+        r = probe(run, "route", "--fleet", "1", "--csv", str(tmp_path / "a.csv"), "--target", "2", "--since", str(since))
+>       assert r.returncode == 2 and json.loads(r.stdout)["verdict"] == "BLOCKED_TARGET_NOT_IN_FLEET"
+E       assert (1 == 2)
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/test_route_refuses_target_outs0/a...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:154: AssertionError
+______ test_section7_identity_requires_the_declared_fleet_size[1-1-True] _______
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require0/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require0')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require0')
+nv = '1', n = 1, ok = True
+
+    @pytest.mark.parametrize("nv, n, ok", [("1", 1, True), ("2", 2, True), ("2", 1, False), ("1", 2, False), (None, 1, False)])
+    def test_section7_identity_requires_the_declared_fleet_size(run, tmp_path, nv, n, ok):
+        p = tmp_path / "m.json"
+        p.write_text(json.dumps(manifest(n)))
+        env = {k: v for k, v in os.environ.items() if k != "NV"}
+        if nv:
+            env["NV"] = nv
+        r = subprocess.run([sys.executable, "-I", "-", str(p), str(run["A"])], input=IDENTITY, capture_output=True,
+                           text=True, timeout=30, env=env)
+>       assert (r.returncode == 0 and "IDENTITY OK" in r.stdout) is ok, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "<stdin>", line 2, in <module>
+E           File "/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require0/assets/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert ((1 == 0)) is True
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '-', '/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_requi...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:167: AssertionError
+______ test_section7_identity_requires_the_declared_fleet_size[2-2-True] _______
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require1/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require1')}
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require1')
+nv = '2', n = 2, ok = True
+
+    @pytest.mark.parametrize("nv, n, ok", [("1", 1, True), ("2", 2, True), ("2", 1, False), ("1", 2, False), (None, 1, False)])
+    def test_section7_identity_requires_the_declared_fleet_size(run, tmp_path, nv, n, ok):
+        p = tmp_path / "m.json"
+        p.write_text(json.dumps(manifest(n)))
+        env = {k: v for k, v in os.environ.items() if k != "NV"}
+        if nv:
+            env["NV"] = nv
+        r = subprocess.run([sys.executable, "-I", "-", str(p), str(run["A"])], input=IDENTITY, capture_output=True,
+                           text=True, timeout=30, env=env)
+>       assert (r.returncode == 0 and "IDENTITY OK" in r.stdout) is ok, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "<stdin>", line 2, in <module>
+E           File "/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_require1/assets/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert ((1 == 0)) is True
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '-', '/tmp/pytest-of-azureuser/pytest-15/test_section7_identity_requi...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_1s_tools.py:167: AssertionError
+________ test_real_gate_with_real_probe_permits_a_landed_single_vehicle ________
+
+run = {'A': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_real_gate_with_real_probe0/assets'), 'R': PosixPath('/tmp/pyt...: 'c', 'CLAUDECODE': '1', ...}, 'tmp': PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_real_gate_with_real_probe0')}
+
+    @ESS.needs_ports
+    def test_real_gate_with_real_probe_permits_a_landed_single_vehicle(run):
+        t = ESS.Telemetry(ESS.origin(), 13.0)
+        t.start()
+        time.sleep(0.3)
+        g = subprocess.run(["bash", "-c", GATE, "cleanup_gate.sh", "never-armed"], env=run["env"], capture_output=True,
+                           text=True, timeout=90)
+        t.join()
+>       assert g.returncode == 0 and "CLEANUP_PERMITTED" in g.stdout, g.stdout + g.stderr
+E       AssertionError: ok [never-armed]: no unresolved safety condition in $RUN/BLOCKED
+E         ok [never-armed]: no mission process for this run
+E         ok [never-armed]: telemetry recorder not running
+E         manual commands: none recorded and none mentioned
+E         ok [never-armed]: manual command records verified
+E         ok [never-armed]: mission never started (no mission.pid, no console)
+E         Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/test_real_gate_with_real_probe0/assets/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         CLEANUP_REFUSED [never-armed]: independent probe did not confirm both vehicles landed and disarmed (exit 1; verdict )
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['bash', '-c', '#!/usr/bin/env bash\n# UAV-X 2F-1c cleanup gate (runbook revision 10: + manual-c...EANUP_REFUSED [never-armed]: independent probe did not confirm both vehicles landed and disarmed (exit 1; verdict )\n').returncode
+
+tests/test_phase2f_1s_tools.py:235: AssertionError
+_________ test_1_extended_sys_state_received_both_landed_and_disarmed __________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+
+    @needs_ports
+    def test_1_extended_sys_state_received_both_landed_and_disarmed(assets):
+>       rc, out, v = probe_state(assets)
+                     ^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:134: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:127: in probe_state
+    out = json.loads(r.stdout)
+          ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+___________ test_2_missing_extended_sys_state_is_unknown_never_true ____________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+
+    @needs_ports
+    def test_2_missing_extended_sys_state_is_unknown_never_true(assets):
+>       rc, out, v = probe_state(assets, ess={1: False, 2: False})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:144: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:127: in probe_state
+    out = json.loads(r.stdout)
+          ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+__________________ test_3_stale_extended_sys_state_is_unknown __________________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+
+    @needs_ports
+    def test_3_stale_extended_sys_state_is_unknown(assets):
+>       rc, out, v = probe_state(assets, seconds=8.0, ess={1: "once", 2: True})
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:153: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:127: in probe_state
+    out = json.loads(r.stdout)
+          ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+__________ test_4_wrong_sysid_on_vehicle_port_is_foreign_not_counted ___________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+
+    @needs_ports
+    def test_4_wrong_sysid_on_vehicle_port_is_foreign_not_counted(assets):
+>       rc, out, v = probe_state(assets, ess={1: False, 2: True}, ess_wrong_sysid=True)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:164: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:127: in probe_state
+    out = json.loads(r.stdout)
+          ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+___________ test_5_right_sysid_on_wrong_port_is_foreign_not_counted ____________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+
+    @needs_ports
+    def test_5_right_sysid_on_wrong_port_is_foreign_not_counted(assets):
+>       rc, out, v = probe_state(assets, ess={1: False, 2: True}, ess_wrong_port=True)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:172: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:127: in probe_state
+    out = json.loads(r.stdout)
+          ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______________ test_8_landed_state_is_per_vehicle_and_independent ______________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+
+    @needs_ports
+    def test_8_landed_state_is_per_vehicle_and_independent(assets):
+>       rc, out, v = probe_state(assets, landed={1: 1, 2: 2})              # vehicle 2 reports IN_AIR
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:180: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:127: in probe_state
+    out = json.loads(r.stdout)
+          ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+__________ test_9_cleanup_gate_permits_with_complete_fresh_telemetry ___________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_9_cleanup_gate_permits_wi0')
+
+    @needs_ports
+    def test_9_cleanup_gate_permits_with_complete_fresh_telemetry(assets, tmp_path):
+        r = gate(assets, tmp_path, {})
+>       assert r.returncode == 0 and "CLEANUP_PERMITTED" in r.stdout, r.stdout + r.stderr
+E       AssertionError: ok [never-armed]: no unresolved safety condition in $RUN/BLOCKED
+E         ok [never-armed]: no mission process for this run
+E         ok [never-armed]: telemetry recorder not running
+E         manual commands: none recorded and none mentioned
+E         ok [never-armed]: manual command records verified
+E         ok [never-armed]: mission never started (no mission.pid, no console)
+E         Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets0/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         CLEANUP_REFUSED [never-armed]: independent probe did not confirm both vehicles landed and disarmed (exit 1; verdict )
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['bash', '/tmp/pytest-of-azureuser/pytest-15/assets0/cleanup_gate.sh', 'never-armed'], returncod...EANUP_REFUSED [never-armed]: independent probe did not confirm both vehicles landed and disarmed (exit 1; verdict )\n').returncode
+
+tests/test_phase2f_extended_sys_state.py:216: AssertionError
+______________________________ test_route511_pass ______________________________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_pass0')
+
+    def test_route511_pass(assets, tmp_path):
+>       rc, out = route511(assets, tmp_path)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:255: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______________ test_route511_fail_cases[kw0-target_ack_accepted] _______________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw0_t0')
+kw = {'ack': (1, '3')}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______________ test_route511_fail_cases[kw1-target_ack_accepted] _______________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw1_t0')
+kw = {'ack': (1, '4')}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______________ test_route511_fail_cases[kw2-target_ack_accepted] _______________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw2_t0')
+kw = {'ack': None}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______________ test_route511_fail_cases[kw3-target_ack_accepted] _______________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw3_t0')
+kw = {'ack': (2, '0')}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+______________ test_route511_fail_cases[kw4-other_vehicle_no_ack] ______________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw4_o0')
+kw = {'other_ack': True}, failing = 'other_vehicle_no_ack'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________ test_route511_fail_cases[kw5-target_extended_sys_state_seen] _________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw5_t0')
+kw = {'ess_from': None}, failing = 'target_extended_sys_state_seen'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________ test_route511_fail_cases[kw6-target_extended_sys_state_seen] _________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw6_t0')
+kw = {'ess_count': 1}, failing = 'target_extended_sys_state_seen'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________ test_route511_fail_cases[kw7-target_extended_sys_state_seen] _________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw7_t0')
+kw = {'ess_from': 2}, failing = 'target_extended_sys_state_seen'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________ test_route511_fail_cases[kw8-target_extended_sys_state_seen] _________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw8_t0')
+kw = {'ess_port': 2}, failing = 'target_extended_sys_state_seen'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________ test_route511_fail_cases[kw9-target_extended_sys_state_seen] _________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route511_fail_cases_kw9_t0')
+kw = {'landed': '0'}, failing = 'target_extended_sys_state_seen'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack=(1, "3")), "target_ack_accepted"),       # 6. MAV_RESULT_DENIED (e.g. unsupported id / param3)
+        (dict(ack=(1, "4")), "target_ack_accepted"),       # 6. MAV_RESULT_FAILED (no ap_message for the id)
+        (dict(ack=None), "target_ack_accepted"),           # 7. unanswered
+        (dict(ack=(2, "0")), "target_ack_accepted"),       # 7. answered by the wrong vehicle
+        (dict(other_ack=True), "other_vehicle_no_ack"),
+        (dict(ess_from=None), "target_extended_sys_state_seen"),          # accepted but the stream never came
+        (dict(ess_count=1), "target_extended_sys_state_seen"),            # a single message is not a stream
+        (dict(ess_from=2), "target_extended_sys_state_seen"),             # the other vehicle's stream
+        (dict(ess_port=2), "target_extended_sys_state_seen"),             # right sysid, wrong port
+        (dict(landed="0"), "target_extended_sys_state_seen"),             # UNDEFINED landed state
+    ])
+    def test_route511_fail_cases(assets, tmp_path, kw, failing):
+>       rc, out = route511(assets, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_extended_sys_state.py:272: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_extended_sys_state.py:251: in route511
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________________ test_route512_unchanged_has_no_stream_check __________________
+
+assets = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets0')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route512_unchanged_has_no0')
+
+    def test_route512_unchanged_has_no_stream_check(assets, tmp_path):
+        out = subprocess.run([sys.executable, "-I", str(assets / "vehicle_probe.py"), "route", "--help"],
+                             capture_output=True, text=True).stdout
+>       assert "--command" in out and "{512,511}" in out
+E       AssertionError: assert ('--command' in '')
+
+tests/test_phase2f_extended_sys_state.py:279: AssertionError
+_ test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_BAD_EXTRA_OUT0] _
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_cli_refuses_bad_man0')
+mutate = <function <lambda> at 0x75685de48040>
+verdict = 'BLOCKED_BAD_EXTRA_OUT'
+
+    @pytest.mark.parametrize("mutate, verdict", [
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", []), "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750", "127.0.0.1:14752"]),
+         "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750"]), "BLOCKED_PORTS_NOT_UNIQUE"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("sysid", 1), "BLOCKED_ENDPOINT_SYSID_MISMATCH"),
+        (lambda m: m["vehicles"].reverse(), "BLOCKED_UNEXPECTED_FLEET"),
+        (lambda m: m["vehicles"][0]["endpoints"].pop("extra_out"), "BLOCKED_BAD_EXTRA_OUT"),
+    ])
+    def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, verdict):
+        r = run_probe(probe_dir, "state", "--manifest", str(write(tmp_path, _mutated(mutate))), "--seconds", "0.2")
+>       assert r.returncode == 2, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert 1 == 2
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py', 'state...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:128: AssertionError
+_ test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_BAD_EXTRA_OUT1] _
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_cli_refuses_bad_man1')
+mutate = <function <lambda> at 0x75685de480f0>
+verdict = 'BLOCKED_BAD_EXTRA_OUT'
+
+    @pytest.mark.parametrize("mutate, verdict", [
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", []), "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750", "127.0.0.1:14752"]),
+         "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750"]), "BLOCKED_PORTS_NOT_UNIQUE"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("sysid", 1), "BLOCKED_ENDPOINT_SYSID_MISMATCH"),
+        (lambda m: m["vehicles"].reverse(), "BLOCKED_UNEXPECTED_FLEET"),
+        (lambda m: m["vehicles"][0]["endpoints"].pop("extra_out"), "BLOCKED_BAD_EXTRA_OUT"),
+    ])
+    def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, verdict):
+        r = run_probe(probe_dir, "state", "--manifest", str(write(tmp_path, _mutated(mutate))), "--seconds", "0.2")
+>       assert r.returncode == 2, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert 1 == 2
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py', 'state...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:128: AssertionError
+_ test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_PORTS_NOT_UNIQUE] _
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_cli_refuses_bad_man2')
+mutate = <function <lambda> at 0x75685de481a0>
+verdict = 'BLOCKED_PORTS_NOT_UNIQUE'
+
+    @pytest.mark.parametrize("mutate, verdict", [
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", []), "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750", "127.0.0.1:14752"]),
+         "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750"]), "BLOCKED_PORTS_NOT_UNIQUE"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("sysid", 1), "BLOCKED_ENDPOINT_SYSID_MISMATCH"),
+        (lambda m: m["vehicles"].reverse(), "BLOCKED_UNEXPECTED_FLEET"),
+        (lambda m: m["vehicles"][0]["endpoints"].pop("extra_out"), "BLOCKED_BAD_EXTRA_OUT"),
+    ])
+    def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, verdict):
+        r = run_probe(probe_dir, "state", "--manifest", str(write(tmp_path, _mutated(mutate))), "--seconds", "0.2")
+>       assert r.returncode == 2, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert 1 == 2
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py', 'state...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:128: AssertionError
+_ test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_ENDPOINT_SYSID_MISMATCH] _
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_cli_refuses_bad_man3')
+mutate = <function <lambda> at 0x75685de48250>
+verdict = 'BLOCKED_ENDPOINT_SYSID_MISMATCH'
+
+    @pytest.mark.parametrize("mutate, verdict", [
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", []), "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750", "127.0.0.1:14752"]),
+         "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750"]), "BLOCKED_PORTS_NOT_UNIQUE"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("sysid", 1), "BLOCKED_ENDPOINT_SYSID_MISMATCH"),
+        (lambda m: m["vehicles"].reverse(), "BLOCKED_UNEXPECTED_FLEET"),
+        (lambda m: m["vehicles"][0]["endpoints"].pop("extra_out"), "BLOCKED_BAD_EXTRA_OUT"),
+    ])
+    def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, verdict):
+        r = run_probe(probe_dir, "state", "--manifest", str(write(tmp_path, _mutated(mutate))), "--seconds", "0.2")
+>       assert r.returncode == 2, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert 1 == 2
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py', 'state...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:128: AssertionError
+_ test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_UNEXPECTED_FLEET] _
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_cli_refuses_bad_man4')
+mutate = <function <lambda> at 0x75685de48300>
+verdict = 'BLOCKED_UNEXPECTED_FLEET'
+
+    @pytest.mark.parametrize("mutate, verdict", [
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", []), "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750", "127.0.0.1:14752"]),
+         "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750"]), "BLOCKED_PORTS_NOT_UNIQUE"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("sysid", 1), "BLOCKED_ENDPOINT_SYSID_MISMATCH"),
+        (lambda m: m["vehicles"].reverse(), "BLOCKED_UNEXPECTED_FLEET"),
+        (lambda m: m["vehicles"][0]["endpoints"].pop("extra_out"), "BLOCKED_BAD_EXTRA_OUT"),
+    ])
+    def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, verdict):
+        r = run_probe(probe_dir, "state", "--manifest", str(write(tmp_path, _mutated(mutate))), "--seconds", "0.2")
+>       assert r.returncode == 2, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert 1 == 2
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py', 'state...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:128: AssertionError
+_ test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_BAD_EXTRA_OUT2] _
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_probe_cli_refuses_bad_man5')
+mutate = <function <lambda> at 0x75685de483b0>
+verdict = 'BLOCKED_BAD_EXTRA_OUT'
+
+    @pytest.mark.parametrize("mutate, verdict", [
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", []), "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][0]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750", "127.0.0.1:14752"]),
+         "BLOCKED_BAD_EXTRA_OUT"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("extra_out", ["127.0.0.1:14750"]), "BLOCKED_PORTS_NOT_UNIQUE"),
+        (lambda m: m["vehicles"][1]["endpoints"].__setitem__("sysid", 1), "BLOCKED_ENDPOINT_SYSID_MISMATCH"),
+        (lambda m: m["vehicles"].reverse(), "BLOCKED_UNEXPECTED_FLEET"),
+        (lambda m: m["vehicles"][0]["endpoints"].pop("extra_out"), "BLOCKED_BAD_EXTRA_OUT"),
+    ])
+    def test_probe_cli_refuses_bad_manifests_cleanly(probe_dir, tmp_path, mutate, verdict):
+        r = run_probe(probe_dir, "state", "--manifest", str(write(tmp_path, _mutated(mutate))), "--seconds", "0.2")
+>       assert r.returncode == 2, r.stdout + r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert 1 == 2
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py', 'state...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:128: AssertionError
+_________________ test_section7_identity_accepts_live_manifest _________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+
+    def test_section7_identity_accepts_live_manifest(probe_dir):
+        r = identity(probe_dir, LIVE_MANIFEST)
+>       assert r.returncode == 0 and "IDENTITY OK" in r.stdout, r.stderr
+E       AssertionError: Traceback (most recent call last):
+E           File "<stdin>", line 2, in <module>
+E           File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+E             from pymavlink import mavutil
+E         ModuleNotFoundError: No module named 'pymavlink'
+E         
+E       assert (1 == 0)
+E        +  where 1 = CompletedProcess(args=['/usr/bin/python3', '-I', '-', '/home/azureuser/uavx-project/phase_reports/phase_2F/evidence/li...be.py", line 32, in <module>\n    from pymavlink import mavutil\nModuleNotFoundError: No module named \'pymavlink\'\n').returncode
+
+tests/test_phase2f_probe_manifest_and_routing.py:141: AssertionError
+_______ test_probe_with_live_manifest_and_no_traffic_is_unknown_not_true _______
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+
+    @pytest.mark.skipif(not ports_free(14750, 14751), reason="extra_out test ports busy on this host")
+    def test_probe_with_live_manifest_and_no_traffic_is_unknown_not_true(probe_dir):
+        r = run_probe(probe_dir, "state", "--manifest", str(LIVE_MANIFEST), "--seconds", "0.5")
+>       out = json.loads(r.stdout)
+              ^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:165: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+__________ test_recorder_logs_command_ack_and_route_passes_end_to_end __________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_recorder_logs_command_ack0')
+
+    @pytest.mark.skipif(not ports_free(14750, 14751), reason="extra_out test ports busy on this host")
+    def test_recorder_logs_command_ack_and_route_passes_end_to_end(probe_dir, tmp_path):
+        csv_path = tmp_path / "30_record.csv"
+        rec = subprocess.Popen([sys.executable, "-I", str(probe_dir / "vehicle_probe.py"), "record", "--manifest",
+                                str(LIVE_MANIFEST), "--out", str(csv_path), "--max-seconds", "4"])
+        time.sleep(1.0)
+        v1, v2 = _mav(1, 14750), _mav(2, 14751)
+        _hb(v1), _hb(v2)
+        time.sleep(0.3)
+        since = time.time()
+        time.sleep(0.2)
+        v1.command_ack_send(512, 0)          # the target answers the REQUEST_MESSAGE
+        _hb(v1), _hb(v2)
+        rec.wait(timeout=15)
+>       rows = list(csv.DictReader(l for l in open(csv_path) if not l.startswith("#")))
+                                              ^^^^^^^^^^^^^^
+E       FileNotFoundError: [Errno 2] No such file or directory: '/tmp/pytest-of-azureuser/pytest-15/test_recorder_logs_command_ack0/30_record.csv'
+
+tests/test_phase2f_probe_manifest_and_routing.py:201: FileNotFoundError
+----------------------------- Captured stderr call -----------------------------
+Traceback (most recent call last):
+  File "/tmp/pytest-of-azureuser/pytest-15/assets1/vehicle_probe.py", line 32, in <module>
+    from pymavlink import mavutil
+ModuleNotFoundError: No module named 'pymavlink'
+_______________________________ test_route_pass ________________________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_pass0')
+
+    def test_route_pass(probe_dir, tmp_path):
+>       rc, out = route_case(probe_dir, tmp_path)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:246: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+________________ test_route_fail_cases[kw0-target_ack_accepted] ________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw0_targ0')
+kw = {'ack_sysid': None}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+________________ test_route_fail_cases[kw1-target_ack_accepted] ________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw1_targ0')
+kw = {'ack_result': '4'}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+________________ test_route_fail_cases[kw2-target_ack_accepted] ________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw2_targ0')
+kw = {'ack_sysid': 2}, failing = 'target_ack_accepted'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_______________ test_route_fail_cases[kw3-other_vehicle_no_ack] ________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw3_othe0')
+kw = {'other_ack': True}, failing = 'other_vehicle_no_ack'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+____________ test_route_fail_cases[kw4-sysid1_disarmed_throughout] _____________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw4_sysi0')
+kw = {'armed_during': True}, failing = 'sysid1_disarmed_throughout'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_______________ test_route_fail_cases[kw5-sysid1_mode_unchanged] _______________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw5_sysi0')
+kw = {'mode_during': '9'}, failing = 'sysid1_mode_unchanged'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+________________ test_route_fail_cases[kw6-csv_has_ack_columns] ________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_fail_cases_kw6_csv_0')
+kw = {'old_csv': True}, failing = 'csv_has_ack_columns'
+
+    @pytest.mark.parametrize("kw, failing", [
+        (dict(ack_sysid=None), "target_ack_accepted"),
+        (dict(ack_result="4"), "target_ack_accepted"),                  # MAV_RESULT_FAILED
+        (dict(ack_sysid=2), "target_ack_accepted"),                     # wrong vehicle answered
+        (dict(other_ack=True), "other_vehicle_no_ack"),                 # both answered: routing not isolated
+        (dict(armed_during=True), "sysid1_disarmed_throughout"),
+        (dict(mode_during="9"), "sysid1_mode_unchanged"),               # any mode change fails
+        (dict(old_csv=True), "csv_has_ack_columns"),                    # pre-rev-8 recorder CSV
+    ])
+    def test_route_fail_cases(probe_dir, tmp_path, kw, failing):
+>       rc, out = route_case(probe_dir, tmp_path, **kw)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:260: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+_________________ test_route_ignores_foreign_ack_on_other_port _________________
+
+probe_dir = PosixPath('/tmp/pytest-of-azureuser/pytest-15/assets1')
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-15/test_route_ignores_foreign_ack0')
+
+    def test_route_ignores_foreign_ack_on_other_port(probe_dir, tmp_path):
+>       rc, out = route_case(probe_dir, tmp_path, other_port_ack=True)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/test_phase2f_probe_manifest_and_routing.py:265: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+tests/test_phase2f_probe_manifest_and_routing.py:242: in route_case
+    return r.returncode, json.loads(r.stdout)
+                         ^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/__init__.py:352: in loads
+    return _default_decoder.decode(s)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+/usr/lib/python3.14/json/decoder.py:345: in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <json.decoder.JSONDecoder object at 0x756860372f90>, s = '', idx = 0
+
+    def raw_decode(self, s, idx=0):
+        """Decode a JSON document from ``s`` (a ``str`` beginning with
+        a JSON document) and return a 2-tuple of the Python
+        representation and the index in ``s`` where the document ended.
+    
+        This can be used to decode a JSON document from a string that may
+        have extraneous data at the end.
+    
+        """
+        try:
+            obj, end = self.scan_once(s, idx)
+        except StopIteration as err:
+>           raise JSONDecodeError("Expecting value", s, err.value) from None
+E           json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+
+/usr/lib/python3.14/json/decoder.py:363: JSONDecodeError
+=========================== short test summary info ============================
+FAILED tests/test_phase2f_1s_tools.py::test_probe_refuses_any_other_fleet[m0]
+FAILED tests/test_phase2f_1s_tools.py::test_probe_refuses_any_other_fleet[m1]
+FAILED tests/test_phase2f_1s_tools.py::test_probe_refuses_any_other_fleet[m2]
+FAILED tests/test_phase2f_1s_tools.py::test_manual_land_gate_subcommand_needs_two_vehicles
+FAILED tests/test_phase2f_1s_tools.py::test_probe_state_single_vehicle_true_with_fresh_on_ground
+FAILED tests/test_phase2f_1s_tools.py::test_probe_state_single_vehicle_unknown_without_extended_sys_state
+FAILED tests/test_phase2f_1s_tools.py::test_route_fleet_size[1-0] - Assertion...
+FAILED tests/test_phase2f_1s_tools.py::test_route_refuses_target_outside_fleet
+FAILED tests/test_phase2f_1s_tools.py::test_section7_identity_requires_the_declared_fleet_size[1-1-True]
+FAILED tests/test_phase2f_1s_tools.py::test_section7_identity_requires_the_declared_fleet_size[2-2-True]
+FAILED tests/test_phase2f_1s_tools.py::test_real_gate_with_real_probe_permits_a_landed_single_vehicle
+FAILED tests/test_phase2f_extended_sys_state.py::test_1_extended_sys_state_received_both_landed_and_disarmed
+FAILED tests/test_phase2f_extended_sys_state.py::test_2_missing_extended_sys_state_is_unknown_never_true
+FAILED tests/test_phase2f_extended_sys_state.py::test_3_stale_extended_sys_state_is_unknown
+FAILED tests/test_phase2f_extended_sys_state.py::test_4_wrong_sysid_on_vehicle_port_is_foreign_not_counted
+FAILED tests/test_phase2f_extended_sys_state.py::test_5_right_sysid_on_wrong_port_is_foreign_not_counted
+FAILED tests/test_phase2f_extended_sys_state.py::test_8_landed_state_is_per_vehicle_and_independent
+FAILED tests/test_phase2f_extended_sys_state.py::test_9_cleanup_gate_permits_with_complete_fresh_telemetry
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_pass - json.de...
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw0-target_ack_accepted]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw1-target_ack_accepted]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw2-target_ack_accepted]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw3-target_ack_accepted]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw4-other_vehicle_no_ack]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw5-target_extended_sys_state_seen]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw6-target_extended_sys_state_seen]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw7-target_extended_sys_state_seen]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw8-target_extended_sys_state_seen]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route511_fail_cases[kw9-target_extended_sys_state_seen]
+FAILED tests/test_phase2f_extended_sys_state.py::test_route512_unchanged_has_no_stream_check
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_BAD_EXTRA_OUT0]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_BAD_EXTRA_OUT1]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_PORTS_NOT_UNIQUE]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_ENDPOINT_SYSID_MISMATCH]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_UNEXPECTED_FLEET]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_cli_refuses_bad_manifests_cleanly[<lambda>-BLOCKED_BAD_EXTRA_OUT2]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_section7_identity_accepts_live_manifest
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_probe_with_live_manifest_and_no_traffic_is_unknown_not_true
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_recorder_logs_command_ack_and_route_passes_end_to_end
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_pass - js...
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw0-target_ack_accepted]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw1-target_ack_accepted]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw2-target_ack_accepted]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw3-other_vehicle_no_ack]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw4-sysid1_disarmed_throughout]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw5-sysid1_mode_unchanged]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_fail_cases[kw6-csv_has_ack_columns]
+FAILED tests/test_phase2f_probe_manifest_and_routing.py::test_route_ignores_foreign_ack_on_other_port
+48 failed, 1881 passed, 1 xfailed in 1303.15s (0:21:43)
+exit=1  end=2026-11-26T19:34:16Z

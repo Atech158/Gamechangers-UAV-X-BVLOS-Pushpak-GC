@@ -2591,6 +2591,8 @@ class SwarmOrchestrator:
         self.mission_clock.start()
         if hop.require_camera:
             self._camera_watch_from = self.mission_clock.sim_elapsed_s    # Phase 1.2: camera health from HOLD on
+        if hop.min_rtf > 0:
+            self.mission_clock.low_rtf_floor = hop.min_rtf                 # Phase 1.2: RTF record from HOLD on
         self._start_hop_safety()
         if problems:
             self._termination_reason = "SHORT_HOP_PLAN_REJECTED"
@@ -3272,6 +3274,7 @@ class SwarmOrchestrator:
             logger.info("Recovery confirmed: every vehicle landed and disarmed.")
             self._judge_return()
             self._judge_camera()
+            self._judge_rtf()
 
     def _judge_return(self) -> None:
         """Phase 1.2: with return_mode rtl the flight counts only if RTL itself landed the vehicle on its pad; a sent
@@ -3317,6 +3320,32 @@ class SwarmOrchestrator:
             self.safety_timeline["termination_before_recovery"] = self._termination_reason
             self._termination_reason = "SHORT_HOP_CAMERA_NOT_VERIFIED"
             logger.error("Every vehicle is down, but the camera was not verified: %s", verdict)
+
+    def _judge_rtf(self) -> None:
+        """Phase 1.2: with short_hop.min_rtf a completed flight also needs the simulation never below min_rtf for
+        low_rtf_hold_wall_s or longer (mission clock, HOLD to confirmed landing). Read-only evidence."""
+        hop = self.short_hop
+        if hop is None or hop.min_rtf <= 0:
+            return
+        clock = self.mission_clock
+        problems = []
+        if clock is None or clock.low_rtf_floor is None:
+            problems.append("RTF was never measured (the flight did not reach HOLD)")
+        elif clock.rtf_min is None:
+            problems.append("no complete RTF window was measured")
+        elif clock.low_rtf_longest_wall_s >= hop.low_rtf_hold_wall_s:
+            problems.append(f"RTF below {hop.min_rtf} for {clock.low_rtf_longest_wall_s:.1f} wall s "
+                            f"(limit {hop.low_rtf_hold_wall_s} s)")
+        verdict = {"min_rtf": hop.min_rtf, "hold_wall_s": hop.low_rtf_hold_wall_s,
+                   "rtf_min": None if clock is None or clock.rtf_min is None else round(clock.rtf_min, 4),
+                   "low_windows": 0 if clock is None else clock.low_rtf_windows,
+                   "longest_low_wall_s": 0.0 if clock is None else round(clock.low_rtf_longest_wall_s, 2),
+                   "problems": problems, "verified": not problems}
+        self.short_hop_result["rtf"] = verdict
+        if self._termination_reason == "SHORT_HOP_COMPLETE" and problems:
+            self.safety_timeline["termination_before_recovery"] = self._termination_reason
+            self._termination_reason = "SHORT_HOP_RTF_NOT_VERIFIED"
+            logger.error("Every vehicle is down, but the real-time factor was not acceptable: %s", verdict)
 
     # ------------------------------------------------------------------ Phase 2F-1c-A: per-vehicle evidence log
     def _vehicle_phase(self, u_id: str) -> str:
