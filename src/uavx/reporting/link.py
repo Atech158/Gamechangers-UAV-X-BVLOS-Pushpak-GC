@@ -59,7 +59,8 @@ class ReportLink:
     def __init__(self, relay: RelayManager, gcs: GcsReportReceiver, positions: Callable[[], Dict[str, Position]],
                  gcs_position: Position, config: Optional[ReportLinkConfig] = None, reference: ClockSource = ClockSource.WORLD_SIM,
                  event_sink: Optional[Callable[[str, Any], None]] = None, seed: int = 0,
-                 message_filter: Optional[Callable[[_Message, str], Optional[str]]] = None):
+                 message_filter: Optional[Callable[[_Message, str], Optional[str]]] = None,
+                 ack_channel: Optional[Callable[[str, float], Optional[float]]] = None):
         self.relay = relay
         self.gcs = gcs
         self.positions = positions
@@ -70,6 +71,9 @@ class ReportLink:
         self._rng = random.Random(seed)
         # Fault hook for tests: returns "DROP" or "CORRUPT" to apply to a message about to be delivered.
         self._filter = message_filter
+        # Return delay in simulated seconds, or None to lose this ACK.
+        self._ack_channel = ack_channel or (lambda packet_id, now_s: 0.0)
+        self._pending_acks: List[Tuple[float, str]] = []
         self._queues: Dict[str, Deque[_Message]] = {}
         self._active: Dict[str, _Transfer] = {}
         self._packets: Dict[str, Tuple[ReportPacket, bytes, str]] = {}   # at the source, until acknowledged
@@ -133,6 +137,7 @@ class ReportLink:
     # ------------------------------------------------------------------ one tick of simulated time
     def tick(self, now_s: float) -> None:
         nodes = self._positions()
+        self._deliver_acks(now_s, nodes)
         self._finish_or_abort_transfers(now_s, nodes)
         self._start_transfers(now_s, nodes)
         self._resend_unacknowledged(now_s)
@@ -183,34 +188,46 @@ class ReportLink:
         if message.kind == "REPORT":
             self.gcs.on_report(message.packet, now_s)
             if self.gcs.is_confirmed(message.packet_id):
-                self._acknowledge(message.packet_id, now_s)
+                self._queue_ack(message.packet_id, now_s)
             return
         blob = message.blob
         if fault == "CORRUPT" and blob:
             blob = bytes([blob[0] ^ 0xFF]) + blob[1:]
         if self.gcs.on_evidence(message.packet_id, blob, now_s):
-            self._acknowledge(message.packet_id, now_s)
+            self._queue_ack(message.packet_id, now_s)
         elif message.packet_id in self.gcs.reports:
             # Rejected evidence: the GCS asks for it again instead of waiting for the timeout.
             self._resend(message.packet_id, now_s, evidence_only=True)
 
-    def _acknowledge(self, packet_id: str, now_s: float) -> None:
-        """Modelled as immediate if a route exists; otherwise the source's timeout resends, which the GCS deduplicates."""
-        entry = self._packets.get(packet_id)
-        if entry is None:
+    def _queue_ack(self, packet_id: str, now_s: float) -> None:
+        delay = self._ack_channel(packet_id, now_s)
+        if delay is None:
             return
-        source = entry[2]
-        nodes = self._positions()
-        graph = self._graph(nodes)
-        # Acknowledgments travel GCS -> source; do not assume overrides are symmetric.
-        reverse = {node: {} for node in graph}
-        for a, links in graph.items():
-            for b, link in links.items():
-                reverse[b][a] = link
-        if self.relay.find_route_to_gcs(source, graph=reverse, max_range_m=self.config.max_range_m):
-            self._acked[packet_id] = now_s
-            self._packets.pop(packet_id, None)
-            self._emit("AckReceivedBySource", {"packet_id": packet_id, "received_by_uav_at_s": now_s})
+        if not math.isfinite(delay) or delay < 0:
+            raise ValueError("ACK channel delay must be finite and nonnegative")
+        self._pending_acks.append((now_s + delay, packet_id))
+
+    def _deliver_acks(self, now_s: float, nodes: Dict[str, Position]) -> None:
+        pending, self._pending_acks = self._pending_acks, []
+        for due, packet_id in pending:
+            if due > now_s:
+                self._pending_acks.append((due, packet_id))
+                continue
+            entry = self._packets.get(packet_id)
+            if entry is None:
+                continue
+            source = entry[2]
+            # ACK loss on a broken return path is recovered by the sender's timeout.
+            # Search source -> GCS in the transposed graph to check GCS -> source.
+            graph = self._graph(nodes)
+            reverse = {node: {} for node in graph}
+            for a, links in graph.items():
+                for b, link in links.items():
+                    reverse[b][a] = link
+            if self.relay.find_route_to_gcs(source, graph=reverse, max_range_m=self.config.max_range_m):
+                self._acked[packet_id] = now_s
+                self._packets.pop(packet_id, None)
+                self._emit("AckReceivedBySource", {"packet_id": packet_id, "received_by_uav_at_s": now_s})
 
     def _start_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:
         for node, queue in self._queues.items():
