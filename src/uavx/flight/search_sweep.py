@@ -129,6 +129,30 @@ class SearchSweep:
     def lane_spacing_m(self, altitude_m: float) -> float:
         return min(footprint_m(altitude_m)) * (1.0 - self.overlap)
 
+    def fleet_frame_plan(self, fleet, altitude_m, manifest_roi, geofence, hfov_rad, vfov_rad,
+                         min_separation_m, position_error_m, uncovered=()):
+        """Build a conservative shared-altitude lane/route candidate.
+
+        The caller must arrange an executor and recovery consistent with the
+        validated routes before authorizing flight.
+        """
+        from uavx.flight.fleet_search_plan import make_search_routes
+        pads = {v.name: (float(v.pad[0]), float(v.pad[1])) for v in fleet}
+        if len(pads) != len(fleet):
+            raise ValueError('duplicate vehicle name')
+        lanes, routes = make_search_routes(self.area(manifest_roi), pads, altitude_m, hfov_rad,
+                                           vfov_rad, self.overlap, min_separation_m,
+                                           position_error_m, uncovered)
+        m = self.geofence_margin_m
+        for name, route in routes.items():
+            if len(lanes[name]) > self.max_lanes:
+                raise ValueError(f'{name}: max_lanes exceeded')
+            for x, y in route:
+                if not (geofence.min_x_m + m <= x <= geofence.max_x_m - m and
+                        geofence.min_y_m + m <= y <= geofence.max_y_m - m):
+                    raise ValueError(f'{name}: route outside geofence margin')
+        return lanes, routes
+
     @staticmethod
     def strips(area: Tuple[float, float, float, float], n: int) -> List[Tuple[float, float, float, float]]:
         xmin, xmax, ymin, ymax = area
