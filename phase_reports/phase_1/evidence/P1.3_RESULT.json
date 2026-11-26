@@ -4,12 +4,12 @@
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
   "run_class": "offline_unit",
-  "source_commit": "630159e2d69d8c3ab02246b4395ccf887662dc8a (dev/codex-p1x; uncommitted changes)",
-  "timestamp_utc": "2026-11-26T20:18:11.553276+00:00",
+  "source_commit": "7a16783c1bb7933028f3112b0dc5a5a2d62fdad4 (dev/codex-p1x)",
+  "timestamp_utc": "2026-11-26T20:22:21.830930+00:00",
   "tests": {
     "status_label": "PARTIAL: horizontal planner offline; executor and runtime pending",
-    "command": "~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1b2_short_hop.py",
-    "result": "147 passed in 39.54s",
+    "command": "$HOME/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1b2_short_hop.py src/uavx/tests/test_phase1_1_first_flight.py",
+    "result": "Interrupted: one failure appeared; no traceback or final count produced.",
     "log": "phase_reports/phase_1/evidence/P1.3_targeted_tests.txt",
     "ten_vehicle_bindings": "PASS offline; duplicate sysid and port rejected",
     "safe_plan_and_fault_rehearsal": "PASS for conservative offline model; no telemetry-driven executor",
@@ -22,6 +22,7 @@
     "phase_reports/phase_1/evidence/P1.3_RESULT.json"
   ],
   "blockers": [
+    "Requested targeted test run interrupted after a failure; failure details and final result unavailable.",
     "Existing executor requires ten distinct altitude layers and refuses the 40 m ceiling; no horizontal-plan executor is implemented.",
     "Telemetry-driven fault handling and ten-vehicle runtime acceptance remain unverified.",
     "P1.2 live acceptance, RC1 provenance, W-DISARM-01, W-E-D1-01 and authorized scoped runtime remain pending.",
