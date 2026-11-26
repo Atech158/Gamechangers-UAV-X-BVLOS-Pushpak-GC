@@ -1,23 +1,24 @@
 # P1.3 fleet safety — PARTIAL
 
-Offline binding work is complete; ten-aircraft safe operation and the phase acceptance are not established. No simulator, ports, or aircraft were used. Source: c629a393605b24b91d71832cc5217a9d10dca4b5 on dev/codex-p1x, with uncommitted changes; .git is read-only. P1.2 remains offline complete and runtime pending.
+Source: 630159e2d69d8c3ab02246b4395ccf887662dc8a, dev/codex-p1x, with uncommitted changes. No simulator, sockets or aircraft were used. P1.2 remains offline complete and runtime pending.
 
-## Concrete gaps and findings
+## Findings
 
-- The binding limit was six. It is now ten; selection already checks names, sysids and numeric MAVLink port collisions, including against parked entries. The limit is not a safety approval.
-- The existing altitude planner requires unique layers with a 3.9 m error budget and defaults to 5 m spacing. The first-flight configuration permits at most 40 m: ten layers from 20 m at 5 m spacing require 65 m and are rejected. Even starting at its 15 m floor with the 3.9 m budget requires 50.1 m. Raising the ceiling or reducing the error budget would weaken existing constraints and was not done.
-- Existing launch waves and landing scheduler do not alone establish 20 m throughout transitions. With separation enforcement the existing preflight checks whole horizontal tracks with error margin. The example manifest's 6 m pad spacing is rejected; staggering alone does not make these simultaneous airborne tracks safe.
-- A feasible ten-UAV plan within the ceiling, its configuration and execution, staggered launch and recovery demonstrated against all airborne pairs, and stepped fault rehearsal remain unimplemented. A binding count test does not establish these. No ten-vehicle runtime telemetry or safe separation acceptance exists.
-- The card references policies/AGENT_CONSTITUTION.md, but that file was absent from the supplied package. The supplied competition rules were reviewed: 20 m applies to all airborne pairs including near ground; written organizer provenance remains unresolved. Runtime requires P1.2 live acceptance, RC1 provenance, W-DISARM-01, W-E-D1-01, and run-specific authorization and pinned configuration.
+The binding limit is ten and existing binding checks reject duplicate sysids and ports. The existing executor requires a separate altitude layer per vehicle and rejects ten layers within the 40 m ceiling. This refusal is unchanged. The existing manifest convention uses 6 m pad spacing; that geometry cannot automatically satisfy the horizontal safety margin.
+
+A deterministic offline planner now builds serial launches, waypoint holds, reverse-order returns and serial landings. It requires complete disjoint ground tracks separated by configured R_SAFE plus two position errors, a conservative condition that covers every point between samples and a stalled vehicle. It validates stepped positions, ceiling, identities, ports and missing pads. The example configuration is a synthetic planner fixture with 30 m track spacing, not an official UAVSim manifest. A stricter R_SAFE rejects it. A pre-flight feasibility gate for more than six selected vehicles uses the configured mission safety separation and the short-hop geometry; the existing altitude executor remains the final independent gate.
+
+The fault rehearsal models a mid-climb or transit failure by freezing the state, aborting the schedule and withholding further launches. It does not command or test a live emergency response. The planner is not connected to an executor capable of flying the horizontal schedule. Therefore ten-vehicle offline execution is not established and the result remains PARTIAL. The synthetic fixture is not a deployable mission configuration. Live telemetry and acceptance are NOT_RUN.
+
+Runtime requires P1.2 live acceptance, RC1 provenance, W-DISARM-01, W-E-D1-01, and a run-specific authorization and pinned configuration. The referenced AGENT_CONSTITUTION.md was absent from the supplied package; official written separation provenance remains unresolved.
 
 ## Verification
 
-See [targeted test log](evidence/P1.3_targeted_tests.txt): 145 passed, 0 failed. The added evaluation-parameter test verifies that R_SAFE changes the track refusal and R_COMM changes both mission communications ranges, through load_evaluation_params and apply_evaluation_params. New offline tests verify ten distinct identities, duplicate sysid and port rejection, the altitude-ceiling refusal, and close-track refusal. Existing selection tests were updated for the intentional limit change; their refusal assertions now check eleven. No full suite was run. Tests do not prove ten-aircraft execution, a fault rehearsal, or live acceptance.
+See [targeted test log](evidence/P1.3_targeted_tests.txt): 147 passed. No full suite was run. Tests exercise nominal stepped positions, takeoff and landing, separation parameter changes, duplicates, and fault aborts. They do not exercise actual flight commands or a telemetry-driven backend.
 
-SHA-256 of tested files:
+SHA-256 of changed source and fixture files:
 
-- src/uavx/flight/uavsim_binding.py: 8afd823ec71b13d3247e8dafeb08957743bb4cfde43117539928f5d24a75f50d
-- scripts/run_swarm_mission.py: f12332ab356cc884f80ee132ee483f0b13278121ce7b4457e08b24dd8eb08191
-- src/uavx/tests/test_phase1_3_fleet.py: 43fe24e31a76728a9010633f8bfeebf165282d007eee0420f85f06ffdcd9875c
-
-Next: design and implement a fail-closed ten-aircraft horizontal-corridor plan compatible with the 40 m ceiling and existing safety gates, then exercise its actual execution with stepped fake vehicles and fault injection. Do not perform runtime work until its prerequisites and authorization are met.
+- src/uavx/flight/fleet_transition_plan.py: 01419f51ab4dc178218fa816ba6f22a2ff8d1a60efbe790e2193565d389c824c
+- src/uavx/swarm_orchestrator.py: e00cf888664fa8a210c823d095894a4dd7f2cb2e6ac3927ad366d63c5f6e69ff
+- src/uavx/tests/test_fleet_transition_plan.py: 10540f022f633db39234dddd51b04ec37a66aad71f8933fbc10d0b9f7f561aa5
+- config/fleet_10uav.yaml: 4381ce789b8eb692b77eb5bfa8c45f1e2e788aa412cf25c3695297cce6937bea

@@ -1,0 +1,19 @@
+# Offline transition-planner fixture, local metres. Not a UAVSim manifest or flight authorization.
+min_separation_m: 20.0
+position_error_m: 1.0
+altitude_m: 20.0
+ceiling_m: 40.0
+speed_mps: 5.0
+step_s: 1.0
+hold_s: 5.0
+vehicles:
+  - {name: uav1, sysid: 1, port: 14650, pad: [0, 0], waypoint: [40, 0]}
+  - {name: uav2, sysid: 2, port: 14660, pad: [0, 30], waypoint: [40, 30]}
+  - {name: uav3, sysid: 3, port: 14670, pad: [0, 60], waypoint: [40, 60]}
+  - {name: uav4, sysid: 4, port: 14680, pad: [0, 90], waypoint: [40, 90]}
+  - {name: uav5, sysid: 5, port: 14690, pad: [0, 120], waypoint: [40, 120]}
+  - {name: uav6, sysid: 6, port: 14700, pad: [0, 150], waypoint: [40, 150]}
+  - {name: uav7, sysid: 7, port: 14710, pad: [0, 180], waypoint: [40, 180]}
+  - {name: uav8, sysid: 8, port: 14720, pad: [0, 210], waypoint: [40, 210]}
+  - {name: uav9, sysid: 9, port: 14730, pad: [0, 240], waypoint: [40, 240]}
+  - {name: uav10, sysid: 10, port: 14740, pad: [0, 270], waypoint: [40, 270]}
