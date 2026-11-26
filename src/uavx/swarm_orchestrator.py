@@ -225,6 +225,25 @@ class SwarmOrchestrator:
                 selected = {v.name for v in self.uavsim_vehicles}
                 self.parked_identities = identities_from_vehicles(
                     v for v in self.uavsim_manifest.vehicles if v.name not in selected)
+                if len(self.uavsim_vehicles) > 6:
+                    # Additional feasibility gate; the existing executor still requires layers.
+                    from uavx.flight.fleet_transition_plan import Vehicle, make_plan
+                    hop = getattr(fb_cfg, "short_hop", None)
+                    if not hop:
+                        raise ValueError("horizontal transition gate requires explicit short_hop waypoints")
+                    profile = ShortHop.from_dict(hop)
+                    vehicles = [Vehicle(v.name, int(v.sysid), int(v.mavlink_endpoint.rsplit(":", 1)[-1]),
+                                        tuple(v.spawn_enu[:2]),
+                                        (v.spawn_enu[0] + profile.leg_east_m,
+                                         v.spawn_enu[1] + profile.leg_north_m))
+                                for v in self.uavsim_vehicles]
+                    self.horizontal_transition_plan = make_plan(
+                        vehicles, min_separation_m=config.safety.min_separation_m,
+                        position_error_m=self.fleet_safety_cfg.position_error_m,
+                        altitude_m=self.fleet_safety_cfg.base_layer_alt_m,
+                        ceiling_m=self._altitude_ceiling(config),
+                        speed_mps=config.safety.max_flight_speed_mps,
+                        step_s=config.mission.time_step_s)
                 self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
                                                   ceiling_m=self._altitude_ceiling(config))
                 companion = fb_cfg.companion_heartbeat_sysid
