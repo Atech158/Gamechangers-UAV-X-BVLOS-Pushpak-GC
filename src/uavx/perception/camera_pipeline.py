@@ -298,12 +298,15 @@ class CameraPipeline:
                  hfov_rad: float = CAMERA_HFOV_RAD, confirm_frames: int = 2, confirm_window_s: float = 3.0,
                  on_sighting: Optional[Callable[[int, str, Tuple[float, float], float, bool], None]] = None,
                  known_reported_marker_ids: Iterable[int] = (), verify_max_alt_m: Optional[float] = None,
-                 on_candidate: Optional[Callable[[int, str, Tuple[float, float], float], None]] = None):
+                 on_candidate: Optional[Callable[[int, str, Tuple[float, float], float], None]] = None,
+                 confirmation_gate: Optional[Callable[[TargetDetection, CameraObservation, PoseSample], bool]] = None):
         if verify_max_alt_m is not None and not (math.isfinite(verify_max_alt_m) and verify_max_alt_m > MIN_LOCATE_HEIGHT_M):
             raise ValueError(f"verification altitude is not usable: {verify_max_alt_m}")
         # None = every altitude confirms (unchanged). Otherwise a marker seen from higher is a candidate only: it neither
         # counts towards confirmation nor starts the reporting clock.
         self.verify_max_alt_m, self.on_candidate, self.high_altitude_sightings = verify_max_alt_m, on_candidate, 0
+        self.confirmation_gate = confirmation_gate
+        self.confirm_position_tolerance_m = None
         self.detector = detector
         self.poses = poses
         self.clock = clock
@@ -404,6 +407,11 @@ class CameraPipeline:
         if sighting is None or raw.stamp_s - sighting.first_stamp_s > self.confirm_window_s:
             sighting = _Sighting(raw.uav_id, raw.stamp_s, raw.stamp_s, 0)
             self._sightings[key] = sighting
+        elif self.confirm_position_tolerance_m is not None and any(
+                math.hypot(x - sx, y - sy) > self.confirm_position_tolerance_m
+                for sx, sy in zip(sighting.xs, sighting.ys)):
+            sighting = _Sighting(raw.uav_id, raw.stamp_s, raw.stamp_s, 0)
+            self._sightings[key] = sighting
         sighting.count += 1
         sighting.last_stamp_s = raw.stamp_s
         sighting.xs.append(x)
@@ -426,6 +434,8 @@ class CameraPipeline:
                      "uav_enu": [round(pose.x, 2), round(pose.y, 2), round(pose.z, 2)],
                      "uav_yaw_deg": round(pose.yaw_deg, 1), "pose_age_s": round(pose_age, 3),
                      "off_nadir_deg": None if off_nadir is None else round(off_nadir, 1), "position_steady": steady})
+        if self.confirmation_gate is not None and not self.confirmation_gate(detection, observation, pose):
+            return None
         self._detected[marker_id] = detection
         return detection
 
