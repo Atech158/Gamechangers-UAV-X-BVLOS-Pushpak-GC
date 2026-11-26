@@ -39,6 +39,8 @@ def test_partition_holds_then_delivers():
     restore_link(net.relay, "U1", net.relay.gcs_id)
     net.run(2.0)
     assert net.gcs.is_confirmed(p.packet_id)
+    assert len(net.gcs.reports) == 1
+    assert sum(r.evidence_received for r in net.gcs.receipts) == 1
 
 
 def test_delayed_evidence_ack_retries():
@@ -103,3 +105,81 @@ def test_campaign_persists_unconfirmed_before_wave_and_refuses_restart(tmp_path)
     assert json.loads(path.read_text())["in_flight_unconfirmed"] == ["u1"]
     with pytest.raises(CampaignResumeError, match="unconfirmed vehicles"):
         resume_campaign(path, cfg, [("u1", 1)], interrupted)
+
+
+@pytest.mark.parametrize("mode", ["loss", "delay"])
+def test_ack_fault_retries_are_idempotent(mode):
+    net = Net({"U1": (-300.0, 0.0, 20.0)})
+    attempts = []
+    def channel(packet_id, now):
+        attempts.append(now)
+        if mode == "loss":
+            return None if len(attempts) <= 2 else 0.0
+        return 6.0
+    from uavx.reporting.link import ReportLink
+    from uavx.tests.test_phase2e_reporting import CLOCK, GCS
+    net.link = ReportLink(net.relay, net.gcs, lambda: net.pos, GCS, reference=CLOCK, ack_channel=channel)
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.run(12)
+    assert net.link.stats()["acknowledged"] == 1
+    assert net.link.stats()["resends"] >= 1
+    assert net.gcs.is_confirmed(p.packet_id)
+    assert len(net.gcs.reports) == 1
+    assert sum(r.evidence_received for r in net.gcs.receipts) == 1
+    assert net.gcs.duplicate_reports > 0
+
+
+def test_resume_preserves_unresolved_and_delivered_and_rejects_clock_regression(tmp_path):
+    from uavx.mission_campaign import resume_campaign, CampaignResumeError, WaveResult
+    path = tmp_path / "record.json"
+    seen = []
+    async def first(req):
+        return WaveResult("OPERATOR_SIGINT", "CONFIRMED_LANDED_DISARMED", [1], [1, 2], 900, {}, {},
+                          unresolved=[{"marker_id": 2, "position": [0, 0], "detected_at_s": 800}])
+    cfg = CampaignConfig()
+    fleet = [("u1", 1), ("u2", 2), ("u3", 3), ("u4", 4)]
+    asyncio.run(MissionCampaign(cfg, fleet, first, record_path=path).run())
+    async def second(req):
+        seen.append(req)
+        return WaveResult("OPERATOR_SIGINT", "CONFIRMED_LANDED_DISARMED", [2], [2], 1000, {}, {})
+    resumed = resume_campaign(path, cfg, fleet, second)
+    assert list(resumed.state.unresolved) == [2]
+    result = asyncio.run(resumed.run())
+    assert seen[0].known_reported_marker_ids == [1] and seen[0].sim_now_s == 900
+    assert result["delivered_marker_ids"] == [1, 2] and result["unresolved"] == {}
+    record = json.loads(path.read_text())
+    record["sim_now_s"] = 100
+    path.write_text(json.dumps(record))
+    with pytest.raises(CampaignResumeError, match="clock"):
+        resume_campaign(path, cfg, fleet, second)
+
+
+def test_blind_wave_is_not_credited_and_next_plan_recovers_lane():
+    from uavx.coverage_history import CoverageHistory
+    from uavx.flight.search_sweep import SearchSweep, footprint_m
+    from uavx.mission_campaign import WaveResult, wave_result_from_summary
+    from uavx.tests.test_phase2h_5_coverage import AREA, PAD, lane
+    seen = []
+    async def run_wave(req):
+        seen.append(req)
+        if req.index == 0:
+            # The sweep records the failed lane in legs, never in observed_lanes.
+            summary = {"termination_reason": "SEARCH_COMPLETE", "fleet_diagnostics": {
+                "safety_timeline": {"recovery_status": "CONFIRMED_LANDED_DISARMED"},
+                "autopilot_time_boot_end_s": {"v0": 900},
+                "search": {"legs": {"v0": {"lanes_not_imaged": ["blind"]}},
+                           "observed_lanes": [lane("v0", -205, 100, 200)]}}}
+            return wave_result_from_summary(summary, req.vehicles)
+        history = CoverageHistory.from_dict(req.coverage_history)
+        half = min(footprint_m(20)) / 2
+        assert history.lane_last_seen(-235, -100, 100, half) is None
+        waypoints = SearchSweep().lanes(AREA, 20, PAD,
+            lambda x, y0, y1, alt: history.lane_last_seen(x, y0, y1, half))
+        assert any(x == -235 for x, _ in waypoints)
+        return WaveResult("OPERATOR_SIGINT", "CONFIRMED_LANDED_DISARMED", [], [], 1800, {}, {},
+                          observed_lanes=[lane("v2", -235, 1000, 1100)])
+    cfg = CampaignConfig.from_dict({"coverage_cell_m": 30})
+    fleet = [(f"v{i}", i + 1) for i in range(4)]
+    record = asyncio.run(MissionCampaign(cfg, fleet, run_wave, search_extent=AREA).run())
+    assert record["waves"][1]["coverage_lanes_merged"] == 1

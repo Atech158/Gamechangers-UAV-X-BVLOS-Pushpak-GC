@@ -26,3 +26,16 @@ The two strict xfails document absent demonstrated independent recovery capabili
 | F | PARTIAL | Overlay specifies heartbeat-loss LAND when explicitly loaded and matching sysid is configured; stale campaign record lists unconfirmed vehicles. Actual autopilot response remains unverified, strict xfail retained. |
 
 No runtime or simulator was run. The in-flight record is conservative: it does not establish that a vehicle actually took off. An interruption between a completed wave and its saved result also requires operator recovery/reconciliation.
+
+## Follow-up offline execution (supersedes the status table above)
+
+| Gap | Status | Evidence and limitation |
+|---|---|---|
+| A | PASS (offline model) | Partition hold/heal, lost ACKs and delayed ACKs exercise bounded resend and one verified GCS receipt. ACK delay/loss is injected independently of evidence. Return-path delivery is an abstract route check, not a physical radio test. |
+| B | PARTIAL | Prior P1.7 exception-isolation suite passed externally. A synchronous blocking reporting tick can still block the event loop; safety with pending reports, relay and search is not fully proved. |
+| C | PARTIAL | Restart retains delivered and unresolved markers, rejects a regressed record clock, and resumed runs persist to the same record. In-flight records remain fail-closed; no external GCS reconciliation after an interrupted wave is implemented. |
+| D | PARTIAL | A scripted blind lane is excluded from observed coverage and appears in the next wave plan; later observation is credited. Full camera/model-fault integration across waves remains unproved. |
+| E | OPEN | Independent watchdog and recovery for a blocked safety tick remain unimplemented; strict xfail retained. A thread cannot safely run the existing asyncio recovery while its event loop is blocked. |
+| F | PARTIAL | Optional overlay config and conservative stale record do not establish actual autopilot behavior after process death; strict xfail retained. |
+
+Externally rerun P1.7: 159 passed, before these follow-up code changes; its log is preserved. The follow-up P1.9 module suite has 73 passes and two failures because camera receiver sockets were denied by this sandbox. Runtime remains NOT_RUN.

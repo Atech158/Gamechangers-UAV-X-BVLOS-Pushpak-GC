@@ -4,29 +4,37 @@
   "verdict": "PARTIAL",
   "status": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "6c364879f7a9327b354e8597e55e9940062a67ce",
+  "source_commit": "09b7dd5a30d12ab48a262470093ec5463f7330dc",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T19:46:23.225114+00:00",
+  "timestamp_utc": "2026-11-26T20:00:38.805968+00:00",
   "runtime": "NOT_RUN",
   "tests": {
     "p1_9": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py -q",
-      "passed": 8,
+      "passed": 12,
       "failed": 0,
       "xfailed": 2,
       "log": "phase_reports/phase_1_9/evidence/pytest_P1.9.log"
     },
     "p1_7": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2_dtn_routing.py src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2e_targets_and_integration.py src/uavx/tests/test_p1_7_acceptance.py -q",
-      "passed": 157,
-      "failed": 2,
-      "log": "phase_reports/phase_1_9/evidence/pytest_P1.7.log"
+      "passed": 159,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.7.log",
+      "note": "External Grokbot run before follow-up changes; prior sandbox socket-denied log preserved separately."
     },
     "p1_8": {
       "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
       "passed": 31,
       "failed": 0,
       "log": "phase_reports/phase_1_9/evidence/pytest_P1.8.log"
+    },
+    "modules": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2h_5_coverage.py -q",
+      "passed": 73,
+      "failed": 2,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_modules.log",
+      "note": "Two coverage tests failed because camera socket creation was denied by the sandbox."
     }
   },
   "artifacts": [
@@ -35,14 +43,21 @@
     "phase_reports/phase_1_9/evidence/sha256sums_P1.9.txt"
   ],
   "blockers": [
-    "A: independent ACK delay and loss not modeled",
-    "B: safety priority across comms, relay and search not proved; socket denied in two tests",
-    "C: external delivery and unresolved detection reconciliation incomplete",
-    "D: integrated cross-wave sensor-fault coverage not proved",
-    "E: independent safety tick watchdog absent",
+    "B: blocking reporting and priority across relay/search unproved",
+    "C: interrupted-wave external delivery reconciliation incomplete",
+    "D: real multi-wave camera/model fault integration unproved",
+    "E: independent watchdog and recovery absent",
     "F: external autopilot response after process death requires runtime verification"
   ],
   "next_action": "Complete offline gaps and obtain authorized runtime verification.",
   "vm_states_verified": false,
-  "cloud_spend_verified": false
+  "cloud_spend_verified": false,
+  "gap_status": {
+    "A": "PASS_OFFLINE_MODEL",
+    "B": "PARTIAL",
+    "C": "PARTIAL",
+    "D": "PARTIAL",
+    "E": "OPEN",
+    "F": "PARTIAL"
+  }
 }

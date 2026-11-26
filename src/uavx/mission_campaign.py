@@ -479,6 +479,10 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
     ends = [w.get("sim_end_s") for w in waves if isinstance(w.get("sim_end_s"), (int, float))]
     if any(b < a - cfg.clock_tolerance_s for a, b in zip(ends, ends[1:])):
         problems.append("wave sim end times run backwards")
+    saved_now = rec.get("sim_now_s")
+    if (not isinstance(saved_now, (int, float)) or not math.isfinite(saved_now) or saved_now < 0
+            or (ends and saved_now < max(ends) - cfg.clock_tolerance_s)):
+        problems.append("campaign clock is invalid or behind a completed wave")
     names = sorted(n for n, _ in fleet)
     if sorted((rec.get("vehicles") or {}).keys()) != names:
         problems.append("record fleet differs from this fleet")
@@ -497,14 +501,15 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
             problems.append(f"coverage history invalid: {exc}")
     if problems:
         raise CampaignResumeError("; ".join(problems))
-    c = MissionCampaign(cfg, fleet, run_wave, search_extent=extent, **kw)
+    c = MissionCampaign(cfg, fleet, run_wave, search_extent=extent, record_path=Path(record_path), **kw)
     s = c.state
     s.delivered = sorted(int(m) for m in delivered)
     s.sim_now_s = float(rec.get("sim_now_s") or 0.0)
     s.waves = list(waves)
     if coverage is not None:
         s.coverage = coverage
-    s.unresolved = {int(k): v for k, v in (rec.get("unresolved") or {}).items()}
+    s.unresolved = {int(k): v for k, v in (rec.get("unresolved") or {}).items()
+                    if int(k) not in s.delivered}
     for n, v in (rec.get("vehicles") or {}).items():
         cv = s.vehicles[n]
         cv.flown_since_charge_s = float(v.get("flown_since_charge_s", cfg.usable_per_charge_s))
