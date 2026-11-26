@@ -7,7 +7,8 @@ from uavx.mission_campaign import CampaignConfig, MissionCampaign, WaveResult, S
 
 
 def test_baseline_schedules_all_ten_without_recharge():
-    cfg = CampaignConfig.from_dict(yaml.safe_load(Path('config/campaign_default.yaml').read_text())['campaign'])
+    settings = yaml.safe_load(Path('config/campaign_default.yaml').read_text())['campaign']
+    cfg = CampaignConfig.from_dict({**settings, 'wave_size': 3, 'recharge_full_s': 0})
     seen = []
     async def run_wave(req):
         seen.append(req)

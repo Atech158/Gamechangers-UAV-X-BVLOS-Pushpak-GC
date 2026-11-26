@@ -4065,8 +4065,11 @@ class SwarmOrchestrator:
             if self.reporting is None:
                 return      # no camera pipeline: _camera_ok_between is vacuously True, but nothing was OBSERVED
             to_abs = (lambda t: None if abs_base is None else round(abs_base + (t - sweep_start_sim), 2))
+            worker = getattr(self.reporting, "object_worker", None)
+            kind = "MARKER_ONLY" if worker is not None and worker.health != "READY" else "OBJECTS_AND_MARKERS"
             res["observed_lanes"].append({"uav": u_id, "x": round(a[0], 2), "x1": round(b[0], 2), "y0": round(a[1], 2), "y1": round(b[1], 2),
-                                          "alt": alt, "t_start_abs": to_abs(t0), "t_end_abs": to_abs(t1)})
+                                          "alt": alt, "t_start_abs": to_abs(t0), "t_end_abs": to_abs(t1),
+                                          "coverage_kind": kind})
         if self.reporting is not None:
             self._camera_watch_from = sweep_start_sim            # 2G-3: camera health is watched from here
         budget_hit: Set[str] = set()
