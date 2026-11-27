@@ -88,9 +88,11 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     base = load_mission_config(a.config)
-    if a.evaluation_params:
+    evaluation_path = a.evaluation_params or base.evaluation_params_path or "/home/azureuser/meity_grand_challenge/test/params.yaml"
+    if evaluation_path:
         from uavx.competition import apply_evaluation_params, clarification_findings, load_evaluation_params
-        params = load_evaluation_params(a.evaluation_params)
+        params = load_evaluation_params(evaluation_path)
+        logger.info("Evaluation parameters from %s: %s", evaluation_path, params)
         for finding in apply_evaluation_params(params, base) + clarification_findings(params):
             logger.warning("Evaluation parameters: %s", finding)
     if not base.flight_backend.search_sweep or base.flight_backend.uavsim_vehicles is None:

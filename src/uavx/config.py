@@ -357,6 +357,7 @@ class MissionConfig:
     perception: PerceptionConfig = field(default_factory=PerceptionConfig)
     mesh: MeshConfig = field(default_factory=MeshConfig)
     flight_backend: FlightBackendConfig = field(default_factory=FlightBackendConfig)
+    evaluation_params_path: Optional[str] = None
 
 
 def load_mission_config(
@@ -371,6 +372,10 @@ def load_mission_config(
 
     with open(path, "r", encoding="utf-8") as f:
         raw: Dict[str, Any] = yaml.safe_load(f)
+
+    evaluation_path = raw.get("evaluation_params_path")
+    if evaluation_path is not None and (not isinstance(evaluation_path, str) or not evaluation_path.strip()):
+        raise ValueError("evaluation_params_path must be a non-empty path")
 
     # Mission Info
     m = raw["mission"]
@@ -633,5 +638,6 @@ def load_mission_config(
         perception=perception_cfg,
         mesh=mesh_cfg,
         flight_backend=fb_cfg,
+        evaluation_params_path=evaluation_path,
     )
 

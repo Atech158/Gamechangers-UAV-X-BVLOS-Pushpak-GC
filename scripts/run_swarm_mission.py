@@ -199,10 +199,11 @@ def main():
     except Exception as e:
         logger.critical("Failed to load mission config: %s. Nothing was started.", e)
         sys.exit(2)
-    if args.evaluation_params:
+    evaluation_path = args.evaluation_params or config.evaluation_params_path
+    if evaluation_path:
         from uavx.competition import apply_evaluation_params, load_evaluation_params
-        params = load_evaluation_params(args.evaluation_params)
-        logger.info("Evaluation parameters: %s", params)
+        params = load_evaluation_params(evaluation_path)
+        logger.info("Evaluation parameters from %s: %s", evaluation_path, params)
         for finding in apply_evaluation_params(params, config):
             logger.warning("Evaluation parameters: %s", finding)
         from uavx.competition import clarification_findings
