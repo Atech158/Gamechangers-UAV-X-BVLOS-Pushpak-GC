@@ -297,7 +297,8 @@ class SwarmOrchestrator:
                         altitude_m=self.fleet_safety_cfg.base_layer_alt_m,
                         ceiling_m=self._altitude_ceiling(config),
                         speed_mps=config.safety.max_flight_speed_mps,
-                        step_s=config.mission.time_step_s)
+                        step_s=config.mission.time_step_s,
+                        enforce_plan_budget=config.planner.enforce_plan_budget)
                     self.fleet_safety_cfg.enforce_min_separation = True
                     self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
                         self._altitude_ceiling(config), self.horizontal_transition_plan.altitude_m)
@@ -813,7 +814,8 @@ class SwarmOrchestrator:
             except (KeyError, ValueError, TypeError) as exc:
                 failures.append(f"staged geometry invalid: {exc}")
             # PROVISIONAL — pending organizer written confirmation. Chunk 3 remains mandatory.
-            failures.append("STAGED_BUDGET_NOT_IMPLEMENTED")
+            if getattr(getattr(self.config, "planner", None), "enforce_plan_budget", True):
+                failures.append("STAGED_BUDGET_NOT_IMPLEMENTED")
         self.preflight_failures = failures
         return failures
 
@@ -3548,9 +3550,14 @@ class SwarmOrchestrator:
                     routes = reordered
             recovery_order = [v.name for v in sorted(present, key=lambda v: (v.sysid, v.name), reverse=True)]
             had_lanes = {n: bool(ls) for n, ls in lanes.items()}       # before the endurance budget trims any
-            lanes, routes, trimmed, costs = budget_search_routes(
-                lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
-                fixed_names=relay.relay_of if relay is not None else (), **budget)
+            if config.planner.enforce_plan_budget:
+                lanes, routes, trimmed, costs = budget_search_routes(
+                    lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
+                    fixed_names=relay.relay_of if relay is not None else (), **budget)
+            else:
+                from uavx.flight.fleet_search_plan import endurance_costs
+                trimmed = {name: [] for name in lanes}
+                costs = endurance_costs(routes, recovery_order, **budget)
             # Only drop a searcher the endurance budget trimmed to nothing. A searcher whose pad never had a lane
             # to begin with (e.g. a column pad outside the ROI, Harness finding 2) is unrelated to this budget and
             # keeps flying its empty (pad-to-pad) route, same as before this fix.
@@ -3681,7 +3688,7 @@ class SwarmOrchestrator:
                 (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
                 sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
                 sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
-                lane_last_seen=lane_seen)
+                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget)
         problems = history_problems + problems
         # Phase 2H-6: report-network monitor (passive, always on) and optional relay recovery (default off).
         monitor: Optional[ConnectivityMonitor] = None
