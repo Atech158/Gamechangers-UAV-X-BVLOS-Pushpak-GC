@@ -110,6 +110,13 @@ def main():
     parser.add_argument("--flight-pins", type=str, default=None,
                         help="Authorized commit, file, binary and overlay hashes (uavx/safety/flight_pins.py). Required when "
                              "fleet_safety.require_flight_pins is on; also turns on the ground-truth guard")
+    parser.add_argument("--m001-weights", type=str, default=None,
+                        help="DEMO1: path to the M001 five-class detector's best.pt. Refused (clear error, no "
+                             "fallback) unless its sha256 matches the required value. Off by default; also settable "
+                             "via PUSHPAK_M001_WEIGHTS. Evidence under <log-dir>/demo1/")
+    parser.add_argument("--m001-python", type=str, default=None,
+                        help="Interpreter with ultralytics+torch for the M001 sidecar (default: PUSHPAK_M001_PYTHON "
+                             "env, else this interpreter)")
     parser.add_argument("--voice", action="store_true", default=False, help="Enable real-time GCS voice annunciator via web bridge")
     parser.add_argument("--record-video", action="store_true", default=False, help="Record 1080p headless Gazebo video via Xvfb and Camera Director")
     parser.add_argument("--video-output", type=str, default=None, help="Custom output MP4 path (default: docs/videos/...)")
@@ -239,6 +246,8 @@ def main():
         deadline_epoch_s=args.deadline_epoch,
         uavsim_vehicles=args.uavsim_vehicles,
         flight_pins=args.flight_pins,
+        m001_weights=args.m001_weights,
+        m001_python=args.m001_python,
     )
     if args.sim_mode == "sitl" and getattr(getattr(orchestrator, "fleet_safety_cfg", None), "require_flight_pins", False):
         from uavx.safety.flight_pins import ground_truth_guard
