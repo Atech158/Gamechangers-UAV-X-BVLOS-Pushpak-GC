@@ -108,7 +108,9 @@ def test_acquisition_tick_uses_frames_and_pose_only(monkeypatch):
         def tick(self):
             pass
     state = SimpleNamespace(local_x_m=10, local_y_m=10, relative_altitude_m=5, yaw_deg=0)
-    drone = SimpleNamespace(sim_time_s=1, state=state, iface=SimpleNamespace(gimbal_q=NADIR_Q))
+    # A newer ATTITUDE packet must not retimestamp an older position.
+    drone = SimpleNamespace(sim_time_s=100, state=state,
+                            iface=SimpleNamespace(gimbal_q=NADIR_Q, position_time_s=1))
     m = SimpleNamespace(drones={'a': drone}, telemetry_map={}, reporting=Reporting(),
                         frame_receiver=SimpleNamespace(drain=lambda: [frame(), frame(1, '/wrong')]),
                         camera_router=FleetCameraRouter({'a': '/a'}), vehicle_outcomes={},

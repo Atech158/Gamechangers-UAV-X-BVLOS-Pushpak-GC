@@ -117,6 +117,7 @@ class ArduPilotFlightInterface:
         self._abort_event = threading.Event()
         # Autopilot boot time (s) from time_boot_ms; follows the lock-stepped simulation clock.
         self.autopilot_time_s: Optional[float] = None
+        self.position_time_s: Optional[float] = None
         # UAVTelemetryState stamps last_position_update_s at construction; this records a real position.
         self.position_received = False
         # Phase 2D: monotonic receive times for link health, independent of the simulation clock.
@@ -614,6 +615,13 @@ class ArduPilotFlightInterface:
             self._conn.mav.command_long_send(
                 self._target_system, self._target_component,
                 mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, 245, 1000000, 0, 0, 0, 0, 0)
+            # Request actual gimbal telemetry; the mount command alone is not
+            # evidence of its attitude and must never be used as a substitute.
+            self._conn.mav.command_long_send(
+                self._target_system, self._target_component,
+                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285),
+                200000, 0, 0, 0, 0, 0)
 
             # Update initial telemetry from incoming stream
             self.poll_telemetry(timeout_s=1.0)
@@ -693,6 +701,7 @@ class ArduPilotFlightInterface:
                 # ArduPilot NED: x=North, y=East, z=Down
                 # UAV-X ENU: East = y, North = x, Up = -z
                 self._telemetry.local_x_m = float(msg.y) + off_e   # East
+                self.position_time_s = boot_ms / 1000.0 if boot_ms is not None else None
                 self._telemetry.local_y_m = float(msg.x) + off_n   # North
                 self._telemetry.local_z_m = float(-msg.z)  # Up
                 self._telemetry.relative_altitude_m = float(-msg.z)

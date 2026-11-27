@@ -1431,9 +1431,12 @@ class SwarmOrchestrator:
 
     def _airborne_near_pads(self, name: str, pads, need: float) -> bool:
         st = self.drones[name].state
-        if not (st.armed or st.relative_altitude_m > 0.5):
-            return False
-        return any(math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) < need for pad in pads)
+        if not self._commandable(name)[0] or not all(math.isfinite(v) for v in
+                (st.local_x_m, st.local_y_m, st.relative_altitude_m)):
+            return True
+        if not (st.armed and st.relative_altitude_m > 0.5):
+            return True
+        return any(math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) <= need for pad in pads)
 
     async def _clear_previous_wave(self, previous, next_wave, timeout_s: float) -> None:
         """Move climbed vehicles out of the next wave's 22 m pad cluster before the next takeoff."""
@@ -1448,7 +1451,7 @@ class SwarmOrchestrator:
         for u in movers:
             if not self._airborne_near_pads(u, next_pads, need):
                 continue
-            target = self._clearance_target(u, next_pads, need)
+            target = self._clearance_target(u, next_pads, need + 3.0)
             lat, lon = local_xy_to_gps(*target)
             alt = self.altitude_plan.altitude(u)
             sent = await self._dispatch(u, "goto_location", Owner.CLIMB, lat, lon, alt)
@@ -1535,6 +1538,17 @@ class SwarmOrchestrator:
             if self._progress_stopped():
                 return
             wave = [u for u in wave if u in self._active_vehicle_ids()]
+            identities = {v.name: v for v in self.fleet_identities}
+            for u in wave:
+                st = self.drones[u].state
+                ok, why = self._commandable(u)
+                pad = identities[u].pad
+                if (not ok or st.armed or not all(math.isfinite(v) for v in
+                        (st.local_x_m, st.local_y_m, st.relative_altitude_m))
+                        or st.relative_altitude_m > 0.5
+                        or math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) > cfg.max_pad_offset_m):
+                    self._request_stop('LAUNCH_PAD_NOT_CONFIRMED', f'{u}: position or disarmed state unconfirmed: {why}')
+                    return
             alts = {u: self.altitude_plan.lock(u) for u in wave}
             # 2F-1c-B: each climb is a task watched every tick (deadline, signals, safety); no 240 s blind wait.
             results = await self._climb_wave_monitored(wave, alts, cfg.climb_timeout_wall_s)
@@ -1904,7 +1918,13 @@ class SwarmOrchestrator:
             for u, task in tasks.items():
                 if self.climb_status.get(u) == "CLIMBING" and task.done():
                     ok = (not task.cancelled()) and task.exception() is None and task.result() is True
-                    self.climb_status[u] = "CLIMBED" if ok else "TAKEOFF_FAILED"
+                    if not ok:
+                        self.climb_status[u] = "TAKEOFF_FAILED"
+                    else:
+                        st = self.drones[u].state
+                        if (self._commandable(u)[0] and st.armed and math.isfinite(st.relative_altitude_m)
+                                and abs(st.relative_altitude_m - alts[u]) <= cfg.layer_tolerance_m):
+                            self.climb_status[u] = "CLIMBED"
             climbing = [u for u in wave if self.climb_status.get(u) == "CLIMBING"]
             if not climbing:
                 break
@@ -1919,9 +1939,10 @@ class SwarmOrchestrator:
                     self.climb_status[u] = "CLIMB_TIMEOUT"
                     logger.error("[%s] climb exceeded %.0fs (climb task %s)", u, timeout_s, stop)
                 continue
-            pending = [tasks[u] for u in wave if self.climb_status.get(u) == "CLIMBING"]
+            pending = [tasks[u] for u in wave if self.climb_status.get(u) == "CLIMBING" and not tasks[u].done()]
             if not pending:
-                continue        # 2F-1c-D: every climb was interrupted in this tick (asyncio.wait rejects an empty set)
+                await asyncio.sleep(self._tick_s())
+                continue
             await asyncio.wait(pending, timeout=self._tick_s(), return_when=asyncio.FIRST_COMPLETED)
         return {u: self.climb_status[u] for u in wave}
 
@@ -3732,6 +3753,14 @@ class SwarmOrchestrator:
                 from uavx.flight.fleet_search_plan import endurance_costs
                 trimmed = {name: [] for name in lanes}
                 costs = endurance_costs(routes, recovery_order, **budget)
+            if not any(lanes.values()):
+                raise ValueError('coverage plan has no search lanes')
+            coverage_extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
+                               max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            if any(not (coverage_extent[0] <= x <= coverage_extent[1] and
+                        coverage_extent[2] <= y <= coverage_extent[3])
+                   for segments in lanes.values() for segment in segments for x, y in segment):
+                raise ValueError('search lane outside frame coverage extent')
             # Only drop a searcher the endurance budget trimmed to nothing. A searcher whose pad never had a lane
             # to begin with (e.g. a column pad outside the ROI, Harness finding 2) is unrelated to this budget and
             # keeps flying its empty (pad-to-pad) route, same as before this fix.
@@ -5525,7 +5554,7 @@ class SwarmOrchestrator:
 
     def _reporting_tick(self) -> None:
         for uav_id, drone in self.drones.items():
-            sim_s = getattr(drone, "sim_time_s", None)
+            sim_s = getattr(drone.iface, "position_time_s", getattr(drone, "sim_time_s", None))
             if sim_s is None:
                 continue
             state = drone.state

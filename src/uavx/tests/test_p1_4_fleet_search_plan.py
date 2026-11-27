@@ -228,3 +228,16 @@ def test_endurance_budget_keeps_gate_perimeter_suffix_on_official_pads():
             pair = _last_trimmable_lane(paths[name], kept[name])
             assert pair is not None
     assert all(c <= cap + 1e-9 for c in costs.values())
+
+
+def test_official_budget_keeps_shortened_search_lane():
+    from uavx.flight.fleet_search_plan import budget_search_routes, validate_interrupted_returns
+    pads = {'a': (-606., -15.), 'b': (-606., -9.)}
+    lanes, routes = make_search_routes((-500, 500, -500, 500), pads, 20,
+                                       math.pi/2, math.pi/2, .2, 20, 1)
+    kept, paths, _, costs = budget_search_routes(
+        lanes, routes, ['b', 'a'], min_separation_m=20, position_error_m=1,
+        endurance_s=1200, reserve_fraction=.25, cruise_mps=5, land_speed_mps=2,
+        altitude_m=20, takeoff_allowance_s=30, hold_s=5, landing_allowance_s=60)
+    assert any(kept.values()) and max(costs.values()) <= 1200
+    validate_interrupted_returns(paths, 20, 1)

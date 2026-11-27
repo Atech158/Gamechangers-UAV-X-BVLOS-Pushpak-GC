@@ -683,4 +683,26 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
         trimmed[name].append(lane)
         paths[name] = shorter
     validate_interrupted_returns(paths, min_separation_m, position_error_m)
+    if any(lanes.values()) and not any(kept.values()):
+        # A whole strip may be too expensive even though part of one is legal.
+        # Try actual shortened lane segments, checking the complete return envelope
+        # and the same endurance model used for the full routes.
+        for name in sorted(paths):
+            if name in fixed_names:
+                continue
+            for a, b in lanes[name]:
+                for start, end in ((a, b), (b, a)):
+                    for fraction in (0.5, 0.25, 0.1, 0.05):
+                        finish = tuple(x + fraction * (y - x) for x, y in zip(start, end))
+                        trial = dict(paths)
+                        trial[name] = paths[name][:1] + [start, finish] + paths[name][1:]
+                        try:
+                            validate_interrupted_returns(trial, min_separation_m, position_error_m)
+                        except ValueError:
+                            continue
+                        trial_cost = costs(trial)
+                        if max(trial_cost.values()) <= budget['endurance_s'] + 1e-9:
+                            kept[name] = [(start, finish)]
+                            return kept, trial, trimmed, trial_cost
+        raise ValueError('fleet endurance budget cannot accommodate a non-empty legal search lane')
     return kept, paths, trimmed, current
