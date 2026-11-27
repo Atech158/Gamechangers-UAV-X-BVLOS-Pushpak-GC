@@ -171,11 +171,16 @@ def test_six_uav_search_with_central_pad_column_flies_separated_pad_bands(safe, 
 def test_switch_without_a_search_or_with_one_vehicle(safe, tmp_path):
     with pytest.raises(ValueError, match="at least two"):
         make(tmp_path, cfg_for(tmp_path, n=1), n=1)
-    with pytest.raises(ValueError, match="routes violate|interrupted returns"):
-        # ten pads in a column reach 20 m past the area edge, 30 m apart: no separated band for uav10 -> refused
-        SwarmOrchestrator(config=cfg_for(tmp_path, extent=[-250.0, 250.0, -250.0, 250.0]), sim_mode="sitl",
-                          is_smoke_test=True, custom_log_dir=str(tmp_path / "r2"),
-                          uavsim_manifest=fleet_manifest(n=10, overrides=COLUMN))
+
+
+def test_outside_pad_with_no_search_band_remains_in_validated_routes(safe, tmp_path):
+    orch = SwarmOrchestrator(config=cfg_for(tmp_path, extent=[-250.0, 250.0, -250.0, 250.0]), sim_mode="sitl",
+                             is_smoke_test=True, custom_log_dir=str(tmp_path / "r2"),
+                             uavsim_manifest=fleet_manifest(n=10, overrides=COLUMN))
+    fr = orch.fleet_frame_routes
+    (idle,) = [name for name, lanes in fr["lanes"].items() if not lanes]
+    assert fr["routes"][idle] == [(0.0, 270.0), (0.0, 270.0)]
+    assert validate_interrupted_returns(fr["routes"], fr["min_separation_m"], fr["position_error_m"])
 
 
 def test_configured_r_safe_changes_the_plan(safe, tmp_path):

@@ -165,6 +165,8 @@ def plan_gap_revisits(routes, lanes, cells, min_separation_m, position_error_m, 
 def _boustrophedon(pad, lanes):
     """pad followed by the lanes, nearest lane end first, alternating direction."""
     lanes = list(lanes)
+    if not lanes:
+        return [tuple(pad)]
     if math.dist(pad, lanes[-1][0]) < math.dist(pad, lanes[0][0]) - 1e-9:
         lanes.reverse()
     a, b = lanes[0]
@@ -211,7 +213,11 @@ def plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap, need_m, 
         # outer area edges are inset half a lane spacing (no imaging outside the area); buffer edges are not
         lo_a, hi_a = max(lo, area_lo), min(hi, area_hi)   # lanes image the area only
         if hi_a < lo_a:
-            raise ValueError(f'{name}: band has no search area')
+            # A pad outside the ROI can own a band entirely outside it. Keep
+            # the vehicle at its pad; route validation still checks it against
+            # every other route and interrupted return.
+            result[name] = []
+            continue
         a = lo_a + (min(spacing / 2, (hi_a - lo_a) / 2) if lo_a == area_lo else 0.0)
         b = hi_a - (min(spacing / 2, (hi_a - lo_a) / 2) if hi_a == area_hi else 0.0)
         m = max(1, math.ceil((b - a) / spacing)) if b - a > 1e-6 else 0
