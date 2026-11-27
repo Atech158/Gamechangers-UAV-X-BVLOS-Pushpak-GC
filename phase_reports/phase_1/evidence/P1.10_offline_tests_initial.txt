@@ -1,0 +1,37 @@
+F........................................                                [100%]
+=================================== FAILURES ===================================
+______________________ test_campaign_geometry_and_safety _______________________
+
+    def test_campaign_geometry_and_safety():
+        raw = yaml.safe_load(CONFIG.read_text())
+        cfg = load_mission_config(str(CONFIG))
+        assert cfg.flight_backend.uavsim_vehicles == ','.join(map(str, range(1, 11)))
+        assert 'extent' not in raw['flight_backend']['search_sweep']
+        assert 'coverage_extent' not in raw['perception']
+        sweep = SearchSweep.from_dict(raw['flight_backend']['search_sweep'])
+        assert sweep.area({'mission_extent_enu': [-600, 510, -500, 500]}) == (-600, 510, -500, 500)
+        with pytest.raises(ValueError, match='no search area'):
+            sweep.area({})
+        gf = cfg.safety.geofence
+        assert (gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m) == (-650, 520, -520, 520)
+        assert cfg.gcs.local_x_m == -615
+        assert cfg.safety.min_separation_m == 20
+        assert cfg.safety.battery.critical_rth_percent == 20
+        assert cfg.planner.enforce_plan_budget is True
+        assert cfg.perception.camera_pipeline_enabled and cfg.perception.low_alt_verification
+        assert cfg.perception.aruco_dict_name == 'DICT_4X4_50'
+        assert cfg.search.fleet_frame_routes and sweep.relays == 2
+        flags = cfg.flight_backend.fleet_safety
+        assert flags['prearm_enforce_min_separation'] is False
+        assert flags['abort_on_pre_takeoff_telemetry_stale'] is False
+        defaults = FleetSafetyConfig()
+        assert defaults.prearm_enforce_min_separation is True
+        assert defaults.abort_on_pre_takeoff_telemetry_stale is True
+>       assert defaults.enforce_min_separation is True
+E       assert False is True
+E        +  where False = FleetSafetyConfig(base_layer_alt_m=20.0, layer_spacing_m=5.0, max_layer_alt_m=60.0, min_layer_alt_m=15.0, altitude_ove...ink_failsafe_drill=True, require_flight_pins=False, min_prearm_rtf=0.0, prearm_rtf_window_s=15.0, max_pad_offset_m=5.0).enforce_min_separation
+
+src/uavx/tests/test_p1_10_1km_config.py:41: AssertionError
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_p1_10_1km_config.py::test_campaign_geometry_and_safety
+1 failed, 40 passed in 2.66s
