@@ -8,9 +8,9 @@ Why: the official search area lies 115-295 m from the GCS while the radio range 
 Model (the same one ReportLink enforces, so a plan judged "connected" here is connected there):
   * A link exists between two nodes when their 3-D distance is <= the radio range. Planning uses
     safe_range = range x safety_margin so that position error and altitude tolerance cannot break a planned link.
-  * Relay stations form a chain from the GCS toward the search area along the line from the GCS to the area's
-    closest point to the centroid direction: station k is placed so that its 3-D distance to the previous chain node is
-    exactly safe_range (or less, if the chain would pass the area's far side). A chain is valid only if every consecutive
+  * Relay stations form a chain from the GCS toward the area's centroid, or toward an area edge when the GCS is
+    already at the centroid. Station k is placed so that its 3-D distance to the previous chain node is
+    exactly safe_range (or less at the target). A chain is valid only if every consecutive
     pair is within safe_range in 3-D; this is asserted, not assumed.
   * Roles: the `relays` vehicles whose pads are nearest the GCS become relays (ties: sysid), the rest search. Searchers
     get the existing SearchSweep strips over the whole area, so coverage is unchanged; relays only extend connectivity.
@@ -75,7 +75,8 @@ def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_rang
     """
     One relay station per entry of `altitudes_m` (chain order; each relay keeps its own altitude layer), from the GCS
     toward the area's centroid, each at most safe_range_m (3-D) from the previous node.
-    The chain stops advancing at the centroid: relays beyond it would only shorten searcher coverage elsewhere.
+    Normally the chain stops at the centroid. If the GCS is already there, extend toward the positive edge of the
+    longer area axis instead; a central GCS alone need not cover a large search area.
     """
     problems: List[str] = []
     n = len(altitudes_m)
@@ -88,7 +89,11 @@ def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_rang
     dx, dy = target[0] - gcs[0], target[1] - gcs[1]
     total = math.hypot(dx, dy)
     if total < 1e-6:
-        return [], ["GCS is at the search-area centroid: relays are not needed"]
+        target = (xmax, target[1]) if xmax - xmin >= ymax - ymin else (target[0], ymax)
+        dx, dy = target[0] - gcs[0], target[1] - gcs[1]
+        total = math.hypot(dx, dy)
+        if total < 1e-6:
+            return [], ["search area has no extent for relay placement"]
     ux, uy = dx / total, dy / total
     stations: List[RelayStation] = []
     prev: XYZ = gcs
@@ -101,7 +106,7 @@ def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_rang
             break
         step = min(reach, total - travelled)
         if step <= 1e-6:
-            problems.append(f"relay {k}: chain already reaches the area centroid; extra relay not placed")
+            problems.append(f"relay {k}: chain already reaches the centroid or area target; extra relay not placed")
             break
         travelled += step
         pos = (gcs[0] + ux * travelled, gcs[1] + uy * travelled, altitude_m)
