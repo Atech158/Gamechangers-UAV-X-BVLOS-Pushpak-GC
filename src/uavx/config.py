@@ -339,6 +339,11 @@ class FlightBackendConfig:
 
 
 @dataclass
+class PlannerConfig:
+    enforce_plan_budget: bool = True
+
+
+@dataclass
 class MissionConfig:
     mission: MissionInfo
     gcs: GCSConfig
@@ -347,6 +352,7 @@ class MissionConfig:
     points_of_interest: List[PointOfInterest]
     fleet: List[UAVConfig]
     logging: LoggingConfig
+    planner: PlannerConfig = field(default_factory=PlannerConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     perception: PerceptionConfig = field(default_factory=PerceptionConfig)
     mesh: MeshConfig = field(default_factory=MeshConfig)
@@ -622,6 +628,7 @@ def load_mission_config(
         points_of_interest=pois,
         fleet=fleet,
         logging=logging_cfg,
+        planner=PlannerConfig(enforce_plan_budget=raw.get("planner", {}).get("enforce_plan_budget", True)),
         search=search_cfg,
         perception=perception_cfg,
         mesh=mesh_cfg,

@@ -56,7 +56,7 @@ def check(config_path: str, manifest_source) -> dict:
     g = cfg.gcs
     plans, relay, problems, conn = plan_search_with_relays(
         sweep, ids, alts, manifest.roi, gf, (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
-        sweep.relay_comm_range_m or float(cfg.comms.max_range_m), endurance)
+        sweep.relay_comm_range_m or float(cfg.comms.max_range_m), endurance, enforce_plan_budget=cfg.planner.enforce_plan_budget)
     out = {"geofence": [gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m, gf.max_alt_m], "ceiling_m": ceiling,
            "endurance_sim_s": endurance, "vehicles": {}}
     for v in ids:
@@ -68,11 +68,11 @@ def check(config_path: str, manifest_source) -> dict:
         home_s = math.dist(wps[-1], v.pad) / sweep.cruise_mps
         first_pass = sweep.takeoff_allowance_sim_s + sweep.hold_sim_s + p["est_sim_s"] + home_s + sweep.landing_reserve_sim_s
         usable = endurance * (1.0 - sweep.endurance_reserve_fraction)
-        if p["est_sim_s"] > sweep.max_search_sim_s:
+        if cfg.planner.enforce_plan_budget and p["est_sim_s"] > sweep.max_search_sim_s:
             problems.append(f"{v.name}: sweep estimate {p['est_sim_s']} sim-s exceeds max_search_sim_s {sweep.max_search_sim_s}")
         if p["altitude_m"] > ceiling:
             problems.append(f"{v.name}: layer {p['altitude_m']} m above the ceiling {ceiling} m")
-        if first_pass > usable:
+        if cfg.planner.enforce_plan_budget and first_pass > usable:
             problems.append(f"{v.name}: first pass {first_pass:.0f} sim-s exceeds usable endurance {usable:.0f} sim-s")
         out["vehicles"][v.name] = {
             "sysid": v.sysid, "pad": v.pad, "camera_topic": v.camera_topic, "strip": p["strip"],

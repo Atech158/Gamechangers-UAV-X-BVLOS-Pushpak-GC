@@ -64,6 +64,10 @@ def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypa
     failures = orch._run_fleet_preflight()
     assert 'STAGED_RECOVERY_NOT_IMPLEMENTED' not in failures
     assert 'STAGED_BUDGET_NOT_IMPLEMENTED' in failures
+    orch.config.planner = NS(enforce_plan_budget=False)
+    bypassed = orch._run_fleet_preflight()
+    assert 'STAGED_BUDGET_NOT_IMPLEMENTED' not in bypassed
+    assert any('hold:' in problem for problem in bypassed)
     assert any('hold:' in problem for problem in failures)
     assert orch.launch_waves == [['a'], ['b']]
 

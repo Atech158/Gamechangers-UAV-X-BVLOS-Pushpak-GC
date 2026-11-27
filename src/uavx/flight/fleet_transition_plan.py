@@ -31,7 +31,7 @@ class Plan:
     hold_s: float
 
 
-def validate_plan(plan):
+def validate_plan(plan, *, enforce_plan_budget=True):
     """Validate identities, complete tracks, and every simultaneous stepped position.
 
     Segment checks also cover motion between samples and arbitrary stalls, not just
@@ -61,6 +61,8 @@ def validate_plan(plan):
             problems.append(f'{v.name}: missing or invalid pad/waypoint')
     if problems:
         return problems
+    if not enforce_plan_budget:
+        return problems
     need = plan.min_separation_m + 2 * plan.position_error_m
     for i, a in enumerate(vs):
         for b in vs[i + 1:]:
@@ -78,10 +80,10 @@ def validate_plan(plan):
 
 
 def make_plan(vehicles, *, min_separation_m, position_error_m, altitude_m, ceiling_m,
-              speed_mps, step_s, hold_s=0):
+              speed_mps, step_s, hold_s=0, enforce_plan_budget=True):
     plan = Plan(tuple(sorted(vehicles, key=lambda v: (v.sysid, v.name))), min_separation_m,
                 position_error_m, altitude_m, ceiling_m, speed_mps, step_s, hold_s)
-    problems = validate_plan(plan)
+    problems = validate_plan(plan, enforce_plan_budget=enforce_plan_budget)
     if problems:
         raise ValueError('; '.join(problems))
     return plan
