@@ -121,7 +121,7 @@ class StagedDepartureSequencer:
             if self.states[v.name] == State.HOLDING:
                 held = snapshot[v.name]
                 target = (*self.holding[v.name], self.layers[v.name])
-                if (not held.armed or math.dist(held.position[:2], target[:2]) > self.hold_drift or
+                if (not held.armed or math.dist(held.position, target) > self.hold_drift or
                         math.hypot(*held.velocity[:2]) > self.hold_speed):
                     self.aborted = self.degraded = True
                     return Action(name, "BLOCK", "held aircraft no longer confirmed")

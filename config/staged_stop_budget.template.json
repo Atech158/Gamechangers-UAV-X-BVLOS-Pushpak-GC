@@ -1,0 +1,19 @@
+{
+  "schema": "uavx.staged_stop_budget.v1",
+  "label": "PROVISIONAL",
+  "flight_id": "",
+  "sim_revision": "",
+  "mission_revision": "",
+  "created_utc": "",
+  "raw_trials_sha256": "",
+  "raw_trials_path": "",
+  "a_min_mps2": null,
+  "telemetry_age_max_s": null,
+  "processing_delay_max_s": null,
+  "command_response_latency_max_s": null,
+  "tracking_error_max_m": null,
+  "position_uncertainty_max_m": 1.5,
+  "position_uncertainty_source": "ASSUMED_CONFIG",
+  "hold_drift_max_m": null,
+  "commanded_speed_mps": null
+}

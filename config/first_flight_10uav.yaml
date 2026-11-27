@@ -19,17 +19,18 @@ flight_backend:
   fleet_safety:                   # shared 20 m layer; physical and armed-pair checks are separate
     # PROVISIONAL — pending organizer written confirmation. Disarmed parked aircraft
     # are excluded from armed-pair separation but remain physical pad obstacles.
-    # This profile is blocked by preflight until serial execution and recovery exist.
+    # This profile remains blocked by preflight until the battery timeline exists.
     staged_departure: true
     # PROVISIONAL — pending organizer written confirmation; populate from measured evidence.
     a_min_mps2: null
     processing_delay_s: null
     command_response_latency_s: null
     telemetry_age_max_s: null
-    position_uncertainty_m: null
+    position_uncertainty_m: 1.5   # ASSUMED_CONFIG; PROVISIONAL — pending organizer written confirmation
     tracking_error_m: null
     hold_drift_m: null
     hold_speed_max_mps: 0.5
+    descent_land_handover_alt_m: 3.0  # PROVISIONAL — pending organizer written confirmation
     sourced_from: /path/to/required/stopping_measurements.json
     holding_points:
       "1": [-295, -48]
@@ -56,7 +57,7 @@ flight_backend:
     require_link_failsafe: true     # E-D1 (decided 2026-11-24): the autopilot must LAND when our heartbeat stops;
     require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
     link_failsafe_drill: true       # proven by a disarmed drill on every vehicle. Scenario must load the overlay parm
-  short_hop:                      # placeholder profile for the future staged executor
+  short_hop:                      # placeholder; staged cycle returns directly from holding
     hold_sim_s: 10.0
     leg_east_m: 40.0
     leg_north_m: 0.0

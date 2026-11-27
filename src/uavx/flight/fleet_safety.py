@@ -58,6 +58,7 @@ class FleetSafetyConfig:
     telemetry_age_max_s: Optional[float] = None
     hold_drift_m: Optional[float] = None
     hold_speed_max_mps: float = 0.5
+    descent_land_handover_alt_m: float = 3.0  # PROVISIONAL — pending organizer written confirmation
     sourced_from: str = ""
     strict_prearm: bool = False            # fresh link, position at own pad, GPS fix, known battery, manifest ready
     enforce_min_separation: bool = False   # safety.min_separation_m: pads and legs before takeoff, then every tick
@@ -101,6 +102,8 @@ class FleetSafetyConfig:
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
         if not math.isfinite(cfg.hold_speed_max_mps) or cfg.hold_speed_max_mps <= 0:
             raise ValueError('fleet_safety.hold_speed_max_mps must be positive and finite')
+        if not math.isfinite(cfg.descent_land_handover_alt_m) or cfg.descent_land_handover_alt_m <= 0:
+            raise ValueError('fleet_safety.descent_land_handover_alt_m must be positive and finite')
         return cfg
 
     @property

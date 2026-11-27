@@ -13,6 +13,16 @@ async def measure_climb_abort(orchestrator, vehicle, climb_task):
     arrange an authorized trial near 10 m and retain the returned raw record.
     This helper does not arm, start a trial, or fabricate stopping evidence.
     """
+    seq = getattr(orchestrator, 'staged_departure', None)
+    def healthy():
+        if (seq is None or getattr(seq, 'degraded', False)
+                or getattr(orchestrator, '_staged_measurement_invalid', False)):
+            return False
+        snapshot = orchestrator._staged_snapshot(seq.fleet)
+        return all(seq._valid(snapshot.get(v.name)) for v in seq.fleet)
+    if not healthy():
+        orchestrator._staged_measurement_invalid = True
+        return {'trial': 'climb_abort', 'outcome': 'INVALID', 'reason': 'stale or degraded telemetry'}
     altitude = float(orchestrator.drones[vehicle].state.relative_altitude_m)
     if not math.isfinite(altitude) or not 8 <= altitude <= 12:
         raise ValueError('climb abort trial must start near 10 m')
@@ -20,6 +30,9 @@ async def measure_climb_abort(orchestrator, vehicle, climb_task):
     outcome = await orchestrator._interrupt_climb(vehicle, climb_task, 'STOP_BUDGET_TRIAL',
                                                    'measured climb abort', True)
     duration = time.monotonic() - start
+    if not healthy():
+        orchestrator._staged_measurement_invalid = True
+        return {'trial': 'climb_abort', 'outcome': 'INVALID', 'reason': 'stale or degraded telemetry'}
     if outcome != 'INTERRUPTED_HELD' or not math.isfinite(duration) or duration <= 0:
         raise RuntimeError(f'climb abort did not complete through hold: {outcome}')
     return {'trial': 'climb_abort', 'start_altitude_m': altitude,
@@ -33,6 +46,8 @@ def validate_measurement(cfg, commanded_speed):
         data = json.loads(path.read_text())
         if data.get('schema') != 'uavx.staged_stop_budget.v1' or data.get('label') != 'PROVISIONAL':
             raise ValueError('invalid schema or label')
+        if data.get('position_uncertainty_source') != 'ASSUMED_CONFIG' or data.get('position_uncertainty_max_m') != 1.5:
+            raise ValueError('position uncertainty must be the provisional 1.5 m assumed config bound')
         for key in ('flight_id', 'sim_revision', 'mission_revision', 'created_utc', 'raw_trials_sha256', 'raw_trials_path'):
             if not isinstance(data.get(key), str) or not data[key].strip():
                 raise ValueError(f'missing {key}')
