@@ -201,3 +201,31 @@ def test_gap_revisit_planner_refuses_a_cell_that_breaks_separation():
     with pytest.raises(ValueError, match="separation"):
         # the same cell is unsafe once R_SAFE is larger: returns from it come within R_SAFE of b's lane
         plan_gap_revisits(routes, lanes, [(14, 50)], 30, 1, merge_m=30, max_cells=4)
+
+
+def test_fleet_relay_plan_flies_only_validated_search_and_station_routes(safe, tmp_path):
+    cfg = cfg_for(tmp_path, n=2, extent=[-150.0, 150.0, -100.0, 100.0], relays=1,
+                  relay_comm_range_m=50, max_search_sim_s=100)
+    cfg.gcs.local_x_m, cfg.gcs.local_y_m = -230.0, -200.0
+    orch = make(tmp_path, cfg, n=2)
+    fr = orch.fleet_frame_routes
+    relay = fr['relay_plan']
+    assert list(relay.relay_of) == [orch.fleet_identities[0].name]
+    assert validate_interrupted_returns(fr['routes'], fr['min_separation_m'], fr['position_error_m'])
+    asyncio.run(orch.run(max_duration_s=600))
+    assert orch._termination_reason == 'SEARCH_COMPLETE', orch.search_result
+    assert set(orch.search_result['plans']) == set(relay.searchers)
+    assert set(orch.search_result['relay']['legs']) == set(relay.relay_of)
+    by = {f.uav_id: f for f in safe.instances}
+    for name, route in fr['routes'].items():
+        assert goto_xy(by[name]) == [tuple(round(v, 1) for v in p) for p in route[1:-1]]
+    assert orch.safety_timeline['recovery_status'] == 'CONFIRMED_LANDED_DISARMED'
+
+
+def test_fleet_relay_crossing_is_rejected_before_launch(safe, tmp_path):
+    cfg = cfg_for(tmp_path, n=3, extent=[-150.0, 150.0, -100.0, 100.0], relays=1,
+                  relay_comm_range_m=100, max_search_sim_s=100)
+    cfg.gcs.local_x_m, cfg.gcs.local_y_m = -230.0, -120.0
+    with pytest.raises(ValueError, match='separation'):
+        make(tmp_path, cfg, n=3)
+    assert not safe.instances

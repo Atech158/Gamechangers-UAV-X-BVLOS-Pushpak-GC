@@ -244,7 +244,7 @@ def plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap, need_m, 
 
 
 def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cruise_mps,
-                    land_speed_mps, altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s):
+                    land_speed_mps, altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s, minimum_shared_s=0):
     """Nominal conservative serial-queue estimates, in simulation seconds.
 
     Every aircraft waits for the slowest search route. Earlier recoveries are
@@ -252,9 +252,9 @@ def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cr
     This is a planning estimate, not a bound on stalls or authorization to fly.
     """
     vals = (endurance_s, cruise_mps, land_speed_mps, altitude_m, takeoff_allowance_s, hold_s,
-            landing_allowance_s, reserve_fraction)
+            landing_allowance_s, reserve_fraction, minimum_shared_s)
     if (not all(math.isfinite(v) for v in vals) or min(endurance_s, cruise_mps, land_speed_mps) <= 0
-            or min(altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s) < 0
+            or min(altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s, minimum_shared_s) < 0
             or not 0 <= reserve_fraction < 1 or set(recovery_order) != set(routes)
             or len(recovery_order) != len(routes)):
         raise ValueError('invalid endurance budgeting parameters')
@@ -268,7 +268,7 @@ def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cr
     launch = {n: takeoff_allowance_s + sum(takeoff_allowance_s + math.dist(routes[x][0], routes[x][1]) / cruise_mps
                                            for x in launch_order[i + 1:])
               for i, n in enumerate(launch_order)}
-    shared = max(search.values(), default=0) + hold_s
+    shared = max(max(search.values(), default=0), minimum_shared_s) + hold_s
     ahead = 0.0
     result = {}
     for n in recovery_order:
@@ -277,7 +277,7 @@ def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cr
     return result
 
 
-def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, **budget):
+def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(), **budget):
     """Trim whole route-tail lanes until all estimated costs fit; expose every removed lane."""
     kept = {n: list(ls) for n, ls in lanes.items()}
     paths = {n: list(r) for n, r in routes.items()}
@@ -291,7 +291,7 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
             break
         candidates = []
         for n, route in paths.items():
-            if len(route) <= 2:
+            if n in fixed_names or len(route) <= 2:
                 continue
             trial = dict(paths)
             trial[n] = route[:-3] + [route[-1]]
