@@ -31,7 +31,12 @@ flight_backend:
     strict_prearm: true             # fresh link, position at own pad, GPS, known battery, manifest ready
     min_prearm_rtf: 0.50            # established pre-arm rule; measured again in-process on the vehicle's own clock
     prearm_rtf_window_s: 15.0
-    enforce_min_separation: true    # safety.min_separation_m: unchanged (one vehicle, so never exercised here)
+    # CHUNK2 fix (live refusal DEMO1-1UAV-SEARCH-01): the before-takeoff separation check only
+    # understands the short_hop and search.fleet_frame_routes profiles (swarm_orchestrator.py
+    # ~line 776); a bare search_sweep profile has no pair to check anyway with one vehicle, so
+    # this follows the accepted config/uavsim_1uav_search_sweep.yaml, which also leaves it unset
+    # (default false). Multi-vehicle fleets must still set this; never weaken it there.
+    enforce_min_separation: false
     require_link_failsafe: true     # the autopilot must LAND when our heartbeat stops (E-D1)
     require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
     link_failsafe_drill: true       # proven by a disarmed drill. Scenario must load the overlay parm

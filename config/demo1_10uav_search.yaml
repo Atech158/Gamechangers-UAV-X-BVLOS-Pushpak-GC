@@ -1,19 +1,30 @@
-# DEMO1 CHUNK1 Milestone 3: ten-UAV conservative, separated flight assignment, modelled on
-# config/demo1_1uav_search.yaml, scaled to the full fleet. There is no staged-departure module on
-# this branch (dev/demo1, from dev/online-meas @ 86083e8): that code lives only on
-# dev/online-p12-fixes and has not been merged here. The existing >6-UAV safeguard on THIS branch
-# is src/uavx/flight/fleet_transition_plan.make_plan, engaged automatically by
-# swarm_orchestrator.py because len(uavsim_vehicles) > 6: serial launch at a shared altitude,
-# enforced minimum separation (safety.min_separation_m + 2x position error) on every horizontal
-# track, and plan-ordered (reverse) landing. ~/grokbot_runs/measurements/OA-MEAS-BRAKE-03's stop
-# budget is NOT referenced here because no code on this branch reads that schema; referencing it
-# would be decorative, not a real safeguard.
+# DEMO1 CHUNK2 fix: ten-UAV conservative, separated flight assignment. There is no staged-
+# departure module on this branch (dev/demo1, from dev/online-meas @ 86083e8): that code lives
+# only on dev/online-p12-fixes and has not been merged here. The existing >6-UAV safeguard on
+# THIS branch is src/uavx/flight/fleet_transition_plan.make_plan, engaged automatically by
+# swarm_orchestrator.py because len(uavsim_vehicles) > 6; it requires an explicit short_hop
+# profile (or search.fleet_frame_routes: true, Phase 1.4's separate 7-10 UAV route planner) --
+# a bare search_sweep with neither raises ValueError at construction (CHUNK1 bug, fixed here by
+# using short_hop, the mechanism this branch's >6-UAV gate actually supports).
 #
-# NOT YET FLOWN. Real pad spacing on the official manifest is as little as 6 m between neighbours
-# (see config/first_flight_2uav.yaml); make_plan refuses (fail-closed, never a lowered threshold)
-# any pair of tracks that cannot keep the configured separation. If the real ten-pad layout cannot
-# satisfy this, the mission will refuse at preflight with FLEET_PREFLIGHT_FAILED (exit 2) rather
-# than fly an unsafe geometry -- expected and acceptable; report it as a refusal, not a failure.
+# CHECKED OFFLINE (this chunk, as asked): both existing 10-vehicle gates were tried against the
+# real official two-row pad layout, taken from the fixture
+# src/uavx/tests/test_phase1_3_fleet.py::test_real_pad_layout_is_not_accepted_as_disjoint_short_hop_tracks
+# (6 pads at x=-356 and 4 at x=-362, all only 6 m apart in y):
+#   - short_hop (fleet_transition_plan.make_plan, a straight leg per vehicle at its own altitude
+#     layer): REFUSES -- "tracks violate horizontal separation 22 m" (confirmed by that existing
+#     test, and it is exactly the gate this config now goes through).
+#   - search.fleet_frame_routes (fleet_search_plan.make_search_routes, the pad-band lane planner):
+#     also REFUSES on the same pads even with a wide extent -- "routes violate separation 22 m".
+# Neither path can safely fly all 10 real pads simultaneously: they are too close together for
+# the organizer's 20 m separation rule, full stop. This is the EXISTING gates working correctly,
+# not a bug, and NOT something to work around by loosening separation or picking a different
+# profile. Until a serial/staged one-mover-at-a-time executor exists on this branch (it exists on
+# dev/online-p12-fixes but is out of scope to port in this chunk), expect this config to refuse at
+# preflight with FLEET_PREFLIGHT_FAILED (exit 2) on the real manifest. Report that as a correct
+# refusal, never as "10 UAVs flew" or as a reason to lower min_separation_m.
+#
+# NOT YET FLOWN.
 mission:
   name: Demo1_10UAV_Search
   allotted_time_s: 600.0
@@ -41,29 +52,18 @@ flight_backend:
     strict_prearm: true
     min_prearm_rtf: 0.50
     prearm_rtf_window_s: 15.0
-    enforce_min_separation: true    # never loosened: the ten-pad layout must satisfy this or refuse
+    enforce_min_separation: true    # never loosened; forced true anyway by the >6-UAV path
     require_link_failsafe: true
     require_flight_pins: true
     link_failsafe_drill: true
-  search_sweep:                    # short automated search: about 3 minutes simulated time, then RTL
-    extent: [-250.0, -150.0, -50.0, 50.0]
-    overlap: 0.2
-    cruise_mps: 5.0
-    max_search_sim_s: 180.0
-    hold_sim_s: 5.0
-    arrive_tolerance_m: 3.0
-    min_leg_timeout_wall_s: 60.0
-    leg_timeout_rtf_floor: 0.25
+  short_hop:                      # conservative: minimal single leg, held and dwelled, then recovery
+    hold_sim_s: 10.0
+    leg_east_m: 20.0               # shorter than the accepted 2-UAV profile's 40 m: minimise exposure
+    leg_north_m: 0.0
+    dwell_sim_s: 20.0
+    leg_timeout_wall_s: 240.0
     wait_timeout_wall_s: 300.0
-    geofence_margin_m: 10.0
-    deadline_wall_s: 1800.0
-    revisit: 0
-    min_revisit_interval_sim_s: 120.0
-    endurance_sim_s: 0.0
-    endurance_reserve_fraction: 0.25
-    landing_reserve_sim_s: 60.0
-    takeoff_allowance_sim_s: 30.0
-    max_revisit_rounds: 20.0
+    require_camera: true          # evidence only; a camera gap never changes a flight command
 gcs:
   id: GCS_0
   latitude_deg: 47.397742
