@@ -85,6 +85,8 @@ comms:
   recovery_timeout_s: 15.0
 points_of_interest: []
 fleet: []
+search:
+  fleet_frame_routes: true
 logging:
   output_dir: logs
   summary_file: mission_metrics.json
