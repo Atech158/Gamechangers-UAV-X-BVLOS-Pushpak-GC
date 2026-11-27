@@ -2,8 +2,29 @@ import math
 
 import pytest
 
-from uavx.flight.fleet_search_plan import make_search_routes, validate_routes, validate_interrupted_returns
+from uavx.flight.fleet_search_plan import make_search_routes, order_routes_by_history, validate_routes, validate_interrupted_returns
 from uavx.tests.test_p1_4_frame_coverage import coverage, frame, pose
+
+
+def test_history_orders_lanes_before_the_endurance_budget():
+    from uavx.coverage_history import CoverageHistory
+    h = CoverageHistory((0, 100, 0, 100), 10)
+    h.credit_segment((25, 0), (25, 100), 6, 100)
+    h.credit_segment((75, 0), (75, 100), 6, 10)
+    route = [(0, 0), (25, 0), (25, 100), (75, 100), (75, 0), (0, 0)]
+    ordered = order_routes_by_history({'a': route}, h, 6, 2, 0)['a']
+    assert ordered == [route[0], *route[3:5], *route[1:3], route[-1]]
+
+
+def test_history_reordering_refuses_an_unsafe_return_envelope():
+    routes = {'a': [(50, 40), (90, 30), (0, 40), (30, 0), (40, 60), (50, 40)],
+              'b': [(20, 90), (10, 70), (20, 70), (80, 90), (60, 50), (20, 90)]}
+    assert validate_interrupted_returns(routes, 2, 0)
+    class History:
+        def segment_last_seen(self, a, b, width):
+            return 0 if a == (30, 0) else 1
+    with pytest.raises(ValueError, match='separation'):
+        order_routes_by_history(routes, History(), 5, 2, 0)
 
 
 def test_ten_blocks_cover_area_and_are_separated():

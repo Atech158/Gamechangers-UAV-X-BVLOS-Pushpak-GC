@@ -16,6 +16,8 @@ import math
 import pytest
 
 from uavx.coverage_history import CoverageHistory, CoverageHistoryError
+
+
 from uavx.flight.search_sweep import SearchSweep, footprint_m
 from uavx.mission_campaign import (CampaignConfig, CampaignResumeError, MissionCampaign, WaveRequest, WaveResult,
                                    resume_campaign)
@@ -24,6 +26,15 @@ AREA = (-250.0, -130.0, -100.0, 100.0)
 PAD = (-356.0, -15.0)
 HW20 = min(footprint_m(20.0)) / 2.0
 SAFE = "CONFIRMED_LANDED_DISARMED"
+
+
+def test_horizontal_segment_history_only_credits_observed_cells():
+    h = CoverageHistory((0, 100, 0, 100), 10)
+    assert h.credit_segment((0, 25), (100, 25), 6, 10) == 10
+    assert h.segment_last_seen((100, 25), (0, 25), 6) == 10
+    assert h.segment_last_seen((0, 75), (100, 75), 6) is None
+    with pytest.raises(CoverageHistoryError):
+        h.credit_segment((0, 0), (100, 100), 6, 20)
 
 
 def run(c):
@@ -196,6 +207,18 @@ def test_second_wave_receives_the_first_waves_observations(tmp_path):
     h = CoverageHistory.from_dict(seen[1].coverage_history, expect_extent=AREA)
     assert seen[0].coverage_history["last"] == []                            # first wave: no history yet
     assert h.lane_last_seen(-235.0, -100.0, 100.0, HW20) == 200.0            # credited with the lane START time
+
+
+def test_second_wave_receives_horizontal_lane_history():
+    horizontal = {"uav": "v0", "x": -250.0, "x1": -130.0, "y0": -12.5, "y1": -12.5,
+                  "alt": 20.0, "t_start_abs": 200.0, "t_end_abs": 240.0}
+    run_wave, seen = scripted([dict(end=1000.0, lanes=[horizontal]),
+                               dict(end=1900.0, term="OPERATOR_SIGINT")])
+    rec = run(MissionCampaign(CampaignConfig(), FLEET6, run_wave, search_extent=AREA))
+    history = CoverageHistory.from_dict(seen[1].coverage_history, expect_extent=AREA)
+    assert rec["waves"][0]["coverage_lanes_merged"] == 1
+    assert history.segment_last_seen((-250.0, -12.5), (-130.0, -12.5), HW20) == 200.0
+    assert history.segment_last_seen((-250.0, 87.5), (-130.0, 87.5), HW20) is None
 
 
 def test_invalid_observations_are_not_credited():

@@ -2768,7 +2768,7 @@ class SwarmOrchestrator:
         (safety.min_separation_m), camera FOV, manifest ROI and geofence. Raises if any pair of complete routes or
         direct interrupted returns to the pads could come closer than R_SAFE plus both position errors."""
         from uavx.config import PerceptionConfig
-        from uavx.flight.fleet_search_plan import budget_search_routes, validate_interrupted_returns
+        from uavx.flight.fleet_search_plan import budget_search_routes, order_routes_by_history, validate_interrupted_returns
         from uavx.flight.guarded_rts import RtsPolicy
         sweep = SearchSweep.from_dict(fb_cfg.search_sweep)
         if sweep.relays:
@@ -2782,6 +2782,10 @@ class SwarmOrchestrator:
             self.fleet_identities, alt, getattr(self.uavsim_manifest, "roi", None), config.safety.geofence,
             math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
         validate_interrupted_returns(routes, sep, err)
+        if self.coverage_history_input is not None:
+            history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=sweep.area(
+                getattr(self.uavsim_manifest, "roi", None)))
+            routes = order_routes_by_history(routes, history, min(footprint_m(alt)) / 2.0, sep, err)
         recovery_order = [v.name for v in sorted(self.fleet_identities, key=lambda v: (v.sysid, v.name), reverse=True)]
         budget = dict(endurance_s=float(config.safety.battery.uav_max_flight_time_s),
                       reserve_fraction=sweep.endurance_reserve_fraction, cruise_mps=sweep.cruise_mps,
@@ -2887,14 +2891,11 @@ class SwarmOrchestrator:
                 history_problems.append(f"coverage history rejected: {exc}")
         fleet_routes = self.fleet_frame_routes
         if fleet_routes is not None:
-            # Phase 1.4 (7-10 UAV): fly exactly the routes validated at start-up (pad -> lane block -> pad, including
-            # direct interrupted returns); the strip planner, relays and lane-history ordering are not used.
+            # Fly exactly the history-ordered routes validated at start-up, including interrupted returns.
             plans, relay_plan, conn = self._fleet_route_plans(fleet_routes, active, alts, sweep), None, {}
             res["unflown_lanes"] = fleet_routes["unflown_lanes"]
             res["endurance_cost_s"] = fleet_routes["endurance_cost_s"]
             problems = [f"{v.name}: no validated fleet route" for v in active if v.name not in plans]
-            if self.coverage_history_input is not None:
-                problems.append("coverage history is not supported with search.fleet_frame_routes")
         else:
             plans, relay_plan, problems, conn = plan_search_with_relays(
                 sweep, active, alts, roi, self.config.safety.geofence,
@@ -2986,7 +2987,7 @@ class SwarmOrchestrator:
             if self.reporting is None:
                 return      # no camera pipeline: _camera_ok_between is vacuously True, but nothing was OBSERVED
             to_abs = (lambda t: None if abs_base is None else round(abs_base + (t - sweep_start_sim), 2))
-            res["observed_lanes"].append({"uav": u_id, "x": round(a[0], 2), "y0": round(a[1], 2), "y1": round(b[1], 2),
+            res["observed_lanes"].append({"uav": u_id, "x": round(a[0], 2), "x1": round(b[0], 2), "y0": round(a[1], 2), "y1": round(b[1], 2),
                                           "alt": alt, "t_start_abs": to_abs(t0), "t_end_abs": to_abs(t1)})
         if self.reporting is not None:
             self._camera_watch_from = sweep_start_sim            # 2G-3: camera health is watched from here

@@ -58,15 +58,23 @@ class CoverageHistory:
 
     def lane_cells(self, x: float, y0: float, y1: float, half_width: float) -> List[Cell]:
         """Cells whose CENTRE lies inside the lane's imaged strip (conservative: an edge-clipped cell is not credited)."""
-        lo, hi = min(y0, y1), max(y0, y1)
+        return self.segment_cells((x, y0), (x, y1), half_width)
+
+    def segment_cells(self, a: Tuple[float, float], b: Tuple[float, float], half_width: float) -> List[Cell]:
+        """Cells in an axis-aligned lane; refuse malformed or diagonal geometry."""
+        if not all(math.isfinite(v) for v in (*a, *b, half_width)) or half_width <= 0:
+            raise CoverageHistoryError("invalid lane geometry")
+        vertical = abs(a[0] - b[0]) < 1e-6
+        horizontal = abs(a[1] - b[1]) < 1e-6
+        if not (vertical or horizontal):
+            raise CoverageHistoryError("coverage lane is not axis aligned")
+        across, along = (0, 1) if vertical else (1, 0)
+        lo, hi = sorted((a[along], b[along]))
         out = []
         for i in range(self.nx):
-            cx = self.extent[0] + (i + 0.5) * self.cell_m
-            if abs(cx - x) > half_width:
-                continue
             for j in range(self.ny):
-                cy = self.extent[2] + (j + 0.5) * self.cell_m
-                if lo <= cy <= hi:
+                centre = self._centre((i, j))
+                if abs(centre[across] - a[across]) <= half_width and lo <= centre[along] <= hi:
                     out.append((i, j))
         return out
 
@@ -76,7 +84,13 @@ class CoverageHistory:
         if t_sim is None or not math.isfinite(t_sim) or half_width <= 0:
             self.rejected_lanes += 1
             return 0
-        cells = self.lane_cells(x, y0, y1, half_width)
+        return self.credit_segment((x, y0), (x, y1), half_width, t_sim)
+
+    def credit_segment(self, a, b, half_width, t_sim):
+        if t_sim is None or not math.isfinite(t_sim) or half_width <= 0:
+            self.rejected_lanes += 1
+            return 0
+        cells = self.segment_cells(a, b, half_width)
         for c in cells:
             if t_sim > self.last.get(c, -math.inf):
                 self.last[c] = t_sim
@@ -100,7 +114,10 @@ class CoverageHistory:
     # ------------------------------------------------------------------ queries
     def lane_last_seen(self, x: float, y0: float, y1: float, half_width: float) -> Optional[float]:
         """The lane's STALEST cell time; None (= highest priority) if any cell is unobserved or flagged unresolved."""
-        cells = self.lane_cells(x, y0, y1, half_width)
+        return self.segment_last_seen((x, y0), (x, y1), half_width)
+
+    def segment_last_seen(self, a, b, half_width):
+        cells = self.segment_cells(a, b, half_width)
         if not cells:
             return None
         times = []

@@ -255,8 +255,13 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
                 continue
             hw = min(footprint_m(float(lane["alt"]))) / 2.0
             # credit with the lane's START time: the conservative (older) end of the observation
-            if state.coverage.credit_lane(float(lane["x"]), float(lane["y0"]), float(lane["y1"]), hw, t0):
-                merged += 1
+            try:
+                x0 = float(lane["x"])
+                if state.coverage.credit_segment((x0, float(lane["y0"])),
+                                                 (float(lane.get("x1", x0)), float(lane["y1"])), hw, t0):
+                    merged += 1
+            except (KeyError, TypeError, ValueError, CoverageHistoryError):
+                rejected += 1
     for u in res.unresolved:
         try:
             m = int(u["marker_id"])

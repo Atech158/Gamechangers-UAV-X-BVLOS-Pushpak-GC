@@ -71,6 +71,22 @@ def validate_interrupted_returns(routes, min_separation_m, position_error_m):
     return True
 
 
+def order_routes_by_history(routes, history, half_width, min_separation_m, position_error_m):
+    """Reorder complete lanes by oldest observation, then validate every return envelope."""
+    ordered = {}
+    for name, route in routes.items():
+        if len(route) < 2 or (len(route) - 2) % 2:
+            raise ValueError(f'{name}: malformed lane route')
+        pairs = list(zip(route[1:-1:2], route[2:-1:2]))
+        def priority(pair):
+            seen = history.segment_last_seen(pair[0], pair[1], half_width)
+            return -math.inf if seen is None else seen
+        pairs.sort(key=priority)  # stable ties retain the original, validated order
+        ordered[name] = [route[0]] + [p for pair in pairs for p in pair] + [route[-1]]
+    validate_interrupted_returns(ordered, min_separation_m, position_error_m)
+    return ordered
+
+
 def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
                        min_separation_m, position_error_m, uncovered=()):
     """Produce pad, contiguous lane block, uncovered cell visits, and pad routes.
