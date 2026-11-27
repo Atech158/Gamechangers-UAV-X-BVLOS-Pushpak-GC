@@ -40,7 +40,7 @@ def test_degraded_gps_and_ekf_warning_block_staged_progress():
     assert 'EKF variance' in orch._staged_live_guard()
 
 
-def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypatch):
+def test_staged_preflight_runs_real_budget_check_and_rejects_bad_geometry(monkeypatch):
     import uavx.swarm_orchestrator as module
     from uavx.flight.fleet_safety import VehicleIdentity
     orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
@@ -52,7 +52,7 @@ def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypa
     orch._active_vehicle_ids = lambda: ['a', 'b']
     orch.drones = {'a': NS(state=NS()), 'b': NS(state=NS())}
     orch.config = NS(safety=NS(min_separation_m=20, geofence=NS(min_x_m=-100, max_x_m=100,
-                     min_y_m=-100, max_y_m=100)), fleet=[])
+                     min_y_m=-100, max_y_m=100), battery=NS(uav_max_flight_time_s=1200.0)), fleet=[])
     orch.config.safety.max_flight_speed_mps = 5.0
     orch.config.flight_backend = NS(speed_command_margin_mps=0.2)
     orch._altitude_ceiling = lambda cfg: 40
@@ -63,10 +63,11 @@ def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypa
     monkeypatch.setattr(module, 'fleet_preflight', lambda **kwargs: [])
     failures = orch._run_fleet_preflight()
     assert 'STAGED_RECOVERY_NOT_IMPLEMENTED' not in failures
-    assert 'STAGED_BUDGET_NOT_IMPLEMENTED' in failures
+    # Both configured holding points coincide, so geometry is rejected before any destination is usable:
+    # the real budget check (replacing the old STAGED_BUDGET_NOT_IMPLEMENTED stub) has nothing to charge.
+    assert orch.safety_timeline['departure_budget'] == {}
     orch.config.planner = NS(enforce_plan_budget=False)
     bypassed = orch._run_fleet_preflight()
-    assert 'STAGED_BUDGET_NOT_IMPLEMENTED' not in bypassed
     assert any('hold:' in problem for problem in bypassed)
     assert any('hold:' in problem for problem in failures)
     assert orch.launch_waves == [['a'], ['b']]

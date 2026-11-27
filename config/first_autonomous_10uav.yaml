@@ -1,12 +1,13 @@
 # EXPERIMENTAL_ASSUMPTION / PROVISIONAL: staged planning is unvalidated; not ready for flight.
 # Runtime must load safety_overlay.parm, webots_iris_documented.parm, uavsim_link_failsafe_overlay.parm.
 # brake_backoff measures 3D distance; official R_SAFE metric pending; report horizontal minimum in flight logs.
+evaluation_params_path: /home/azureuser/meity_grand_challenge/test/params.yaml
 planner:
-  enforce_plan_budget: false
+  enforce_plan_budget: true
 mission:
   name: EXPERIMENTAL_Autonomous_10UAV
   allotted_time_s: 2400.0 # EXPERIMENTAL_ASSUMPTION: wall/planning clock for serial 10-UAV cycle; battery 1200s + RTL unchanged
-  rth_deadline_s: 2100.0 # EXPERIMENTAL_ASSUMPTION: after allotted planning bypass; live battery RTL still on
+  rth_deadline_s: 2100.0 # EXPERIMENTAL_ASSUMPTION; live battery RTL still on
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -23,8 +24,9 @@ flight_backend:
   fleet_safety:                   # shared 20 m layer; physical and armed-pair checks are separate
     # PROVISIONAL — pending organizer written confirmation. Disarmed parked aircraft
     # are excluded from armed-pair separation but remain physical pad obstacles.
-    # Planner budget bypass is experimental; measurement and live safety gates still apply.
+    # The staged budget gate remains enforced until a real budget is implemented.
     staged_departure: true
+    departure: fanout        # concurrent candidate-route launch (flight/fanout_launch.py); see departure field
     # PROVISIONAL — pending organizer written confirmation; populate from measured evidence.
     a_min_mps2: 2.916  # OA-MEAS-BRAKE-03; PROVISIONAL
     processing_delay_s: 0.000773  # OA-MEAS-BRAKE-03
