@@ -2790,26 +2790,60 @@ class SwarmOrchestrator:
             if relay.problems:
                 raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
             search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
-        lanes, routes = sweep.fleet_frame_plan(
-            search_fleet, alt, getattr(self.uavsim_manifest, "roi", None), config.safety.geofence,
-            math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
-        validate_interrupted_returns(routes, sep, err)
-        if self.coverage_history_input is not None:
-            history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=sweep.area(
-                getattr(self.uavsim_manifest, "roi", None)))
-            routes = order_routes_by_history(routes, history, min(footprint_m(alt)) / 2.0, sep, err)
-        if relay is not None:
-            gf, margin = config.safety.geofence, sweep.geofence_margin_m
-            for v in self.fleet_identities:
-                if v.name not in relay.relay_of:
+        area = sweep.area(getattr(self.uavsim_manifest, "roi", None))
+        gf, margin = config.safety.geofence, sweep.geofence_margin_m
+        reserved_lanes = {}
+
+        def add_relay_routes(lanes, routes):
+            if relay is not None:
+                for v in self.fleet_identities:
+                    if v.name not in relay.relay_of:
+                        continue
+                    pad = (float(v.pad[0]), float(v.pad[1]))
+                    station = relay.stations[relay.relay_of[v.name]].position[:2]
+                    routes[v.name] = [pad, station, pad]
+                    lanes[v.name] = []
+            for name, route in routes.items():
+                if len(lanes[name]) > sweep.max_lanes:
+                    raise ValueError(f"{name}: max_lanes exceeded")
+                for x, y in route:
+                    if not (gf.min_x_m + margin <= x <= gf.max_x_m - margin and
+                            gf.min_y_m + margin <= y <= gf.max_y_m - margin):
+                        raise ValueError(f"{name}: route outside geofence margin")
+            validate_interrupted_returns(routes, sep, err)
+
+        try:
+            lanes, routes = sweep.fleet_frame_plan(
+                search_fleet, alt, getattr(self.uavsim_manifest, "roi", None), gf,
+                math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
+            add_relay_routes(lanes, routes)
+        except ValueError as first:
+            if relay is None:
+                raise
+            # Reserve the relay's pad band for its transit and station. Its
+            # lanes are explicitly unflown; searchers must never cross it.
+            from uavx.flight.fleet_search_plan import plan_pad_bands, _boustrophedon
+            pads = {v.name: (float(v.pad[0]), float(v.pad[1])) for v in self.fleet_identities}
+            hfov, vfov = math.radians(perc.hfov_deg), math.radians(perc.vfov_deg)
+            aspect = math.tan(vfov / 2) / math.tan(hfov / 2)
+            for axis in sorted((0, 1), key=lambda k: -(max(p[k] for p in pads.values()) -
+                                                         min(p[k] for p in pads.values()))):
+                try:
+                    candidate = plan_pad_bands(area, pads, alt, hfov, aspect, sweep.overlap, sep + 2 * err, axis)
+                    reserved = {n: candidate[n] for n in relay.relay_of}
+                    lanes = {n: ls for n, ls in candidate.items() if n not in relay.relay_of}
+                    routes = {n: _boustrophedon(pads[n], ls) + [pads[n]] for n, ls in lanes.items()}
+                    add_relay_routes(lanes, routes)
+                except ValueError:
                     continue
-                pad = (float(v.pad[0]), float(v.pad[1]))
-                if not (gf.min_x_m + margin <= pad[0] <= gf.max_x_m - margin and
-                        gf.min_y_m + margin <= pad[1] <= gf.max_y_m - margin):
-                    raise ValueError(f"{v.name}: relay pad outside geofence margin")
-                station = relay.stations[relay.relay_of[v.name]].position[:2]
-                routes[v.name] = [pad, station, pad]
-                lanes[v.name] = []
+                reserved_lanes = reserved
+                break
+            else:
+                raise first
+        if self.coverage_history_input is not None:
+            history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=area)
+            search_routes = {n: r for n, r in routes.items() if relay is None or n not in relay.relay_of}
+            routes.update(order_routes_by_history(search_routes, history, min(footprint_m(alt)) / 2.0, sep, err))
             validate_interrupted_returns(routes, sep, err)
         recovery_order = [v.name for v in sorted(self.fleet_identities, key=lambda v: (v.sysid, v.name), reverse=True)]
         budget = dict(endurance_s=min(float(config.safety.battery.uav_max_flight_time_s),
@@ -2822,6 +2856,8 @@ class SwarmOrchestrator:
         lanes, routes, trimmed, costs = budget_search_routes(
             lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
             fixed_names=relay.relay_of if relay is not None else (), **budget)
+        for name, unflown in reserved_lanes.items():
+            trimmed[name].extend(unflown)
         return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err,
                 "unflown_lanes": trimmed, "endurance_cost_s": costs, "endurance_budget": budget,
                 "recovery_order": recovery_order, "relay_plan": relay}
