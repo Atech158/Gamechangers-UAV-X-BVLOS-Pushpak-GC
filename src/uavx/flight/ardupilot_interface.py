@@ -610,6 +610,11 @@ class ArduPilotFlightInterface:
             self._telemetry.flight_mode = self._conn.flightmode
             self._telemetry.armed = bool(self._conn.motors_armed())
 
+            # Request EXTENDED_SYS_STATE at 1 Hz from the bound autopilot.
+            self._conn.mav.command_long_send(
+                self._target_system, self._target_component,
+                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, 245, 1000000, 0, 0, 0, 0, 0)
+
             # Update initial telemetry from incoming stream
             self.poll_telemetry(timeout_s=1.0)
 
