@@ -32,7 +32,7 @@ def test_ten_reverse_returns_require_landed_and_disarmed():
         assert seq.next_action(snap, landed).command == 'GOTO_PAD'
         snap[v.name] = replace(snap[v.name], position=(*v.pad, 20))
         assert seq.next_action(snap, landed).command == 'GOTO_DESCENT'
-        snap[v.name] = replace(snap[v.name], position=(*v.pad, 3))
+        snap[v.name] = replace(snap[v.name], position=(*v.pad, seq.handover_alt))
         assert seq.next_action(snap, landed).command == 'LAND'
         snap[v.name] = replace(snap[v.name], position=(*v.pad, 0))
         assert seq.next_action(snap, landed).command == 'WAIT'
@@ -42,6 +42,17 @@ def test_ten_reverse_returns_require_landed_and_disarmed():
         snap[v.name] = replace(snap[v.name], armed=False)
         assert seq.next_action(snap, landed).command == 'DISARMED'
     assert seq.next_action(snap, landed).command == 'COMPLETE'
+
+
+def test_land_handover_uses_commandable_altitude():
+    fleet, seq, snap, landed = setup_return()
+    mover = max(fleet, key=lambda v: v.sysid)
+    assert seq.handover_alt == 5.0  # configured 3.0 m is below the command floor
+    seq.states[mover.name] = ReturnState.DESCENDING
+    snap[mover.name] = replace(snap[mover.name], position=(*mover.pad, 20))
+    assert seq.next_action(snap, landed).command == 'WAIT'
+    snap[mover.name] = replace(snap[mover.name], position=(*mover.pad, 5.1))
+    assert seq.next_action(snap, landed).command == 'LAND'
 
 
 @pytest.mark.parametrize('change', [{'age_s': 2}, {'gps_healthy': False}, {'ekf_healthy': False}])

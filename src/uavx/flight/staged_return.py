@@ -9,6 +9,7 @@ import math
 from enum import Enum
 from typing import Mapping
 
+from uavx.flight.ardupilot_async_backend import MIN_COMMAND_ALT_M
 from uavx.flight.staged_departure import Action, StagedDepartureSequencer
 from uavx.flight.staged_geometry import _point_segment, predicted_closest_distance
 
@@ -34,11 +35,11 @@ class StagedReturnSequencer(StagedDepartureSequencer):
     """
     def __init__(self, *args, parked=(), descent_land_handover_alt_m=3.0, **kwargs):
         super().__init__(*args, **kwargs)
-        if (not math.isfinite(descent_land_handover_alt_m)
-                or descent_land_handover_alt_m <= 0
-                or any(descent_land_handover_alt_m >= self.layers[v.name] for v in self.fleet)):
+        if not math.isfinite(descent_land_handover_alt_m) or descent_land_handover_alt_m <= 0:
             raise ValueError('invalid LAND handover altitude')
-        self.handover_alt = descent_land_handover_alt_m
+        self.handover_alt = max(descent_land_handover_alt_m, MIN_COMMAND_ALT_M)
+        if any(self.handover_alt >= self.layers[v.name] for v in self.fleet):
+            raise ValueError('invalid LAND handover altitude')
         self.parked = list(parked)
         names = [v.name for v in (*self.fleet, *self.parked)]
         sysids = [v.sysid for v in (*self.fleet, *self.parked)]
