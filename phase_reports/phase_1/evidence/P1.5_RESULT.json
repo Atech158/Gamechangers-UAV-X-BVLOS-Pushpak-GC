@@ -1,31 +1,24 @@
 {
   "phase_id": "P1.5",
   "workstream": "mission",
-  "verdict": "PARTIAL",
+  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
   "evidence_grade": "VERIFIED",
-  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
+  "source_commit": "PENDING_COMMIT",
+  "source_commit_note": "dev/p1.5-1km based on dev/p1.4-1km 4d79208 (world-1km f0f0eb4 + P1.4)",
+  "base_commit": "4d79208242acb3b061c1ca9783ac72db65be1278",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T23:11:38Z",
+  "timestamp_utc": "2026-11-27T20:35:42Z",
   "tests": {
-    "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
-    "mission_reporting_adapter": "3 passed (src/uavx/tests/test_p1_5_mission_reporting.py)",
-    "real_rgb_replay": "SKIPPED: no interpreter with ultralytics on this VM; test_phase1_5_detector.py::test_optional_real_checkpoint_replay stays skip-if-absent",
+    "status_label": "OFFLINE_PASS_RUNTIME_PENDING",
+    "targeted": "see P1.5_1km_targeted_tests.txt (p1_5 + detector + perception + OA-03 GEOFENCE test)",
+    "oa03_geofence_test": "FIXED test-only: test_safety_event_withdraws_guidance_and_recovers now expects DISARMED_ATTENTION_REQUIRED",
+    "two_vehicle_sweep_test": "LOGGED only; not changed. See P1.5_1km_orchestrator_rerun.txt",
+    "real_rgb_replay": "SKIPPED: no ultralytics interpreter on this VM",
     "runtime": "NOT_RUN"
   },
-  "artifacts": [
-    "phase_reports/phase_1/P1_5_AI_INTEGRATION_REPORT.md",
-    "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
-    "src/uavx/perception/mission_reporting.py",
-    "src/uavx/tests/test_p1_5_mission_reporting.py"
-  ],
   "blockers": [
-    "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
-    "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
-    "Real RGB replay with M001 (sha c847a45d...) not run: needs a detector interpreter (P15_MODEL_PYTHON) and a replay frame",
-    "M001 not enabled in any mission config (object_model_path/sha/python must be set deliberately)",
-    "Base reporting coverage grid (P1.7-owned) still uses hfov with square pixels; correct for the 640x480 UAVSim camera"
-  ],
-  "next_action": "Provide a detector interpreter with ultralytics and one real camera frame, then run test_optional_real_checkpoint_replay with P15_REAL_REPLAY_IMAGE, P15_MODEL_SHA256, P15_MODEL_PYTHON.",
-  "vm_states_verified": false,
-  "cloud_spend_verified": false
+    "No interpreter with ultralytics; object_python in the flight config is a placeholder (sidecar fail-closed)",
+    "Runtime flight NOT_RUN; needs a free sim slot and run-specific authorization",
+    "Live prerequisites (P1.2 provenance / W-DISARM-01 / W-E-D1-01) still pending"
+  ]
 }
