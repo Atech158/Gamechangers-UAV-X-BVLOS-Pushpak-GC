@@ -7,6 +7,7 @@ import argparse
 import asyncio
 import hashlib
 import json
+import logging
 import math
 import sys
 import time
@@ -14,6 +15,8 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+
+logger = logging.getLogger(__name__)
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT / 'src') not in sys.path:
@@ -210,14 +213,17 @@ async def measure_horizontal_leg(session, *, target, direction, speed_mps, pad,
     dx, dy = direction[0] / length, direction[1] / length
     deadline = time.monotonic() + timeout_s
     samples = []
-    if record is not None:
-        record.update(status='IN_PROGRESS', target=list(target), samples=samples)
+    if record is None:
+        record = {}
+    record.update(status='IN_PROGRESS', target=list(target), samples=samples, resync_discarded_samples=0)
     steady_since = None
     decision = send = None
     hold_task = None
     stop_boot = None
     position_age = velocity_age = None
+    logger.info('Horizontal trial started: %s', record.get('direction', 'unspecified'))
     try:
+        await asyncio.wait_for(session.resync(record), max(0.001, deadline - time.monotonic()))
         await session.check()
         await session.goto(target)
         while time.monotonic() < deadline:
@@ -261,6 +267,7 @@ async def measure_horizontal_leg(session, *, target, direction, speed_mps, pad,
                         result = analyze_horizontal_trial(samples, direction=direction,
                             decision_monotonic=decision, send_monotonic=send,
                             position_age_s=position_age, velocity_age_s=velocity_age)
+                        result['resync_discarded_samples'] = record['resync_discarded_samples']
                         if record is not None:
                             record.update(result, status='VALID')
                         return result
@@ -271,6 +278,8 @@ async def measure_horizontal_leg(session, *, target, direction, speed_mps, pad,
                           send_monotonic=send)
         raise
     finally:
+        logger.info('Horizontal trial stopped: %s, result %s%s', record.get('direction', 'unspecified'),
+                    record.get('status'), ': ' + record['reason'] if record.get('reason') else '')
         if hold_task is not None and not hold_task.done():
             # Do not leave a dispatched command running without its supervisor.
             await asyncio.shield(hold_task)
@@ -347,6 +356,30 @@ class OrchestratorSession:
         if self.degraded:
             raise MeasurementDegraded('; '.join(problems) or 'measurement degradation latched')
 
+    def _validate_sample(self, sample):
+        problems = health_problems(SimpleNamespace(**sample), sample['rx_monotonic'],
+                                   max_age_s=self.max_age_s, ekf_ratio_max=self.ekf_ratio_max)
+        problems += health_problems(SimpleNamespace(**sample), time.monotonic(),
+                                    max_age_s=self.max_age_s, ekf_ratio_max=self.ekf_ratio_max)
+        if problems:
+            self.degraded = True
+            raise MeasurementDegraded('sample health: ' + '; '.join(problems))
+
+    async def resync(self, record=None):
+        """PROVISIONAL — pending organizer written confirmation: start at the newest healthy observation."""
+        await self.check()
+        snapshot = tuple(self.iface.position_samples)
+        if not snapshot:
+            # No baseline exists yet; the normal reader retains its overrun check.
+            await self.next_sample()
+            return
+        latest = snapshot[-1]
+        discarded = max(0, latest['sequence'] - self.last_sequence - 1)
+        if record is not None:
+            record['resync_discarded_samples'] = record.get('resync_discarded_samples', 0) + discarded
+        self.last_sequence = latest['sequence']
+        self._validate_sample(latest)
+
     async def next_sample(self):
         while True:
             await self.check()
@@ -358,16 +391,7 @@ class OrchestratorSession:
                     self.degraded = True
                     raise MeasurementDegraded('position sample history overrun')
                 self.last_sequence = first['sequence']
-                problems = health_problems(SimpleNamespace(**first), first['rx_monotonic'],
-                                           max_age_s=self.max_age_s, ekf_ratio_max=self.ekf_ratio_max)
-                # A queue can contain a once-fresh observation even while
-                # the current telemetry is healthy. It cannot prove arrival
-                # or authorize the next leg after it has aged out.
-                problems += health_problems(SimpleNamespace(**first), time.monotonic(),
-                                            max_age_s=self.max_age_s, ekf_ratio_max=self.ekf_ratio_max)
-                if problems:
-                    self.degraded = True
-                    raise MeasurementDegraded('sample health: ' + '; '.join(problems))
+                self._validate_sample(first)
                 return dict(first)
             await asyncio.sleep(0.02)
 
@@ -425,12 +449,15 @@ async def measure_climb_abort(session, climb_task, *, trigger_alt_m=10.0, timeou
     trigger_alt_m = _number(trigger_alt_m, 'trigger_alt_m', positive=True)
     deadline = time.monotonic() + _number(timeout_s, 'timeout_s', positive=True)
     samples = []
-    if record is not None:
-        record.update(status='IN_PROGRESS', samples=samples)
+    if record is None:
+        record = {}
+    record.update(status='IN_PROGRESS', samples=samples, resync_discarded_samples=0)
+    logger.info('Climb abort trial started')
     interrupt = None
     decision = send = None
     pos_age = vel_age = None
     try:
+        await asyncio.wait_for(session.resync(record), max(0.001, deadline - time.monotonic()))
         while time.monotonic() < deadline:
             await session.check()
             sample = await asyncio.wait_for(session.next_sample(), max(0.001, deadline - time.monotonic()))
@@ -460,8 +487,10 @@ async def measure_climb_abort(session, climb_task, *, trigger_alt_m=10.0, timeou
                 try:
                     result = analyze_climb_abort(samples, decision_monotonic=decision, send_monotonic=send,
                                                  position_age_s=pos_age, velocity_age_s=vel_age)
+                    result['resync_discarded_samples'] = record['resync_discarded_samples']
                     if record is not None:
                         record.update(result, status='VALID')
+                    logger.info('Climb abort trial stopped: VALID')
                     return result
                 except ValueError as exc:
                     if str(exc) != 'no observed climb deceleration':
@@ -473,13 +502,16 @@ async def measure_climb_abort(session, climb_task, *, trigger_alt_m=10.0, timeou
                           send_monotonic=send)
         raise
     finally:
+        if record.get('status') != 'VALID':
+            logger.info('Climb abort trial stopped: %s (%s)', record.get('status'), record.get('reason', 'interrupted'))
         if interrupt is not None and not interrupt.done():
             await asyncio.shield(interrupt)
 
 
-async def wait_for_target(session, target, *, timeout_s=240.0, tolerance_m=2.0):
+async def wait_for_target(session, target, *, timeout_s=240.0, tolerance_m=2.0, record=None):
     """Wait for an already-dispatched target under the session's safety gate."""
     deadline = time.monotonic() + _number(timeout_s, 'timeout_s', positive=True)
+    await asyncio.wait_for(session.resync(record), max(0.001, deadline - time.monotonic()))
     while time.monotonic() < deadline:
         await session.check()
         sample = await asyncio.wait_for(session.next_sample(), max(0.001, deadline - time.monotonic()))
@@ -504,9 +536,11 @@ async def measure_all_horizontal_trials(session, pad, target, speed_mps, *, time
         trials.append(trial)
         if i < 3:
             await session.goto(pad)
-            await wait_for_target(session, pad, timeout_s=timeout_s)
+            await wait_for_target(session, pad, timeout_s=timeout_s, record=record)
+            trial['resync_discarded_samples'] = record['resync_discarded_samples']
     await session.goto(target)
-    await wait_for_target(session, target, timeout_s=timeout_s)
+    await wait_for_target(session, target, timeout_s=timeout_s, record=record)
+    trial['resync_discarded_samples'] = record['resync_discarded_samples']
     record = {'direction': 'return'}
     if records is not None:
         records.append(record)
@@ -617,7 +651,9 @@ class MeasurementOrchestrator(SwarmOrchestrator):
         u_id = self.fleet_identities[0].name
         session = self._measurement_session(u_id)
         try:
-            await wait_for_target(session, self.measurement_pad, timeout_s=self.short_hop.leg_timeout_wall_s)
+            await wait_for_target(session, self.measurement_pad, timeout_s=self.short_hop.leg_timeout_wall_s,
+                                  record=self.measurement_climb_record)
+            self.measurement_climb['resync_discarded_samples'] = self.measurement_climb_record['resync_discarded_samples']
             self.measurement_trials = await measure_all_horizontal_trials(
                 session, self.measurement_pad, self.measurement_target, session.drone.speed_command_mps,
                 timeout_s=self.short_hop.leg_timeout_wall_s, records=self.measurement_records)
@@ -761,6 +797,7 @@ def write_measurement(output_dir, trials, *, climb_abort, flight_id, sim_revisio
 
 
 def main(argv=None):
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(levelname)s] %(message)s')
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default='config/brake_latency_1uav.yaml')
     parser.add_argument('--sim-mode', choices=['sitl'], required=True)

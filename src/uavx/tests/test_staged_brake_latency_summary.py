@@ -180,6 +180,9 @@ def test_leg_collector_uses_gated_hold_and_observes_drift(tmp_path):
             self.hold_samples = 0
             self.checks = 0
 
+        async def resync(self, record=None):
+            pass
+
         async def check(self):
             self.checks += 1
 
@@ -232,6 +235,9 @@ def test_leg_collector_rejects_lateral_speed_as_steady():
             self.count = 0
             self.hold_at = None
             self.x = 0.0
+
+        async def resync(self, record=None):
+            pass
 
         async def check(self):
             pass
@@ -388,6 +394,9 @@ def test_climb_abort_uses_orchestrator_interruption():
             self.orchestrator = self
             self.n = 0
             self.interrupted = False
+
+        async def resync(self, record=None):
+            pass
 
         async def check(self):
             pass
@@ -645,3 +654,79 @@ def test_explicit_sitl_cli_reaches_lifecycle_with_pinned_inputs(monkeypatch, tmp
                        '--flight-pins', str(pin_path), '--log-dir', str(tmp_path / 'out')]) == 0
     assert calls[0]['uavsim_vehicles'] == ['1']
     assert calls[0]['measurement_settings']['position_uncertainty_m'] == 1.5
+
+
+@pytest.mark.parametrize('stale_latest', [False, True])
+def test_orchestrator_session_resync_backlog_and_preserves_overrun(stale_latest):
+    from collections import deque
+    now = time.monotonic()
+    telemetry = SimpleNamespace(pos_rx_monotonic=now, vel_rx_monotonic=now,
+        gps_rx_monotonic=now, ekf_rx_monotonic=now, ekf_flags=19,
+        ekf_pos_horiz_variance=0.25, gps_fix_type='FIX_3', gps_satellites=10,
+        local_x_m=0.0, local_y_m=0.0, local_z_m=20.0, velocity_ned=(0.0, 0.0, 0.0))
+    iface = SimpleNamespace(telemetry=telemetry, position_samples=deque(maxlen=3), _position_sample_seq=0)
+
+    class Orchestrator:
+        drones = {'u': SimpleNamespace(iface=iface)}
+        _guidance_suspended = set()
+        def _commandable(self, u): return True, ''
+        def _progress_stopped(self): return False
+
+    def sample(seq, stamp):
+        return dict(sequence=seq, rx_monotonic=stamp, pos_rx_monotonic=stamp,
+            vel_rx_monotonic=stamp, gps_rx_monotonic=stamp, ekf_rx_monotonic=stamp,
+            ekf_flags=19, ekf_pos_horiz_variance=0.25, gps_fix_type='FIX_3', gps_satellites=10)
+
+    async def run():
+        session = brake.OrchestratorSession(Orchestrator(), 'u', max_age_s=1)
+        iface.position_samples.extend([sample(3, now - 2), sample(4, now - 2),
+                                       sample(5, now - 2 if stale_latest else now)])
+        record = {'status': 'IN_PROGRESS'}
+        if stale_latest:
+            with pytest.raises(brake.MeasurementDegraded, match='sample health'):
+                await session.resync(record)
+            assert session.degraded
+        else:
+            await session.resync(record)
+            assert session.last_sequence == 5
+            iface.position_samples.append(sample(7, now))
+            with pytest.raises(brake.MeasurementDegraded, match='overrun'):
+                await session.next_sample()
+            assert session.degraded
+        assert record['resync_discarded_samples'] == 4
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('failure', ['stale_latest', 'in_trial_gap'])
+def test_horizontal_trial_records_resync_and_stream_failures_as_invalid(failure):
+    from collections import deque
+    now = time.monotonic()
+    telemetry = SimpleNamespace(pos_rx_monotonic=now, vel_rx_monotonic=now,
+        gps_rx_monotonic=now, ekf_rx_monotonic=now, ekf_flags=19,
+        ekf_pos_horiz_variance=0.25, gps_fix_type='FIX_3', gps_satellites=10,
+        local_x_m=0.0, local_y_m=0.0, local_z_m=20.0, velocity_ned=(0.0, 0.0, 0.0))
+    def sample(seq, stamp):
+        return dict(sequence=seq, rx_monotonic=stamp, pos_rx_monotonic=stamp,
+            vel_rx_monotonic=stamp, gps_rx_monotonic=stamp, ekf_rx_monotonic=stamp,
+            ekf_flags=19, ekf_pos_horiz_variance=0.25, gps_fix_type='FIX_3', gps_satellites=10)
+    iface = SimpleNamespace(telemetry=telemetry, position_samples=deque(), _position_sample_seq=0)
+    class Orchestrator:
+        drones = {'u': SimpleNamespace(iface=iface)}
+        _guidance_suspended = set()
+        def _commandable(self, u): return True, ''
+        def _progress_stopped(self): return False
+    class Session(brake.OrchestratorSession):
+        async def goto(self, target):
+            iface.position_samples.append(sample(4, now))
+
+    async def run():
+        session = Session(Orchestrator(), 'u', max_age_s=1)
+        iface.position_samples.extend([sample(1, now - 2), sample(2, now - 2 if failure == 'stale_latest' else now)])
+        record = {}
+        with pytest.raises(brake.MeasurementDegraded, match='sample health' if failure == 'stale_latest' else 'overrun'):
+            await brake.measure_horizontal_leg(session, target=(100, 0, 20), direction=(1, 0),
+                                               speed_mps=4, pad=(0, 0), record=record)
+        assert record['status'] == 'INVALID'
+        assert record['resync_discarded_samples'] == 1
+    asyncio.run(run())
