@@ -117,6 +117,9 @@ def main():
     parser.add_argument("--m001-python", type=str, default=None,
                         help="Interpreter with ultralytics+torch for the M001 sidecar (default: PUSHPAK_M001_PYTHON "
                              "env, else this interpreter)")
+    parser.add_argument("--demo-console-port", type=int, default=None,
+                        help="DEMO1: start the minimal disturbance console on 127.0.0.1 at this port (e.g. 8765). "
+                             "Off by default. Token written to <log-dir>/demo1/console_token")
     parser.add_argument("--voice", action="store_true", default=False, help="Enable real-time GCS voice annunciator via web bridge")
     parser.add_argument("--record-video", action="store_true", default=False, help="Record 1080p headless Gazebo video via Xvfb and Camera Director")
     parser.add_argument("--video-output", type=str, default=None, help="Custom output MP4 path (default: docs/videos/...)")
@@ -280,6 +283,13 @@ def main():
             logger.info("==========================================================")
 
     async def execute_mission():
+        console_task = None
+        if args.demo_console_port:
+            from uavx.disturbance.console_app import start_console
+            _, console_task = await start_console(orchestrator, orchestrator.flight_logger.run_dir,
+                                                   port=args.demo_console_port)
+            logger.info("DEMO1 disturbance console: http://127.0.0.1:%d/ (token in <log-dir>/demo1/console_token)",
+                       args.demo_console_port)
         mission = asyncio.create_task(orchestrator.run(max_duration_s=args.duration, wall_clock_timeout_s=args.wall_clock_timeout))
         reader = None
 
@@ -310,6 +320,8 @@ def main():
         finally:
             if reader is not None:
                 reader.cancel()
+            if console_task is not None:
+                console_task.cancel()
         if res is not None:
             return res
         logger.critical("The mission returned no summary; recovery status %s.",
