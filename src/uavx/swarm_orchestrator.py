@@ -3022,7 +3022,8 @@ class SwarmOrchestrator:
                 budget_hit.add(u_id)
                 return "BUDGET_EXHAUSTED"
             if self.verification is not None and u_id in plans:
-                outcome = await self._verification_at_waypoint(u_id, alt)
+                searcher_ids = [v for v in plans if v not in reassign_to]      # relay-reassigned: not a searcher
+                outcome = await self._verification_at_waypoint(u_id, alt, searcher_ids)
                 if outcome:
                     return outcome
             if fleet_routes is not None:
@@ -4340,28 +4341,51 @@ class SwarmOrchestrator:
         except (ValueError, TypeError, AttributeError):
             return False
 
-    async def _verification_at_waypoint(self, u_id, search_alt):
+    async def _verification_at_waypoint(self, u_id, search_alt, searcher_ids=None):
         try:
-            return await self._verification_at_waypoint_reserved(u_id, search_alt)
+            return await self._verification_at_waypoint_reserved(u_id, search_alt, searcher_ids)
         finally:
             getattr(self, '_verification_active_paths', {}).pop(u_id, None)
             manager = getattr(self, '_airspace_reservations', None)
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
 
-    async def _verification_at_waypoint_reserved(self, u_id, search_alt):
+    def _free_verification_searchers(self, ids: Sequence[str]) -> Dict[str, Tuple[float, float, float]]:
+        """Fresh, airborne, non-withdrawn positions of candidate searchers: the pool ``VerifierQueue.assign``
+        picks the nearest (and safe) free one from, instead of always the vehicle at its own decision point."""
+        fresh = self._positions_fresh(list(ids))
+        out: Dict[str, Tuple[float, float, float]] = {}
+        for u in ids:
+            if u not in self.drones or not fresh.get(u):
+                continue
+            if u in getattr(self, 'vehicle_outcomes', {}) or u in getattr(self, '_hop_recovery_required', set()) \
+                    or u in getattr(self, '_guidance_suspended', set()):
+                continue
+            st = self.drones[u].state
+            if not (st.armed or st.relative_altitude_m > 0.5):
+                continue
+            out[u] = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+        return out
+
+    async def _verification_at_waypoint_reserved(self, u_id, search_alt, searcher_ids=None):
         coordinator = self.verification
         stamp = self.reporting.clock.now()
         if stamp is None or self._progress_stopped():
             return None
-        st = self.drones[u_id].state
-        tasks = coordinator.queue.assign(coordinator.tracker.items,
-                  {u_id: (st.local_x_m, st.local_y_m, st.relative_altitude_m)}, stamp)
-        if not tasks:
+        ids = list(dict.fromkeys([*(searcher_ids or ()), u_id]))
+        free = self._free_verification_searchers(ids)
+        if u_id not in free:
             return None
-        task = tasks[0]
-        candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
         altitude = min(self.perception_config.verify_max_alt_m, search_alt)
+        def is_safe(uid, c):
+            return self._verification_path(uid, c.enu, altitude, self.perception_config.verify_max_alt_m) is not None
+        coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
+        task = next((t for t in coordinator.queue.tasks.values()
+                     if t.uav_id == u_id and t.status == "ASSIGNED"), None)
+        if task is None:
+            return None
+        candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
+        st = self.drones[u_id].state
         deadline = time.monotonic() + self.perception_config.verification_timeout_s
         async def abort(reason):
             self._verification_active_paths.pop(u_id, None)
