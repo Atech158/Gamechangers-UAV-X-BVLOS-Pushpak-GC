@@ -45,6 +45,7 @@ class FakeM001Worker:
     def __init__(self):
         self.submitted = []
         self._first = True
+        self.health = "READY"
 
     def submit(self, image, frame: FrameRef):
         self.submitted.append((frame.uav_id, frame.frame_seq))
@@ -134,3 +135,18 @@ def test_aruco_marker_sighting_is_logged_with_corners(tmp_path):
     annotated = sorted((Path(tmp_path) / "demo1").glob("uav1_*.jpg"))
     assert annotated, "a marker sighting must produce an annotated frame"
     ev.close()
+
+
+def test_close_writes_summary_json_and_logs_ready_and_shutdown(tmp_path, caplog):
+    import logging
+    fake = FakeM001Worker()
+    ev = Demo1Evidence(str(tmp_path), detector=fake)
+    with caplog.at_level(logging.INFO, logger="uavx.perception.demo1_evidence"):
+        ev.observe(_raw_frame_from_real_png(seq=1, stamp_s=1.0))
+        ev.drain()  # worker.health == "READY" here: must log once, with the sha256
+        ev.close()
+    assert any("DEMO1 M001 sidecar READY" in r.message for r in caplog.records)
+    assert any("DEMO1 evidence shutdown" in r.message for r in caplog.records)
+    summary = json.loads((Path(tmp_path) / "demo1" / "summary.json").read_text())
+    assert summary["frames_seen"] == {"uav1": 1}
+    assert summary["m001"]["submitted"] == 1

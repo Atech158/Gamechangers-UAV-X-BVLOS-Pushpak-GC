@@ -73,6 +73,8 @@ class Demo1Evidence:
         self._aruco_path = self.dir / "aruco.jsonl"
         self._det_fh = self._det_path.open("a", encoding="utf-8")
         self._aruco_fh = self._aruco_path.open("a", encoding="utf-8")
+        self._summary_path = self.dir / "summary.json"
+        self._ready_logged = False
 
     def observe(self, raw: RawCameraFrame) -> None:
         self.frames_seen[raw.uav_id] = self.frames_seen.get(raw.uav_id, 0) + 1
@@ -121,6 +123,9 @@ class Demo1Evidence:
         """Pull any ready M001 results and append them to detections.jsonl with an annotated frame."""
         if self.worker is None:
             return
+        if not self._ready_logged and getattr(self.worker, "health", None) == "READY":
+            self._ready_logged = True
+            logger.info("DEMO1 M001 sidecar READY (weights sha256 %s)", self.model_sha256)
         try:
             results = self.worker.drain()
         except Exception:  # noqa: BLE001
@@ -178,6 +183,13 @@ class Demo1Evidence:
         return out
 
     def close(self) -> None:
+        summary = self.summary()
+        try:
+            self._summary_path.write_text(json.dumps(summary, indent=2))
+        except Exception:  # noqa: BLE001
+            logger.exception("Demo1 summary.json write failed")
+        logger.info("DEMO1 evidence shutdown: frames_seen=%s m001=%s",
+                   summary["frames_seen"], summary.get("m001"))
         if self.worker is not None:
             try:
                 self.worker.shutdown()
