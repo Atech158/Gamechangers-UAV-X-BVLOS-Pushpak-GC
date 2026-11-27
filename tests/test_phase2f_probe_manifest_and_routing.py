@@ -68,7 +68,10 @@ def run_probe(probe_dir, *args, timeout=30):
 
 def ports_free(*ports):
     for port in ports:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        except OSError:
+            return False
         try:
             s.bind(("127.0.0.1", port))
         except OSError:
@@ -85,7 +88,8 @@ def test_live_manifest_really_uses_a_list():
 
 
 @pytest.mark.parametrize("value, expected", [
-    (["127.0.0.1:14750"], ("127.0.0.1", 14750)),      # official format (observed live)
+    (["127.0.0.1:14651"], ("127.0.0.1", 14651)),      # current official list format
+    (["127.0.0.1:14750"], ("127.0.0.1", 14750)),      # historical list format
     ("127.0.0.1:14751", ("127.0.0.1", 14751)),        # older string form
 ])
 def test_parse_extra_out_accepts(vp, value, expected):
@@ -106,6 +110,15 @@ def test_load_manifest_live_structure_maps_identity_to_port(vp):
     ports, lat0, lon0, zone = vp.load_manifest(str(LIVE_MANIFEST))
     assert ports == {1: ("ardupilot_iris_gimbal_0", "127.0.0.1", 14750),
                      2: ("ardupilot_iris_gimbal_1", "127.0.0.1", 14751)}
+
+
+def test_load_manifest_current_official_ports(vp, tmp_path):
+    manifest = live_manifest()
+    for i, vehicle in enumerate(manifest["vehicles"]):
+        vehicle["endpoints"]["extra_out"] = [f"127.0.0.1:{14651 + 10 * i}"]
+    ports, *_ = vp.load_manifest(str(write(tmp_path, manifest)))
+    assert ports == {1: ("ardupilot_iris_gimbal_0", "127.0.0.1", 14651),
+                     2: ("ardupilot_iris_gimbal_1", "127.0.0.1", 14661)}
 
 
 def _mutated(fn):

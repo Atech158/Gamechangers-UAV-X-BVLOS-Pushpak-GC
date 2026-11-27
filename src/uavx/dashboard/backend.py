@@ -48,7 +48,7 @@ class VehicleState:
         self.idx = uav_idx
         self.name = f"ardupilot_iris_gimbal_{uav_idx}"
         self.sysid = uav_idx + 1
-        self.mavlink_port = 14750 + (10 * uav_idx)
+        self.mavlink_port = 14651 + (10 * uav_idx)
         self.camera_topic = f"/{self.name}/gimbal_cam/image_raw"
 
         # Telemetry
@@ -122,7 +122,7 @@ class DashboardManager:
             t = threading.Thread(target=self._mavlink_poll_loop, args=(veh,), daemon=True)
             t.start()
             self.mavlink_threads[idx] = t
-        logger.info("MAVLink telemetry pollers started for ports 14750..14780")
+        logger.info("MAVLink telemetry pollers started for ports 14651..14681")
 
     def _setup_ros_sub(self, veh: VehicleState):
         def _cb(msg: Image):
