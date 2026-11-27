@@ -1,0 +1,131 @@
+{
+  "checks": {
+    "camera_coverage": {
+      "detail": 2,
+      "pass": true
+    },
+    "confirmed_recovery": {
+      "detail": "CONFIRMED_LANDED_DISARMED",
+      "pass": true
+    },
+    "flown_search_coverage": {
+      "detail": {
+        "legs": {
+          "uav1": {
+            "coverage_fraction": 0.0,
+            "lanes_not_imaged": [],
+            "outcome": "COMPLETE",
+            "reached": 0,
+            "revisit_end": null,
+            "revisit_lanes": 0,
+            "revisit_rounds": 0,
+            "total": 0,
+            "unflown_lane_count": 8
+          },
+          "uav2": {
+            "coverage_fraction": 0.0,
+            "lanes_not_imaged": [],
+            "outcome": "COMPLETE",
+            "reached": 0,
+            "revisit_end": null,
+            "revisit_lanes": 0,
+            "revisit_rounds": 0,
+            "total": 0,
+            "unflown_lane_count": 2
+          },
+          "uav3": {
+            "coverage_fraction": 0.5,
+            "lanes_not_imaged": [],
+            "outcome": "COMPLETE",
+            "reached": 2,
+            "revisit_end": null,
+            "revisit_lanes": 0,
+            "revisit_rounds": 0,
+            "total": 2,
+            "unflown_lane_count": 1
+          },
+          "uav4": {
+            "coverage_fraction": 0.5,
+            "lanes_not_imaged": [],
+            "outcome": "COMPLETE",
+            "reached": 2,
+            "revisit_end": null,
+            "revisit_lanes": 0,
+            "revisit_rounds": 0,
+            "total": 2,
+            "unflown_lane_count": 1
+          },
+          "uav5": {
+            "coverage_fraction": 0.0,
+            "lanes_not_imaged": [],
+            "outcome": "COMPLETE",
+            "reached": 0,
+            "revisit_end": null,
+            "revisit_lanes": 0,
+            "revisit_rounds": 0,
+            "total": 0,
+            "unflown_lane_count": 2
+          },
+          "uav6": {
+            "coverage_fraction": 0.0,
+            "lanes_not_imaged": [],
+            "outcome": "COMPLETE",
+            "reached": 0,
+            "revisit_end": null,
+            "revisit_lanes": 0,
+            "revisit_rounds": 0,
+            "total": 0,
+            "unflown_lane_count": 4
+          }
+        },
+        "termination": "SEARCH_COMPLETE"
+      },
+      "pass": true
+    },
+    "search_plan": {
+      "detail": [],
+      "pass": true
+    },
+    "search_safety": {
+      "detail": [],
+      "pass": true
+    },
+    "short_hop_complete": {
+      "detail": "SHORT_HOP_COMPLETE",
+      "pass": true
+    },
+    "six_vehicle_search": {
+      "detail": [
+        "uav1",
+        "uav2",
+        "uav3",
+        "uav4",
+        "uav5",
+        "uav6"
+      ],
+      "pass": true
+    },
+    "ten_vehicle_bindings": {
+      "detail": {
+        "uav1": "OK",
+        "uav10": "OK",
+        "uav2": "OK",
+        "uav3": "OK",
+        "uav4": "OK",
+        "uav5": "OK",
+        "uav6": "OK",
+        "uav7": "OK",
+        "uav8": "OK",
+        "uav9": "OK"
+      },
+      "pass": true
+    }
+  },
+  "findings": [
+    "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+  ],
+  "integration_level": "hardened_orchestrator_camera_reporting",
+  "scenario": "coverage",
+  "seed": 1,
+  "status": "pass"
+}

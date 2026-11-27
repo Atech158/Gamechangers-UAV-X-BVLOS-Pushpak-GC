@@ -60,3 +60,30 @@ def test_search_sweep_exposes_candidate_and_checks_geofence():
     fence.max_y_m = 90
     with pytest.raises(ValueError, match='geofence'):
         sweep.fleet_frame_plan(fleet, 30, None, fence, math.pi/2, math.pi/2, 10, 1)
+
+
+def test_endurance_budget_trims_lanes_and_respects_configured_endurance():
+    from uavx.flight.fleet_search_plan import budget_search_routes
+    lanes = {'a': [((0, 0), (0, 40)), ((0, 40), (0, 80)), ((0, 80), (0, 120))]}
+    routes = {'a': [(0, 0), (0, 0), (0, 40), (0, 40), (0, 80), (0, 80), (0, 120), (0, 0)]}
+    kw = dict(reserve_fraction=.1, cruise_mps=2, land_speed_mps=1, altitude_m=10,
+              takeoff_allowance_s=0, hold_s=0, landing_allowance_s=0,
+              min_separation_m=5, position_error_m=0)
+    full = budget_search_routes(lanes, routes, ['a'], endurance_s=200, **kw)
+    limited = budget_search_routes(lanes, routes, ['a'], endurance_s=110, **kw)
+    tighter = budget_search_routes(lanes, routes, ['a'], endurance_s=75, **kw)
+    assert full[0] == lanes and full[1] == routes and not full[2]['a']
+    assert len(limited[2]['a']) == 1 and len(tighter[2]['a']) > len(limited[2]['a'])
+    assert limited[2]['a'][0] == lanes['a'][-1]
+    assert limited[1]['a'][-1] == routes['a'][0]
+    assert limited[3]['a'] <= 110
+
+
+def test_endurance_rejects_infeasible_serial_recovery():
+    from uavx.flight.fleet_search_plan import budget_search_routes
+    lanes = {'a': [((0, 0), (0, 10))], 'b': [((20, 0), (20, 10))]}
+    routes = {n: [ls[0][0], *ls[0], ls[0][0]] for n, ls in lanes.items()}
+    with pytest.raises(ValueError, match='cannot accommodate'):
+        budget_search_routes(lanes, routes, ['b', 'a'], min_separation_m=5, position_error_m=0,
+                             endurance_s=20, reserve_fraction=.25, cruise_mps=2, land_speed_mps=1,
+                             altitude_m=10, takeoff_allowance_s=0, hold_s=0, landing_allowance_s=0)

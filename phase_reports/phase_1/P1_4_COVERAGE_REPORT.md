@@ -52,3 +52,47 @@ The coverage defect remains open. Initial routes and gap revisits are not budget
 Focused tests: `timeout 600 /home/azureuser/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase1_1_first_flight.py::test_cli_first_flight_gate_refusal_exits_2_without_arm_or_takeoff` — 16 passed. The requested wider targeted command remains to be run outside the socket-restricted sandbox. No simulator or physical UAV was run. P1.9/P1.10 findings are in [HARNESS_HANDOFF_P1_9.md](HARNESS_HANDOFF_P1_9.md).
 
 External targeted command, NOT_RUN: `timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_*.py src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_p1_3_horizontal_executor.py src/uavx/tests/test_phase2g_1_search_sweep.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2d_fix_failsafe.py`.
+
+## Harness findings — serial endurance budgeting, 2026-11-27, HEAD e47756a + working tree
+
+Added `fleet_search_plan.budget_search_routes`/`endurance_costs`: before flying, every vehicle's
+estimated launch + search + return + landing + reserve is checked against configured
+`safety.battery.uav_max_flight_time_s`, charging each vehicle in the serial recovery queue at the
+worst-case return point of every vehicle ahead of it (the `LandingScheduler` runs at most one
+descent at a time; this is unchanged — see [FINDINGS.md](HARNESS_HANDOFF_P1_9.md) and
+[harness evidence README](evidence/harness_p1_4_budget/README.md)). Whole tail lanes are trimmed,
+in increasing endurance-margin cost order, until the estimate fits; every trimmed lane is reported
+as `unflown_lanes` and `coverage_fraction` is computed against the original (untrimmed) lane count,
+so reduced coverage is visible rather than silently flown past the battery margin. An infeasible
+empty plan (even zero search lanes don't fit) raises and refuses, fail-closed.
+
+Harness batch, seeds 1-20, 7 scenarios x 20 seeds, logical mock only:
+
+| Scenario | Default mission (routes off) | `fleet_frame_routes: true` |
+| --- | --- | --- |
+| coverage | 0/20 pass | **20/20 pass** |
+| fleet_assignment, battery_rtl | 20/20 pass | 20/20 pass |
+| comm_loss, failure_recovery, full_campaign, target_verification | 0/20 pass (out of P1.4 scope; see [HARNESS_HANDOFF_P1_9.md](HARNESS_HANDOFF_P1_9.md)) | unchanged |
+| **Total** | **40 pass / 100 fail** | **60 pass / 80 fail** |
+
+`coverage` flips from fail (R_SAFE breach under the default layered search, or
+`RECOVERY_OPERATOR_INTERVENTION` from unbudgeted serial recovery with the switch on) to a clean
+pass under `fleet_frame_routes: true`: zero separation violations and confirmed intervention-free
+recovery. Seed 1 trims 18 of 20 planned lanes to fit the configured endurance — honest reduced
+coverage, not a bound evasion. Flying all 20 lanes within budget would need either a faster cruise
+speed/shorter transit (not assumed here) or a materially longer configured
+`safety.battery.uav_max_flight_time_s`/recharge between sorties (see
+[2H-4/2H-5](../phase_2H/) campaign work); neither was changed in this turn.
+
+`search.fleet_frame_routes` stays default OFF (unchanged); the 10/10 default-mission total is
+unaffected by this turn.
+
+A companion branch, `wip/p1-4-budget-codex`, additionally proposed releasing more than one
+vehicle for recovery at once to let a 10-UAV serial recovery fit the same budget. Rejected after
+review: it bypasses `LandingScheduler.next_release`'s existing, deliberately hardened invariant
+that at most one descent ever runs concurrently "whatever `max_concurrent_descents` says" — a
+gate weakening, regardless of the pairwise-separation revalidation proposed around it. Only the
+serial-only budgeting logic was merged; see
+[harness evidence README](evidence/harness_p1_4_budget/README.md) for the full comparison.
+
+Focused tests: `timeout 500 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_nav_stall_new_leg.py src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1c0_safety.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2g_1_search_sweep.py src/uavx/tests/test_phase2d_fix_failsafe.py src/uavx/tests/test_p1_3_horizontal_executor.py src/uavx/tests/test_phase1_1_first_flight.py` — 407 passed ([evidence/P1.4_budget_targeted_tests.txt](evidence/P1.4_budget_targeted_tests.txt)). No simulator or physical UAV was run.
