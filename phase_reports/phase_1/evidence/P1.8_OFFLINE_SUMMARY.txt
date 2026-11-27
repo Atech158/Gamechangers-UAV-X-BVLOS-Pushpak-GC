@@ -1,0 +1,9 @@
+P1.8 offline preparation, 2026-11-27
+Branch dev/p1.8-1km; HEAD 2ec7c9d0d1034eea63ba309da76a87bf7a373cef. Working tree left uncommitted.
+Runtime: NOT_RUN. Overall card acceptance: NOT VERIFIED. No simulator or arming.
+Mission and campaign configurations: config/p1_8_1km_mission.yaml and config/p1_8_1km_campaign.yaml.
+The campaign inherits 1200 s battery endurance and 840 s usable charge after reserves. Charging requires 300 s plus 120 s turnaround; 300 s is an experimental, unmeasured assumption, not an organizer specification. Last spawn is 1800 s; 3600 s and 20 waves are team safety bounds and can terminate an incomplete campaign. Full mission continuity and actual recharge remain unverified.
+New test: PYTHONPATH=/home/azureuser/uavx-wt-p1.8-1km/src:/home/azureuser/uavx-wt-p1.8-1km /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_8_1km_config.py
+Result: 2 passed in 0.37s (after final configuration edit).
+Related tests: same command with src/uavx/tests/test_p1_8_1km_config.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_phase2h_5_coverage.py. Full output in P1.8_PYTEST.log: 68 passed, 2 failed; camera receiver socket denied by sandbox (Operation not permitted). This run preceded the selection edit from explicit IDs to count 2; new tests were rerun afterwards.
+Missing card prerequisites in checkout: policies/AGENT_CONSTITUTION.md, policies/DECISION_AUTHORITY.md, context/COMPETITION_RULES.md, context/RECENT_2026_11_25_HANDOFF.md, schemas/phase_result.schema.json. Schema compliance cannot be established. Runtime requires separate run-specific authorization, watchdog, pinned binary/config, and suitable environment; no runtime acceptance claimed.

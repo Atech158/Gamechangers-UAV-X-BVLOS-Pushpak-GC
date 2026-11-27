@@ -1,0 +1,37 @@
+{
+  "phase_id": "P1.8",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "offline_tests": "PARTIAL",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": false,
+  "source_commit": "2ec7c9d0d1034eea63ba309da76a87bf7a373cef",
+  "branch": "dev/p1.8-1km",
+  "tests": {
+    "new_config": "2 passed",
+    "related": "68 passed, 2 failed (sandbox socket permission)",
+    "log": "phase_reports/phase_1/evidence/P1.8_PYTEST.log"
+  },
+  "missing_dependencies": [
+    "policies/AGENT_CONSTITUTION.md",
+    "policies/DECISION_AUTHORITY.md",
+    "context/COMPETITION_RULES.md",
+    "context/RECENT_2026_11_25_HANDOFF.md",
+    "schemas/phase_result.schema.json"
+  ],
+  "unresolved": [
+    "Runtime acceptance and continuity not verified",
+    "Recharge duration is an unmeasured experimental assumption",
+    "Team wave and time bounds can terminate incomplete campaign",
+    "Result schema unavailable; compliance not verified"
+  ],
+  "sha256": {
+    "config/p1_8_1km_mission.yaml": "0654b28e3f37150a6135b4cad1f1e321f1e5598b4ea787fccddba7df946cb760",
+    "config/p1_8_1km_campaign.yaml": "aafc9576636833cbe8753126d357388b1339f73ba40ae3e591c15a0dd52a3d9a",
+    "src/uavx/tests/test_p1_8_1km_config.py": "1b2b9f338a21705a4643027ce0f6249b8015f91d30faf9c35cf574625064f9bd",
+    "phase_reports/phase_1/OFFICIAL_P1.8.md": "60852608d164010572f71fefb81190538efc69440b70627e88b80012d60f0b67",
+    "phase_reports/phase_1/evidence/P1.8_PYTEST.log": "bca3ade7cdb35238c02bca4245e428fcf484c462f93e9ca67c28f66288c91ac4"
+  },
+  "notes": "RESULT keys normalized to phase_result-style fields (phase/head were non-schema). 300 s recharge remains an unmeasured experimental assumption. Two related-suite failures were sandbox socket denials, not silent skips."
+}
