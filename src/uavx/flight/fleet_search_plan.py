@@ -243,13 +243,32 @@ def plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap, need_m, 
     return result
 
 
-def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cruise_mps,
-                    land_speed_mps, altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s, minimum_shared_s=0):
-    """Nominal conservative serial-queue estimates, in simulation seconds.
+def recovery_queue_cost_s(routes, recovery_order, *, cruise_mps, land_speed_mps, altitude_m, landing_allowance_s):
+    """Per vehicle: its own worst-case direct return (from ANY point on its route, covering an interrupted
+    return too) and landing, plus the same for every vehicle recovering before it (serial recovery: one vehicle
+    lands at a time). A conservative, route-geometry-only bound on the time from "recovery starts now" to this
+    vehicle finally being on the ground - independent of how much of the route it has actually flown.
+    """
+    returns = {n: max(math.dist(r[0], p) for p in r) / cruise_mps for n, r in routes.items()}
+    landing = max(altitude_m / land_speed_mps, landing_allowance_s)
+    ahead = 0.0
+    result = {}
+    for n in recovery_order:
+        result[n] = ahead + returns[n] + landing
+        ahead += returns[n] + landing
+    return result
 
-    Every aircraft waits for the slowest search route. Earlier recoveries are
-    charged at their farthest route point, covering an interrupted return too.
-    This is a planning estimate, not a bound on stalls or authorization to fly.
+
+def endurance_breakdown(routes, recovery_order, *, endurance_s, reserve_fraction, cruise_mps,
+                        land_speed_mps, altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s,
+                        minimum_shared_s=0):
+    """Nominal conservative serial-queue estimate, split into parts.
+
+    `launch` and `queue_s` (recovery-queue position, return and landing) are bounds on route geometry alone, so
+    they hold regardless of how the flight actually unfolds. `shared_s` is the only nominal (not live-enforceable)
+    part: a planning estimate of search/transit duration. A live deadline check can swap it for real elapsed time
+    while keeping the other parts, which stay valid worst-case bounds. This is a planning estimate, not itself a
+    bound on stalls or authorization to fly.
     """
     vals = (endurance_s, cruise_mps, land_speed_mps, altitude_m, takeoff_allowance_s, hold_s,
             landing_allowance_s, reserve_fraction, minimum_shared_s)
@@ -260,21 +279,27 @@ def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cr
         raise ValueError('invalid endurance budgeting parameters')
     search = {n: sum(math.dist(a, b) for a, b in zip(r[:-2], r[1:-1])) / cruise_mps
               for n, r in routes.items()}
-    returns = {n: max(math.dist(r[0], p) for p in r) / cruise_mps for n, r in routes.items()}
-    landing = max(altitude_m / land_speed_mps, landing_allowance_s)
+    queue_s = recovery_queue_cost_s(routes, recovery_order, cruise_mps=cruise_mps, land_speed_mps=land_speed_mps,
+                                    altitude_m=altitude_m, landing_allowance_s=landing_allowance_s)
     # All launch sequentially, in reverse recovery order. Account for the
     # remaining takeoffs/transits after each vehicle launches.
     launch_order = list(reversed(recovery_order))
     launch = {n: takeoff_allowance_s + sum(takeoff_allowance_s + math.dist(routes[x][0], routes[x][1]) / cruise_mps
                                            for x in launch_order[i + 1:])
               for i, n in enumerate(launch_order)}
-    shared = max(max(search.values(), default=0), minimum_shared_s) + hold_s
-    ahead = 0.0
-    result = {}
-    for n in recovery_order:
-        result[n] = launch[n] + shared + ahead + returns[n] + landing + endurance_s * reserve_fraction
-        ahead += returns[n] + landing
-    return result
+    shared_s = max(max(search.values(), default=0), minimum_shared_s) + hold_s
+    return {"launch": launch, "shared_s": shared_s, "queue_s": queue_s, "reserve_s": endurance_s * reserve_fraction}
+
+
+def endurance_costs(routes, recovery_order, **kwargs):
+    """Nominal conservative serial-queue estimates, in simulation seconds.
+
+    Every aircraft waits for the slowest search route. Earlier recoveries are
+    charged at their farthest route point, covering an interrupted return too.
+    This is a planning estimate, not a bound on stalls or authorization to fly.
+    """
+    b = endurance_breakdown(routes, recovery_order, **kwargs)
+    return {n: b["launch"][n] + b["shared_s"] + b["queue_s"][n] + b["reserve_s"] for n in recovery_order}
 
 
 def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(), **budget):

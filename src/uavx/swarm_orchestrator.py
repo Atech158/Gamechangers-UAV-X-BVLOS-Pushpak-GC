@@ -2852,7 +2852,12 @@ class SwarmOrchestrator:
                       land_speed_mps=RtsPolicy().land_speed_mps, altitude_m=alt,
                       takeoff_allowance_s=sweep.takeoff_allowance_sim_s, hold_s=sweep.hold_sim_s,
                       landing_allowance_s=sweep.landing_reserve_sim_s,
-                      minimum_shared_s=sweep.max_search_sim_s if relay is not None else 0)
+                      # No minimum_shared_s floor: the pre-flight estimate no longer needs to pad the relay's
+                      # transit time up to the full sweep budget. The live endurance deadline below (searchers
+                      # and relays alike, see _run_search_sweep) enforces the real bound at flight time instead
+                      # of relying on this nominal estimate alone, and the relay on-station barrier there fails
+                      # closed, so dropping the floor no longer risks a relay left OFF_STATION or an overrun.
+                      minimum_shared_s=0)
         lanes, routes, trimmed, costs = budget_search_routes(
             lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
             fixed_names=relay.relay_of if relay is not None else (), **budget)
@@ -3088,6 +3093,30 @@ class SwarmOrchestrator:
         trackers = {u: CoverageTracker(p["waypoints"], p["strip_index"]) for u, p in plans.items()}
         res["coverage"] = {}
 
+        # Runtime endurance deadline (searchers AND relays): `launch` and `queue_s` (recovery-queue position,
+        # return and landing) are route-geometry bounds that hold regardless of how the flight unfolds; only the
+        # pre-flight `shared_s` term (nominal search/transit duration) is an estimate. Here it is replaced by the
+        # REAL elapsed sim time since this phase started, so a vehicle ends its search/hold and starts recovery
+        # before a delay (holds, retries, a longer-than-planned transit) could run it past the endurance budget -
+        # unlike the pre-flight check alone, which only bounds the nominal plan, not the live flight.
+        deadline_sim_s: Dict[str, float] = {}
+        if fleet_routes is not None:
+            from uavx.flight.fleet_search_plan import endurance_breakdown
+            _b = endurance_breakdown(fleet_routes["routes"], fleet_routes["recovery_order"],
+                                     **fleet_routes["endurance_budget"])
+            deadline_sim_s = {n: endurance_s - _b["launch"][n] - _b["queue_s"][n] - _b["reserve_s"]
+                              for n in fleet_routes["recovery_order"]}
+
+        def endurance_deadline_exceeded(u_id: str) -> bool:
+            # clock.sim_elapsed_s is measured from this profile's CHECK-phase start (mission_clock.start(),
+            # before HOLD and SEARCH), the same reference point `launch` and `queue_s` assume; unlike
+            # `budget_used()` it is deliberately NOT offset by `sweep_start_sim`.
+            d = deadline_sim_s.get(u_id)
+            if d is None:
+                return False
+            clock.update()
+            return clock.sim_elapsed_s >= d
+
         async def fly_to(u_id: str, x: float, y: float, alt: float, prev: Tuple[float, float]) -> Optional[str]:
             """One gated goto and wait. None on arrival, else the reason this vehicle's search ends."""
             if withdrawn(u_id):
@@ -3097,6 +3126,8 @@ class SwarmOrchestrator:
             if budget_used():
                 budget_hit.add(u_id)
                 return "BUDGET_EXHAUSTED"
+            if endurance_deadline_exceeded(u_id):
+                return "ENDURANCE_DEADLINE"
             if self.verification is not None and u_id in plans:
                 searcher_ids = [v for v in plans if v not in reassign_to]      # relay-reassigned: not a searcher
                 outcome = await self._verification_at_waypoint(u_id, alt, searcher_ids)
@@ -3124,6 +3155,8 @@ class SwarmOrchestrator:
                 if budget_used():
                     budget_hit.add(u_id)
                     return "BUDGET_EXHAUSTED"
+                if endurance_deadline_exceeded(u_id):
+                    return "ENDURANCE_DEADLINE"
                 st = drone.state
                 if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
                     if fleet_routes is not None:
@@ -3240,26 +3273,35 @@ class SwarmOrchestrator:
         searchers_done = asyncio.Event()
         searching: Set[str] = set()
 
-        async def hold_at(u_id: str, idx: int, keep_holding: Callable[[], bool]) -> str:
-            """Fly to relay station idx at the vehicle's OWN layer and hold while keep_holding() (2H-1 / 2H-6)."""
+        async def hold_at(u_id: str, idx: int, keep_holding: Callable[[], bool], already_there: bool = False) -> str:
+            """Fly to relay station idx at the vehicle's OWN layer (unless already confirmed there) and hold while
+            keep_holding() (2H-1 / 2H-6). Bounded by the same live endurance deadline as a searcher: a relay must
+            start its own return before it could run out of endurance holding station."""
             st = relay_plan.stations[idx]
             leg = res["relay"]["legs"].setdefault(u_id, {"station": st.index, "on_station_sim_s": None, "outcome": None})
-            s0 = self.drones[u_id].state
-            out = await fly_to(u_id, st.position[0], st.position[1], alts[u_id], (s0.local_x_m, s0.local_y_m))
-            if out:
-                return out
-            leg["on_station_sim_s"] = round(now_s(), 1)
+            if not already_there:
+                s0 = self.drones[u_id].state
+                out = await fly_to(u_id, st.position[0], st.position[1], alts[u_id], (s0.local_x_m, s0.local_y_m))
+                if out:
+                    return out
+                leg["on_station_sim_s"] = round(now_s(), 1)
             while keep_holding():
                 if withdrawn(u_id):
                     return withdrawn(u_id)
                 if self._progress_stopped():
                     return "STOPPED"
+                if endurance_deadline_exceeded(u_id):
+                    return "ENDURANCE_DEADLINE"
                 await asyncio.sleep(0.5)
             return "ON_STATION"
 
         async def hold_station(u_id: str) -> str:
-            """Phase 2H-1: a planned relay holds its station until every searcher has finished."""
-            return await hold_at(u_id, relay_plan.relay_of[u_id], lambda: not searchers_done.is_set())
+            """Phase 2H-1: a planned relay holds its station until every searcher has finished. On the
+            fleet-frame-route path, arrival was already confirmed by the pre-search on-station barrier below,
+            so this does not re-transit; on the legacy path it still transits concurrently with the searchers
+            (unchanged, tested degraded-operation behaviour)."""
+            return await hold_at(u_id, relay_plan.relay_of[u_id], lambda: not searchers_done.is_set(),
+                                 already_there=fleet_routes is not None)
 
         async def search_or_relay(u_id: str) -> str:
             """Sweep; if the connectivity monitor reassigned this searcher (2H-6), then hold the failed relay's station
@@ -3312,6 +3354,15 @@ class SwarmOrchestrator:
                 for ev in monitor.update(t, samples):
                     (logger.warning if ev.state in ("TELEMETRY_LOST", "FAILED", "OFF_STATION") else logger.info)(
                         "[%s] connectivity %s -> %s %s", ev.vehicle, ev.kind, ev.state, ev.detail)
+                    if ev.kind == "RELAY" and ev.state == "OFF_STATION" and fleet_routes is not None:
+                        # Fail closed only on the fleet-frame-route path, which has no reassignment/degraded-
+                        # operation alternative (that exists only for the legacy path, guarded below by
+                        # `fleet_routes is None`, with its own tested recovery behaviour left unchanged). A
+                        # relay drifting off an already-confirmed station there is not just logged, it ends
+                        # mission progression. Staggered recovery (shutdown()) follows for everyone; this never
+                        # shortens or skips recovery, only stops further search progress.
+                        self._request_stop("RELAY_OFF_STATION", f"{ev.vehicle} is more than station tolerance "
+                                           f"from its planned relay station")
                 if station_of and fleet_routes is None:
                     for veh, idx, failed in monitor.relay_recovery(t, samples, station_of,
                                                                    sorted(searching - set(reassign_to))):
@@ -3322,8 +3373,21 @@ class SwarmOrchestrator:
                 await asyncio.sleep(sweep.safety_tick_wall_s)
 
         ids = [v.name for v in searchers]
-        searching.update(ids)
         relay_ids = list(relay_plan.relay_of) if relay_plan is not None else []
+        # Fail closed only on the fleet-frame-route path (full fleet-frame search with planned relays): it has
+        # no reassignment/degraded-operation alternative (the legacy path's monitor-driven reassignment, tested
+        # below under `fleet_routes is None`, is left exactly as it was). Every planned relay must be confirmed
+        # on station BEFORE any searcher starts flying lanes, so a searcher never flies an uncovered leg while
+        # its relay is still in transit.
+        if relay_ids and fleet_routes is not None:
+            transit_out = await asyncio.gather(*(hold_at(r, relay_plan.relay_of[r], lambda: False) for r in relay_ids),
+                                               return_exceptions=True)
+            failed = [(r, o) for r, o in zip(relay_ids, transit_out) if o not in (None, "ON_STATION")]
+            if failed or self._progress_stopped():
+                self._termination_reason = self._stop_request or "RELAY_NOT_ON_STATION"
+                logger.error("Relay(s) not confirmed on-station before search start: %s", failed)
+                return
+        searching.update(ids)
         monitor_task = asyncio.create_task(monitor_loop(), name="connectivity-monitor") if monitor is not None else None
         try:
             results = await asyncio.gather(run_searchers(), *(hold_station(r) for r in relay_ids), return_exceptions=True)

@@ -13,8 +13,8 @@ from uavx.coordinates import gps_to_local_xy
 from uavx.flight import airspace_reservation
 from uavx.flight.fleet_search_plan import plan_gap_revisits, validate_interrupted_returns
 from uavx.swarm_orchestrator import SwarmOrchestrator
-from uavx.tests.test_phase2f_1b2_short_hop import calls_of
-from uavx.tests.test_phase2f_1c0_safety import SafeFake, safe  # noqa: F401  (fixture)
+from uavx.tests.test_phase2f_1b2_short_hop import HopFake, calls_of
+from uavx.tests.test_phase2f_1c0_safety import SafeFake, at_phase, safe  # noqa: F401  (fixture)
 from uavx.tests.test_phase2f_multi_uav import fleet_fake, fleet_manifest  # noqa: F401  (fixtures)
 
 SEARCH_YAML = "config/uavsim_1uav_search_sweep.yaml"
@@ -245,3 +245,68 @@ def test_relay_corridor_reserves_unflown_band_and_checks_returns(safe, tmp_path)
     assert not fr['lanes'][relay]
     assert validate_interrupted_returns(fr['routes'], fr['min_separation_m'], fr['position_error_m'])
     assert not safe.instances
+
+
+# ------------------------------------------------------------------- P1.? runtime endurance deadline / on-station
+
+
+def test_relay_not_confirmed_on_station_fails_closed_before_any_search_leg(safe, tmp_path):
+    """A relay that never reaches its station (frozen: every goto times out) must stop the fleet-frame-route
+    search before any searcher flies a lane, not degrade and continue (that degraded path is the LEGACY,
+    non-fleet-frame relay executor's tested behaviour, unchanged; see test_phase2h_1b_relay_mission.py)."""
+    cfg = cfg_for(tmp_path, n=2, extent=[-150.0, 150.0, -100.0, 100.0], relays=1, relay_comm_range_m=50,
+                  max_search_sim_s=100, min_leg_timeout_wall_s=0.3, leg_timeout_rtf_floor=1000.0)
+    cfg.gcs.local_x_m, cfg.gcs.local_y_m = -230.0, -200.0
+    orch = make(tmp_path, cfg, n=2)
+    fr = orch.fleet_frame_routes
+    relay_name = next(iter(fr['relay_plan'].relay_of))
+    searcher_name = next(n for n in fr['routes'] if n != relay_name)
+    relay_sysid = next(v.sysid for v in orch.fleet_identities if v.name == relay_name)
+    HopFake.frozen_sysids = {relay_sysid}
+    asyncio.run(orch.run(max_duration_s=600))
+    assert orch._termination_reason == "RELAY_NOT_ON_STATION"
+    by = {f.uav_id: f for f in safe.instances}
+    assert not calls_of(by[searcher_name], "goto_location")   # the searcher never started a lane
+    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+
+
+def test_relay_drifting_off_an_already_confirmed_station_fails_closed(safe, tmp_path):
+    """Once a relay is confirmed on station, drifting off it (not merely logged) ends mission progression;
+    staggered recovery still runs and still confirms landed/disarmed."""
+    cfg = cfg_for(tmp_path, n=2, extent=[-150.0, 150.0, -100.0, 100.0], relays=1, relay_comm_range_m=50,
+                  max_search_sim_s=100)
+    cfg.gcs.local_x_m, cfg.gcs.local_y_m = -230.0, -200.0
+    orch = make(tmp_path, cfg, n=2)
+    fr = orch.fleet_frame_routes
+    relay_name = next(iter(fr['relay_plan'].relay_of))
+
+    def drift(o):
+        st = o.drones[relay_name].state
+        st.local_x_m += 1000.0    # far outside station_tolerance_m (default 10 m)
+
+    at_phase(orch, "SEARCH", drift, when=lambda: orch.search_result.get("relay", {}).get("legs", {})
+             .get(relay_name, {}).get("on_station_sim_s") is not None)
+    asyncio.run(orch.run(max_duration_s=600))
+    assert orch._termination_reason == "RELAY_OFF_STATION"
+    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+
+
+def test_live_endurance_deadline_ends_search_before_the_nominal_sweep_budget(safe, tmp_path, monkeypatch):
+    """The pre-flight endurance estimate is nominal; the live deadline (real elapsed sim time, same `launch`,
+    `queue_s` and `reserve_s` the pre-flight check trusted) must independently end a vehicle's search once it
+    is due, well before the (deliberately huge) nominal sweep budget would ever stop it."""
+    import uavx.flight.fleet_search_plan as fsp
+    cfg = cfg_for(tmp_path, max_search_sim_s=1e6)
+    orch = make(tmp_path, cfg)
+    real_breakdown = fsp.endurance_breakdown
+
+    def due_at_once(routes, order, **kw):
+        b = real_breakdown(routes, order, **kw)
+        return {**b, "launch": {n: 0.0 for n in order}, "queue_s": {n: kw["endurance_s"] for n in order},
+                "reserve_s": 0.0}
+
+    monkeypatch.setattr(fsp, "endurance_breakdown", due_at_once)
+    asyncio.run(orch.run(max_duration_s=600))
+    res = orch.search_result
+    assert any(leg["outcome"] == "ENDURANCE_DEADLINE" for leg in res["legs"].values())
+    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"

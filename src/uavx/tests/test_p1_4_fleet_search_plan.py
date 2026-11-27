@@ -108,3 +108,24 @@ def test_endurance_rejects_infeasible_serial_recovery():
         budget_search_routes(lanes, routes, ['b', 'a'], min_separation_m=5, position_error_m=0,
                              endurance_s=20, reserve_fraction=.25, cruise_mps=2, land_speed_mps=1,
                              altitude_m=10, takeoff_allowance_s=0, hold_s=0, landing_allowance_s=0)
+
+
+def test_endurance_breakdown_parts_sum_to_the_same_total_as_endurance_costs():
+    """A live deadline check (SwarmOrchestrator._run_search_sweep) replaces `shared_s` with real elapsed time
+    but must keep using the SAME `launch`, `queue_s` and `reserve_s` that the pre-flight check trusted."""
+    from uavx.flight.fleet_search_plan import endurance_breakdown, endurance_costs, recovery_queue_cost_s
+    routes = {'a': [(0, 0), (0, 0), (0, 40), (0, 40), (0, 0)],
+              'b': [(20, 0), (20, 0), (20, 40), (20, 40), (20, 0)]}
+    order = ['b', 'a']
+    kw = dict(endurance_s=1200, reserve_fraction=.25, cruise_mps=5, land_speed_mps=2, altitude_m=20,
+              takeoff_allowance_s=30, hold_s=5, landing_allowance_s=60, minimum_shared_s=0)
+    costs = endurance_costs(routes, order, **kw)
+    b = endurance_breakdown(routes, order, **kw)
+    for n in order:
+        assert costs[n] == pytest.approx(b["launch"][n] + b["shared_s"] + b["queue_s"][n] + b["reserve_s"])
+    # queue_s matches the standalone recovery-queue helper, and is strictly increasing along the recovery
+    # order (each vehicle waits for every earlier one's full return-and-land).
+    queue = recovery_queue_cost_s(routes, order, cruise_mps=kw["cruise_mps"], land_speed_mps=kw["land_speed_mps"],
+                                  altitude_m=kw["altitude_m"], landing_allowance_s=kw["landing_allowance_s"])
+    assert queue == b["queue_s"]
+    assert queue[order[1]] > queue[order[0]] > 0.0
