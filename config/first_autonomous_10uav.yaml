@@ -43,16 +43,16 @@ flight_backend:
     # against webots_v1_n10 manifest; official R_SAFE metric pending.
     # The staged executor returns after hold/return and does not yet run search_sweep.
     holding_points:
-      "1": [-140.0, -210.0]
-      "2": [-140.0, -90.0]
-      "3": [-140.0, 30.0]
-      "4": [-140.0, 90.0]
-      "5": [-140.0, 210.0]
-      "6": [-160.0, 250.0]
-      "7": [-160.0, -250.0]
-      "8": [-140.0, -150.0]
-      "9": [-140.0, -30.0]
-      "10": [-140.0, 150.0]
+      "1": [-390.0, -210.0]
+      "2": [-390.0, -90.0]
+      "3": [-390.0, 30.0]
+      "4": [-390.0, 90.0]
+      "5": [-390.0, 210.0]
+      "6": [-410.0, 250.0]
+      "7": [-410.0, -250.0]
+      "8": [-390.0, -150.0]
+      "9": [-390.0, -30.0]
+      "10": [-390.0, 150.0]
     base_layer_alt_m: 20.0
     layer_spacing_m: 5.0
     max_layer_alt_m: 40.0
@@ -68,7 +68,7 @@ flight_backend:
     require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
     link_failsafe_drill: true       # proven by a disarmed drill on every vehicle. Scenario must load the overlay parm
   search_sweep:                   # PROVISIONAL: search is configured but staged cycle currently returns before search
-    extent: [-250.0, -130.0, -100.0, 100.0]
+    extent: [-500.0, -380.0, -100.0, 100.0]
     overlap: 0.2
     cruise_mps: 5.0
     max_search_sim_s: 720.0
@@ -76,12 +76,13 @@ flight_backend:
     geofence_margin_m: 10.0
     relays: 2
 
+# Manifest binding overlays GCS and geofence from the run geometry.
 gcs:
   id: GCS_0
   latitude_deg: 47.397742
   longitude_deg: 8.5407589
   altitude_m: 489.5
-  local_x_m: -365.0
+  local_x_m: -615.0
   local_y_m: 0.0
   local_z_m: 1.5
   comm_range_m: 100.0
@@ -92,10 +93,10 @@ safety:
   speed_noise_tolerance_mps: 0.1
   max_poi_reporting_latency_s: 10.0
   geofence:
-    min_x: -400.0
-    max_x: 270.0
-    min_y: -270.0
-    max_y: 270.0
+    min_x: -650.0
+    max_x: 520.0
+    min_y: -520.0
+    max_y: 520.0
     min_alt_m: 0.0
     max_alt_m: 40.0
     min_lat: 47.39
@@ -118,7 +119,7 @@ search:
 points_of_interest:
 - id: HOVER_STATION
   name: Test_Hover_Station
-  local_x_m: -300.0
+  local_x_m: -550.0
   local_y_m: 0.0
   latitude_deg: 47.397742
   longitude_deg: 8.541619952057593
@@ -139,7 +140,7 @@ perception:
   camera_frame_port: 15800
   confirm_frames: 2
   coverage_extent:
-  - -400.0
-  - -200.0
+  - -650.0
+  - -450.0
   - -100.0
   - 100.0
