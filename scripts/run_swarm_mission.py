@@ -381,6 +381,11 @@ def main():
             logger.critical("Exit 5: the mission software failed. Recovery status: %s",
                             orchestrator.safety_timeline.get("recovery_status") or "UNKNOWN: do NOT stop the simulator")
             sys.exit(5)
+        if getattr(summary, "termination_reason", None) in {
+            "FLEET_PREFLIGHT_FAILED", "FLEET_NOT_VERIFIED", "FLIGHT_BACKEND_CONNECT_FAILED",
+        }:
+            logger.error("Exit 2: mission refused before takeoff (%s).", summary.termination_reason)
+            sys.exit(2)
         if getattr(summary, "termination_reason", None) == "SHORT_HOP_RETURN_NOT_VERIFIED":
             logger.error("Landed and disarmed, but the RTL return was not verified: this flight is not accepted.")
             sys.exit(6)
