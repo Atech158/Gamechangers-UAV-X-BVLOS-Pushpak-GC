@@ -136,6 +136,10 @@ class WaveResult:
     vehicle_outcomes: Dict[str, str] = field(default_factory=dict)   # non-ACTIVE outcomes (isolated, etc.)
     observed_lanes: List[Dict[str, Any]] = field(default_factory=list)   # lanes that passed the imaging rule (2H-5)
     unresolved: List[Dict[str, Any]] = field(default_factory=list)       # detected, NOT delivered: id, position, time
+    # Phase 1.9 campaign fix: requested (in WaveRequest.vehicles) but dropped before flight because no search lane
+    # survived the endurance budget without them (see SwarmOrchestrator._plan_fleet_frame_routes). Never armed or
+    # launched this wave: apply_wave must not charge them a sortie, flown time, or a turnaround/recharge wait.
+    not_launched: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -227,6 +231,8 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
     # (it includes ground time before take-off), so it is the conservative estimate. Without a span: a full charge.
     span = (float(res.sim_end_s) - float(req.sim_now_s)) if res.sim_end_s is not None else None
     for name in req.vehicles:
+        if name in res.not_launched:
+            continue   # dropped pre-flight (no search lane survived the budget): untouched, eligible next wave
         v = state.vehicles[name]
         v.sorties += 1
         if name in res.flown_s:
@@ -282,7 +288,8 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
                         "coverage_lanes_merged": merged, "coverage_lanes_rejected": rejected,
                         "termination": res.termination_reason, "recovery": res.recovery_status,
                         "delivered": list(res.delivered_marker_ids), "detected": list(res.detected_marker_ids),
-                        "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s)})
+                        "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s),
+                        "not_launched": list(res.not_launched)})
     if res.recovery_status != SAFE_RECOVERY:
         return f"wave {req.index} recovery {res.recovery_status!r}: no further launch (operator per runbook)"
     if clock_problem is not None:
@@ -315,12 +322,13 @@ def wave_result_from_summary(summary: Any, vehicles: Sequence[str]) -> WaveResul
     unresolved = [{"marker_id": int(t["marker_id"]), "position": t.get("estimated_enu"),
                    "detected_at_s": t.get("detected_at_s")}
                   for t in targets if t.get("reporting_state") not in DELIVERED_STATES]
+    not_launched = [str(u) for u in (fd.get("not_launched") or [])]
     return WaveResult(termination_reason=str(d.get("termination_reason") or "UNKNOWN"),
                       recovery_status=tl.get("recovery_status"), delivered_marker_ids=delivered,
                       detected_marker_ids=detected, sim_end_s=sim_end,
                       flown_s={},          # not recorded per vehicle: apply_wave uses the wave's sim span instead
                       vehicle_outcomes={u: o for u, o in outcomes.items() if o != "ACTIVE"},
-                      observed_lanes=observed, unresolved=unresolved)
+                      observed_lanes=observed, unresolved=unresolved, not_launched=not_launched)
 
 
 # ----------------------------------------------------------------------------------------------- runner

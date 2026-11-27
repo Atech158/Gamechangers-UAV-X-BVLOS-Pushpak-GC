@@ -109,6 +109,12 @@ def main(argv=None) -> int:
     async def run_wave(req: WaveRequest) -> WaveResult:
         wave_cfg = copy.deepcopy(base)
         wave_cfg.flight_backend.uavsim_vehicles = ",".join(req.vehicles)
+        # Phase 1.9 campaign fix: ONLY a multi-wave campaign may drop a searcher the endurance budget trims to
+        # zero lanes from a wave before flight (see SearchSweep.drop_laneless_searchers); it stays eligible for
+        # the next WaveRequest. A single hardened mission run (scripts/run_swarm_mission.py, the harness's other
+        # scenarios) never sets this, so their "every requested vehicle participates" behaviour is unchanged.
+        wave_cfg.flight_backend.search_sweep = dict(wave_cfg.flight_backend.search_sweep or {},
+                                                    drop_laneless_searchers=1.0)
         orch = SwarmOrchestrator(config=wave_cfg, sim_mode="sitl", custom_log_dir=str(log_root / f"wave_{req.index}"),
                                  flight_backend="ardupilot", uavsim_manifest=a.uavsim_manifest,
                                  uavsim_vehicles=",".join(req.vehicles),

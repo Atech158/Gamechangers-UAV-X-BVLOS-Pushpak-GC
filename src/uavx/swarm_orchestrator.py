@@ -165,7 +165,7 @@ class SwarmOrchestrator:
         self.flight_pins_path = flight_pins
         # Phase 2H-5: persisted search coverage from earlier waves (coverage_history.CoverageHistory.to_dict()).
         # Validated at CHECK against this mission's search area; invalid state rejects the plan before any movement.
-        self.coverage_history_input: Optional[Dict[str, Any]] = dict(coverage_history) if coverage_history else None
+        self.coverage_history_input: Optional[Dict[str, Any]] = dict(coverage_history) if coverage_history is not None else None
         # Phase 2H-4 (mission campaign): markers a previous wave already delivered to the GCS with verified evidence.
         # This run neither detects nor reports them again. Empty (the default) = unchanged single-run behaviour.
         self.known_reported_marker_ids: List[int] = sorted({int(m) for m in (known_reported_marker_ids or [])})
@@ -180,6 +180,10 @@ class SwarmOrchestrator:
         self.fleet_connection_report: Dict[str, str] = {}
         self.fleet_connection_verified = False
         self.vehicle_outcomes: Dict[str, str] = {}
+        # Phase 1.9 campaign fix: searchers dropped pre-flight because no search lane survived the endurance
+        # budget (see _plan_fleet_frame_routes). Never armed or launched this wave; a campaign runner must not
+        # charge them a sortie or flown time for it, so they stay eligible for the very next wave.
+        self.not_launched_vehicle_names: List[str] = []
         # Phase 2F-1b (multi-UAV only; all None/empty for a single UAV, whose behaviour is unchanged)
         self.fleet_safety_cfg: Optional[FleetSafetyConfig] = None
         self.fleet_identities: List[Any] = []
@@ -250,6 +254,29 @@ class SwarmOrchestrator:
                     elif fleet_route_search:
                         # Phase 1.4: the validated fleet frame routes; the launch track is pad -> first lane point.
                         self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
+                        dropped = self.fleet_frame_routes.get("dropped_searchers") or []
+                        if dropped:
+                            # Phase 1.9 campaign fix: these searchers kept zero search lane once the endurance
+                            # budget was re-run without them included (see _plan_fleet_frame_routes). Drop them
+                            # from THIS wave entirely (never armed) instead of burning a sortie and a recovery-
+                            # queue slot on a vehicle that would fly no search lane; the campaign runner keeps
+                            # them fully eligible for the next wave.
+                            logger.warning("Wave: dropping %s before flight (no search lane survives the "
+                                           "endurance budget with this wave's fleet); eligible next wave", dropped)
+                            self.not_launched_vehicle_names = list(dropped)
+                            # fleet_safety.plan_launch's hard pad-distance floor checks every known pad, including
+                            # parked ones: a grounded-this-wave vehicle's pad is still occupied, so it must stay a
+                            # parked obstacle, not disappear from the launch-separation check.
+                            self.parked_identities = self.parked_identities + [v for v in self.fleet_identities
+                                                                               if v.name in dropped]
+                            self.fleet_identities = [v for v in self.fleet_identities if v.name not in dropped]
+                            self.uavsim_vehicles = [v for v in self.uavsim_vehicles if v.name not in dropped]
+                            if self.uavsim_vehicles:
+                                self.uavsim_vehicle = self.uavsim_vehicles[0]
+                            # config.fleet (connections, battery monitor registration, heartbeat/DTN state, the
+                            # mission loop) must agree with the trimmed fleet_identities/uavsim_vehicles above, or
+                            # a dropped vehicle's id has no altitude-plan/layer entry where those loops expect one.
+                            config.fleet = [u for u in config.fleet if u.id not in dropped]
                         first = {n: tuple(r[1]) for n, r in self.fleet_frame_routes["routes"].items()}
                     else:
                         raise ValueError("horizontal transition gate requires explicit short_hop waypoints or a "
@@ -2792,11 +2819,22 @@ class SwarmOrchestrator:
             search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
         area = sweep.area(getattr(self.uavsim_manifest, "roi", None))
         gf, margin = config.safety.geofence, sweep.geofence_margin_m
-        reserved_lanes = {}
+        budget = dict(endurance_s=min(float(config.safety.battery.uav_max_flight_time_s),
+                                      sweep.endurance_sim_s or float(config.safety.battery.uav_max_flight_time_s)),
+                      reserve_fraction=sweep.endurance_reserve_fraction, cruise_mps=sweep.cruise_mps,
+                      land_speed_mps=RtsPolicy().land_speed_mps, altitude_m=alt,
+                      takeoff_allowance_s=sweep.takeoff_allowance_sim_s, hold_s=sweep.hold_sim_s,
+                      landing_allowance_s=sweep.landing_reserve_sim_s,
+                      # No minimum_shared_s floor: the pre-flight estimate no longer needs to pad the relay's
+                      # transit time up to the full sweep budget. The live endurance deadline below (searchers
+                      # and relays alike, see _run_search_sweep) enforces the real bound at flight time instead
+                      # of relying on this nominal estimate alone, and the relay on-station barrier there fails
+                      # closed, so dropping the floor no longer risks a relay left OFF_STATION or an overrun.
+                      minimum_shared_s=0)
 
-        def add_relay_routes(lanes, routes):
+        def add_relay_routes(lanes, routes, present):
             if relay is not None:
-                for v in self.fleet_identities:
+                for v in present:
                     if v.name not in relay.relay_of:
                         continue
                     pad = (float(v.pad[0]), float(v.pad[1]))
@@ -2812,60 +2850,70 @@ class SwarmOrchestrator:
                         raise ValueError(f"{name}: route outside geofence margin")
             validate_interrupted_returns(routes, sep, err)
 
-        try:
-            lanes, routes = sweep.fleet_frame_plan(
-                search_fleet, alt, getattr(self.uavsim_manifest, "roi", None), gf,
-                math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
-            add_relay_routes(lanes, routes)
-        except ValueError as first:
-            if relay is None:
-                raise
-            # Reserve the relay's pad band for its transit and station. Its
-            # lanes are explicitly unflown; searchers must never cross it.
-            from uavx.flight.fleet_search_plan import plan_pad_bands, _boustrophedon
-            pads = {v.name: (float(v.pad[0]), float(v.pad[1])) for v in self.fleet_identities}
-            hfov, vfov = math.radians(perc.hfov_deg), math.radians(perc.vfov_deg)
-            aspect = math.tan(vfov / 2) / math.tan(hfov / 2)
-            for axis in sorted((0, 1), key=lambda k: -(max(p[k] for p in pads.values()) -
-                                                         min(p[k] for p in pads.values()))):
-                try:
-                    candidate = plan_pad_bands(area, pads, alt, hfov, aspect, sweep.overlap, sep + 2 * err, axis)
-                    reserved = {n: candidate[n] for n in relay.relay_of}
-                    lanes = {n: ls for n, ls in candidate.items() if n not in relay.relay_of}
-                    routes = {n: _boustrophedon(pads[n], ls) + [pads[n]] for n, ls in lanes.items()}
-                    add_relay_routes(lanes, routes)
-                except ValueError:
-                    continue
-                reserved_lanes = reserved
-                break
-            else:
-                raise first
-        if self.coverage_history_input is not None:
-            history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=area)
-            search_routes = {n: r for n, r in routes.items() if relay is None or n not in relay.relay_of}
-            routes.update(order_routes_by_history(search_routes, history, min(footprint_m(alt)) / 2.0, sep, err))
-            validate_interrupted_returns(routes, sep, err)
-        recovery_order = [v.name for v in sorted(self.fleet_identities, key=lambda v: (v.sysid, v.name), reverse=True)]
-        budget = dict(endurance_s=min(float(config.safety.battery.uav_max_flight_time_s),
-                                      sweep.endurance_sim_s or float(config.safety.battery.uav_max_flight_time_s)),
-                      reserve_fraction=sweep.endurance_reserve_fraction, cruise_mps=sweep.cruise_mps,
-                      land_speed_mps=RtsPolicy().land_speed_mps, altitude_m=alt,
-                      takeoff_allowance_s=sweep.takeoff_allowance_sim_s, hold_s=sweep.hold_sim_s,
-                      landing_allowance_s=sweep.landing_reserve_sim_s,
-                      # No minimum_shared_s floor: the pre-flight estimate no longer needs to pad the relay's
-                      # transit time up to the full sweep budget. The live endurance deadline below (searchers
-                      # and relays alike, see _run_search_sweep) enforces the real bound at flight time instead
-                      # of relying on this nominal estimate alone, and the relay on-station barrier there fails
-                      # closed, so dropping the floor no longer risks a relay left OFF_STATION or an overrun.
-                      minimum_shared_s=0)
-        lanes, routes, trimmed, costs = budget_search_routes(
-            lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
-            fixed_names=relay.relay_of if relay is not None else (), **budget)
+        # Phase 1.9 campaign fix: a searcher whose every lane is trimmed by the endurance budget below still used
+        # to launch and still occupied a slot in the serial recovery queue, so its (unflown) band was never picked
+        # up by anyone else and a later wave of the same fleet repeated the same trim. Instead, drop any searcher
+        # left with zero lanes from THIS wave's search fleet and re-plan (smaller fleet: a bigger per-vehicle band,
+        # AND a shorter serial recovery queue for those who remain) until nobody left searching is laneless, or
+        # dropping further would leave no searcher at all (never drop everyone). Relays are never dropped: their
+        # job is the relay station, not a search lane, and fixed_names already protects their routes from trimming.
+        dropped_searchers: List[str] = []
+        while True:
+            present = [v for v in self.fleet_identities if v.name not in dropped_searchers]
+            current_search = [v for v in search_fleet if v.name not in dropped_searchers]
+            reserved_lanes = {}
+            try:
+                lanes, routes = sweep.fleet_frame_plan(
+                    current_search, alt, getattr(self.uavsim_manifest, "roi", None), gf,
+                    math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
+                add_relay_routes(lanes, routes, present)
+            except ValueError as first:
+                if relay is None:
+                    raise
+                # Reserve the relay's pad band for its transit and station. Its
+                # lanes are explicitly unflown; searchers must never cross it.
+                from uavx.flight.fleet_search_plan import plan_pad_bands, _boustrophedon
+                pads = {v.name: (float(v.pad[0]), float(v.pad[1])) for v in present}
+                hfov, vfov = math.radians(perc.hfov_deg), math.radians(perc.vfov_deg)
+                aspect = math.tan(vfov / 2) / math.tan(hfov / 2)
+                for axis in sorted((0, 1), key=lambda k: -(max(p[k] for p in pads.values()) -
+                                                             min(p[k] for p in pads.values()))):
+                    try:
+                        candidate = plan_pad_bands(area, pads, alt, hfov, aspect, sweep.overlap, sep + 2 * err, axis)
+                        reserved = {n: candidate[n] for n in relay.relay_of}
+                        lanes = {n: ls for n, ls in candidate.items() if n not in relay.relay_of}
+                        routes = {n: _boustrophedon(pads[n], ls) + [pads[n]] for n, ls in lanes.items()}
+                        add_relay_routes(lanes, routes, present)
+                    except ValueError:
+                        continue
+                    reserved_lanes = reserved
+                    break
+                else:
+                    raise first
+            if self.coverage_history_input is not None:
+                history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=area)
+                search_routes = {n: r for n, r in routes.items() if relay is None or n not in relay.relay_of}
+                routes.update(order_routes_by_history(search_routes, history, min(footprint_m(alt)) / 2.0, sep, err))
+                validate_interrupted_returns(routes, sep, err)
+            recovery_order = [v.name for v in sorted(present, key=lambda v: (v.sysid, v.name), reverse=True)]
+            had_lanes = {n: bool(ls) for n, ls in lanes.items()}       # before the endurance budget trims any
+            lanes, routes, trimmed, costs = budget_search_routes(
+                lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
+                fixed_names=relay.relay_of if relay is not None else (), **budget)
+            # Only drop a searcher the endurance budget trimmed to nothing. A searcher whose pad never had a lane
+            # to begin with (e.g. a column pad outside the ROI, Harness finding 2) is unrelated to this budget and
+            # keeps flying its empty (pad-to-pad) route, same as before this fix.
+            laneless = ([v.name for v in current_search if had_lanes.get(v.name) and not lanes.get(v.name)]
+                        if sweep.drop_laneless_searchers or self.coverage_history_input is not None else [])
+            if laneless and len(laneless) < len(current_search):
+                dropped_searchers.extend(laneless)
+                continue
+            break
         for name, unflown in reserved_lanes.items():
             trimmed[name].extend(unflown)
         return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err,
                 "unflown_lanes": trimmed, "endurance_cost_s": costs, "endurance_budget": budget,
-                "recovery_order": recovery_order, "relay_plan": relay}
+                "recovery_order": recovery_order, "relay_plan": relay, "dropped_searchers": sorted(dropped_searchers)}
 
     @staticmethod
     def _fleet_route_plans(fr: Dict[str, Any], active: Sequence[Any], alts: Dict[str, float],
@@ -3826,8 +3874,13 @@ class SwarmOrchestrator:
     def _fleet_diagnostics(self) -> Optional[Dict[str, Any]]:
         if self.flight_backend != FLIGHT_BACKEND_ARDUPILOT or self.altitude_plan is None:   # 2F-1s: fleet of one too
             return None
+        # Phase 1.9 campaign fix: this wave's ORIGINAL request, including anyone dropped pre-flight (never
+        # connected/armed because no search lane survived the endurance budget without them). Diagnostics still
+        # name every requested vehicle (outcome defaults to ACTIVE, so apply_wave does not retire them); the
+        # separate "not_launched" list below is how a campaign runner tells a drop from a flown sortie.
+        all_requested = [v.name for v in self.uavsim_vehicles] + list(self.not_launched_vehicle_names)
         per_vehicle = {}
-        for u_id in [v.name for v in self.uavsim_vehicles]:
+        for u_id in all_requested:
             iface = getattr(self.drones.get(u_id), "iface", None)
             diag = iface.isolation_diagnostics() if hasattr(iface, "isolation_diagnostics") else None
             per_vehicle[u_id] = {"connection": self.fleet_connection_report.get(u_id),
@@ -3852,8 +3905,11 @@ class SwarmOrchestrator:
             # a LOWER bound on world sim time (boot offsets only make it smaller), so "POI spawning is over" is never
             # concluded early.
             "autopilot_time_boot_end_s": {u: getattr(self.drones.get(u), "sim_time_s", None)
-                                          for u in [v.name for v in self.uavsim_vehicles]},
+                                          for u in all_requested},
             "known_reported_marker_ids": list(self.known_reported_marker_ids),
+            # Phase 1.9 campaign fix: requested but never armed/launched this wave (see not_launched_vehicle_names);
+            # a campaign runner reads this to avoid charging a sortie or flown time to them.
+            "not_launched": list(self.not_launched_vehicle_names),
         }
 
     async def run(
