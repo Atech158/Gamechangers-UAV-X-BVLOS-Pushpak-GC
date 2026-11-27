@@ -5,8 +5,8 @@ planner:
   enforce_plan_budget: false
 mission:
   name: EXPERIMENTAL_Autonomous_10UAV
-  allotted_time_s: 960.0 # provisional placeholder; battery timeline is not validated
-  rth_deadline_s: 720.0 # provisional placeholder; not derived from a verified timeline
+  allotted_time_s: 2400.0 # EXPERIMENTAL_ASSUMPTION: wall/planning clock for serial 10-UAV cycle; battery 1200s + RTL unchanged
+  rth_deadline_s: 2100.0 # EXPERIMENTAL_ASSUMPTION: after allotted planning bypass; live battery RTL still on
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
