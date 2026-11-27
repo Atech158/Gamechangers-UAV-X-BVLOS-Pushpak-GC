@@ -163,6 +163,11 @@ def test_two_uav_enforced_search_plans_and_rechecks_routes(safe, tmp_path):
     routes[second] = list(routes[first])
     assert any("enforce_min_separation: fleet frame routes" in e
                for e in asyncio.run(orch._strict_prearm_failures()))
+    orch.fleet_frame_routes = None
+    assert any("no validated fleet frame routes" in e for e in asyncio.run(orch._strict_prearm_failures()))
+    orch.fleet_safety_cfg.prearm_enforce_min_separation = False
+    assert not any("enforce_min_separation" in e for e in asyncio.run(orch._strict_prearm_failures()))
+    assert orch.fleet_safety_cfg.enforce_min_separation is True
 
 
 COLUMN = {i: {"spawn": {"enu": [0.0, 30.0 * i, 0.195, 0, 0, 0.04]}} for i in range(10)}   # pads at the GCS

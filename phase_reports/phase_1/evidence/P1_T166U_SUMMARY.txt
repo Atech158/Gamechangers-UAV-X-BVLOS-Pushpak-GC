@@ -1,0 +1,3 @@
+PREFLIGHT GATES DISABLED (owner t166u)
+Added default-on pre-arm route and pre-takeoff stale telemetry flags; disabled only in the P1.4 camera search configuration. Takeoff now waits for commandable telemetry while supervising armed or airborne vehicles. Live safety protections remain enabled. Revisit after Phase 1.
+Requested P1.4 pytest suite: 39 passed. See P1_T166U_PYTEST_TAIL.txt.

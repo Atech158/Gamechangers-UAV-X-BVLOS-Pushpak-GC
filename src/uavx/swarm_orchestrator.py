@@ -855,7 +855,7 @@ class SwarmOrchestrator:
             for v in self.uavsim_vehicles:
                 if v.name in ids_:
                     out += spawn_frame_problems(self.uavsim_manifest, v)
-        if cfg.enforce_min_separation and not cfg.staged_departure:
+        if cfg.enforce_min_separation and cfg.prearm_enforce_min_separation and not cfg.staged_departure:
             active = [v for v in self.fleet_identities if v.name in ids_]
             if self.short_hop is None and self.fleet_frame_routes is not None:
                 # Phase 1.4: re-check the complete routes (and direct interrupted returns) against the current R_SAFE.
@@ -1802,6 +1802,28 @@ class SwarmOrchestrator:
     async def _climb_wave_supervised(self, wave: List[str], alts: Dict[str, float], timeout_s: float,
                                      tasks: Dict[str, asyncio.Task]) -> Dict[str, str]:
         """Start every climb of the wave, then supervise each tick until each climb has a terminal state."""
+        cfg = self.fleet_safety_cfg
+        wait_start = time.monotonic()
+        wait_limit = min(timeout_s, 5.0) if cfg.abort_on_pre_takeoff_telemetry_stale else timeout_s
+        while True:
+            await self._takeoff_safety_tick({})  # keep already armed or airborne vehicles supervised
+            if self._progress_stopped():
+                return {u: self.climb_status.setdefault(u, "TAKEOFF_FAILED") for u in wave}
+            unavailable = {}
+            for u in wave:
+                ok, why = self._commandable(u)
+                if not ok:
+                    unavailable[u] = why
+            if not unavailable:
+                break
+            if time.monotonic() - wait_start >= wait_limit:
+                for u, why in unavailable.items():
+                    if cfg.abort_on_pre_takeoff_telemetry_stale or why.startswith("identity"):
+                        reason = "IDENTITY_FAULT" if why.startswith("identity") else "TELEMETRY_STALE"
+                        self._hop_safety_event(u, f"CLIMB_{reason}", why, needs_recovery=True)
+                    self.climb_status[u] = "TAKEOFF_FAILED"
+                return {u: self.climb_status.setdefault(u, "TAKEOFF_FAILED") for u in wave}
+            await asyncio.sleep(min(self._tick_s(), max(0.0, wait_limit - (time.monotonic() - wait_start))))
         tasks.update( {u: asyncio.create_task(self._dispatch(u, "takeoff", Owner.CLIMB, alts[u]), name=f"climb-{u}")
                       for u in wave})
         for u in wave:

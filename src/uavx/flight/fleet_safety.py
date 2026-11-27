@@ -62,6 +62,8 @@ class FleetSafetyConfig:
     descent_land_handover_alt_m: float = 3.0  # PROVISIONAL — pending organizer written confirmation
     sourced_from: str = ""
     strict_prearm: bool = False            # fresh link, position at own pad, GPS fix, known battery, manifest ready
+    prearm_enforce_min_separation: bool = True  # independently gate the pre-arm route check
+    abort_on_pre_takeoff_telemetry_stale: bool = True  # fail after the initial telemetry wait
     enforce_min_separation: bool = False   # safety.min_separation_m: pads and legs before takeoff, then every tick
     require_link_failsafe: bool = False    # autopilot must LAND on loss of THIS process's heartbeat (overlay loaded)
     link_failsafe_drill: bool = True       # with require_link_failsafe: disarmed drill on every vehicle before arming
