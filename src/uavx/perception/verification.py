@@ -43,7 +43,11 @@ class VerifierQueue:
             if task.status == "ASSIGNED" and now_s - task.assigned_s >= self.timeout_s:
                 task.status = "ABANDONED"
 
-    def assign(self, candidates, free_positions: Mapping[str, Tuple[float, float, float]], now_s: float):
+    def assign(self, candidates, free_positions: Mapping[str, Tuple[float, float, float]], now_s: float,
+               is_safe=None):
+        """Nearest free searcher wins; busy ones are excluded outright. An optional ``is_safe(uav_id,
+        candidate) -> bool`` demotes (never drops) unsafe searchers behind safe ones at any distance, so a
+        nearer unsafe or a nearer busy searcher is skipped in favour of a farther safe, free one."""
         self.expire(now_s)
         busy = {t.uav_id for t in self.tasks.values() if t.status == "ASSIGNED"}
         by_id = {c.candidate_id: c for c in candidates}
@@ -52,10 +56,11 @@ class VerifierQueue:
             c = by_id.get(task.candidate_id)
             if task.status != "QUEUED" or c is None or c.state == "VERIFIED":
                 continue
-            choices = [(math.dist(p[:2], c.enu), uid) for uid, p in free_positions.items()
+            choices = [(0 if is_safe is None or is_safe(uid, c) else 1, math.dist(p[:2], c.enu), uid)
+                       for uid, p in free_positions.items()
                        if uid not in busy and len(p) == 3 and all(math.isfinite(x) for x in p)]
             if choices:
-                _, task.uav_id = min(choices)
+                _, _, task.uav_id = min(choices)
                 task.status, task.assigned_s = "ASSIGNED", now_s
                 busy.add(task.uav_id)
                 assigned.append(task)
