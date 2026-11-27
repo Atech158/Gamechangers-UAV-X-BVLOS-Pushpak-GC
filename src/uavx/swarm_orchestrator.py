@@ -137,6 +137,17 @@ PRE_MISSION_ABORTS = frozenset({"TAKEOFF_FAILED", "FLEET_NOT_VERIFIED", "FLEET_P
                                 "LAUNCH_SEPARATION_NOT_CONFIRMED"})
 
 
+def _staged_landed(drone, vehicle, tolerance, freshness, land_commanded):
+    """Confirm touchdown from fresh extended state or disarm on the assigned pad."""
+    state = drone.state
+    age = drone.rx_age_s('extended_sys_state')
+    on_ground = (age is not None and 0 <= age <= freshness
+                 and getattr(getattr(drone, 'iface', None), 'landed_state_raw', None) == 1)
+    on_pad = math.hypot(state.local_x_m - vehicle.pad[0], state.local_y_m - vehicle.pad[1]) <= tolerance
+    fallback = ((land_commanded or state.flight_mode == 'LAND') and not state.armed and on_pad)
+    return state.relative_altitude_m <= .5 and (on_ground or fallback)
+
+
 class SwarmOrchestrator:
     """
     Coordinates multi-UAV mission execution across flight, comms, DTN, and safety layers.
@@ -2044,15 +2055,14 @@ class SwarmOrchestrator:
         fault = None
         stop_releases = False
         gate_refused = False
+        land_commanded = set()
 
         def landed():
             result = {}
             for v in all_vehicles:
                 d = self.drones[v.name]
-                age = d.rx_age_s('extended_sys_state')
-                result[v.name] = (age is not None and 0 <= age <= cfg.telemetry_freshness_max_s
-                    and getattr(getattr(d, 'iface', None), 'landed_state_raw', None) == 1
-                    and d.state.relative_altitude_m <= .5)
+                result[v.name] = _staged_landed(d, v, seq.tolerance, cfg.telemetry_freshness_max_s,
+                                                v.name in land_commanded)
             return result
 
         def fresh_action(action):
@@ -2080,6 +2090,7 @@ class SwarmOrchestrator:
                 gate_refused = True
                 return False
             if action.command == 'LAND':
+                land_commanded.add(action.vehicle)
                 return await self._dispatch(action.vehicle, 'land', Owner.SCHEDULER)
             lat, lon = local_xy_to_gps(*point[:2])
             return await self._dispatch(action.vehicle, 'goto_location', Owner.SCHEDULER, lat, lon, point[2])

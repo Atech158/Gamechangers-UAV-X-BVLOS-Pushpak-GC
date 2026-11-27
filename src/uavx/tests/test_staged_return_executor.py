@@ -356,3 +356,22 @@ def test_land_breach_does_not_interrupt_land_and_holds_other_guided_aircraft():
         assert await asyncio.wait_for(task, 2) is True
         assert orch.landing_scheduler.operator_interventions
     asyncio.run(run())
+
+
+def test_auto05_missing_extended_state_requires_disarm_on_own_pad():
+    from uavx.swarm_orchestrator import _staged_landed
+    orch, fleet = fixture()
+    vehicle = fleet[0]
+    drone = orch.drones[vehicle.name]
+    drone.iface.landed_state_raw = None
+    drone.rx_age_s = lambda kind: None
+    drone.state.relative_altitude_m = -0.13
+    assert _staged_landed(drone, vehicle, 1.0, 2.0, True)
+    assert not _staged_landed(drone, vehicle, 1.0, 2.0, False)
+    drone.state.flight_mode = 'LAND'
+    assert _staged_landed(drone, vehicle, 1.0, 2.0, False)
+    drone.state.local_x_m += 2.0
+    assert not _staged_landed(drone, vehicle, 1.0, 2.0, True)
+    drone.state.armed = True
+    drone.state.relative_altitude_m = 20
+    assert not _staged_landed(drone, vehicle, 1.0, 2.0, True)
