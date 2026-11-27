@@ -1471,6 +1471,38 @@ class SwarmOrchestrator:
                 return
             await asyncio.sleep(self._tick_s())
 
+    async def _wait_wave_on_pad(self, wave: List[str], timeout_s: float) -> bool:
+        """Confirm fresh, disarmed positions on the manifest pads before launching."""
+        identities = {v.name: v for v in self.fleet_identities}
+        deadline = time.monotonic() + timeout_s
+        while True:
+            await self._takeoff_safety_tick({})
+            if self._progress_stopped():
+                return False
+            unconfirmed = []
+            for u in wave:
+                st = self.drones[u].state
+                ok, why = self._commandable(u)
+                if (not ok) and why.startswith("identity"):
+                    self._request_stop('LAUNCH_PAD_NOT_CONFIRMED',
+                                       f'{u}: position or disarmed state unconfirmed: {why}')
+                    return False
+                pad = identities[u].pad
+                if (not ok or st.armed or not all(math.isfinite(v) for v in
+                        (st.local_x_m, st.local_y_m, st.relative_altitude_m))
+                        or st.relative_altitude_m > 0.5
+                        or math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1])
+                        > self.fleet_safety_cfg.max_pad_offset_m):
+                    unconfirmed.append((u, why))
+            if not unconfirmed:
+                return True
+            if time.monotonic() >= deadline:
+                u, why = unconfirmed[0]
+                self._request_stop('LAUNCH_PAD_NOT_CONFIRMED',
+                                   f'{u}: position or disarmed state unconfirmed: {why}')
+                return False
+            await asyncio.sleep(min(self._tick_s(), max(0.0, deadline - time.monotonic())))
+
     async def _takeoff_fleet_multi(self) -> None:
 
         """
@@ -1538,17 +1570,8 @@ class SwarmOrchestrator:
             if self._progress_stopped():
                 return
             wave = [u for u in wave if u in self._active_vehicle_ids()]
-            identities = {v.name: v for v in self.fleet_identities}
-            for u in wave:
-                st = self.drones[u].state
-                ok, why = self._commandable(u)
-                pad = identities[u].pad
-                if (not ok or st.armed or not all(math.isfinite(v) for v in
-                        (st.local_x_m, st.local_y_m, st.relative_altitude_m))
-                        or st.relative_altitude_m > 0.5
-                        or math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) > cfg.max_pad_offset_m):
-                    self._request_stop('LAUNCH_PAD_NOT_CONFIRMED', f'{u}: position or disarmed state unconfirmed: {why}')
-                    return
+            if not await self._wait_wave_on_pad(wave, cfg.climb_timeout_wall_s):
+                return
             alts = {u: self.altitude_plan.lock(u) for u in wave}
             # 2F-1c-B: each climb is a task watched every tick (deadline, signals, safety); no 240 s blind wait.
             results = await self._climb_wave_monitored(wave, alts, cfg.climb_timeout_wall_s)
