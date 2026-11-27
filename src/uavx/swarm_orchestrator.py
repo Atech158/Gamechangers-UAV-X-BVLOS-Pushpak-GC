@@ -1170,8 +1170,10 @@ class SwarmOrchestrator:
                        and float(a) >= 0 for a in ages) else math.inf)
                 flags = getattr(iface, 'ekf_flags', None)
                 variance = getattr(iface, 'ekf_pos_horiz_variance', None)
-                # MAV_EKF_STATUS_FLAGS: attitude, horizontal velocity and absolute horizontal position.
-                ekf = (isinstance(flags, int) and flags & 19 == 19 and not flags & (128 | 1024 | 2048)
+                # MAV_EKF_STATUS_FLAGS: attitude, horizontal velocity and absolute horizontal position
+                # required; EKF_CONST_POS_MODE (128), EKF_UNINITIALIZED (1024) and EKF_GPS_GLITCHING
+                # (32768) excluded.
+                ekf = (isinstance(flags, int) and flags & 19 == 19 and not flags & (128 | 1024 | 32768)
                        and variance is not None and math.isfinite(variance) and 0 <= variance < 1.0)
                 if st.armed is None:
                     continue
