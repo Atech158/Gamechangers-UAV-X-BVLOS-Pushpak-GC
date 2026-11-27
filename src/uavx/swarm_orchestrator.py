@@ -2771,39 +2771,67 @@ class SwarmOrchestrator:
         from uavx.flight.fleet_search_plan import budget_search_routes, order_routes_by_history, validate_interrupted_returns
         from uavx.flight.guarded_rts import RtsPolicy
         sweep = SearchSweep.from_dict(fb_cfg.search_sweep)
-        if sweep.relays:
-            raise ValueError("search.fleet_frame_routes does not support relays")
         perc = getattr(config, "perception", None) or PerceptionConfig()
         if perc.low_alt_verification:
             raise ValueError("search.fleet_frame_routes with perception.low_alt_verification is not validated yet")
         alt = float(self.fleet_safety_cfg.base_layer_alt_m)
         sep, err = float(config.safety.min_separation_m), float(self.fleet_safety_cfg.position_error_m)
+        relay = None
+        search_fleet = self.fleet_identities
+        if sweep.relays:
+            from uavx.flight.relay_plan import plan_relays
+            g = config.gcs
+            relay = plan_relays(self.fleet_identities, int(sweep.relays),
+                (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)), sweep.area(
+                    getattr(self.uavsim_manifest, "roi", None)),
+                {v.name: alt for v in self.fleet_identities},
+                sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
+                config.safety.geofence, sweep.geofence_margin_m)
+            if relay.problems:
+                raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
+            search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
         lanes, routes = sweep.fleet_frame_plan(
-            self.fleet_identities, alt, getattr(self.uavsim_manifest, "roi", None), config.safety.geofence,
+            search_fleet, alt, getattr(self.uavsim_manifest, "roi", None), config.safety.geofence,
             math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
         validate_interrupted_returns(routes, sep, err)
         if self.coverage_history_input is not None:
             history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=sweep.area(
                 getattr(self.uavsim_manifest, "roi", None)))
             routes = order_routes_by_history(routes, history, min(footprint_m(alt)) / 2.0, sep, err)
+        if relay is not None:
+            gf, margin = config.safety.geofence, sweep.geofence_margin_m
+            for v in self.fleet_identities:
+                if v.name not in relay.relay_of:
+                    continue
+                pad = (float(v.pad[0]), float(v.pad[1]))
+                if not (gf.min_x_m + margin <= pad[0] <= gf.max_x_m - margin and
+                        gf.min_y_m + margin <= pad[1] <= gf.max_y_m - margin):
+                    raise ValueError(f"{v.name}: relay pad outside geofence margin")
+                station = relay.stations[relay.relay_of[v.name]].position[:2]
+                routes[v.name] = [pad, station, pad]
+                lanes[v.name] = []
+            validate_interrupted_returns(routes, sep, err)
         recovery_order = [v.name for v in sorted(self.fleet_identities, key=lambda v: (v.sysid, v.name), reverse=True)]
-        budget = dict(endurance_s=float(config.safety.battery.uav_max_flight_time_s),
+        budget = dict(endurance_s=min(float(config.safety.battery.uav_max_flight_time_s),
+                                      sweep.endurance_sim_s or float(config.safety.battery.uav_max_flight_time_s)),
                       reserve_fraction=sweep.endurance_reserve_fraction, cruise_mps=sweep.cruise_mps,
                       land_speed_mps=RtsPolicy().land_speed_mps, altitude_m=alt,
                       takeoff_allowance_s=sweep.takeoff_allowance_sim_s, hold_s=sweep.hold_sim_s,
-                      landing_allowance_s=sweep.landing_reserve_sim_s)
+                      landing_allowance_s=sweep.landing_reserve_sim_s,
+                      minimum_shared_s=sweep.max_search_sim_s if relay is not None else 0)
         lanes, routes, trimmed, costs = budget_search_routes(
-            lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err, **budget)
+            lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
+            fixed_names=relay.relay_of if relay is not None else (), **budget)
         return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err,
                 "unflown_lanes": trimmed, "endurance_cost_s": costs, "endurance_budget": budget,
-                "recovery_order": recovery_order}
+                "recovery_order": recovery_order, "relay_plan": relay}
 
     @staticmethod
     def _fleet_route_plans(fr: Dict[str, Any], active: Sequence[Any], alts: Dict[str, float],
                            sweep: SearchSweep) -> Dict[str, Dict[str, Any]]:
         """Per-vehicle search plans in the strip-plan shape the search loop flies: the lane points of the route."""
         plans = {}
-        for k, name in enumerate(sorted(fr["routes"], key=lambda n: (fr["routes"][n][0][0], n))):
+        for k, name in enumerate(sorted((n for n in fr["routes"] if fr.get("relay_plan") is None or n in fr["relay_plan"].searchers), key=lambda n: (fr["routes"][n][0][0], n))):
             if name not in {v.name for v in active}:
                 continue
             route, lanes = fr["routes"][name], fr["lanes"][name]
@@ -2892,10 +2920,21 @@ class SwarmOrchestrator:
         fleet_routes = self.fleet_frame_routes
         if fleet_routes is not None:
             # Fly exactly the history-ordered routes validated at start-up, including interrupted returns.
-            plans, relay_plan, conn = self._fleet_route_plans(fleet_routes, active, alts, sweep), None, {}
+            plans = self._fleet_route_plans(fleet_routes, active, alts, sweep)
+            relay_plan, conn = fleet_routes.get("relay_plan"), {}
+            if relay_plan is not None:
+                from uavx.flight.relay_plan import connectivity_profile, _finite
+                gcs = (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m))
+                for name, p in plans.items():
+                    def profile(stations):
+                        return _finite(connectivity_profile(p["pad"], p["waypoints"], p["altitude_m"], gcs,
+                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"]).__dict__)
+                    conn[name] = {"with_relays": profile(relay_plan.stations), "without_relays": profile([])}
             res["unflown_lanes"] = fleet_routes["unflown_lanes"]
             res["endurance_cost_s"] = fleet_routes["endurance_cost_s"]
-            problems = [f"{v.name}: no validated fleet route" for v in active if v.name not in plans]
+            problems = [f"{name}: planned fleet vehicle is not active" for name in fleet_routes["routes"]
+                        if name not in {v.name for v in active}]
+            problems += [f"{v.name}: no validated fleet route" for v in active if v.name not in fleet_routes["routes"]]
         else:
             plans, relay_plan, problems, conn = plan_search_with_relays(
                 sweep, active, alts, roi, self.config.safety.geofence,
@@ -3237,7 +3276,7 @@ class SwarmOrchestrator:
                 for ev in monitor.update(t, samples):
                     (logger.warning if ev.state in ("TELEMETRY_LOST", "FAILED", "OFF_STATION") else logger.info)(
                         "[%s] connectivity %s -> %s %s", ev.vehicle, ev.kind, ev.state, ev.detail)
-                if station_of:
+                if station_of and fleet_routes is None:
                     for veh, idx, failed in monitor.relay_recovery(t, samples, station_of,
                                                                    sorted(searching - set(reassign_to))):
                         reassign_to[veh] = idx
@@ -3264,7 +3303,7 @@ class SwarmOrchestrator:
                     res["connectivity_monitor_error"] = repr(exc)
                 res["connectivity"] = monitor.summary()
         outcomes = results[0] if isinstance(results[0], list) else [results[0]] * len(ids)
-        if (fleet_routes is not None and sweep.revisit and self.frame_coverage is not None
+        if (fleet_routes is not None and relay_plan is None and sweep.revisit and self.frame_coverage is not None
                 and not self._progress_stopped() and all(o == "COMPLETE" for o in outcomes)):
             await self._fleet_gap_revisits(fleet_routes, plans, ids, sweep, fly_to, withdrawn, res)
         for r_id, r_out in zip(relay_ids, results[1:]):
