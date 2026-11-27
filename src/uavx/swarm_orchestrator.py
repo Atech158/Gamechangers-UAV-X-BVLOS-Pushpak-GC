@@ -252,7 +252,10 @@ class SwarmOrchestrator:
                 # Harness finding 2: layered 1-6 UAV search (5 m layer steps) cannot hold a 3-D R_SAFE when tracks
                 # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
                 # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
-                fleet_route_search = (fleet_routes_on and bool(getattr(fb_cfg, "search_sweep", None))
+                require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
+                                         and not self.fleet_safety_cfg.staged_departure)
+                fleet_route_search = ((fleet_routes_on or require_search_routes)
+                                      and bool(getattr(fb_cfg, "search_sweep", None))
                                       and not getattr(fb_cfg, "short_hop", None))
                 if fleet_route_search and len(self.uavsim_vehicles) < 2:
                     raise ValueError("search.fleet_frame_routes needs a fleet of at least two vehicles")
@@ -863,7 +866,7 @@ class SwarmOrchestrator:
                 except (KeyError, ValueError) as exc:
                     out.append(f"enforce_min_separation: fleet frame routes: {exc}")
             elif self.short_hop is None:
-                out.append("enforce_min_separation: only the short_hop profile can be checked before takeoff")
+                out.append("enforce_min_separation: no validated fleet frame routes or short_hop profile")
             else:
                 targets = self.short_hop.targets(active, self.altitude_plan)
                 out += min_separation_problems({v.name: (v.pad, targets[v.name][:2]) for v in active},
