@@ -1,0 +1,19 @@
+{
+  "phase_id": "P1.9",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "offline_tests": "FAIL",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": false,
+  "source_commit": "2ec7c9d0d1034eea63ba309da76a87bf7a373cef",
+  "branch": "dev/p1.9-1km",
+  "tests": {
+    "config": "1 passed",
+    "resilience_and_recovery": "interrupted; four failures observed; no final count",
+    "resilience_first_failure": "34 passed, 1 failed",
+    "link_and_watchdog": "105 passed, 21 failed: socket creation denied"
+  },
+  "artifacts": ["config/p1_9_resilience.yaml", "src/uavx/tests/test_p1_9_1km_config.py", "phase_reports/phase_1/P1_9_RESILIENCE_REPORT.md", "phase_reports/phase_1/evidence/P1.9_OFFLINE_SUMMARY.txt"],
+  "limitations": ["Runtime fault cases not run", "Safety-stop status test discrepancy unresolved", "Socket suite attempted without scheduler confirmation; socket creation denied", "Card policy, handoff and schema files absent; schema compliance unverified", "Flight authorization, watchdog, pinned binary/config and exclusive slot outstanding"]
+}

@@ -1,0 +1,217 @@
+...................................FFF.................................. [ 51%]
+.............F.....................................................      [100%]
+=================================== FAILURES ===================================
+________________ test_simultaneous_failures_on_every_vehicle[2] ________________
+
+cf = <class 'uavx.tests.test_phase2f_1c_b_climb.ClimbFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-209/test_simultaneous_failures_on_0')
+n = 2
+
+    @pytest.mark.parametrize("n", (2, 4, 6))
+    def test_simultaneous_failures_on_every_vehicle(cf, tmp_path, n):
+        """Every vehicle faults in the SAME tick (step B raised ValueError on asyncio.wait(set()) here)."""
+        orch = multi_orch(tmp_path, n)
+        for s in range(1, n + 1):
+            cf.inject[(s, 4)] = (lambda f: setattr(f.state, "battery_percentage", 15.0))
+        asyncio.run(takeoff_then_shutdown(orch))
+        ints = interrupts(orch)
+        assert set(ints) == set(V[:n]) and all(e["reason"] == "BATTERY_RTH_REQUESTED" for e in ints.values())
+        assert {e["outcome"] for e in ints.values()} == {"INTERRUPTED_HELD"}
+        for f in fleet(cf).values():
+            assert len(calls_of(f, "return_to_spawn")) == 1          # exactly one recovery each
+        assert cf.max_concurrent_recoveries == 1
+>       assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+E       AssertionError: assert 'DISARMED_ATTENTION_REQUIRED' == 'CONFIRMED_LANDED_DISARMED'
+E         
+E         - CONFIRMED_LANDED_DISARMED
+E         + DISARMED_ATTENTION_REQUIRED
+
+src/uavx/tests/test_phase2f_1c_d_resilience.py:315: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_2 at (350.0, 450.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_3 at (550.0, 250.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_4 at (200.0, 750.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_5 at (700.0, 600.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_6 at (450.0, 800.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_7 at (600.0, 850.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_8 at (850.0, 400.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_9 at (300.0, 150.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_10 at (800.0, 750.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_0 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_0] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4272 === STOP REQUESTED: SAFETY_RECOVERY_REQUIRED in phase TAKEOFF. No further mission progression; staggered recovery follows. ardupilot_iris_gimbal_0: CLIMB_BATTERY_RTH_REQUESTED ===
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_1 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_1] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_0] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_1] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1489 Stop requested (SAFETY_RECOVERY_REQUIRED) before horizontal release; vehicles hold, recovery follows.
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:4500 All vehicles are confirmed down and disarmed, but a safety stop, crash or recovery block requires operator attention; normal landing is not confirmed.
+________________ test_simultaneous_failures_on_every_vehicle[4] ________________
+
+cf = <class 'uavx.tests.test_phase2f_1c_b_climb.ClimbFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-209/test_simultaneous_failures_on_1')
+n = 4
+
+    @pytest.mark.parametrize("n", (2, 4, 6))
+    def test_simultaneous_failures_on_every_vehicle(cf, tmp_path, n):
+        """Every vehicle faults in the SAME tick (step B raised ValueError on asyncio.wait(set()) here)."""
+        orch = multi_orch(tmp_path, n)
+        for s in range(1, n + 1):
+            cf.inject[(s, 4)] = (lambda f: setattr(f.state, "battery_percentage", 15.0))
+        asyncio.run(takeoff_then_shutdown(orch))
+        ints = interrupts(orch)
+        assert set(ints) == set(V[:n]) and all(e["reason"] == "BATTERY_RTH_REQUESTED" for e in ints.values())
+        assert {e["outcome"] for e in ints.values()} == {"INTERRUPTED_HELD"}
+        for f in fleet(cf).values():
+            assert len(calls_of(f, "return_to_spawn")) == 1          # exactly one recovery each
+        assert cf.max_concurrent_recoveries == 1
+>       assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+E       AssertionError: assert 'DISARMED_ATTENTION_REQUIRED' == 'CONFIRMED_LANDED_DISARMED'
+E         
+E         - CONFIRMED_LANDED_DISARMED
+E         + DISARMED_ATTENTION_REQUIRED
+
+src/uavx/tests/test_phase2f_1c_d_resilience.py:315: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_2 at (350.0, 450.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_3 at (550.0, 250.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_4 at (200.0, 750.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_5 at (700.0, 600.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_6 at (450.0, 800.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_7 at (600.0, 850.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_8 at (850.0, 400.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_9 at (300.0, 150.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_10 at (800.0, 750.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_2 separation breached: 12.26m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_3 separation breached: 18.39m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_1 and ardupilot_iris_gimbal_2 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_1 and ardupilot_iris_gimbal_3 separation breached: 12.26m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_2 and ardupilot_iris_gimbal_3 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_0 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_0] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4272 === STOP REQUESTED: SAFETY_RECOVERY_REQUIRED in phase TAKEOFF. No further mission progression; staggered recovery follows. ardupilot_iris_gimbal_0: CLIMB_BATTERY_RTH_REQUESTED ===
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_1 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_1] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_2 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_2] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_3 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_3] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_0] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_1] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_2] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_3] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1489 Stop requested (SAFETY_RECOVERY_REQUIRED) before horizontal release; vehicles hold, recovery follows.
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:4500 All vehicles are confirmed down and disarmed, but a safety stop, crash or recovery block requires operator attention; normal landing is not confirmed.
+________________ test_simultaneous_failures_on_every_vehicle[6] ________________
+
+cf = <class 'uavx.tests.test_phase2f_1c_b_climb.ClimbFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-209/test_simultaneous_failures_on_2')
+n = 6
+
+    @pytest.mark.parametrize("n", (2, 4, 6))
+    def test_simultaneous_failures_on_every_vehicle(cf, tmp_path, n):
+        """Every vehicle faults in the SAME tick (step B raised ValueError on asyncio.wait(set()) here)."""
+        orch = multi_orch(tmp_path, n)
+        for s in range(1, n + 1):
+            cf.inject[(s, 4)] = (lambda f: setattr(f.state, "battery_percentage", 15.0))
+        asyncio.run(takeoff_then_shutdown(orch))
+        ints = interrupts(orch)
+        assert set(ints) == set(V[:n]) and all(e["reason"] == "BATTERY_RTH_REQUESTED" for e in ints.values())
+        assert {e["outcome"] for e in ints.values()} == {"INTERRUPTED_HELD"}
+        for f in fleet(cf).values():
+            assert len(calls_of(f, "return_to_spawn")) == 1          # exactly one recovery each
+        assert cf.max_concurrent_recoveries == 1
+>       assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+E       AssertionError: assert 'DISARMED_ATTENTION_REQUIRED' == 'CONFIRMED_LANDED_DISARMED'
+E         
+E         - CONFIRMED_LANDED_DISARMED
+E         + DISARMED_ATTENTION_REQUIRED
+
+src/uavx/tests/test_phase2f_1c_d_resilience.py:315: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_2 at (350.0, 450.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_3 at (550.0, 250.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_4 at (200.0, 750.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_5 at (700.0, 600.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_6 at (450.0, 800.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_7 at (600.0, 850.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_8 at (850.0, 400.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_9 at (300.0, 150.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:346 [UAVSim binding] POI POI_10 at (800.0, 750.0) is outside geofence x[-385, 270] y[-270, 270]
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_2 separation breached: 12.26m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_3 separation breached: 18.39m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_1 and ardupilot_iris_gimbal_2 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_1 and ardupilot_iris_gimbal_3 separation breached: 12.26m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_1 and ardupilot_iris_gimbal_4 separation breached: 18.39m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_2 and ardupilot_iris_gimbal_3 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_2 and ardupilot_iris_gimbal_4 separation breached: 12.26m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_2 and ardupilot_iris_gimbal_5 separation breached: 18.39m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_3 and ardupilot_iris_gimbal_4 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_3 and ardupilot_iris_gimbal_5 separation breached: 12.26m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_4 and ardupilot_iris_gimbal_5 separation breached: 6.13m < 20.0m
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_0 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_0] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4272 === STOP REQUESTED: SAFETY_RECOVERY_REQUIRED in phase TAKEOFF. No further mission progression; staggered recovery follows. ardupilot_iris_gimbal_0: CLIMB_BATTERY_RTH_REQUESTED ===
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_1 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_1] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_2 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_2] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_3 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_3] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_4 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_4] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.safety.battery_safety_monitor:battery_safety_monitor.py:259 [BatteryMonitor] ardupilot_iris_gimbal_5 Battery RTH triggered (15.0% <= 20.0%).
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_5] SAFETY CLIMB_BATTERY_RTH_REQUESTED in phase TAKEOFF: Battery RTH triggered (15.0% <= 20.0%).
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_0] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_1] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_2] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_3] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_4] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_5] CLIMB INTERRUPTED (BATTERY_RTH_REQUESTED: Battery RTH triggered (15.0% <= 20.0%).): climb task ABORTED_COOPERATIVELY, INTERRUPTED_HELD
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1489 Stop requested (SAFETY_RECOVERY_REQUIRED) before horizontal release; vehicles hold, recovery follows.
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:4500 All vehicles are confirmed down and disarmed, but a safety stop, crash or recovery block requires operator attention; normal landing is not confirmed.
+______ test_release_wait_supervision_catches_an_overshoot_after_the_climb ______
+
+cf = <class 'uavx.tests.test_phase2f_1c_b_climb.ClimbFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-209/test_release_wait_supervision_0')
+
+    def test_release_wait_supervision_catches_an_overshoot_after_the_climb(cf, tmp_path):
+        orch = init(tmp_path)
+    
+        async def scenario():
+            orig = orch._takeoff_safety_tick
+            n = {"k": 0}
+    
+            async def tick(tasks):
+                if not tasks:
+                    n["k"] += 1
+                    if n["k"] == 1:
+                        fleet(cf)[V[0]].state.relative_altitude_m = 60.0
+                        fleet(cf)[V[1]].state.relative_altitude_m = 10.0      # keeps the release waiting
+                await orig(tasks)
+            orch._takeoff_safety_tick = tick
+            await orch.takeoff_fleet()
+        asyncio.run(scenario())
+>       assert interrupts(orch)[V[0]]["reason"] == "ALTITUDE_OVERSHOOT"
+E       AssertionError: assert 'UNEXPECTED_DISARM' == 'ALTITUDE_OVERSHOOT'
+E         
+E         - ALTITUDE_OVERSHOOT
+E         + UNEXPECTED_DISARM
+
+src/uavx/tests/test_phase2f_1c_d_resilience.py:745: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_0] SAFETY CLIMB_UNEXPECTED_DISARM in phase TAKEOFF: disarmed at 60.0 m
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4272 === STOP REQUESTED: SAFETY_RECOVERY_REQUIRED in phase TAKEOFF. No further mission progression; staggered recovery follows. ardupilot_iris_gimbal_0: CLIMB_UNEXPECTED_DISARM ===
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4364 [ardupilot_iris_gimbal_1] SAFETY CLIMB_UNEXPECTED_DISARM in phase TAKEOFF: disarmed at 10.0 m
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_0] CLIMB INTERRUPTED (UNEXPECTED_DISARM: disarmed at 60.0 m): climb task NOT_RUNNING, INTERRUPTED_NO_COMMAND
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1723 [ardupilot_iris_gimbal_1] CLIMB INTERRUPTED (UNEXPECTED_DISARM: disarmed at 10.0 m): climb task NOT_RUNNING, INTERRUPTED_NO_COMMAND
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1489 Stop requested (SAFETY_RECOVERY_REQUIRED) before horizontal release; vehicles hold, recovery follows.
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_failures_on_every_vehicle[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_failures_on_every_vehicle[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_failures_on_every_vehicle[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_release_wait_supervision_catches_an_overshoot_after_the_climb
+4 failed, 135 passed in 169.13s (0:02:49)
