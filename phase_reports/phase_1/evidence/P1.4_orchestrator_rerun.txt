@@ -1,0 +1,11 @@
+# Orchestrator re-run 2026-11-28 01:42 IST (Asia/Calcutta)
+# Worktree: /home/azureuser/uavx-wt-p1.4 (uncommitted P1.4 diff on 566fee0)
+# Command: timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_*.py src/uavx/tests/test_phase2g_1_search_sweep.py --tb=line
+# Result: 65 passed, 1 failed in 28.95s
+# Failure: test_phase2g_1_search_sweep.py::test_safety_event_withdraws_guidance_and_recovers
+#   AssertionError: assert 'DISARMED_ATTENTION_REQUIRED' == 'CONFIRMED_LANDED_DISARMED'
+# Baseline (throwaway detached worktree at 566fee0, no P1.4 diff; worktree removed after):
+#   same test FAILED in 1.97s with the same assertion.
+# Conclusion: failure is pre-existing on 566fee0, not introduced by the P1.4 diff.
+# P1.4 targeted tests (test_p1_4_*.py plus the rest of test_phase2g_1_search_sweep.py): all passed.
+# Runtime: NOT_RUN. No simulator started.

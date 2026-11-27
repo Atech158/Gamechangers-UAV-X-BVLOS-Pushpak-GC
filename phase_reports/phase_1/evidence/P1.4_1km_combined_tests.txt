@@ -1,0 +1,14 @@
+...........................................................F......       [100%]
+=================================== FAILURES ===================================
+E   AssertionError: assert 'DISARMED_ATTENTION_REQUIRED' == 'CONFIRMED_LANDED_DISARMED'
+      
+      - CONFIRMED_LANDED_DISARMED
+      + DISARMED_ATTENTION_REQUIRED
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4343 [ardupilot_iris_gimbal_0] SAFETY GEOFENCE in phase SEARCH: test
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4251 === STOP REQUESTED: SAFETY_RECOVERY_REQUIRED in phase SEARCH. No further mission progression; staggered recovery follows. ardupilot_iris_gimbal_0: GEOFENCE ===
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:4479 All vehicles are confirmed down and disarmed, but a safety stop, crash or recovery block requires operator attention; normal landing is not confirmed.
+/home/azureuser/uavx-wt-p1.4-1km/src/uavx/tests/test_phase2g_1_search_sweep.py:219: AssertionError: assert 'DISARMED_ATTENTION_REQUIRED' == 'CONFIRMED_LANDED_DISARMED'
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2g_1_search_sweep.py::test_safety_event_withdraws_guidance_and_recovers
+1 failed, 65 passed in 29.66s

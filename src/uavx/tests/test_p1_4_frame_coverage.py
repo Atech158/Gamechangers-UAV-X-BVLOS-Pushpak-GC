@@ -72,6 +72,22 @@ def test_revisit_interval():
     assert c.stats()['revisit_count'] == 4
 
 
+def test_coverage_grid_scales_with_manifest_extent_not_hardcoded_500():
+    """Grid sizing and frame acceptance must follow the configured/manifest extent, not a baked-in 500 m world."""
+    def grid(extent):
+        return FrameCoverage(extent, 50, {'a': '/a'}, math.pi/2, .1, 30, 1, 900)
+    small = grid((0, 500, 0, 500))
+    large = grid((0, 1000, 0, 1000))
+    assert large.stats()['cells_total'] == small.stats()['cells_total'] * 4
+    # A pose near the far edge of the 1 km extent must be accepted there and only there:
+    # a hidden 500 m clamp would reject it as outside the geofence.
+    far_pose = pose(z=400, x=900, y=900)
+    assert large.observe(frame(), far_pose)
+    assert not small.observe(frame(), far_pose)
+    assert small.stats()['rejected_frames'].get('geofence') == 1
+    assert large.stats()['cells_observed'] > 0
+
+
 def test_acquisition_tick_uses_frames_and_pose_only(monkeypatch):
     import builtins
     from pathlib import Path
