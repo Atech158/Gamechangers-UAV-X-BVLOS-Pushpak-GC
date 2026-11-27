@@ -1,0 +1,39 @@
+....................................................FF................   [100%]
+=================================== FAILURES ===================================
+_____________ test_an_imaged_lane_is_credited_with_absolute_times ______________
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-208/test_an_imaged_lane_is_credite0')
+
+    def test_an_imaged_lane_is_credited_with_absolute_times(kin, tmp_path):
+        orch, summary, bridge, rep = mission(tmp_path)
+        lanes = orch.search_result["observed_lanes"]
+>       assert orch.search_result["coverage_credit"] == "CAMERA_IMAGING_RULE"
+E       AssertionError: assert 'NONE_NO_CAMERA_PIPELINE' == 'CAMERA_IMAGING_RULE'
+E         
+E         - CAMERA_IMAGING_RULE
+E         + NONE_NO_CAMERA_PIPELINE
+
+src/uavx/tests/test_phase2h_5_coverage.py:168: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:5212 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+__________________ test_a_lane_flown_blind_is_never_credited ___________________
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-208/test_a_lane_flown_blind_is_nev0')
+
+    def test_a_lane_flown_blind_is_never_credited(kin, tmp_path):
+        orch, summary, bridge, rep = mission(tmp_path, stop_after_sim=100.0 + 15.0)
+>       assert orch.search_result["legs"]["ardupilot_iris_gimbal_0"]["lanes_not_imaged"] == [(0, 0)]
+E       assert [] == [(0, 0)]
+E         
+E         Right contains one more item: (0, 0)
+E         Use -v to get more diff
+
+src/uavx/tests/test_phase2h_5_coverage.py:176: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:5212 Camera receiver could not start on port 0: [Errno 1] Operation not permitted. Reporting is off for this mission
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2h_5_coverage.py::test_an_imaged_lane_is_credited_with_absolute_times
+FAILED src/uavx/tests/test_phase2h_5_coverage.py::test_a_lane_flown_blind_is_never_credited
+2 failed, 68 passed in 70.83s (0:01:10)
