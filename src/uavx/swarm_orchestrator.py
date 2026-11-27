@@ -778,10 +778,11 @@ class SwarmOrchestrator:
             from uavx.flight.staged_geometry import validate_staged_geometry, generate_staged_holding
             from uavx.flight.staged_measurement import validate_measurement
             from uavx.flight.staged_departure import StoppingBudget
+            from uavx.flight.ardupilot_async_backend import MIN_COMMAND_ALT_M
             cfg = self.fleet_safety_cfg
             if not math.isfinite(cfg.position_error_m) or cfg.position_error_m < 1.0:
                 failures.append('staged position error must be at least 1 m per aircraft')
-            if any(cfg.descent_land_handover_alt_m >= self.altitude_plan.altitudes[v.name] for v in active):
+            if any(max(cfg.descent_land_handover_alt_m, MIN_COMMAND_ALT_M) >= self.altitude_plan.altitudes[v.name] for v in active):
                 failures.append('staged LAND handover must be below every flight layer')
             speed = self.config.safety.max_flight_speed_mps - self.config.flight_backend.speed_command_margin_mps
             measurement_failures = validate_measurement(cfg, speed)

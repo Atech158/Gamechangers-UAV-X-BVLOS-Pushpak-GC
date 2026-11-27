@@ -35,7 +35,9 @@ flight_backend:
     tracking_error_m: 0.429252  # OA-MEAS-BRAKE-03
     hold_drift_m: 5.630234  # OA-MEAS-BRAKE-03
     hold_speed_max_mps: 0.5
-    descent_land_handover_alt_m: 3.0  # PROVISIONAL — pending organizer written confirmation
+    # PROVISIONAL / EXPERIMENTAL_ASSUMPTION: 3.0 m is below the 5.0 m GUIDED
+    # command floor; live handover is 5.0 m and LAND is issued from there.
+    descent_land_handover_alt_m: 3.0
     sourced_from: phase_reports/staged/measurements/OA-MEAS-BRAKE-03/stop_budget.json
     # EXPERIMENTAL_ASSUMPTION: passes measured 38.4 m horizontal hold spacing
     # against webots_v1_n10 manifest; official R_SAFE metric pending.
