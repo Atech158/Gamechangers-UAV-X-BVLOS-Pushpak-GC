@@ -56,3 +56,17 @@ def test_evaluation_parameters_change_track_refusal_and_ranges(tmp_path):
     assert min_separation_problems(legs, mission.safety.min_separation_m, FleetSafetyConfig())
     assert mission.comms.max_range_m == mission.gcs.comm_range_m == 100
     assert mission.safety.battery.uav_max_flight_time_s == 900
+
+
+def test_real_pad_layout_is_not_accepted_as_disjoint_short_hop_tracks():
+    """The V1 two-row layout must stay fail-closed until staged transitions exist."""
+    from uavx.flight.fleet_transition_plan import Vehicle, make_plan
+
+    pads = [(-356, y) for y in (-15, -9, -3, 3, 9, 15)] + [
+        (-362, y) for y in (-15, -9, -3, 3)
+    ]
+    vehicles = [Vehicle(f'v{i}', i, 14640 + i * 10, pad, (pad[0] + 40, pad[1]))
+                for i, pad in enumerate(pads, 1)]
+    with pytest.raises(ValueError, match='tracks violate horizontal separation 22 m'):
+        make_plan(vehicles, min_separation_m=20, position_error_m=1, altitude_m=20,
+                  ceiling_m=40, speed_mps=5, step_s=0.1)
