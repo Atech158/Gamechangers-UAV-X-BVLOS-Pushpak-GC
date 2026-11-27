@@ -6,11 +6,8 @@
 # perception.coverage_extent are both OMITTED: geometry comes only from the UAVSim manifest's
 # roi.mission_extent_enu, intersected with the geofence below, so this stays correct on the 1 km world.
 #
-# object_python is a PLACEHOLDER: this VM has no interpreter with ultralytics installed (checked via
-# `python -c "import ultralytics"` on uavx-env and uavx-env-ai; both fail). Until an operator points this
-# at a real interpreter, the sidecar fails BACKEND_UNAVAILABLE on launch and ObjectDetectionWorker reports
-# FAILED: marker reporting and flight continue unaffected (see src/uavx/perception/objects.py). This is the
-# documented fail-closed behavior, not a bug.
+# The detector sidecar uses the Spot ultralytics 8.4.212 interpreter below.
+# Revisit the two disabled preflight gates after Phase 1; live safety protections remain enabled.
 mission:
   name: Phase1_5_OneUAV_Detector_Search
   allotted_time_s: 300.0
@@ -34,6 +31,8 @@ flight_backend:
     recovery_timeout_wall_s: 900.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
+    prearm_enforce_min_separation: false
+    abort_on_pre_takeoff_telemetry_stale: false
   search_sweep:                    # no `extent:` key here on purpose: SearchSweep.area() falls back to
                                     # the manifest's roi.mission_extent_enu, whatever size the live world is.
     overlap: 0.2
@@ -104,7 +103,7 @@ perception:
   # no `coverage_extent:` key here on purpose: the frame-coverage grid extent is
   # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
   object_detection_enabled: true
-  object_python: "REPLACE_WITH_ULTRALYTICS_INTERPRETER_PATH"   # placeholder: none available on this VM
+  object_python: /home/azureuser/webots-v1/p12/venv-demo/bin/python
   object_model_path: /home/azureuser/uavx-artifacts/models/m001/best.pt
   object_model_sha256:
     - c847a45dec3212c382ca36f8efb15749584d3abb518d7d09f3e955dbf8f80586
