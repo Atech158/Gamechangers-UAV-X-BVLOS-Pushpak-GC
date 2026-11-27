@@ -547,9 +547,12 @@ def test_cli_crash_is_exit_5_not_0(monkeypatch):
     assert e.value.code == 5
 
 
-@pytest.mark.parametrize("reason,code", [("MISSION_FAULT", 5), ("RECOVERY_UNCONFIRMED", 3),
+@pytest.mark.parametrize("reason,code", [("FLEET_PREFLIGHT_FAILED", 2), ("FLEET_NOT_VERIFIED", 2),
+                                         ("FLIGHT_BACKEND_CONNECT_FAILED", 2),
+                                         ("MISSION_FAULT", 5), ("RECOVERY_UNCONFIRMED", 3),
                                          ("RECOVERY_OPERATOR_INTERVENTION", 4), ("SHORT_HOP_RETURN_NOT_VERIFIED", 6),
-                                         ("SHORT_HOP_CAMERA_NOT_VERIFIED", 7), ("SHORT_HOP_RTF_NOT_VERIFIED", 8)])
+                                         ("SHORT_HOP_CAMERA_NOT_VERIFIED", 7), ("SHORT_HOP_RTF_NOT_VERIFIED", 8),
+                                         ("SHORT_HOP_COMPLETE", 0)])
 def test_cli_exit_codes(monkeypatch, reason, code):
     from unittest.mock import MagicMock
     from uavx.telemetry.metrics_logger import SwarmMetricsSummary
@@ -561,9 +564,13 @@ def test_cli_exit_codes(monkeypatch, reason, code):
     import io
     monkeypatch.setattr(sys, "stdin", io.StringIO(""))            # the console reader ends at once
     monkeypatch.setattr(rsm.logger, "info", lambda *a, **k: None)
-    with pytest.raises(SystemExit) as e:
-        rsm.main()
-    assert e.value.code == code and rsm._finished                  # EOF on stdin did not cancel the flying mission
+    if code:
+        with pytest.raises(SystemExit) as e:
+            rsm.main()
+        assert e.value.code == code
+    else:
+        assert rsm.main() is None
+    assert rsm._finished                  # EOF on stdin did not cancel the flying mission
 
 
 def test_cli_bad_config_is_exit_2_and_builds_no_mission(monkeypatch):
