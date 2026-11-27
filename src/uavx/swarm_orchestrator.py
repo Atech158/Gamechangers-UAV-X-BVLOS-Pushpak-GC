@@ -30,6 +30,7 @@ from uavx.config import (
     BATTERY_RTH_THRESHOLD_PCT,
 )
 from uavx.flight.mavsdk_interface import MAVSDKInterface, UAVTelemetryState
+from uavx.flight.separation_guards import LiveUavState, get_guard
 from uavx.flight.backend import FLIGHT_BACKEND_ARDUPILOT, FlightBackend, normalize_flight_backend
 from uavx.flight.ardupilot_async_backend import ABORT_GRACE_S, LINK_FRESH_WALL_S, AsyncArduPilotBackend
 from uavx.flight.guarded_rts import RtsOutcome, safe_zone_from_manifest
@@ -373,6 +374,7 @@ class SwarmOrchestrator:
         if num_uavs is not None and num_uavs > 0:
             config.fleet = config.fleet[:num_uavs]
         self.config = config
+        self.separation_guard = get_guard(config.safety.separation_guard)
         self.sim_mode = sim_mode.lower()  # "sitl" or "realtime"
         self.is_smoke_test = is_smoke_test
         self._running = False
@@ -980,6 +982,30 @@ class SwarmOrchestrator:
                 if u in self.drones and u not in self.vehicle_outcomes:
                     self._hop_safety_event(u, "SEPARATION", v.message, needs_recovery=True)
 
+    async def _separation_guard_tick(self, now_s: float) -> None:
+        if self.config.safety.separation_guard == "none":
+            return
+        identities = {v.name: v.sysid for v in self.fleet_identities}
+        states = []
+        for uid, drone in self.drones.items():
+            t = self.telemetry_map.get(uid, drone.state)
+            owner = self.command_ledger.owners.get(uid)
+            protected = (owner in (Owner.EMERGENCY, Owner.FAILSAFE) or
+                         uid in self._hop_recovery_required or uid in self._hop_emergency_landing or
+                         uid in self.vehicle_outcomes or
+                         self._mission_phase in ("RECOVERY", "DONE"))
+            states.append(LiveUavState(uid, identities.get(uid), t.local_x_m, t.local_y_m,
+                                       t.relative_altitude_m, t.velocity_ned, t.armed,
+                                       t.relative_altitude_m > 0.5, protected=protected))
+        for uid, cmd in self.separation_guard.evaluate(states, now_s).items():
+            if self.command_ledger.owners.get(uid) in (Owner.EMERGENCY, Owner.FAILSAFE):
+                continue
+            if cmd.command == "HOLD":
+                await self._dispatch(uid, "hold", Owner.SEPARATION_GUARD)
+            else:
+                lat, lon = local_xy_to_gps(cmd.x, cmd.y)
+                await self._dispatch(uid, "goto_location", Owner.SEPARATION_GUARD, lat, lon, cmd.z)
+
     async def _land_and_isolate(self, u_id: str, reason: str) -> None:
         """One vehicle only: land over its own pad, then retire it. Never a command to any other vehicle."""
         commandable, why = self._commandable(u_id)
@@ -1315,6 +1341,7 @@ class SwarmOrchestrator:
         self._link_protection_tick()
         self._autopilot_failsafe_tick()
         self._separation_tick(self._comms_now_s)
+        await self._separation_guard_tick(self._comms_now_s)
         clock_s = self._supervisor_sim_s()                       # 2F-1c-D: the one supervisor clock
         wall = time.monotonic()
         found: List[Tuple[str, str, str, bool, Any]] = []
@@ -3669,6 +3696,7 @@ class SwarmOrchestrator:
         self._link_protection_tick()
         self._autopilot_failsafe_tick()
         self._separation_tick(sim)
+        await self._separation_guard_tick(sim)
         for u_id, (xy, alt, ceiling) in list(self._verification_active_paths.items()):
             if not self._verification_path(u_id, xy, alt, ceiling):
                 self._verification_active_paths.pop(u_id, None)

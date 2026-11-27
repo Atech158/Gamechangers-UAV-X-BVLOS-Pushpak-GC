@@ -37,6 +37,7 @@ class Delivery(str, Enum):
 class Owner(str, Enum):
     EMERGENCY = "EMERGENCY"     # failsafe / emergency landing (land_if_open_ground, forced_land)
     FAILSAFE = "FAILSAFE"       # failsafe hold or return request
+    SEPARATION_GUARD = "SEPARATION_GUARD"
     SCHEDULER = "SCHEDULER"     # staggered recovery (hold while queued, guarded return when released)
     CLIMB = "CLIMB"             # takeoff and climb interruption
     MISSION = "MISSION"         # short-hop legs

@@ -90,6 +90,13 @@ class SafetyConfig:
     speed_noise_tolerance_mps: float = 0.0  # telemetry noise allowance above the limit; 0 = legacy behaviour
     geofence: GeofenceConfig = field(default_factory=GeofenceConfig)
     battery: BatteryConfig = field(default_factory=BatteryConfig)
+    separation_guard: str = "none"
+
+    def __post_init__(self) -> None:
+        if self.separation_guard not in ("none", "brake_backoff"):
+            raise ValueError(f"unknown separation_guard: {self.separation_guard!r}")
+        if self.separation_guard == "brake_backoff" and self.max_flight_speed_mps > 5.0:
+            raise ValueError("brake_backoff requires max_flight_speed_mps <= 5.0")
 
 
 @dataclass
@@ -388,6 +395,7 @@ def load_mission_config(
     safety = SafetyConfig(
         min_separation_m=float(s.get("min_separation_m", MIN_SEPARATION_M)),
         max_flight_speed_mps=float(s.get("max_flight_speed_mps", MAX_FLIGHT_SPEED_MPS)),
+        separation_guard=str(s.get("separation_guard", "none")),
         max_poi_reporting_latency_s=float(s.get("max_poi_reporting_latency_s", MAX_POI_REPORTING_LATENCY_S)),
         speed_noise_tolerance_mps=float(s.get("speed_noise_tolerance_mps", 0.0)),
         geofence=GeofenceConfig(
