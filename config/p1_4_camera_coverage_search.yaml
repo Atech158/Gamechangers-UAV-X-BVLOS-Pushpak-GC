@@ -27,6 +27,7 @@ flight_backend:
     recovery_timeout_wall_s: 900.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): pads and legs before takeoff, then every tick
   search_sweep:                   # no `extent:` key here on purpose: SearchSweep.area() falls back to
                                    # the manifest's roi.mission_extent_enu, whatever size the live world is.
     overlap: 0.2
