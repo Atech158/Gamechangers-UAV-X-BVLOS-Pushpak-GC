@@ -61,6 +61,9 @@ class SpeedConfigResult:
     value_after_mps: Optional[float] = None
     climb_limit_mps: Optional[float] = None
     descent_limit_mps: Optional[float] = None
+    guid_options_status: Optional[str] = None
+    guid_options_before: Optional[float] = None
+    guid_options_after: Optional[float] = None
 
 
 class ArduPilotFlightInterface:
@@ -127,6 +130,7 @@ class ArduPilotFlightInterface:
         self.speed_commands_rejected = 0
         self.speed_last_result: Optional[int] = None
         self.speed_config: Optional[SpeedConfigResult] = None
+        self._last_guided_target: Optional[Tuple[float, float, float, Optional[float]]] = None
         self.param_values: Dict[str, float] = {}
         self.status_texts: deque = deque(maxlen=50)
         self.modelled_battery_pct: Optional[float] = None
@@ -212,6 +216,8 @@ class ArduPilotFlightInterface:
                 self._telemetry.armed or self._telemetry.in_air):
             self.world_frame_fault = f"EKF origin moved while armed: {old} -> {new}"
         else:
+            if old != new:
+                self._last_guided_target = None
             self._local_offset = new
             return
         logger.critical("[%s] WORLD FRAME FAULT: %s. No position is published and no setpoint is sent.", self.uav_id,
@@ -415,6 +421,8 @@ class ArduPilotFlightInterface:
     def _write_param(self, name: str, value: float) -> Optional[float]:
         """PARAM_SET, returning the value the autopilot echoed. Never assumed to survive a restart."""
         for _ in range(PARAM_ATTEMPTS):
+            if name == "GUID_OPTIONS" and self._telemetry.armed:
+                return None
             self.param_values.pop(name, None)
             self._conn.mav.param_set_send(self._target_system, self._target_component, name.encode(), float(value),
                                           mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
@@ -457,6 +465,31 @@ class ArduPilotFlightInterface:
             else:
                 result.status, result.value_after_mps = "SET_VERIFIED", echoed / scale
                 result.detail = f"{name} {current} -> {echoed} (runtime only)"
+        if result.ok:
+            options = self._read_param("GUID_OPTIONS")
+            result.guid_options_before = options
+            result.guid_options_after = options
+            if options is None:
+                result.guid_options_status = "UNSUPPORTED"
+                logger.warning("[%s] GUID_OPTIONS: UNSUPPORTED (parameter unavailable); retaining existing GUIDED behavior", self.uav_id)
+            elif not math.isfinite(options) or options < 0 or not float(options).is_integer():
+                result.guid_options_status = "REJECTED"
+                result.ok, result.status = False, "REJECTED"
+                result.detail = f"GUID_OPTIONS invalid readback {options}"
+            elif int(options) & 64:
+                result.guid_options_status = "ALREADY_SET"
+            else:
+                requested = int(options) | 64
+                echoed = self._write_param("GUID_OPTIONS", requested)
+                result.guid_options_after = echoed
+                if echoed != requested:
+                    result.guid_options_status = "REJECTED"
+                    result.ok, result.status = False, "REJECTED"
+                    result.detail = f"GUID_OPTIONS write not confirmed (requested {requested}, echoed {echoed})"
+                else:
+                    result.guid_options_status = "SET_VERIFIED"
+            logger.info("[%s] GUID_OPTIONS: %s (before=%s, after=%s)", self.uav_id,
+                        result.guid_options_status, result.guid_options_before, result.guid_options_after)
         self.speed_config = result
         return result
 
@@ -477,6 +510,14 @@ class ArduPilotFlightInterface:
         local = self._to_local(east_m, north_m)
         if local is None:
             return False
+        target = (east_m, north_m, up_m, yaw_deg)
+        previous = self._last_guided_target
+        # Copter 4.7.1 mode_guided.cpp: wp_control_run has no target timeout;
+        # get_timeout_ms applies to velocity/acceleration/angle and angular rates.
+        if (self._telemetry.flight_mode == "GUIDED" and previous is not None
+                and math.dist(target[:3], previous[:3]) <= 0.05 and yaw_deg == previous[3]):
+            self._maybe_send_speed_command()
+            return True
         type_mask = (
             mavutil.mavlink.POSITION_TARGET_TYPEMASK_VX_IGNORE |
             mavutil.mavlink.POSITION_TARGET_TYPEMASK_VY_IGNORE |
@@ -500,6 +541,7 @@ class ArduPilotFlightInterface:
             math.radians(yaw_deg) if yaw_deg is not None else 0.0,
             0,
         )
+        self._last_guided_target = target if self._telemetry.flight_mode == "GUIDED" else None
         self._maybe_send_speed_command()
         return True
 
@@ -622,9 +664,13 @@ class ArduPilotFlightInterface:
             if mtype == "HEARTBEAT":
                 self._last_heartbeat_time = now
                 self._rx_monotonic["heartbeat"] = time.monotonic()
-                if self._conn.flightmode != self._telemetry.flight_mode and self._conn.flightmode == "GUIDED":
-                    self._speed_last_send = -math.inf  # re-entering GUIDED resets the autopilot's limit
+                if self._conn.flightmode != self._telemetry.flight_mode:
+                    self._last_guided_target = None
+                    if self._conn.flightmode == "GUIDED":
+                        self._speed_last_send = -math.inf  # re-entering GUIDED resets the autopilot's limit
                 self._telemetry.flight_mode = self._conn.flightmode
+                if self._telemetry.armed and not self._conn.motors_armed():
+                    self._last_guided_target = None
                 self._telemetry.armed = bool(self._conn.motors_armed())
                 self._telemetry.in_air = self._telemetry.relative_altitude_m > 0.5
                 self._telemetry.last_update_s = now
@@ -759,6 +805,7 @@ class ArduPilotFlightInterface:
 
         mode_id = mode_mapping[mode]
         logger.info("[%s] Setting flight mode to %s (id %d)...", self.uav_id, mode, mode_id)
+        self._last_guided_target = None
         self._conn.set_mode(mode_id)
 
         deadline = time.time() + timeout_s
@@ -859,6 +906,7 @@ class ArduPilotFlightInterface:
                 return False
 
         self._require_lease("takeoff")
+        self._last_guided_target = None
         initial_alt = self._telemetry.relative_altitude_m
         logger.info(
             "[%s] Initiating takeoff to target relative altitude %.1f m (current alt: %.2f m)...",
@@ -974,6 +1022,7 @@ class ArduPilotFlightInterface:
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             # Continuously send setpoint
+            self._last_guided_target = None
             self._conn.mav.set_position_target_local_ned_send(
                 0,  # time_boot_ms
                 self._target_system,
@@ -1027,6 +1076,7 @@ class ArduPilotFlightInterface:
 
         t_end = time.time() + duration_s
         while time.time() < t_end:
+            self._last_guided_target = None
             self._conn.mav.set_position_target_local_ned_send(
                 0, self._target_system, self._target_component,
                 mavutil.mavlink.MAV_FRAME_LOCAL_NED,
