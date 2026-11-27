@@ -229,3 +229,19 @@ def test_fleet_relay_crossing_is_rejected_before_launch(safe, tmp_path):
     with pytest.raises(ValueError, match='separation'):
         make(tmp_path, cfg, n=3)
     assert not safe.instances
+
+
+def test_relay_corridor_reserves_unflown_band_and_checks_returns(safe, tmp_path):
+    cfg = cfg_for(tmp_path, n=6, extent=[-250.0, 250.0, -250.0, 250.0],
+                  relays=1, relay_comm_range_m=100, max_search_sim_s=100)
+    cfg.gcs.local_x_m, cfg.gcs.local_y_m = -365.0, 0.0
+    pads = {i: {"spawn": {"enu": [0.0, 30.0 * i, 0.195, 0, 0, 0.04]}} for i in range(6)}
+    orch = SwarmOrchestrator(config=cfg, sim_mode="sitl", is_smoke_test=True,
+                             custom_log_dir=str(tmp_path / "corridor"),
+                             uavsim_manifest=fleet_manifest(n=6, overrides=pads))
+    fr = orch.fleet_frame_routes
+    relay = next(iter(fr['relay_plan'].relay_of))
+    assert fr['unflown_lanes'][relay]
+    assert not fr['lanes'][relay]
+    assert validate_interrupted_returns(fr['routes'], fr['min_separation_m'], fr['position_error_m'])
+    assert not safe.instances
