@@ -163,6 +163,21 @@ def test_fault_after_every_vehicle_landed_is_operator_intervention_not_success(c
     assert orch._termination_reason == "RECOVERY_OPERATOR_INTERVENTION"
 
 
+@pytest.mark.parametrize("evidence", ["stop", "blocked", "crash"])
+def test_disarmed_after_safety_event_is_not_reported_as_normal_landing(cf, tmp_path, caplog, evidence):
+    orch = init(tmp_path)
+    if evidence == "stop":
+        orch._termination_reason = "SAFETY_RECOVERY_REQUIRED"
+    elif evidence == "blocked":
+        orch.landing_scheduler = LandingScheduler(orch.fleet_identities, orch.altitude_plan, orch.fleet_safety_cfg)
+        orch.landing_scheduler.mark_blocked(V[0], "RECOVERY_OPERATOR_OVERRIDE")
+    else:
+        orch.drones[V[0]].iface = SimpleNamespace(failsafe_log=[{"text": "Crash: Disarming"}])
+    asyncio.run(orch._confirm_fleet_recovery(0))
+    assert orch.safety_timeline["recovery_status"] == "DISARMED_ATTENTION_REQUIRED"
+    assert "Recovery confirmed: every vehicle landed and disarmed" not in caplog.text
+
+
 @pytest.mark.parametrize("n", (2, 4, 6))
 def test_stalled_recovery_loop_is_cancelled_and_reported_never_hangs(cf, tmp_path, n):
     orch = init(tmp_path, n)

@@ -174,8 +174,8 @@ def never_commanded(fake):
     return all(set(f.names()) <= {"connect", "disconnect"} for f in fake.instances)
 
 
-def landed(orch, fake):
-    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+def landed(orch, fake, status="CONFIRMED_LANDED_DISARMED"):
+    assert orch.safety_timeline["recovery_status"] == status
     assert all(not f.state.armed and f.state.relative_altitude_m <= 0.5 for f in fake.instances)
 
 
@@ -552,6 +552,7 @@ def test_cli_crash_is_exit_5_not_0(monkeypatch):
                                          ("MISSION_FAULT", 5), ("RECOVERY_UNCONFIRMED", 3),
                                          ("RECOVERY_OPERATOR_INTERVENTION", 4), ("SHORT_HOP_RETURN_NOT_VERIFIED", 6),
                                          ("SHORT_HOP_CAMERA_NOT_VERIFIED", 7), ("SHORT_HOP_RTF_NOT_VERIFIED", 8),
+                                         ("SAFETY_RECOVERY_REQUIRED", 4), ("GEOFENCE_VIOLATION", 4),
                                          ("SHORT_HOP_COMPLETE", 0)])
 def test_cli_exit_codes(monkeypatch, reason, code):
     from unittest.mock import MagicMock
@@ -571,6 +572,29 @@ def test_cli_exit_codes(monkeypatch, reason, code):
     else:
         assert rsm.main() is None
     assert rsm._finished                  # EOF on stdin did not cancel the flying mission
+
+
+@pytest.mark.parametrize("timeline,reason,code", [
+    ({}, "SAFETY_RECOVERY_REQUIRED", 4),
+    ({}, "GEOFENCE_VIOLATION", 4),
+    ({"recovery_states": {"u": {"state": "BLOCKED", "reason": "RECOVERY_OPERATOR_OVERRIDE"}}}, "SHORT_HOP_COMPLETE", 4),
+    ({"recovery_states": {"u": {"state": "OPERATOR_OVERRIDE", "reason": ""}}}, "SHORT_HOP_COMPLETE", 4),
+    ({"autopilot_failsafe_log": [{"text": "Crash: Disarming: AngErr=169>30"}]}, "SHORT_HOP_COMPLETE", 4),
+    ({"autopilot_failsafe_log": [{"text": "Crash: Disarming"}]}, "RECOVERY_UNCONFIRMED", 3),
+    ({"autopilot_failsafe_log": [{"text": "Crash: Disarming"}]}, "SHORT_HOP_CAMERA_NOT_VERIFIED", 7),
+])
+def test_cli_recovery_attention_and_precedence(monkeypatch, timeline, reason, code):
+    from unittest.mock import MagicMock
+    from uavx.telemetry.metrics_logger import SwarmMetricsSummary
+    s = MagicMock(spec=list(SwarmMetricsSummary.__dataclass_fields__))
+    for f in SwarmMetricsSummary.__dataclass_fields__:
+        setattr(s, f, 0)
+    s.termination_reason, s.detection_to_gcs = reason, None
+    rsm = cli(monkeypatch, s)
+    rsm.SwarmOrchestrator.safety_timeline = timeline
+    with pytest.raises(SystemExit) as exc:
+        rsm.main()
+    assert exc.value.code == code
 
 
 def test_cli_bad_config_is_exit_2_and_builds_no_mission(monkeypatch):
@@ -628,7 +652,7 @@ def test_in_flight_separation_breach_stops_progression_and_recovers(pad, tmp_pat
     assert orch._termination_reason == "SAFETY_RECOVERY_REQUIRED"
     assert {e["uav"] for e in orch.safety_timeline["safety_events"] if e["kind"] == "SEPARATION"} == {V0, V5}
     assert not any(calls_of(f, "goto_location") for f in pad.instances)
-    landed(orch, pad)
+    landed(orch, pad, "DISARMED_ATTENTION_REQUIRED")
 
 
 def test_geofence_breach_stops_progression_and_recovers(pad, tmp_path):
@@ -636,7 +660,7 @@ def test_geofence_breach_stops_progression_and_recovers(pad, tmp_path):
     at_phase(orch, "HOLD", lambda o: setattr(pad.instances[0].state, "local_y_m", 400.0), when=all_called("takeoff"))
     run(orch)
     assert orch._termination_reason == "SAFETY_RECOVERY_REQUIRED"
-    landed(orch, pad)
+    landed(orch, pad, "DISARMED_ATTENTION_REQUIRED")
 
 
 # ------------------------------------------------------------------------------------------------ Phase 1.2 camera gate
