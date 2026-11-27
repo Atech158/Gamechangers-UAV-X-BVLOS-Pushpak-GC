@@ -39,7 +39,7 @@ def test_ten_combined_takeoffs_and_holds_are_serial():
     orch.drones = {}
     for v in fleet:
         state = NS(local_x_m=v.pad[0], local_y_m=v.pad[1], relative_altitude_m=0,
-                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3')
+                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3', gps_num_satellites=8)
         orch.drones[v.name] = NS(state=state, iface=NS(ekf_flags=19, ekf_pos_horiz_variance=.1),
                                  rx_age_s=lambda kind: .1)
     orch.safety_timeline = {}
@@ -102,6 +102,8 @@ def test_fresh_breach_uses_cooperative_abort_then_gated_backend_hold():
         orch.command_ledger = CommandLedger()
         orch.climb_status = {'mover': 'CLIMBING'}
         orch.safety_timeline = {}
+        orch.staged_departure = seq
+        orch._staged_snapshot = lambda fleet: snapshot
         task = asyncio.create_task(climb())
         await asyncio.sleep(0)
         trial = await measure_climb_abort(orch, 'mover', task)
@@ -129,7 +131,7 @@ def test_executor_predicted_breach_aborts_active_takeoff_via_hold():
     stopped = asyncio.Event()
     for v in fleet:
         state = NS(local_x_m=v.pad[0], local_y_m=v.pad[1], relative_altitude_m=0,
-                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3')
+                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3', gps_num_satellites=8)
         orch.drones[v.name] = NS(state=state,
             iface=NS(ekf_flags=19, ekf_pos_horiz_variance=.1, request_abort=lambda: stopped.set()),
             rx_age_s=lambda kind: .1)
@@ -169,7 +171,7 @@ def test_snapshot_requires_fresh_position_velocity_gps_and_ekf():
     v = VehicleIdentity('a', 1, (0, 0))
     orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
     state = NS(local_x_m=0, local_y_m=0, relative_altitude_m=0, velocity_ned=(0, 0, 0),
-               armed=False, gps_fix_type='FIX_3')
+               armed=False, gps_fix_type='FIX_3', gps_num_satellites=8)
     iface = NS(ekf_flags=19, ekf_pos_horiz_variance=.1)
     ages = {kind: .1 for kind in ('position', 'velocity', 'gps', 'ekf', 'heartbeat')}
     orch.drones = {'a': NS(state=state, iface=iface, rx_age_s=lambda kind: ages[kind])}
@@ -186,6 +188,11 @@ def test_snapshot_requires_fresh_position_velocity_gps_and_ekf():
     iface.ekf_pos_horiz_variance = 1.1
     assert not seq._valid(orch._staged_snapshot([v])['a'])
     iface.ekf_pos_horiz_variance = .1
+    state.gps_num_satellites = 5
+    assert not seq._valid(orch._staged_snapshot([v])['a'])
+    state.gps_num_satellites = 255
+    assert not seq._valid(orch._staged_snapshot([v])['a'])
+    state.gps_num_satellites = 8
     state.gps_fix_type = 'FIX_2'
     assert not seq._valid(orch._staged_snapshot([v])['a'])
 
@@ -210,7 +217,7 @@ def test_degraded_holder_stops_releases_without_blind_hold(fault):
     events = []
     for v in fleet:
         state = NS(local_x_m=v.pad[0], local_y_m=v.pad[1], relative_altitude_m=0,
-                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3')
+                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3', gps_num_satellites=8)
         orch.drones[v.name] = NS(state=state, iface=NS(ekf_flags=19, ekf_pos_horiz_variance=.1),
                                  rx_age_s=lambda kind, n=v.name: ages[n])
     orch.safety_timeline, orch.climb_status, orch._stop_request = {}, {}, None

@@ -40,7 +40,7 @@ def test_degraded_gps_and_ekf_warning_block_staged_progress():
     assert 'EKF variance' in orch._staged_live_guard()
 
 
-def test_staged_preflight_refuses_unimplemented_executor_and_bad_geometry(monkeypatch):
+def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypatch):
     import uavx.swarm_orchestrator as module
     from uavx.flight.fleet_safety import VehicleIdentity
     orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
@@ -62,7 +62,7 @@ def test_staged_preflight_refuses_unimplemented_executor_and_bad_geometry(monkey
     monkeypatch.setattr(module, 'plan_launch', lambda *args, **kwargs: NS(waves=[], problems=[]))
     monkeypatch.setattr(module, 'fleet_preflight', lambda **kwargs: [])
     failures = orch._run_fleet_preflight()
-    assert 'STAGED_RECOVERY_NOT_IMPLEMENTED' in failures
+    assert 'STAGED_RECOVERY_NOT_IMPLEMENTED' not in failures
     assert 'STAGED_BUDGET_NOT_IMPLEMENTED' in failures
     assert any('hold:' in problem for problem in failures)
     assert orch.launch_waves == [['a'], ['b']]
