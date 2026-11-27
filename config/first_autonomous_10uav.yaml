@@ -26,16 +26,16 @@ flight_backend:
     # Planner budget bypass is experimental; measurement and live safety gates still apply.
     staged_departure: true
     # PROVISIONAL — pending organizer written confirmation; populate from measured evidence.
-    a_min_mps2: null
-    processing_delay_s: null
-    command_response_latency_s: null
-    telemetry_age_max_s: null
+    a_min_mps2: 2.916  # OA-MEAS-BRAKE-03; PROVISIONAL
+    processing_delay_s: 0.000773  # OA-MEAS-BRAKE-03
+    command_response_latency_s: 0.595728  # OA-MEAS-BRAKE-03
+    telemetry_age_max_s: 0.019411  # OA-MEAS-BRAKE-03
     position_uncertainty_m: 1.5   # ASSUMED_CONFIG; PROVISIONAL — pending organizer written confirmation
-    tracking_error_m: null
-    hold_drift_m: null
+    tracking_error_m: 0.429252  # OA-MEAS-BRAKE-03
+    hold_drift_m: 5.630234  # OA-MEAS-BRAKE-03
     hold_speed_max_mps: 0.5
     descent_land_handover_alt_m: 3.0  # PROVISIONAL — pending organizer written confirmation
-    sourced_from: /path/to/required/stopping_measurements.json
+    sourced_from: phase_reports/staged/measurements/OA-MEAS-BRAKE-03/stop_budget.json
     holding_points:
       "1": [-295, -48]
       "2": [-295, -24]
