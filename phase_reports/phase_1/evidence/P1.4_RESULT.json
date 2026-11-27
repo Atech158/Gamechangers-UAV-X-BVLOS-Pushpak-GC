@@ -10,7 +10,9 @@
     "status_label": "OFFLINE COMPLETE - RUNTIME PENDING (OFFLINE_PASS_RUNTIME_PENDING)",
     "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
     "fleet_search_executor": "7 passed (src/uavx/tests/test_p1_4_fleet_search_executor.py)",
-    "runtime": "NOT_RUN"
+    "runtime": "NOT_RUN",
+    "harness_seed_1": "PARTIAL: opt-in six-vehicle search safety PASS, flown_search_coverage FAIL (RECOVERY_OPERATOR_INTERVENTION); logical mock only; /tmp/hxw_cov1_on/result.json",
+    "codex_focused": "16 passed: fleet search plan, fleet search executor, fleet transition plan, and first-flight CLI gate refusal"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_4_COVERAGE_REPORT.md",
@@ -24,9 +26,10 @@
     "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
     "Inter-strip R_SAFE buffers can leave frame-coverage gaps; gap cells outside every lane block are reported unassigned, not flown",
     "Relays, coverage history and low_alt_verification are refused with search.fleet_frame_routes",
-    "Reservation clearance includes 2x position error, so live drift beyond the assumed 1 m error will hold and then recover the fleet (fail-closed; live tuning needs evidence)"
+    "Reservation clearance includes 2x position error, so live drift beyond the assumed 1 m error will hold and then recover the fleet (fail-closed; live tuning needs evidence)",
+    "Battery budgeting for search, return and serial recovery wait is unfinished; switch-on harness seed 1 reports critical-battery intervention during recovery."
   ],
-  "next_action": "After P1.3 runtime prerequisites: authorized 7-10 UAV search rehearsal with search.fleet_frame_routes: true and camera pipeline on.",
+  "next_action": "Implement and test configured endurance budgeting including serial recovery wait and honest unflown-gap reporting; rerun switch-on harness coverage.",
   "vm_states_verified": false,
   "cloud_spend_verified": false
 }

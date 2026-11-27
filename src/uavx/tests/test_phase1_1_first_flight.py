@@ -574,6 +574,21 @@ def test_cli_bad_config_is_exit_2_and_builds_no_mission(monkeypatch):
     assert e.value.code == 2
 
 
+def test_cli_first_flight_gate_refusal_exits_2_without_arm_or_takeoff(pad, tmp_path, monkeypatch):
+    sys.path.insert(0, os.path.join(ROOT, "scripts"))
+    import run_swarm_mission as rsm
+
+    pad.frame = ["local frame is not verified"]
+    orch = make(tmp_path)
+    monkeypatch.setattr(rsm, "SwarmOrchestrator", lambda **kwargs: orch)
+    monkeypatch.setattr(sys, "argv", ["x", "--config", ONE])
+    with pytest.raises(SystemExit) as e:
+        rsm.main()
+    assert e.value.code == 2
+    assert orch._termination_reason == "FLEET_PREFLIGHT_FAILED"
+    assert never_commanded(pad)
+
+
 # ------------------------------------------------------------------------------------------------ 9 camera, reporting
 def test_camera_and_reporting_failures_never_end_the_flight_or_lose_the_summary(pad, tmp_path, monkeypatch):
     async def bad_camera(self):

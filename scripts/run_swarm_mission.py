@@ -374,6 +374,9 @@ def main():
         if args.voice:
             from uavx.telemetry.mobile_audio_server import stop_mobile_audio_server
             stop_mobile_audio_server()
+        if getattr(summary, "termination_reason", None) == "FLEET_PREFLIGHT_FAILED":
+            logger.error("Exit 2: fleet preflight refused the mission before takeoff.")
+            sys.exit(2)
         if getattr(summary, "termination_reason", None) == "RECOVERY_UNCONFIRMED":
             logger.critical("Exit 3: recovery NOT confirmed (a vehicle may be airborne). Do NOT stop the simulator.")
             sys.exit(3)
