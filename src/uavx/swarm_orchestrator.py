@@ -786,17 +786,20 @@ class SwarmOrchestrator:
             speed = self.config.safety.max_flight_speed_mps - self.config.flight_backend.speed_command_margin_mps
             measurement_failures = validate_measurement(cfg, speed)
             failures.extend(measurement_failures)
+            self.staged_holding_points = {}
             try:
                 margin = 0.0
                 if not measurement_failures:
                     budget = StoppingBudget(cfg.a_min_mps2, cfg.processing_delay_s, cfg.command_response_latency_s,
                                             cfg.position_uncertainty_m, cfg.tracking_error_m)
                     margin = budget.distance(speed, cfg.telemetry_age_max_s)
-                    holding = generate_staged_holding(active, self.altitude_plan.altitudes,
-                        self.config.safety.geofence, self.config.safety.min_separation_m,
-                        cfg.position_error_m, margin + cfg.hold_drift_m + cfg.position_uncertainty_m
-                        + cfg.tracking_error_m, self.parked_identities)
-                    self.staged_holding_points = holding
+                    if cfg.holding_points:
+                        holding = {v.name: cfg.holding_points[str(v.sysid)] for v in active}
+                    else:
+                        holding = generate_staged_holding(active, self.altitude_plan.altitudes,
+                            self.config.safety.geofence, self.config.safety.min_separation_m,
+                            cfg.position_error_m, margin + cfg.hold_drift_m + cfg.position_uncertainty_m
+                            + cfg.tracking_error_m, self.parked_identities)
                 else:
                     points = self.fleet_safety_cfg.holding_points
                     holding = {v.name: points[str(v.sysid)] for v in active}
@@ -807,9 +810,13 @@ class SwarmOrchestrator:
                         if not measurement_failures else 0))
                 failures.extend(result.problems)
                 fence = self.config.safety.geofence
+                outside_fence = False
                 for name, (x, y) in holding.items():
                     if not (fence.min_x_m <= x <= fence.max_x_m and fence.min_y_m <= y <= fence.max_y_m):
+                        outside_fence = True
                         failures.append(f"{name}: staged holding point outside geofence")
+                if not measurement_failures and not result.problems and not outside_fence:
+                    self.staged_holding_points = holding
                 self.safety_timeline["staged_geometry"] = dict(minima=dict(result.minima), required_m=result.required_m)
             except (KeyError, ValueError, TypeError) as exc:
                 failures.append(f"staged geometry invalid: {exc}")
