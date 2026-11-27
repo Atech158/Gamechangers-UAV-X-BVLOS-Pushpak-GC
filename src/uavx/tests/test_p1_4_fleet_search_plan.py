@@ -41,19 +41,24 @@ def test_ten_blocks_cover_area_and_are_separated():
 def test_crossing_routes_and_configured_separation_are_enforced():
     with pytest.raises(ValueError, match='separation'):
         validate_routes({'a': [(0, 0), (10, 10)], 'b': [(0, 10), (10, 0)]}, 1, 0)
-    routes = {'a': [(0, 0), (0, 10)], 'b': [(25, 0), (25, 10)]}
+    # Legs that leave the clearance disk: in-cluster stubs are exempt, but the
+    # airborne parts 25 m apart must still fail at need=32 and pass at need=22.
+    routes = {'a': [(0, 0), (0, 100)], 'b': [(25, 0), (25, 100)]}
     assert validate_routes(routes, 20, 1)
     with pytest.raises(ValueError, match='separation'):
         validate_routes(routes, 30, 1)
 
 
 def test_interrupted_return_envelope_rejects_hidden_crossing():
+    # b's pad is well away from its short airborne track so the 1 m clearance
+    # disk does not swallow the occupier that a hidden return would sweep.
+    pads = {'a': (0, 0), 'b': (20, 20)}
     routes = {'a': [(0, 0), (0, 10), (10, 10), (10, 0), (0, 0)],
               'b': [(5, 6), (5, 7)]}
     # The planned return clears b, while an interrupted return does not.
-    assert validate_routes(routes, 1, 0)
+    assert validate_routes(routes, 1, 0, pads=pads)
     with pytest.raises(ValueError, match='interrupted returns'):
-        validate_interrupted_returns(routes, 1, 0)
+        validate_interrupted_returns(routes, 1, 0, pads=pads)
     assert validate_interrupted_returns({'a': [(0, 0), (0, 10)],
                                          'b': [(10, 0), (10, 10)]}, 2, 0)
 
@@ -129,3 +134,52 @@ def test_endurance_breakdown_parts_sum_to_the_same_total_as_endurance_costs():
                                   altitude_m=kw["altitude_m"], landing_allowance_s=kw["landing_allowance_s"])
     assert queue == b["queue_s"]
     assert queue[order[1]] > queue[order[0]] > 0.0
+
+
+def test_official_close_pads_require_separate_launch_waves():
+    from uavx.flight.fleet_safety import AltitudePlan, FleetSafetyConfig, VehicleIdentity, plan_launch
+    cfg = FleetSafetyConfig()
+    fleet = [VehicleIdentity('a', 1, (-606.0, -15.0)), VehicleIdentity('b', 2, (-606.0, -9.0))]
+    plan = plan_launch(fleet, AltitudePlan(cfg, fleet, 100), cfg, min_separation_m=20)
+    assert plan.ok
+    assert plan.waves == [['a'], ['b']]
+    assert cfg.min_pad_distance_m < 6
+
+
+def test_official_6m_pads_plan_exempts_grounded_segments():
+    """Organizer rule: grounded/pad-cluster segments are exempt; airborne segments keep 22 m."""
+    official = {'a': (-606.0, -15.0), 'b': (-606.0, -9.0)}
+    # Pad endpoints alone would violate 22 m if treated as concurrent airborne tracks.
+    pad_only = {n: [p, p] for n, p in official.items()}
+    assert validate_routes(pad_only, 20, 1)
+    assert validate_interrupted_returns(pad_only, 20, 1)
+    # Crossing airborne lanes still fail at the full 22 m need.
+    with pytest.raises(ValueError, match='separation'):
+        validate_routes({'a': [(-606.0, -15.0), (0.0, 0.0), (200.0, 0.0)],
+                         'b': [(-606.0, -9.0), (0.0, 0.0), (200.0, 0.0)]}, 20, 1)
+    # A realistic 1 km two-UAV plan from the official pads must be plannable.
+    lanes, routes = make_search_routes((-500, 500, -500, 500), official, 20,
+                                       math.pi / 2, math.pi / 2, 0.2, 20, 1)
+    assert set(lanes) == {'a', 'b'}
+    assert validate_routes(routes, 20, 1)
+    assert validate_interrupted_returns({n: r + [r[0]] for n, r in routes.items()}, 20, 1)
+    from uavx.flight.fleet_search_plan import _airborne_segments
+    from uavx.flight.fleet_transition_plan import Vehicle, make_plan
+    need = 22.0
+    airborne = []
+    for name, route in routes.items():
+        segs = _airborne_segments(route, official[name], need)
+        airborne.append(segs)
+        for p, q in segs:
+            mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            assert math.hypot(mid[0] - official[name][0], mid[1] - official[name][1]) >= need - 1e-6
+    # Airborne segments of the two vehicles stay a full 22 m apart.
+    from uavx.flight.fleet_safety import _segment_distance
+    for p, q in airborne[0]:
+        for r, s in airborne[1]:
+            assert _segment_distance(p, q, r, s) >= need - 1e-6
+    # Launch tracks pad -> first clearance waypoint are plannable at the same 22 m need.
+    vehicles = [Vehicle(n, i + 1, 15000 + i, official[n], routes[n][1])
+                for i, n in enumerate(sorted(official))]
+    make_plan(vehicles, min_separation_m=20, position_error_m=1, altitude_m=20,
+              ceiling_m=100, speed_mps=5, step_s=0.1)

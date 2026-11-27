@@ -118,6 +118,10 @@ from uavx.mesh import (
 logger = logging.getLogger(__name__)
 
 
+class FleetRoutePlanningError(ValueError):
+    """A fleet search could not be planned safely before flight."""
+
+
 @dataclass
 class UAVHeartbeat:
     """Telemetry heartbeat packet sent from UAV to GCS/Mesh every 1.0s."""
@@ -274,7 +278,10 @@ class SwarmOrchestrator:
                                  for v in self.uavsim_vehicles}
                     elif fleet_route_search:
                         # Phase 1.4: the validated fleet frame routes; the launch track is pad -> first lane point.
-                        self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
+                        try:
+                            self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
+                        except ValueError as exc:
+                            raise FleetRoutePlanningError(str(exc)) from exc
                         dropped = self.fleet_frame_routes.get("dropped_searchers") or []
                         if dropped:
                             # Phase 1.9 campaign fix: these searchers kept zero search lane once the endurance
@@ -772,7 +779,8 @@ class SwarmOrchestrator:
     # ------------------------------------------------------------------ Phase 2F-1b: multi-UAV launch and recovery
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
-        launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities)
+        launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities,
+                             min_separation_m=self.config.safety.min_separation_m)
         horizontal = getattr(self, "horizontal_transition_plan", None)
         if horizontal is not None:
             active_names = {v.name for v in active}
@@ -1402,7 +1410,66 @@ class SwarmOrchestrator:
         finally:
             self._staged_executor_active = False
 
+    def _pad_clearance_m(self) -> float:
+        return float(self.config.safety.min_separation_m) + 2.0 * self.fleet_safety_cfg.position_error_m
+
+    def _clearance_target(self, name: str, avoid_pads, need: float):
+        """First fleet-frame point, or a synthesized standoff, at least `need` from avoid pads and own pad."""
+        identities = {v.name: v for v in self.fleet_identities}
+        own = identities[name].pad
+        routes = (self.fleet_frame_routes or {}).get("routes") or {}
+        for pt in routes.get(name) or ():
+            if all(math.hypot(pt[0] - pad[0], pt[1] - pad[1]) >= need - 1e-9 for pad in list(avoid_pads) + [own]):
+                return (float(pt[0]), float(pt[1]))
+        # Step away from the cluster centroid (or due east if coincident).
+        pads = list(avoid_pads) + [own]
+        cx = sum(p[0] for p in pads) / len(pads)
+        cy = sum(p[1] for p in pads) / len(pads)
+        dx, dy = own[0] - cx, own[1] - cy
+        nrm = math.hypot(dx, dy) or 1.0
+        return (own[0] + need * dx / nrm, own[1] + need * dy / nrm)
+
+    def _airborne_near_pads(self, name: str, pads, need: float) -> bool:
+        st = self.drones[name].state
+        if not (st.armed or st.relative_altitude_m > 0.5):
+            return False
+        return any(math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) < need for pad in pads)
+
+    async def _clear_previous_wave(self, previous, next_wave, timeout_s: float) -> None:
+        """Move climbed vehicles out of the next wave's 22 m pad cluster before the next takeoff."""
+        if not previous or not next_wave:
+            return
+        cfg = self.fleet_safety_cfg
+        identities = {v.name: v for v in self.fleet_identities}
+        need = self._pad_clearance_m()
+        next_pads = [identities[n].pad for n in next_wave if n in identities]
+        movers = [u for u in previous if u in self._active_vehicle_ids()
+                  and self.climb_status.get(u) in ("CLIMBED", "CLIMBING")]
+        for u in movers:
+            if not self._airborne_near_pads(u, next_pads, need):
+                continue
+            target = self._clearance_target(u, next_pads, need)
+            lat, lon = local_xy_to_gps(*target)
+            alt = self.altitude_plan.altitude(u)
+            sent = await self._dispatch(u, "goto_location", Owner.CLIMB, lat, lon, alt)
+            if not sent:
+                logger.warning("[%s] clearance transit NOT SENT; fail-closed wait still applies", u)
+        deadline = time.monotonic() + timeout_s
+        while True:
+            await self._takeoff_safety_tick({})
+            if self._progress_stopped():
+                return
+            blocking = [u for u in movers if self._airborne_near_pads(u, next_pads, need)]
+            if not blocking:
+                return
+            if time.monotonic() >= deadline:
+                self._request_stop("LAUNCH_CLEARANCE_NOT_CONFIRMED",
+                                   f"{blocking} still inside {need:g} m of the next pads")
+                return
+            await asyncio.sleep(self._tick_s())
+
     async def _takeoff_fleet_multi(self) -> None:
+
         """
         Deterministic launch (plan_launch): waves by sysid, each vehicle climbing vertically over its own pad to its
         own locked layer, each climb bounded by climb_timeout_wall_s. A vehicle that fails to arm, climb or reach its
@@ -1463,6 +1530,10 @@ class SwarmOrchestrator:
                     await asyncio.sleep(min(self._tick_s(), max(0.01, horizontal.step_s)))
             if not wave:
                 break  # Final vehicle must pass the same telemetry gate as earlier waves.
+            previous = [n for done in self.launch_waves[:self.launch_waves.index(wave)] for n in done]
+            await self._clear_previous_wave(previous, wave, cfg.climb_timeout_wall_s)
+            if self._progress_stopped():
+                return
             wave = [u for u in wave if u in self._active_vehicle_ids()]
             alts = {u: self.altitude_plan.lock(u) for u in wave}
             # 2F-1c-B: each climb is a task watched every tick (deadline, signals, safety); no 240 s blind wait.

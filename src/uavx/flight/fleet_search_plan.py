@@ -10,40 +10,210 @@ from uavx.flight.fleet_safety import _segment_distance
 from uavx.search.frame_coverage import plan_lanes
 
 
-def validate_routes(routes, min_separation_m, position_error_m):
-    """Refuse routes whose swept segments can approach under arbitrary timing."""
+def _pad_of(name, route, pads):
+    if pads and name in pads:
+        return tuple(pads[name])
+    return tuple(route[0])
+
+
+def _outside_segments(p, q, pad, radius):
+    """Sub-segments of pq that lie outside the clearance disk around pad."""
+    def dist(a):
+        return math.hypot(a[0] - pad[0], a[1] - pad[1])
+
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    length2 = dx * dx + dy * dy
+    if length2 < 1e-18:
+        return [] if dist(p) < radius - 1e-9 else [(p, q)]
+    fx, fy = p[0] - pad[0], p[1] - pad[1]
+    a = length2
+    b = 2 * (fx * dx + fy * dy)
+    c = fx * fx + fy * fy - radius * radius
+    disc = b * b - 4 * a * c
+    ts = []
+    if disc >= 0:
+        root = math.sqrt(disc)
+        for t in ((-b - root) / (2 * a), (-b + root) / (2 * a)):
+            if 1e-12 < t < 1 - 1e-12:
+                ts.append(t)
+    ts.sort()
+    points = [p] + [(p[0] + t * dx, p[1] + t * dy) for t in ts] + [q]
+    out = []
+    for u, v in zip(points, points[1:]):
+        mid = ((u[0] + v[0]) / 2, (u[1] + v[1]) / 2)
+        if dist(mid) >= radius - 1e-9:
+            out.append((u, v))
+    return out
+
+
+def _airborne_segments(route, pad, radius):
+    segs = []
+    for p, q in zip(route, route[1:]):
+        segs.extend(_outside_segments(p, q, pad, radius))
+    return segs
+
+
+def _standoff(pad, point, radius):
+    dx, dy = point[0] - pad[0], point[1] - pad[1]
+    d = math.hypot(dx, dy)
+    if d <= radius + 1e-9:
+        return None
+    t = radius / d
+    return (pad[0] + t * dx, pad[1] + t * dy)
+
+
+def validate_routes(routes, min_separation_m, position_error_m, pads=None):
+    """Refuse airborne tracks whose swept segments can approach under arbitrary timing.
+
+    Grounded / pad-cluster segments (inside the clearance disk of radius
+    min_separation_m + 2*position_error_m around each vehicle's own pad) are
+    exempt: the organizer rule is that grounded or disarmed UAVs, and the
+    serialized climb/descent at the pad, are not separation peers. Concurrent
+    airborne segments still have to clear that same full radius. Do not lower R_SAFE.
+    """
     if (not math.isfinite(min_separation_m) or min_separation_m <= 0 or
             not math.isfinite(position_error_m) or position_error_m < 0):
         raise ValueError('invalid separation or position error')
     if not routes:
         raise ValueError('empty fleet')
+    need = min_separation_m + 2 * position_error_m
     tracks = {}
     for name, route in routes.items():
         if not name or len(route) < 2 or any(len(p) != 2 or not all(math.isfinite(v) for v in p) for p in route):
             raise ValueError('invalid route')
-        # A recovery can be requested from any point along a segment. Checking
-        # the direct-to-pad segments from endpoints alone does not cover those
-        # interior positions, so this primitive only validates planned RTL.
-        tracks[name] = list(zip(route, route[1:]))
-    need = min_separation_m + 2 * position_error_m
+        pad = _pad_of(name, route, pads)
+        tracks[name] = _airborne_segments(route, pad, need)
+    pads_of = {name: _pad_of(name, routes[name], pads) for name in tracks}
     names = sorted(tracks)
     for i, a in enumerate(names):
         for b in names[i + 1:]:
+            # An airborne track may not enter another vehicle's clearance disk:
+            # the in-disk stub of that vehicle is exempt from pairwise segment
+            # checks, so without this the path could thread the pad itself.
+            for p, q in tracks[a]:
+                if _segment_distance(p, q, pads_of[b], pads_of[b]) < need - 1e-9:
+                    raise ValueError(f'{a}/{b}: routes violate separation {need:g} m')
+            for r, s in tracks[b]:
+                if _segment_distance(r, s, pads_of[a], pads_of[a]) < need - 1e-9:
+                    raise ValueError(f'{a}/{b}: routes violate separation {need:g} m')
+            if not tracks[a] or not tracks[b]:
+                continue
             if any(_segment_distance(p, q, r, s) < need - 1e-9
                    for p, q in tracks[a] for r, s in tracks[b]):
                 raise ValueError(f'{a}/{b}: routes violate separation {need:g} m')
     return True
 
 
-def validate_interrupted_returns(routes, min_separation_m, position_error_m):
-    """Check direct return from every point on each route against all traffic.
 
-    A return from a segment sweeps the triangle formed by its endpoints and
-    the pad. Compare all such triangles, including containment, so the check
-    is independent of the order and timing of interrupted returns.
+def _pads_closer_than_need(routes, pads, need):
+    pos = {n: _pad_of(n, routes[n], pads) for n in routes}
+    names = sorted(pos)
+    return any(math.hypot(pos[a][0] - pos[b][0], pos[a][1] - pos[b][1]) < need - 1e-9
+               for i, a in enumerate(names) for b in names[i + 1:])
+
+
+def _infer_return_corridor(route, pad, need):
+    """Gate plus the longest planned axis-aligned edge used to enter the search box."""
+    gate = next((p for p in route if math.hypot(p[0] - pad[0], p[1] - pad[1]) >= need - 1e-9), None)
+    if gate is None:
+        return None
+    xs = [p[0] for p in route]
+    ys = [p[1] for p in route]
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    best = None
+    for a, b in zip(route, route[1:]):
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        if length < need:
+            continue
+        if abs(a[1] - b[1]) <= 1e-6:
+            y = a[1]
+            if abs(y - ymin) <= 1e-6:
+                cand = (gate, "south", ymin, length)
+            elif abs(y - ymax) <= 1e-6:
+                cand = (gate, "north", ymax, length)
+            else:
+                continue
+        elif abs(a[0] - b[0]) <= 1e-6:
+            x = a[0]
+            if abs(x - xmin) <= 1e-6:
+                cand = (gate, "west", xmin, length)
+            elif abs(x - xmax) <= 1e-6:
+                cand = (gate, "east", xmax, length)
+            else:
+                continue
+        else:
+            continue
+        if best is None or cand[3] > best[3]:
+            best = cand
+    if best is None:
+        return None
+    return best[0], best[1], best[2]
+
+
+def _corridor_return(point, pad, gate, side, edge):
+    if side in ("south", "north"):
+        path = [point, (point[0], edge), (gate[0], edge), gate, pad]
+    else:
+        path = [point, (edge, point[1]), (edge, gate[1]), gate, pad]
+    return _dedupe_path(path)
+
+
+def _validate_corridor_returns(routes, pads, need, corridors):
+    """Check planned tracks plus along-corridor interrupted returns (not straight-to-pad triangles)."""
+    segs = {}
+    pad_of = {}
+    for name, route in routes.items():
+        pad = _pad_of(name, route, pads)
+        pad_of[name] = pad
+        items = list(_airborne_segments(route, pad, need))
+        corridor = corridors.get(name)
+        if corridor is not None:
+            gate, side, edge = corridor
+            points = {p for seg in items for p in seg}
+            for point in points:
+                items.extend(_airborne_segments(_corridor_return(point, pad, gate, side, edge), pad, need))
+        segs[name] = items
+    names = sorted(segs)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            for p, q in segs[a]:
+                if _segment_distance(p, q, pad_of[b], pad_of[b]) < need - 1e-9:
+                    raise ValueError(f"{a}/{b}: interrupted returns violate separation {need:g} m")
+            for r, s in segs[b]:
+                if _segment_distance(r, s, pad_of[a], pad_of[a]) < need - 1e-9:
+                    raise ValueError(f"{a}/{b}: interrupted returns violate separation {need:g} m")
+            if not segs[a] or not segs[b]:
+                continue
+            if any(_segment_distance(p, q, r, s) < need - 1e-9
+                   for p, q in segs[a] for r, s in segs[b]):
+                raise ValueError(f"{a}/{b}: interrupted returns violate separation {need:g} m")
+    return True
+
+
+def validate_interrupted_returns(routes, min_separation_m, position_error_m, pads=None):
+    """Check direct return from every airborne point against all traffic.
+
+    A return from an airborne segment sweeps the triangle formed by its
+    endpoints and the clearance standoff (the 22 m disk around the pad), not
+    the pad itself. Final approach inside that disk is serialized and exempt.
     """
-    validate_routes(routes, min_separation_m, position_error_m)
+    validate_routes(routes, min_separation_m, position_error_m, pads=pads)
     need = min_separation_m + 2 * position_error_m
+
+    # Close pads cannot use a straight return triangle: it would sweep a teammate's
+    # swath. Interrupted returns follow the planned perimeter corridor instead.
+    if _pads_closer_than_need(routes, pads, need):
+        corridors = {}
+        usable = True
+        for name, route in routes.items():
+            pad = _pad_of(name, route, pads)
+            inferred = _infer_return_corridor(route, pad, need)
+            if inferred is None and _airborne_segments(route, pad, need):
+                usable = False
+                break
+            corridors[name] = inferred
+        if usable:
+            return _validate_corridor_returns(routes, pads, need, corridors)
 
     def inside(p, tri):
         def cross(a, b, c):
@@ -61,12 +231,23 @@ def validate_interrupted_returns(routes, min_separation_m, position_error_m):
                    for i in range(3) for j in range(3))
 
     names = sorted(routes)
+    def airborne_triangles(name, route):
+        pad = _pad_of(name, route, pads)
+        tris = []
+        for p, q in _airborne_segments(route, pad, need):
+            stand = _standoff(pad, ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), need)
+            if stand is None:
+                stand = _standoff(pad, p, need) or _standoff(pad, q, need)
+            if stand is None:
+                continue
+            tris.append((stand, p, q))
+        return tris
+
     for i, name in enumerate(names):
-        a = routes[name]
+        a_tris = airborne_triangles(name, routes[name])
         for other in names[i+1:]:
-            b = routes[other]
-            if any(conflict((a[0], p, q), (b[0], r, s))
-                   for p, q in zip(a, a[1:]) for r, s in zip(b, b[1:])):
+            b_tris = airborne_triangles(other, routes[other])
+            if any(conflict(ta, tb) for ta in a_tris for tb in b_tris):
                 raise ValueError(f'{name}/{other}: interrupted returns violate separation {need:g} m')
     return True
 
@@ -111,21 +292,27 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
     if not uncovered:
         # Harness finding 2: pads inside the area (e.g. a pad column at the GCS) make direct returns from the far
         # x-blocks sweep across the near ones. Keep the x-block plan when it holds; otherwise use pad bands.
+        need = min_separation_m + 2 * position_error_m
         try:
             validate_interrupted_returns({n: r + [r[0]] for n, r in routes.items()}, min_separation_m,
-                                         position_error_m)
+                                         position_error_m, pads=pads)
         except ValueError as first:
             for axis in sorted((0, 1), key=lambda k: -(max(p[k] for p in pads.values())
                                                         - min(p[k] for p in pads.values()))):
                 try:
                     band_lanes = plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap,
-                                                min_separation_m + 2 * position_error_m, axis)
+                                                need, axis)
                     band_routes = {n: _boustrophedon(pads[n], band_lanes[n]) + [tuple(pads[n])] for n in names}
-                    validate_interrupted_returns(band_routes, min_separation_m, position_error_m)
+                    validate_interrupted_returns(band_routes, min_separation_m, position_error_m, pads=pads)
                 except ValueError:
                     continue
                 return band_lanes, band_routes
-            raise first
+            try:
+                gated_lanes, gated_routes = _gated_perimeter_plan(extent, pads, lanes, need)
+                validate_interrupted_returns(gated_routes, min_separation_m, position_error_m, pads=pads)
+                return gated_lanes, gated_routes
+            except ValueError:
+                raise first
     for cell in uncovered:
         if (len(cell) != 2 or not all(math.isfinite(v) for v in cell) or
                 not extent[0] <= cell[0] <= extent[1] or not extent[2] <= cell[1] <= extent[3]):
@@ -134,7 +321,7 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
         routes[name].append(tuple(cell))
     for name in names:
         routes[name].append(tuple(pads[name]))
-    validate_routes(routes, min_separation_m, position_error_m)
+    validate_routes(routes, min_separation_m, position_error_m, pads=pads)
     return lanes, routes
 
 
@@ -176,6 +363,136 @@ def plan_gap_revisits(routes, lanes, cells, min_separation_m, position_error_m, 
         new_routes[name] = list(route[:-1]) + order + [route[-1]]
     validate_interrupted_returns(new_routes, min_separation_m, position_error_m)
     return visits, unassigned
+
+
+def _dedupe_path(points):
+    out = []
+    for p in points:
+        q = (float(p[0]), float(p[1]))
+        if not out or math.hypot(q[0] - out[-1][0], q[1] - out[-1][1]) > 1e-9:
+            out.append(q)
+    return out
+
+
+def _gate_points(pads, need):
+    """Clearance gates for pads closer than `need`.
+
+    Each gate lies along the ray from the cluster centroid through its pad
+    (away from the other close pads), at least `need` from every pad and every
+    other gate. That keeps the pad-to-gate stubs diverging, so their airborne
+    parts (just outside the clearance disks) stay a full `need` apart.
+    """
+    names = sorted(pads, key=lambda n: (pads[n][1], pads[n][0], n))
+    pts = {n: (float(pads[n][0]), float(pads[n][1])) for n in names}
+    if len(pts) < 2:
+        return None
+    if all(math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]) >= need - 1e-9
+           for i, a in enumerate(names) for b in names[i + 1:]):
+        return None
+    cx = sum(p[0] for p in pts.values()) / len(pts)
+    cy = sum(p[1] for p in pts.values()) / len(pts)
+    xs = [p[0] for p in pts.values()]
+    ys = [p[1] for p in pts.values()]
+    # Fallback direction for a pad at the centroid: perpendicular to the cluster axis.
+    if (max(xs) - min(xs)) <= (max(ys) - min(ys)):
+        fx, fy = (-1.0 if cx <= 0 else 1.0), 0.0
+    else:
+        fx, fy = 0.0, (-1.0 if cy <= 0 else 1.0)
+    gates = {}
+    for name in names:
+        dx, dy = pts[name][0] - cx, pts[name][1] - cy
+        length = math.hypot(dx, dy)
+        ux, uy = (dx / length, dy / length) if length > 1e-9 else (fx, fy)
+        gx = pts[name][0] + ux * need
+        gy = pts[name][1] + uy * need
+        for _ in range(64):
+            clear_pads = all(math.hypot(gx - pts[n][0], gy - pts[n][1]) >= need - 1e-9 for n in names)
+            clear_gates = all(math.hypot(gx - g[0], gy - g[1]) >= need - 1e-9 for g in gates.values())
+            if clear_pads and clear_gates:
+                break
+            gx += ux
+            gy += uy
+        else:
+            raise ValueError("cannot place clearance gates at the configured separation")
+        gates[name] = (gx, gy)
+    return gates
+
+
+def _perimeter_via(start, goal, extent, side):
+    xmin, xmax, ymin, ymax = (float(v) for v in extent)
+    if side == "south":
+        mid = [(start[0], ymin), (goal[0], ymin)]
+    elif side == "north":
+        mid = [(start[0], ymax), (goal[0], ymax)]
+    elif side == "west":
+        mid = [(xmin, start[1]), (xmin, goal[1])]
+    else:
+        mid = [(xmax, start[1]), (xmax, goal[1])]
+    return _dedupe_path([start] + mid + [goal])
+
+
+def _clip_lane(a, b, y_lo, y_hi):
+    ax, ay, bx, by = float(a[0]), float(a[1]), float(b[0]), float(b[1])
+    if abs(ax - bx) <= abs(ay - by):  # vertical-ish, clip y
+        ay2, by2 = min(ay, by), max(ay, by)
+        lo, hi = max(ay2, y_lo), min(by2, y_hi)
+        if hi - lo < 1e-6:
+            return None
+        if ay <= by:
+            return ((ax, lo), (bx, hi))
+        return ((ax, hi), (bx, lo))
+    if not (y_lo - 1e-9 <= ay <= y_hi + 1e-9 and y_lo - 1e-9 <= by <= y_hi + 1e-9):
+        return None
+    return ((ax, ay), (bx, by))
+
+
+def _gated_perimeter_plan(extent, pads, lanes, need):
+    """x-block lanes reached via 22 m clearance gates and opposite-edge transits.
+
+    Used when pads sit closer than `need` (official 6 m pads) so pad-bands cannot
+    be formed. Lanes on the south-transit vehicle are cropped clear of the north
+    edge, and vice versa, so the concurrent transits keep the full `need`.
+    """
+    gates = _gate_points(pads, need)
+    if not gates:
+        raise ValueError("clearance gates are only for pads closer than the separation need")
+    names = sorted(lanes, key=lambda n: (pads[n][1], pads[n][0], n))
+    xmin, xmax, ymin, ymax = (float(v) for v in extent)
+    gated_lanes = {}
+    routes = {}
+    for i, name in enumerate(names):
+        side = "south" if i % 2 == 0 else "north"
+        if side == "south":
+            y_lo, y_hi = ymin, ymax - need
+        else:
+            y_lo, y_hi = ymin + need, ymax
+        clipped = []
+        for a, b in lanes[name]:
+            item = _clip_lane(a, b, y_lo, y_hi)
+            if item is not None:
+                clipped.append(item)
+        if not clipped:
+            raise ValueError(f"{name}: no search lane remains after transit-corridor crop")
+        gated_lanes[name] = clipped
+        edge_y = ymin if side == "south" else ymax
+        lane_pts = []
+        prev = None
+        for index, (a, b) in enumerate(clipped):
+            if index == 0:
+                if abs(a[1] - edge_y) <= abs(b[1] - edge_y):
+                    lane_pts.extend((a, b)); prev = b
+                else:
+                    lane_pts.extend((b, a)); prev = a
+            elif math.dist(prev, a) <= math.dist(prev, b):
+                lane_pts.extend((a, b)); prev = b
+            else:
+                lane_pts.extend((b, a)); prev = a
+        pad = (float(pads[name][0]), float(pads[name][1]))
+        gate = gates[name]
+        go = _perimeter_via(gate, lane_pts[0], extent, side)
+        back = _perimeter_via(lane_pts[-1], gate, extent, side)
+        routes[name] = _dedupe_path([pad] + go + lane_pts[1:-1] + back + [pad])
+    return gated_lanes, routes
 
 
 def _boustrophedon(pad, lanes):

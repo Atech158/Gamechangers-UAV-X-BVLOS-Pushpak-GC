@@ -345,15 +345,18 @@ class LaunchPlan:
 
 
 def plan_launch(fleet: Sequence[VehicleIdentity], plan: AltitudePlan, cfg: FleetSafetyConfig,
-                parked: Sequence[VehicleIdentity] = ()) -> LaunchPlan:
+                parked: Sequence[VehicleIdentity] = (), *, min_separation_m: float = 20.0) -> LaunchPlan:
     """
     Deterministic waves (ordered by sysid). A vehicle joins the earliest wave in which its pad is at least the full
-    horizontal budget from every pad already there, so climbs over closer pads never overlap in time (the next wave
-    starts only after the previous one is at its layers). Any two pads, including deselected (parked) vehicles',
+    airborne separation budget from every pad already there. The executor must also clear earlier aircraft
+    away from the next wave before starting it. Any two pads, including deselected (parked) vehicles',
     closer than the hard floor min_pad_distance_m block takeoff instead of being sequenced around.
     """
     problems: List[str] = []
-    h, floor = cfg.required_horizontal_separation_m, cfg.min_pad_distance_m
+    if not math.isfinite(min_separation_m) or min_separation_m <= 0:
+        raise ValueError("invalid airborne separation")
+    h = max(cfg.required_horizontal_separation_m, min_separation_m + 2 * cfg.position_error_m)
+    floor = cfg.min_pad_distance_m
     everyone = list(fleet) + list(parked)
     for i, a in enumerate(fleet):
         for b in everyone[i + 1:]:
@@ -635,7 +638,11 @@ class LandingScheduler:
 
     def column_clear(self, name: str, positions: Mapping[str, Tuple[float, float, float]]) -> Tuple[bool, str]:
         rec = self.recs[name]
-        h = self.cfg.required_horizontal_separation_m
+        # Airborne traffic near the pad must keep the full mission R_SAFE + both
+        # position errors (22 m at the official defaults). Grounded/disarmed
+        # vehicles stay exempt (LANDED is skipped below). Never lower R_SAFE.
+        h = max(self.cfg.required_horizontal_separation_m,
+                20.0 + 2.0 * self.cfg.position_error_m)
         for z in self._zones(name):
             if _dist(z, rec.identity.pad) < h:
                 return False, f"pad inside protected zone at ({z[0]:.1f}, {z[1]:.1f})"
