@@ -245,7 +245,12 @@ class SwarmOrchestrator:
                                       and not getattr(fb_cfg, "short_hop", None))
                 if fleet_route_search and len(self.uavsim_vehicles) < 2:
                     raise ValueError("search.fleet_frame_routes needs a fleet of at least two vehicles")
-                if len(self.uavsim_vehicles) > 6 or fleet_route_search:
+                if self.fleet_safety_cfg.staged_departure:
+                    # PROVISIONAL — pending organizer written confirmation. Shared altitude
+                    # is valid only after the staged geometry gate has passed.
+                    self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
+                        self._altitude_ceiling(config), self.fleet_safety_cfg.base_layer_alt_m)
+                elif len(self.uavsim_vehicles) > 6 or fleet_route_search:
                     # Shared altitude is permitted only after the complete horizontal tracks validate.
                     from uavx.flight.fleet_transition_plan import Vehicle, make_plan
                     hop = getattr(fb_cfg, "short_hop", None)
@@ -358,6 +363,8 @@ class SwarmOrchestrator:
         self._hop_emergency_landing: Dict[str, str] = {}
         self._hop_events_seen: Set[Tuple[str, str]] = set()
         self._failsafes_seen: Dict[str, int] = {}
+        self._flight_armed_seen: Set[str] = set()
+        self._flight_airborne_seen: Set[str] = set()
         self._shutdown_started: bool = False
         self._shutdown_result: Optional[Any] = None
         deadline_source = "CLI_DEADLINE_EPOCH" if deadline_epoch_s is not None else None
@@ -755,6 +762,8 @@ class SwarmOrchestrator:
         if horizontal is not None:
             active_names = {v.name for v in active}
             launch.waves = [[v.name] for v in horizontal.vehicles if v.name in active_names]
+        if self.fleet_safety_cfg.staged_departure:
+            launch.waves = [[v.name] for v in sorted(active, key=lambda v: v.sysid)]
         self.launch_waves = launch.waves
         failures = fleet_preflight(
             connection_verified=self.fleet_connection_verified, fleet=active,
@@ -764,6 +773,46 @@ class SwarmOrchestrator:
             ceiling_m=self._altitude_ceiling(self.config), states={u: self.drones[u].state for u in self._active_vehicle_ids()},
             homes={u.id: (u.home_position.x, u.home_position.y) for u in self.config.fleet},
             camera_required=bool(self.perception_config.camera_pipeline_enabled))
+        if self.fleet_safety_cfg.staged_departure:
+            from uavx.flight.staged_geometry import validate_staged_geometry, generate_staged_holding
+            from uavx.flight.staged_measurement import validate_measurement
+            from uavx.flight.staged_departure import StoppingBudget
+            cfg = self.fleet_safety_cfg
+            if not math.isfinite(cfg.position_error_m) or cfg.position_error_m < 1.0:
+                failures.append('staged position error must be at least 1 m per aircraft')
+            speed = self.config.safety.max_flight_speed_mps - self.config.flight_backend.speed_command_margin_mps
+            measurement_failures = validate_measurement(cfg, speed)
+            failures.extend(measurement_failures)
+            try:
+                margin = 0.0
+                if not measurement_failures:
+                    budget = StoppingBudget(cfg.a_min_mps2, cfg.processing_delay_s, cfg.command_response_latency_s,
+                                            cfg.position_uncertainty_m, cfg.tracking_error_m)
+                    margin = budget.distance(speed, cfg.telemetry_age_max_s)
+                    holding = generate_staged_holding(active, self.altitude_plan.altitudes,
+                        self.config.safety.geofence, self.config.safety.min_separation_m,
+                        cfg.position_error_m, margin + cfg.hold_drift_m + cfg.position_uncertainty_m
+                        + cfg.tracking_error_m, self.parked_identities)
+                    self.staged_holding_points = holding
+                else:
+                    points = self.fleet_safety_cfg.holding_points
+                    holding = {v.name: points[str(v.sysid)] for v in active}
+                result = validate_staged_geometry(active, self.altitude_plan.altitudes, holding,
+                    self.config.safety.min_separation_m, self.fleet_safety_cfg.position_error_m,
+                    self.parked_identities, stopping_margin_m=margin + (
+                        cfg.hold_drift_m + cfg.position_uncertainty_m + cfg.tracking_error_m
+                        if not measurement_failures else 0))
+                failures.extend(result.problems)
+                fence = self.config.safety.geofence
+                for name, (x, y) in holding.items():
+                    if not (fence.min_x_m <= x <= fence.max_x_m and fence.min_y_m <= y <= fence.max_y_m):
+                        failures.append(f"{name}: staged holding point outside geofence")
+                self.safety_timeline["staged_geometry"] = dict(minima=dict(result.minima), required_m=result.required_m)
+            except (KeyError, ValueError, TypeError) as exc:
+                failures.append(f"staged geometry invalid: {exc}")
+            # PROVISIONAL — pending organizer written confirmation.
+            # PROVISIONAL — pending organizer written confirmation. Chunks 2 and 3 remain mandatory.
+            failures.extend(("STAGED_RECOVERY_NOT_IMPLEMENTED", "STAGED_BUDGET_NOT_IMPLEMENTED"))
         self.preflight_failures = failures
         return failures
 
@@ -785,7 +834,7 @@ class SwarmOrchestrator:
             for v in self.uavsim_vehicles:
                 if v.name in ids_:
                     out += spawn_frame_problems(self.uavsim_manifest, v)
-        if cfg.enforce_min_separation:
+        if cfg.enforce_min_separation and not cfg.staged_departure:
             active = [v for v in self.fleet_identities if v.name in ids_]
             if self.short_hop is None and self.fleet_frame_routes is not None:
                 # Phase 1.4: re-check the complete routes (and direct interrupted returns) against the current R_SAFE.
@@ -958,13 +1007,57 @@ class SwarmOrchestrator:
             n = getattr(iface, "failsafe_announcements", 0)
             if isinstance(n, int) and n > self._failsafes_seen.get(u, 0):
                 self._failsafes_seen[u] = n
-                if u not in self.vehicle_outcomes and (d.state.armed or d.state.relative_altitude_m > 0.5):
+                log = list(getattr(iface, "failsafe_log", ()) or ())
+                # The log also contains messages which do not increment the announcement counter;
+                # slicing by the counter delta can therefore hide a crash behind a later message.
+                crashes = [entry for entry in log if isinstance(entry, dict)
+                           and str(entry.get("text", "")).startswith("Crash:")]
+                if crashes and u not in self.vehicle_outcomes and self._mission_phase not in ("INIT", "DONE"):
+                    self._hop_safety_event(u, "AUTOPILOT_CRASH", str(crashes[-1]), needs_recovery=True)
+                    self._request_stop("SAFETY_RECOVERY_REQUIRED", f"{u}: AUTOPILOT_CRASH")
+                elif u not in self.vehicle_outcomes and (d.state.armed or d.state.relative_altitude_m > 0.5):
                     self._hop_safety_event(u, "AUTOPILOT_FAILSAFE", str(list(iface.failsafe_log)[-1:]), needs_recovery=True)
         if any(getattr(getattr(d, "iface", None), "world_frame_fault", None) for d in self.drones.values()):
             for u, d in self.drones.items():
                 fault = getattr(getattr(d, "iface", None), "world_frame_fault", None)
                 if isinstance(fault, str) and u not in self.vehicle_outcomes:
                     self._hop_safety_event(u, "WORLD_FRAME_FAULT", fault, needs_recovery=True)
+
+    def _flight_integrity_tick(self) -> None:
+        """Detect an unexpected landing or disarm of a previously airborne vehicle."""
+        if self._mission_phase not in ("TAKEOFF", "CLIMB", "HOLD", "LEG", "DWELL", "EXIT", "RETURN", "RECOVERY", "SEARCH"):
+            return
+        for u, drone in self.drones.items():
+            if u in self.vehicle_outcomes:
+                continue
+            st = drone.state
+            if st.armed:
+                self._flight_armed_seen.add(u)
+            iface = getattr(drone, "iface", None)
+            raw = getattr(iface, "landed_state_raw", None)
+            age = drone.rx_age_s("extended_sys_state") if self._telemetry_capable(drone) else None
+            raw_fresh = age is not None and age <= LINK_FRESH_WALL_S
+            if st.relative_altitude_m > 0.5 or (raw_fresh and raw == 2):
+                self._flight_airborne_seen.add(u)
+            rec = self.landing_scheduler.recs.get(u) if self.landing_scheduler is not None else None
+            if rec is not None:
+                if rec.state in (RecoveryState.LANDED, RecoveryState.EMERGENCY):
+                    continue
+                if rec.state == RecoveryState.RECOVERING:
+                    pad = rec.identity.pad
+                    near_pad = math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) <= 5.0
+                    if near_pad and st.relative_altitude_m <= 2.0:
+                        continue  # normal landing and disarm at the assigned pad
+            kind = None
+            if u in self._flight_armed_seen and not st.armed:
+                kind = "UNEXPECTED_DISARM"
+            # ON_GROUND can persist during climb; corroborate it with ground altitude.
+            elif (u in self._flight_airborne_seen and raw_fresh and raw == 1
+                  and st.relative_altitude_m <= 0.5):
+                kind = "UNEXPECTED_LANDED"
+            if kind:
+                self._hop_safety_event(u, kind, f"armed={st.armed}, landed_state={raw}", needs_recovery=True)
+                self._request_stop("SAFETY_RECOVERY_REQUIRED", f"{u}: {kind}")
 
     def _separation_tick(self, now_s: float) -> None:
         """
@@ -976,6 +1069,11 @@ class SwarmOrchestrator:
         # Rule (user, 2026-11-24): any two UAVs that are airborne, even at 0.1 m. Altitude noise cannot show 0.1 m, so
         # an ARMED vehicle counts as airborne; a disarmed one on the ground does not.
         flying = (lambda t: bool(t.armed) or t.relative_altitude_m > 0.5) if enforce else None
+        if (self.fleet_safety_cfg is not None and self.fleet_safety_cfg.staged_departure
+                and not getattr(self, '_staged_executor_active', False)):
+            problem = self._staged_live_guard()
+            if problem:
+                self._request_stop("STAGED_SEPARATION_UNVERIFIED", problem)
         for v in self.safety.check_swarm_separation(self.telemetry_map, now_s, airborne=flying):
             if not enforce:
                 continue
@@ -1006,6 +1104,43 @@ class SwarmOrchestrator:
             else:
                 lat, lon = local_xy_to_gps(cmd.x, cmd.y)
                 await self._dispatch(uid, "goto_location", Owner.SEPARATION_GUARD, lat, lon, cmd.z)
+    def _staged_live_guard(self) -> Optional[str]:
+        """PROVISIONAL — pending organizer written confirmation; fail closed on unknown traffic.
+
+        A constant-velocity look-ahead is an additional warning, not a proof against
+        unmodelled acceleration or telemetry delay.
+        """
+        from uavx.flight.staged_geometry import predicted_closest_distance
+        armed = [(u, d) for u, d in self.drones.items() if d.state.armed]
+        samples = []
+        for u, drone in armed:
+            st = drone.state
+            if not self._telemetry_capable(drone):
+                return f"{u}: no telemetry freshness evidence"
+            for kind in ("position", "gps", "heartbeat"):
+                age = drone.rx_age_s(kind)
+                if age is None or not math.isfinite(age) or age > LINK_FRESH_WALL_S:
+                    return f"{u}: stale {kind}"
+            if self._gps_fix(st) < 3:
+                return f"{u}: GPS fix degraded"
+            log = getattr(getattr(drone, "iface", None), "failsafe_log", ()) or ()
+            if any("ekf variance" in str(item).lower() for item in log):
+                return f"{u}: EKF variance warning"
+            velocity = st.velocity_ned
+            point = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+            enu_velocity = (velocity[1], velocity[0], -velocity[2])
+            try:
+                predicted_closest_distance(point, enu_velocity, point, enu_velocity, 5.0)
+            except (ValueError, TypeError, IndexError):
+                return f"{u}: invalid position or velocity"
+            samples.append((u, point, enu_velocity))
+        required = self.config.safety.min_separation_m + 2 * self.fleet_safety_cfg.position_error_m
+        for i, (u, point, velocity) in enumerate(samples):
+            for other, point2, velocity2 in samples[i + 1:]:
+                distance = predicted_closest_distance(point, velocity, point2, velocity2, 5.0)
+                if distance < required:
+                    return f"{u}/{other}: predicted separation {distance:.2f} m < {required:.2f} m"
+        return None
 
     async def _land_and_isolate(self, u_id: str, reason: str) -> None:
         """One vehicle only: land over its own pad, then retire it. Never a command to any other vehicle."""
@@ -1021,6 +1156,154 @@ class SwarmOrchestrator:
             except Exception as exc:  # noqa: BLE001
                 logger.critical("[%s] Land after %s raised %s. OPERATOR ATTENTION.", u_id, reason, exc)
         self._isolate_vehicle(u_id, reason)
+
+    def _staged_snapshot(self, fleet: Sequence[Any]) -> Dict[str, Any]:
+        """PROVISIONAL — pending organizer written confirmation; unknown health is unhealthy."""
+        from uavx.flight.staged_departure import Sample
+        snapshot = {}
+        for vehicle in fleet:
+            drone = self.drones[vehicle.name]
+            st, iface = drone.state, getattr(drone, 'iface', None)
+            try:
+                ages = [drone.rx_age_s(k) for k in ('position', 'velocity', 'gps', 'ekf', 'heartbeat')]
+                age = (max(float(a) for a in ages) if all(a is not None and math.isfinite(float(a))
+                       and float(a) >= 0 for a in ages) else math.inf)
+                flags = getattr(iface, 'ekf_flags', None)
+                variance = getattr(iface, 'ekf_pos_horiz_variance', None)
+                # MAV_EKF_STATUS_FLAGS: attitude, horizontal velocity and absolute horizontal position.
+                ekf = (isinstance(flags, int) and flags & 19 == 19 and not flags & (128 | 1024 | 2048)
+                       and variance is not None and math.isfinite(variance) and 0 <= variance < 1.0)
+                if st.armed is None:
+                    continue
+                v = st.velocity_ned
+                snapshot[vehicle.name] = Sample((st.local_x_m, st.local_y_m, st.relative_altitude_m),
+                    (v[1], v[0], -v[2]), age, bool(st.armed), self._gps_fix(st) >= 3, bool(ekf))
+            except (AttributeError, TypeError, ValueError, IndexError):
+                continue
+        return snapshot
+
+    async def _takeoff_staged(self) -> None:
+        """PROVISIONAL — pending organizer written confirmation. Serial, supervised departure."""
+        from uavx.flight.staged_departure import StagedDepartureSequencer, StoppingBudget, State
+        cfg = self.fleet_safety_cfg
+        fleet = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
+        holding = self.staged_holding_points
+        budget = StoppingBudget(cfg.a_min_mps2, cfg.processing_delay_s, cfg.command_response_latency_s,
+                                cfg.position_uncertainty_m, cfg.tracking_error_m)
+        speed = self.config.safety.max_flight_speed_mps - self.config.flight_backend.speed_command_margin_mps
+        seq = StagedDepartureSequencer(fleet, self.altitude_plan.altitudes, holding,
+              self.config.safety.min_separation_m, cfg.position_error_m, budget, speed,
+              max_age_s=cfg.telemetry_age_max_s, hold_drift_m=cfg.hold_drift_m,
+              hold_speed_max_mps=cfg.hold_speed_max_mps)
+        self.staged_departure = seq
+        self._staged_executor_active = True
+        rate = getattr(getattr(self.config, 'logging', None), 'telemetry_rate_hz', 5.0)
+        interval = min(self._tick_s(), 1.0 / rate) if math.isfinite(rate) and rate > 0 else min(self._tick_s(), .2)
+        task = None
+        mover = None
+        task_kind = None
+        target_point = None
+        pending_gate_action = None
+        started = time.monotonic()
+        async def gated_takeoff(name):
+            # No await between the refreshed whole-path gate and the gated dispatch.
+            seq.states[name] = State.ARM_GATE
+            gate = seq.next_action(self._staged_snapshot(fleet))
+            if gate.command != 'TAKEOFF' or gate.vehicle != name:
+                return False
+            return await self._dispatch(name, 'takeoff', Owner.CLIMB, self.altitude_plan.altitude(name))
+        async def gated_goto(name, lat, lon):
+            nonlocal pending_gate_action
+            gate = seq.next_action(self._staged_snapshot(fleet))
+            if gate.command in ('BLOCK', 'HOLD'):
+                pending_gate_action = gate
+                return False
+            return await self._dispatch(name, 'goto_location', Owner.CLIMB, lat, lon,
+                                        self.altitude_plan.altitude(name))
+        try:
+            while True:
+                if task is not None and task.done():
+                    ok = not task.cancelled() and task.exception() is None and task.result() is True
+                    if not ok:
+                        if pending_gate_action is None:
+                            self._request_stop('STAGED_COMMAND_FAILED', f'{mover}: {task_kind}')
+                            return
+                    if task_kind == 'takeoff':
+                        self.climb_status[mover] = 'CLIMBED'
+                    task = None
+                action = pending_gate_action or seq.next_action(self._staged_snapshot(fleet))
+                pending_gate_action = None
+                if action.command == 'HOLD':
+                    await self._interrupt_climb(action.vehicle, task, 'STAGED_PREDICTED_BREACH', action.reason, True)
+                    self._request_stop('STAGED_ABORT_HOLD', action.reason)
+                    return
+                if action.command == 'BLOCK':
+                    # Do not cancel a validated target on degraded data. Existing link and autopilot
+                    # failsafes remain active. The command worker must finish before returning.
+                    self.safety_timeline.setdefault('staged_faults', []).append(action.reason)
+                    while mover is not None:
+                        await self._takeoff_safety_tick({mover: task} if task is not None and task_kind == 'takeoff' else {})
+                        if self._progress_stopped():
+                            return  # Existing deadline and emergency failsafes retain authority.
+                        if task is not None and task.done():
+                            if task.cancelled() or task.exception() is not None or not task.result():
+                                self._request_stop('STAGED_COMMAND_FAILED', str(mover))
+                                return
+                            task = None
+                        sample = self._staged_snapshot(fleet).get(mover)
+                        target = target_point
+                        if (task is None and seq._valid(sample) and
+                                math.dist(sample.position, target) <= seq.tolerance and
+                                math.dist(sample.velocity, (0, 0, 0)) <= seq.arrival_speed):
+                            break
+                        await asyncio.sleep(interval)
+                    self._request_stop('STAGED_DEGRADED', action.reason)
+                    return
+                if action.command == 'COMPLETE':
+                    if task is not None:
+                        await asyncio.sleep(interval)
+                        continue
+                    return
+                if action.command == 'TAKEOFF':
+                    if task is not None:
+                        seq.states[action.vehicle] = State.PARKED
+                        await asyncio.sleep(interval)
+                        continue
+                    mover = action.vehicle
+                    self.altitude_plan.lock(mover)
+                    self.climb_status[mover] = 'CLIMBING'
+                    task_kind = 'takeoff'
+                    vehicle = next(v for v in fleet if v.name == mover)
+                    target_point = (*vehicle.pad, self.altitude_plan.altitude(mover))
+                    task = asyncio.create_task(gated_takeoff(mover))
+                    started = time.monotonic()
+                elif action.command in ('GOTO_EXIT', 'GOTO_HOLD'):
+                    if task is not None:
+                        # A telemetry arrival may precede completion of the combined backend call.
+                        seq.states[action.vehicle] = (State.CLIMBING if action.command == 'GOTO_EXIT' else State.EXITING)
+                    else:
+                        mover = action.vehicle
+                        vehicle = next(v for v in fleet if v.name == mover)
+                        xy = (tuple((a + b) / 2 for a, b in zip(vehicle.pad, holding[mover]))
+                              if action.command == 'GOTO_EXIT' else holding[mover])
+                        target_point = (*xy, self.altitude_plan.altitude(mover))
+                        lat, lon = local_xy_to_gps(*xy)
+                        task_kind = 'goto'
+                        task = asyncio.create_task(gated_goto(mover, lat, lon))
+                        started = time.monotonic()
+                if self._progress_stopped():
+                    if task is not None and task_kind == 'takeoff':
+                        await self._interrupt_climb(mover, task, self._stop_request, 'staged stop', True)
+                    return
+                await self._takeoff_safety_tick({mover: task} if task is not None and task_kind == 'takeoff' else {})
+                if time.monotonic() - started > cfg.climb_timeout_wall_s:
+                    if task is not None and task_kind == 'takeoff':
+                        await self._stop_climb_task(mover, task)
+                    self._request_stop('STAGED_TIMEOUT', str(mover))
+                    return
+                await asyncio.sleep(interval)
+        finally:
+            self._staged_executor_active = False
 
     async def _takeoff_fleet_multi(self) -> None:
         """
@@ -1045,6 +1328,9 @@ class SwarmOrchestrator:
             return
         logger.info("Fleet preflight passed. Launch waves %s, layers %s", self.launch_waves, self.altitude_plan.altitudes)
         self._mission_phase = "TAKEOFF"      # 2F-1c-B: whoever calls takeoff, the phase reflects the climb
+        if cfg.staged_departure:
+            await self._takeoff_staged()
+            return
         horizontal = getattr(self, "horizontal_transition_plan", None)
         previous = []
         for wave in self.launch_waves + ([[]] if horizontal is not None else []):
@@ -1341,6 +1627,7 @@ class SwarmOrchestrator:
         self._supervised_at = time.monotonic()
         self._link_protection_tick()
         self._autopilot_failsafe_tick()
+        self._flight_integrity_tick()
         self._separation_tick(self._comms_now_s)
         await self._separation_guard_tick(self._comms_now_s)
         clock_s = self._supervisor_sim_s()                       # 2F-1c-D: the one supervisor clock
@@ -1363,6 +1650,9 @@ class SwarmOrchestrator:
                 problem = (f"SUPERVISOR_{decision.action.value}", decision.detail or "", True)
             else:
                 problem = self._climb_check(u_id, self.altitude_plan.altitude(u_id))
+                if (getattr(self, '_staged_executor_active', False) and problem is not None
+                        and problem[0] in ('GPS_DEGRADED', 'TELEMETRY_STALE')):
+                    problem = None  # A1: do not interrupt the validated target on degraded data.
                 if problem is None and decision is not None and decision.action != FailsafeAction.CONTINUE:
                     problem = (f"SUPERVISOR_{decision.action.value}", decision.detail or "", True)
             if problem is None:
@@ -2788,6 +3078,9 @@ class SwarmOrchestrator:
                 if self._progress_stopped():
                     return "STOPPED"
                 st = drone.state
+                if not st.armed:
+                    self._hop_safety_event(u_id, "UNEXPECTED_DISARM", "disarmed during leg", True)
+                    return "STOPPED"
                 if math.hypot(st.local_x_m - x, st.local_y_m - y) <= hop.arrive_tolerance_m:
                     return "ARRIVED"
                 await asyncio.sleep(0.2)
@@ -3696,6 +3989,7 @@ class SwarmOrchestrator:
         self._supervised_at = time.monotonic()
         self._link_protection_tick()
         self._autopilot_failsafe_tick()
+        self._flight_integrity_tick()
         self._separation_tick(sim)
         await self._separation_guard_tick(sim)
         for u_id, (xy, alt, ceiling) in list(self._verification_active_paths.items()):

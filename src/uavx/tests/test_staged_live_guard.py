@@ -1,0 +1,77 @@
+"""PROVISIONAL — pending organizer written confirmation; offline traffic checks."""
+from types import SimpleNamespace as NS
+
+import pytest
+
+from uavx.flight.fleet_safety import FleetSafetyConfig
+from uavx.swarm_orchestrator import SwarmOrchestrator
+
+
+def setup_guard():
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.fleet_safety_cfg = FleetSafetyConfig(staged_departure=True)
+    orch.config = NS(safety=NS(min_separation_m=20.0))
+    orch.drones = {}
+    for name, x, vel in [('a', 0, 1), ('b', 30, -1)]:
+        st = NS(armed=True, local_x_m=x, local_y_m=0, relative_altitude_m=20,
+                velocity_ned=(0, vel, 0), gps_fix_type='FIX_3')
+        orch.drones[name] = NS(state=st, iface=NS(failsafe_log=[]), rx_age_s=lambda kind: 0.1)
+    return orch
+
+
+def test_prediction_stops_before_current_separation_breaches():
+    orch = setup_guard()
+    assert 'predicted separation' in orch._staged_live_guard()
+
+
+@pytest.mark.parametrize('kind', ['position', 'gps', 'heartbeat'])
+def test_stale_telemetry_blocks_staged_progress(kind):
+    orch = setup_guard()
+    orch.drones['a'].rx_age_s = lambda k: 100 if k == kind else 0
+    assert f'stale {kind}' in orch._staged_live_guard()
+
+
+def test_degraded_gps_and_ekf_warning_block_staged_progress():
+    orch = setup_guard()
+    orch.drones['a'].state.gps_fix_type = 'FIX_2'
+    assert 'GPS fix' in orch._staged_live_guard()
+    orch.drones['a'].state.gps_fix_type = 'FIX_3'
+    orch.drones['a'].iface.failsafe_log = [{'text': 'EKF variance'}]
+    assert 'EKF variance' in orch._staged_live_guard()
+
+
+def test_staged_preflight_refuses_unimplemented_executor_and_bad_geometry(monkeypatch):
+    import uavx.swarm_orchestrator as module
+    from uavx.flight.fleet_safety import VehicleIdentity
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.fleet_identities = [VehicleIdentity('a', 1, (0, 0)), VehicleIdentity('b', 2, (0, 6))]
+    orch.parked_identities = []
+    orch.fleet_safety_cfg = FleetSafetyConfig(staged_departure=True,
+        holding_points={'1': (40, 0), '2': (40, 0)})
+    orch.altitude_plan = NS(altitudes={'a': 20, 'b': 20})
+    orch._active_vehicle_ids = lambda: ['a', 'b']
+    orch.drones = {'a': NS(state=NS()), 'b': NS(state=NS())}
+    orch.config = NS(safety=NS(min_separation_m=20, geofence=NS(min_x_m=-100, max_x_m=100,
+                     min_y_m=-100, max_y_m=100)), fleet=[])
+    orch.config.safety.max_flight_speed_mps = 5.0
+    orch.config.flight_backend = NS(speed_command_margin_mps=0.2)
+    orch._altitude_ceiling = lambda cfg: 40
+    orch.perception_config = NS(camera_pipeline_enabled=False)
+    orch.fleet_connection_verified = True
+    orch.safety_timeline = {}
+    monkeypatch.setattr(module, 'plan_launch', lambda *args, **kwargs: NS(waves=[], problems=[]))
+    monkeypatch.setattr(module, 'fleet_preflight', lambda **kwargs: [])
+    failures = orch._run_fleet_preflight()
+    assert 'STAGED_RECOVERY_NOT_IMPLEMENTED' in failures
+    assert 'STAGED_BUDGET_NOT_IMPLEMENTED' in failures
+    assert any('hold:' in problem for problem in failures)
+    assert orch.launch_waves == [['a'], ['b']]
+
+
+def test_armed_on_ground_counts_and_disarmed_parked_does_not():
+    orch = setup_guard()
+    orch.drones['a'].state.relative_altitude_m = 0
+    orch.drones['b'].state.relative_altitude_m = 0
+    assert 'predicted separation' in orch._staged_live_guard()
+    orch.drones['b'].state.armed = False
+    assert orch._staged_live_guard() is None

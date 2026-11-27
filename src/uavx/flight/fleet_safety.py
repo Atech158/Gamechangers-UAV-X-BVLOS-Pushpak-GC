@@ -47,6 +47,18 @@ class FleetSafetyConfig:
     min_takeoff_battery_pct: float = 60.0
     max_concurrent_descents: int = 1
     # Phase 1.1 first-flight gates. Off by default (earlier profiles unchanged); ON in config/first_flight_*.yaml.
+    staged_departure: bool = False        # PROVISIONAL — pending organizer written confirmation
+    holding_points: Dict[str, Tuple[float, float]] = field(default_factory=dict)
+    # PROVISIONAL — pending organizer written confirmation. Values must be measured.
+    a_min_mps2: Optional[float] = None
+    processing_delay_s: Optional[float] = None
+    command_response_latency_s: Optional[float] = None
+    position_uncertainty_m: Optional[float] = None
+    tracking_error_m: Optional[float] = None
+    telemetry_age_max_s: Optional[float] = None
+    hold_drift_m: Optional[float] = None
+    hold_speed_max_mps: float = 0.5
+    sourced_from: str = ""
     strict_prearm: bool = False            # fresh link, position at own pad, GPS fix, known battery, manifest ready
     enforce_min_separation: bool = False   # safety.min_separation_m: pads and legs before takeoff, then every tick
     require_link_failsafe: bool = False    # autopilot must LAND on loss of THIS process's heartbeat (overlay loaded)
@@ -62,7 +74,18 @@ class FleetSafetyConfig:
         for key, value in (raw or {}).items():
             if not hasattr(cfg, key):
                 raise ValueError(f"Unknown fleet_safety setting {key!r}")
-            if key == "altitude_overrides":
+            if key == "sourced_from":
+                if not isinstance(value, str):
+                    raise ValueError("fleet_safety.sourced_from must be a path")
+            elif key in ("a_min_mps2", "processing_delay_s", "command_response_latency_s", "position_uncertainty_m", "tracking_error_m", "telemetry_age_max_s", "hold_drift_m"):
+                value = None if value is None else float(value)
+                if value is not None and (not math.isfinite(value) or value < 0 or (key == "a_min_mps2" and value == 0)):
+                    raise ValueError(f"fleet_safety.{key} is not usable")
+            elif key == "holding_points":
+                value = {str(k): tuple(map(float, v)) for k, v in (value or {}).items()}
+                if any(len(v) != 2 or not all(math.isfinite(x) for x in v) for v in value.values()):
+                    raise ValueError("fleet_safety.holding_points must contain finite XY pairs")
+            elif key == "altitude_overrides":
                 value = {str(k): float(v) for k, v in (value or {}).items()}
             elif key == "max_concurrent_descents":
                 value = int(value)
@@ -76,6 +99,8 @@ class FleetSafetyConfig:
             v = getattr(cfg, key)
             if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
+        if not math.isfinite(cfg.hold_speed_max_mps) or cfg.hold_speed_max_mps <= 0:
+            raise ValueError('fleet_safety.hold_speed_max_mps must be positive and finite')
         return cfg
 
     @property

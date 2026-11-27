@@ -1,0 +1,129 @@
+# PROVISIONAL — pending organizer written confirmation. NOT READY FOR FLIGHT.
+mission:
+  name: PROVISIONAL_Staged_10UAV
+  allotted_time_s: 960.0 # provisional placeholder; battery timeline is not validated
+  rth_deadline_s: 720.0 # provisional placeholder; not derived from a verified timeline
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "1,2,3,4,5,6,7,8,9,10"
+  connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
+  companion_heartbeat_sysid: 250  # must equal MAV_GCS_SYSID in config/uavsim_link_failsafe_overlay.parm
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:                   # shared 20 m layer; physical and armed-pair checks are separate
+    # PROVISIONAL — pending organizer written confirmation. Disarmed parked aircraft
+    # are excluded from armed-pair separation but remain physical pad obstacles.
+    # This profile is blocked by preflight until serial execution and recovery exist.
+    staged_departure: true
+    # PROVISIONAL — pending organizer written confirmation; populate from measured evidence.
+    a_min_mps2: null
+    processing_delay_s: null
+    command_response_latency_s: null
+    telemetry_age_max_s: null
+    position_uncertainty_m: null
+    tracking_error_m: null
+    hold_drift_m: null
+    hold_speed_max_mps: 0.5
+    sourced_from: /path/to/required/stopping_measurements.json
+    holding_points:
+      "1": [-295, -48]
+      "2": [-295, -24]
+      "3": [-295, 48]
+      "4": [-295, 24]
+      "5": [-295, 0]
+      "6": [-322, -48]
+      "7": [-322, -24]
+      "8": [-322, 48]
+      "9": [-322, 24]
+      "10": [-322, 0]
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+    strict_prearm: true             # Phase 1.1: fresh link, position at own pad, GPS, known battery, manifest ready
+    min_prearm_rtf: 0.50            # established pre-arm rule; measured again in-process on each vehicle's own clock
+    prearm_rtf_window_s: 15.0
+    enforce_min_separation: true    # configured separation and per-aircraft error margin
+    require_link_failsafe: true     # E-D1 (decided 2026-11-24): the autopilot must LAND when our heartbeat stops;
+    require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
+    link_failsafe_drill: true       # proven by a disarmed drill on every vehicle. Scenario must load the overlay parm
+  short_hop:                      # placeholder profile for the future staged executor
+    hold_sim_s: 10.0
+    leg_east_m: 40.0
+    leg_north_m: 0.0
+    dwell_sim_s: 20.0
+    leg_timeout_wall_s: 240.0
+    wait_timeout_wall_s: 300.0
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -365.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  comm_range_m: 100.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:
+    min_x: -400.0
+    max_x: 270.0
+    min_y: -270.0
+    max_y: 270.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest:
+- id: HOVER_STATION
+  name: Test_Hover_Station
+  local_x_m: -300.0
+  local_y_m: 0.0
+  latitude_deg: 47.397742
+  longitude_deg: 8.541619952057593
+  altitude_m: 508.0
+  relative_altitude_m: 20.0
+  priority: 5
+  dwell_time_s: 65.0
+  payload_packets: 5
+  spawn_time_s: 0.0
+  assigned_uav: null
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+perception:
+  camera_pipeline_enabled: false   # same camera requirement as the two-vehicle profile
+  camera_frame_port: 15800
+  confirm_frames: 2
+  coverage_extent:
+  - -400.0
+  - -200.0
+  - -100.0
+  - 100.0
