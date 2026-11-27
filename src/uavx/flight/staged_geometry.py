@@ -64,7 +64,8 @@ def validate_staged_geometry(fleet: Sequence[VehicleIdentity], layers: Mapping[s
                              holding: Mapping[str, tuple[float, float]], r_safe: float,
                              position_error: float, parked: Sequence[VehicleIdentity] = (),
                              physical_horizontal_m: float = 2.7, physical_vertical_m: float = 3.0,
-                             stopping_margin_m: float = 0.0) -> StagedGeometry:
+                             stopping_margin_m: float = 0.0, *, fence=None,
+                             hold_fence_margin_m: float = 0.0) -> StagedGeometry:
     """Conservatively compare each moving segment to all previously held aircraft.
 
     Launches are in sysid order; reverse recovery has the same pairwise geometry.
@@ -80,6 +81,12 @@ def validate_staged_geometry(fleet: Sequence[VehicleIdentity], layers: Mapping[s
         raise ValueError("duplicate staged vehicle identity")
     minima = {phase: math.inf for phase in ('arm', 'climb', 'exit', 'hold', 'return', 'landing')}
     problems = []
+    if not math.isfinite(hold_fence_margin_m) or hold_fence_margin_m < 0:
+        raise ValueError("invalid hold fence margin")
+    if fence is not None:
+        bounds = (fence.min_x_m, fence.max_x_m, fence.min_y_m, fence.max_y_m)
+        if not all(math.isfinite(x) for x in bounds) or bounds[0] >= bounds[1] or bounds[2] >= bounds[3]:
+            raise ValueError("invalid geofence")
     # Parked craft remain physical obstacles: radius budget 2.7 m horizontally,
     # or at least 3 m above the pad. Climbs/descents are over the own pad.
     obstacles = list(ordered) + list(parked)
@@ -91,6 +98,9 @@ def validate_staged_geometry(fleet: Sequence[VehicleIdentity], layers: Mapping[s
         hx, hy = holding[v.name]
         if not all(math.isfinite(float(x)) for x in (*v.pad, alt, hx, hy)) or alt <= 0:
             raise ValueError(f"{v.name}: invalid staged geometry")
+        if fence is not None and not (fence.min_x_m + hold_fence_margin_m < hx < fence.max_x_m - hold_fence_margin_m
+                                      and fence.min_y_m + hold_fence_margin_m < hy < fence.max_y_m - hold_fence_margin_m):
+            problems.append(f"{v.name}: staged holding point outside geofence including hold margin")
         pad = (*v.pad, 0.0)
         top = (*v.pad, alt)
         target = (float(hx), float(hy), alt)

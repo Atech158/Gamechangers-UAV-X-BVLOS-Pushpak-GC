@@ -4,8 +4,11 @@ import math
 from pathlib import Path
 
 import pytest
+import yaml
+from types import SimpleNamespace
 
-from uavx.flight.fleet_safety import VehicleIdentity
+from uavx.flight.fleet_safety import VehicleIdentity, FleetSafetyConfig
+from uavx.flight.staged_departure import StoppingBudget
 from uavx.flight.staged_geometry import validate_staged_geometry
 
 MANIFEST = Path.home() / 'grokbot_runs/oa_inputs/webots_v1_n10_manifest.json'
@@ -16,6 +19,33 @@ def real_fleet():
         pytest.skip('external real manifest unavailable')
     data = json.loads(MANIFEST.read_text())
     return [VehicleIdentity(v['name'], v['sysid'], tuple(v['spawn']['enu'][:2])) for v in data['vehicles']]
+
+
+def test_configured_layout_measured_margin_and_official_fence():
+    fleet = real_fleet()
+    data = yaml.safe_load(Path('config/first_autonomous_10uav.yaml').read_text())
+    cfg = FleetSafetyConfig.from_dict(data['flight_backend']['fleet_safety'])
+    budget = StoppingBudget(cfg.a_min_mps2, cfg.processing_delay_s, cfg.command_response_latency_s,
+                            cfg.position_uncertainty_m, cfg.tracking_error_m)
+    margin = budget.distance(4.8, cfg.telemetry_age_max_s) + cfg.hold_drift_m + cfg.position_uncertainty_m + cfg.tracking_error_m
+    fence = SimpleNamespace(min_x_m=-385, max_x_m=270, min_y_m=-270, max_y_m=270)
+    holding = {v.name: cfg.holding_points[str(v.sysid)] for v in fleet}
+    result = validate_staged_geometry(fleet, {v.name: 20 for v in fleet}, holding, 20,
+                                      cfg.position_error_m, stopping_margin_m=margin, fence=fence,
+                                      hold_fence_margin_m=cfg.hold_drift_m + cfg.position_error_m + cfg.position_uncertainty_m)
+    assert len(fleet) == len(cfg.holding_points) == 10
+    assert result.required_m == pytest.approx(38.396, abs=0.001)
+    assert not result.problems
+    assert min(result.minima.values()) >= result.required_m
+
+
+@pytest.mark.parametrize('y,margin', [(270, 0), (270, 5.630234), (264.369766, 5.630234), (-270, 0)])
+def test_hold_on_fence_or_margin_boundary_is_rejected(y, margin):
+    fleet = [VehicleIdentity('a', 1, (0, 0))]
+    fence = SimpleNamespace(min_x_m=-385, max_x_m=270, min_y_m=-270, max_y_m=270)
+    result = validate_staged_geometry(fleet, {'a': 20}, {'a': (0, y)}, 20, 1,
+                                      fence=fence, hold_fence_margin_m=margin)
+    assert any('outside geofence' in problem for problem in result.problems)
 
 
 def test_real_manifest_serial_geometry():

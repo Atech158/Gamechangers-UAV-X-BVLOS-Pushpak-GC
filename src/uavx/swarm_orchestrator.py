@@ -807,15 +807,11 @@ class SwarmOrchestrator:
                     self.config.safety.min_separation_m, self.fleet_safety_cfg.position_error_m,
                     self.parked_identities, stopping_margin_m=margin + (
                         cfg.hold_drift_m + cfg.position_uncertainty_m + cfg.tracking_error_m
-                        if not measurement_failures else 0))
+                        if not measurement_failures else 0), fence=self.config.safety.geofence,
+                    hold_fence_margin_m=(cfg.hold_drift_m + cfg.position_uncertainty_m + cfg.position_error_m
+                                         if not measurement_failures else 0))
                 failures.extend(result.problems)
-                fence = self.config.safety.geofence
-                outside_fence = False
-                for name, (x, y) in holding.items():
-                    if not (fence.min_x_m <= x <= fence.max_x_m and fence.min_y_m <= y <= fence.max_y_m):
-                        outside_fence = True
-                        failures.append(f"{name}: staged holding point outside geofence")
-                if not measurement_failures and not result.problems and not outside_fence:
+                if not measurement_failures and not result.problems:
                     self.staged_holding_points = holding
                 self.safety_timeline["staged_geometry"] = dict(minima=dict(result.minima), required_m=result.required_m)
             except (KeyError, ValueError, TypeError) as exc:
