@@ -219,3 +219,71 @@ def plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap, need_m, 
         mk = (lambda u, v: (u, v)) if axis == 0 else (lambda u, v: (v, u))
         result[name] = [(mk(u, lo_v), mk(u, hi_v)) for u in positions]
     return result
+
+
+def endurance_costs(routes, recovery_order, *, endurance_s, reserve_fraction, cruise_mps,
+                    land_speed_mps, altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s):
+    """Nominal conservative serial-queue estimates, in simulation seconds.
+
+    Every aircraft waits for the slowest search route. Earlier recoveries are
+    charged at their farthest route point, covering an interrupted return too.
+    This is a planning estimate, not a bound on stalls or authorization to fly.
+    """
+    vals = (endurance_s, cruise_mps, land_speed_mps, altitude_m, takeoff_allowance_s, hold_s,
+            landing_allowance_s, reserve_fraction)
+    if (not all(math.isfinite(v) for v in vals) or min(endurance_s, cruise_mps, land_speed_mps) <= 0
+            or min(altitude_m, takeoff_allowance_s, hold_s, landing_allowance_s) < 0
+            or not 0 <= reserve_fraction < 1 or set(recovery_order) != set(routes)
+            or len(recovery_order) != len(routes)):
+        raise ValueError('invalid endurance budgeting parameters')
+    search = {n: sum(math.dist(a, b) for a, b in zip(r[:-2], r[1:-1])) / cruise_mps
+              for n, r in routes.items()}
+    returns = {n: max(math.dist(r[0], p) for p in r) / cruise_mps for n, r in routes.items()}
+    landing = max(altitude_m / land_speed_mps, landing_allowance_s)
+    # All launch sequentially, in reverse recovery order. Account for the
+    # remaining takeoffs/transits after each vehicle launches.
+    launch_order = list(reversed(recovery_order))
+    launch = {n: takeoff_allowance_s + sum(takeoff_allowance_s + math.dist(routes[x][0], routes[x][1]) / cruise_mps
+                                           for x in launch_order[i + 1:])
+              for i, n in enumerate(launch_order)}
+    shared = max(search.values(), default=0) + hold_s
+    ahead = 0.0
+    result = {}
+    for n in recovery_order:
+        result[n] = launch[n] + shared + ahead + returns[n] + landing + endurance_s * reserve_fraction
+        ahead += returns[n] + landing
+    return result
+
+
+def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, **budget):
+    """Trim whole route-tail lanes until all estimated costs fit; expose every removed lane."""
+    kept = {n: list(ls) for n, ls in lanes.items()}
+    paths = {n: list(r) for n, r in routes.items()}
+    trimmed = {n: [] for n in routes}
+    def costs(rs):
+        return endurance_costs(rs, recovery_order, **budget)
+    while True:
+        current = costs(paths)
+        excess = max(current.values()) - budget['endurance_s']
+        if excess <= 1e-9:
+            break
+        candidates = []
+        for n, route in paths.items():
+            if len(route) <= 2:
+                continue
+            trial = dict(paths)
+            trial[n] = route[:-3] + [route[-1]]
+            score = max(costs(trial).values())
+            candidates.append((score, n, trial[n]))
+        if not candidates:
+            raise ValueError('fleet endurance budget cannot accommodate launch and serial recovery')
+        _, name, shorter = min(candidates, key=lambda c: (c[0], c[1]))
+        removed = paths[name][-3:-1]
+        lane = next((lane for lane in kept[name] if set(lane) == set(removed)), None)
+        if lane is None:
+            raise ValueError('route tail does not match a lane')
+        kept[name].remove(lane)
+        trimmed[name].append(lane)
+        paths[name] = shorter
+    validate_interrupted_returns(paths, min_separation_m, position_error_m)
+    return kept, paths, trimmed, current

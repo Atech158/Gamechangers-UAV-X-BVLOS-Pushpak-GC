@@ -3,23 +3,31 @@
   "workstream": "mission",
   "verdict": "PARTIAL",
   "evidence_grade": "VERIFIED",
-  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
+  "source_commit": "e47756a51e628be9c3edaecd32236250d6a827d7",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T23:11:38Z",
+  "timestamp_utc": "2026-11-27T04:09:00Z",
   "tests": {
-    "status_label": "OFFLINE COMPLETE - RUNTIME PENDING (OFFLINE_PASS_RUNTIME_PENDING)",
+    "status_label": "PARTIAL",
     "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
-    "fleet_search_executor": "7 passed (src/uavx/tests/test_p1_4_fleet_search_executor.py)",
+    "fleet_search_executor": "15 passed (src/uavx/tests/test_p1_4_fleet_search_plan.py, src/uavx/tests/test_p1_4_fleet_search_executor.py)",
     "runtime": "NOT_RUN",
-    "harness_seed_1": "PARTIAL: opt-in six-vehicle search safety PASS, flown_search_coverage FAIL (RECOVERY_OPERATOR_INTERVENTION); logical mock only; /tmp/hxw_cov1_on/result.json",
+    "harness_batch_default_mission": "40 pass / 100 fail (seeds 1-20, 7 scenarios; fleet_assignment and battery_rtl pass; coverage, comm_loss, failure_recovery, full_campaign, target_verification fail); logical mock only; phase_reports/phase_1/evidence/harness_p1_4_budget/batch_summary_default_mission.json",
+    "harness_batch_fleet_frame_routes_on": "60 pass / 80 fail (same seeds/scenarios; coverage now 20/20 pass with serial endurance budgeting, 18/20 lanes trimmed seed 1; comm_loss, failure_recovery, full_campaign, target_verification fail for reasons outside P1.4 scope); logical mock only; phase_reports/phase_1/evidence/harness_p1_4_budget/batch_summary_fleet_frame_routes_on.json",
+    "endurance_budget_focused": "407 passed; phase_reports/phase_1/evidence/P1.4_budget_targeted_tests.txt",
     "codex_focused": "16 passed: fleet search plan, fleet search executor, fleet transition plan, and first-flight CLI gate refusal"
   },
   "artifacts": [
     "phase_reports/phase_1/P1_4_COVERAGE_REPORT.md",
     "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
+    "phase_reports/phase_1/evidence/P1.4_budget_targeted_tests.txt",
+    "phase_reports/phase_1/evidence/harness_p1_4_budget/README.md",
+    "phase_reports/phase_1/evidence/harness_p1_4_budget/batch_summary_default_mission.json",
+    "phase_reports/phase_1/evidence/harness_p1_4_budget/batch_summary_fleet_frame_routes_on.json",
+    "phase_reports/phase_1/evidence/harness_p1_4_budget/coverage_seed1_fleet_frame_routes_on_result.json",
     "src/uavx/flight/fleet_search_plan.py",
     "src/uavx/swarm_orchestrator.py",
-    "src/uavx/tests/test_p1_4_fleet_search_executor.py"
+    "src/uavx/tests/test_p1_4_fleet_search_executor.py",
+    "src/uavx/tests/test_p1_4_fleet_search_plan.py"
   ],
   "blockers": [
     "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
@@ -27,9 +35,10 @@
     "Inter-strip R_SAFE buffers can leave frame-coverage gaps; gap cells outside every lane block are reported unassigned, not flown",
     "Relays, coverage history and low_alt_verification are refused with search.fleet_frame_routes",
     "Reservation clearance includes 2x position error, so live drift beyond the assumed 1 m error will hold and then recover the fleet (fail-closed; live tuning needs evidence)",
-    "Battery budgeting for search, return and serial recovery wait is unfinished; switch-on harness seed 1 reports critical-battery intervention during recovery."
+    "Endurance budgeting trims whole tail lanes to stay within configured battery endurance under strictly serial (one-at-a-time) recovery; seed 1 trims 18 of 20 planned lanes, so coverage is honest but reduced, not complete.",
+    "wip/p1-4-budget-codex's concurrent-recovery-wave mechanism was reviewed and rejected: it bypassed LandingScheduler's deliberately hardened one-descent-at-a-time invariant; not merged."
   ],
-  "next_action": "Implement and test configured endurance budgeting including serial recovery wait and honest unflown-gap reporting; rerun switch-on harness coverage.",
+  "next_action": "Either accept reduced (lane-trimmed) coverage under the current endurance/cruise-speed configuration, or raise safety.battery.uav_max_flight_time_s / add a recharge-and-relaunch sortie (2H campaign work) to recover the trimmed lanes; comm_loss/failure_recovery/full_campaign/target_verification remain P1.9-owned per HARNESS_HANDOFF_P1_9.md.",
   "vm_states_verified": false,
   "cloud_spend_verified": false
 }

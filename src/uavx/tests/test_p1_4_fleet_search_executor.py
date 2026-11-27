@@ -36,6 +36,11 @@ def cfg_for(tmp_path, n=10, routes=True, r_safe=None, **sweep):
     c.search.fleet_reservation_retries = 3
     if r_safe is not None:
         c.safety.min_separation_m = r_safe
+    # Serial (one-descent-at-a-time) recovery of n pads alone costs well over the mission default
+    # 1200 s once n gets into the 7-10 range; these fixtures exercise route validation, reservations
+    # and gap revisits, not endurance budgeting (see test_p1_4_fleet_search_plan.py for that), so give
+    # them enough configured endurance to be flyable under the honest serial-recovery budget.
+    c.safety.battery.uav_max_flight_time_s = max(c.safety.battery.uav_max_flight_time_s, 400.0 * n)
     return c
 
 

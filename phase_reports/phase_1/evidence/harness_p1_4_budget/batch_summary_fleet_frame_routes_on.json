@@ -1,0 +1,1342 @@
+{
+  "runs": [
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 1,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 2,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 3,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 4,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 5,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 6,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 7,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 8,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 9,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 10,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 11,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 12,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 13,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 14,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 15,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 16,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 17,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 18,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 19,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "fleet_assignment",
+      "seed": 20,
+      "simulated_time_s": 172.0,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 1,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 2,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 3,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 4,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 5,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 6,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 7,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 8,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 9,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 10,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 11,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 12,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 13,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 14,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 15,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 16,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 17,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 18,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 19,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Ten-vehicle search is refused by mutually exclusive short_hop/search_sweep profiles (see FINDINGS.md)."
+      ],
+      "scenario": "coverage",
+      "seed": 20,
+      "simulated_time_s": 475.8,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 1,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 2,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 3,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 4,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 5,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 6,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 7,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 8,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 9,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 10,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 11,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 12,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 13,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 14,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 15,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 16,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 17,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 18,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 19,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No mission report was demonstrably held and acknowledged after the injected outage."
+      ],
+      "scenario": "comm_loss",
+      "seed": 20,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 1,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 2,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 3,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 4,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 5,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 6,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 7,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 8,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 9,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 10,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 11,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 12,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 13,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 14,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 15,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 16,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 17,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 18,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 19,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "No target report received verified evidence during the actual flight."
+      ],
+      "scenario": "target_verification",
+      "seed": 20,
+      "simulated_time_s": 172.0,
+      "status": "fail"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 1,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 2,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 3,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 4,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 5,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 6,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 7,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 8,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 9,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 10,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 11,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 12,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 13,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 14,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 15,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 16,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 17,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 18,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 19,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [],
+      "scenario": "battery_rtl",
+      "seed": 20,
+      "simulated_time_s": 22.0,
+      "status": "pass"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 1,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 2,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 3,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 4,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 5,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 6,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 7,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 8,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 9,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 10,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 11,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 12,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 13,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 14,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 15,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 16,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 17,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 18,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 19,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "Command rejection raises during recovery; fleet recovery is BLOCKED (see FINDINGS.md)."
+      ],
+      "scenario": "failure_recovery",
+      "seed": 20,
+      "simulated_time_s": 350.1,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 1,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 2,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 3,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 4,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 5,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 6,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 7,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 8,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 9,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 10,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 11,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 12,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 13,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 14,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 15,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 16,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 17,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 18,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 19,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    },
+    {
+      "findings": [
+        "The real MissionCampaign returned STOPPED_UNSAFE (wave 1 raised ValueError('uav10/uav7: routes violate separation 22 m'): no further launch) at sim t=49.89999999999888s, short of last_poi_spawn_s=1800.0s; delivered 0/10 markers [], missing [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]. See FINDINGS.md."
+      ],
+      "scenario": "full_campaign",
+      "seed": 20,
+      "simulated_time_s": 49.0,
+      "status": "fail"
+    }
+  ],
+  "scenarios": {
+    "battery_rtl": {
+      "failing_seeds": [],
+      "pass_rate": 1.0,
+      "passed": 20,
+      "simulated_time_s": 440.0,
+      "total": 20
+    },
+    "comm_loss": {
+      "failing_seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "pass_rate": 0.0,
+      "passed": 0,
+      "simulated_time_s": 3440.0,
+      "total": 20
+    },
+    "coverage": {
+      "failing_seeds": [],
+      "pass_rate": 1.0,
+      "passed": 20,
+      "simulated_time_s": 9516.0,
+      "total": 20
+    },
+    "failure_recovery": {
+      "failing_seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "pass_rate": 0.0,
+      "passed": 0,
+      "simulated_time_s": 7002.0,
+      "total": 20
+    },
+    "fleet_assignment": {
+      "failing_seeds": [],
+      "pass_rate": 1.0,
+      "passed": 20,
+      "simulated_time_s": 3440.0,
+      "total": 20
+    },
+    "full_campaign": {
+      "failing_seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "pass_rate": 0.0,
+      "passed": 0,
+      "simulated_time_s": 980.0,
+      "total": 20
+    },
+    "target_verification": {
+      "failing_seeds": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20
+      ],
+      "pass_rate": 0.0,
+      "passed": 0,
+      "simulated_time_s": 3440.0,
+      "total": 20
+    }
+  },
+  "seeds": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "timing_basis": "virtual simulation seconds"
+}

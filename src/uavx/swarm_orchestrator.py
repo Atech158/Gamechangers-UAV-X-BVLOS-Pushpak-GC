@@ -2768,7 +2768,8 @@ class SwarmOrchestrator:
         (safety.min_separation_m), camera FOV, manifest ROI and geofence. Raises if any pair of complete routes or
         direct interrupted returns to the pads could come closer than R_SAFE plus both position errors."""
         from uavx.config import PerceptionConfig
-        from uavx.flight.fleet_search_plan import validate_interrupted_returns
+        from uavx.flight.fleet_search_plan import budget_search_routes, validate_interrupted_returns
+        from uavx.flight.guarded_rts import RtsPolicy
         sweep = SearchSweep.from_dict(fb_cfg.search_sweep)
         if sweep.relays:
             raise ValueError("search.fleet_frame_routes does not support relays")
@@ -2781,7 +2782,17 @@ class SwarmOrchestrator:
             self.fleet_identities, alt, getattr(self.uavsim_manifest, "roi", None), config.safety.geofence,
             math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
         validate_interrupted_returns(routes, sep, err)
-        return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err}
+        recovery_order = [v.name for v in sorted(self.fleet_identities, key=lambda v: (v.sysid, v.name), reverse=True)]
+        budget = dict(endurance_s=float(config.safety.battery.uav_max_flight_time_s),
+                      reserve_fraction=sweep.endurance_reserve_fraction, cruise_mps=sweep.cruise_mps,
+                      land_speed_mps=RtsPolicy().land_speed_mps, altitude_m=alt,
+                      takeoff_allowance_s=sweep.takeoff_allowance_sim_s, hold_s=sweep.hold_sim_s,
+                      landing_allowance_s=sweep.landing_reserve_sim_s)
+        lanes, routes, trimmed, costs = budget_search_routes(
+            lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err, **budget)
+        return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err,
+                "unflown_lanes": trimmed, "endurance_cost_s": costs, "endurance_budget": budget,
+                "recovery_order": recovery_order}
 
     @staticmethod
     def _fleet_route_plans(fr: Dict[str, Any], active: Sequence[Any], alts: Dict[str, float],
@@ -2793,10 +2804,10 @@ class SwarmOrchestrator:
                 continue
             route, lanes = fr["routes"][name], fr["lanes"][name]
             # lanes run along y (x-blocks) or along x (pad bands); the spacing is across the lanes
-            across = 0 if abs(lanes[0][0][0] - lanes[0][1][0]) < abs(lanes[0][0][1] - lanes[0][1][1]) else 1
+            across = 0 if not lanes or abs(lanes[0][0][0] - lanes[0][1][0]) < abs(lanes[0][0][1] - lanes[0][1][1]) else 1
             us = sorted(a[across] for a, _ in lanes)
             path = sum(math.dist(a, b) for a, b in zip(route, route[1:]))
-            pts = [p for ab in lanes for p in ab]
+            pts = [p for ab in lanes for p in ab] or [route[0]]
             plans[name] = {"strip": (min(p[0] for p in pts), max(p[0] for p in pts),
                                      min(p[1] for p in pts), max(p[1] for p in pts)),
                            "strip_index": k, "pad": tuple(route[0]), "altitude_m": alts[name],
@@ -2808,7 +2819,7 @@ class SwarmOrchestrator:
     async def _fleet_gap_revisits(self, fr, plans, ids, sweep, fly_to, withdrawn, res) -> None:
         """Phase 1.4: after every lane pass completed, frame-coverage gap cells inside each vehicle's own block are
         visited only if the whole extended route set (with direct interrupted returns) still validates."""
-        from uavx.flight.fleet_search_plan import plan_gap_revisits
+        from uavx.flight.fleet_search_plan import endurance_costs, plan_gap_revisits
         rv = res["frame_revisits"] = {"status": None, "cells": {}, "unassigned": 0, "outcomes": {}}
         gf, m = self.config.safety.geofence, sweep.geofence_margin_m
         try:
@@ -2822,11 +2833,17 @@ class SwarmOrchestrator:
             rv["status"] = f"REFUSED: {exc}"
             logger.warning("Frame-gap revisits refused (none flown): %s", exc)
             return
+        extended = {u: fr["routes"][u][:-1] + visits[u] + fr["routes"][u][-1:] for u in ids}
+        # A revisit is optional; never spend the recovery allowance on it.
+        if set(ids) != set(fr["recovery_order"]) or max(endurance_costs(
+                extended, fr["recovery_order"], **fr["endurance_budget"]).values()) > fr["endurance_budget"]["endurance_s"]:
+            rv.update(status="REFUSED: endurance budget", unassigned=len(unassigned) + sum(map(len, visits.values())))
+            return
         rv.update(status="PLANNED", unassigned=len(unassigned),
                   cells={u: [list(c) for c in cs] for u, cs in visits.items() if cs})
 
         async def revisit(u_id: str) -> str:
-            prev = tuple(plans[u_id]["waypoints"][-1])
+            prev = tuple(plans[u_id]["waypoints"][-1] if plans[u_id]["waypoints"] else fr["routes"][u_id][0])
             for x, y in visits[u_id]:
                 out = await fly_to(u_id, x, y, plans[u_id]["altitude_m"], prev)
                 if out:
@@ -2873,6 +2890,8 @@ class SwarmOrchestrator:
             # Phase 1.4 (7-10 UAV): fly exactly the routes validated at start-up (pad -> lane block -> pad, including
             # direct interrupted returns); the strip planner, relays and lane-history ordering are not used.
             plans, relay_plan, conn = self._fleet_route_plans(fleet_routes, active, alts, sweep), None, {}
+            res["unflown_lanes"] = fleet_routes["unflown_lanes"]
+            res["endurance_cost_s"] = fleet_routes["endurance_cost_s"]
             problems = [f"{v.name}: no validated fleet route" for v in active if v.name not in plans]
             if self.coverage_history_input is not None:
                 problems.append("coverage history is not supported with search.fleet_frame_routes")
@@ -3259,7 +3278,12 @@ class SwarmOrchestrator:
         for u_id, out in zip(ids, outcomes):
             leg = res["legs"].setdefault(u_id, {"reached": 0, "total": len(plans[u_id]["waypoints"])})
             leg["outcome"] = out if isinstance(out, str) else repr(out)
-            leg["coverage_fraction"] = round(SearchSweep.coverage_fraction(plans[u_id]["waypoints"], leg["reached"]), 3)
+            if fleet_routes is not None:
+                original = len(fleet_routes["lanes"][u_id]) + len(fleet_routes["unflown_lanes"][u_id])
+                leg["coverage_fraction"] = round(min(len(fleet_routes["lanes"][u_id]), leg["reached"] // 2) / original, 3) if original else 0.0
+                leg["unflown_lane_count"] = len(fleet_routes["unflown_lanes"][u_id])
+            else:
+                leg["coverage_fraction"] = round(SearchSweep.coverage_fraction(plans[u_id]["waypoints"], leg["reached"]), 3)
             res["coverage"][u_id] = [{"lane_id": l.lane_id, "last_visit_sim_s": l.last_visit_sim_s, "visits": l.visits}
                                      for l in trackers[u_id].lanes]
             if leg["outcome"] in ("COMPLETE", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
