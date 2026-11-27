@@ -283,11 +283,14 @@ def main():
             logger.info("==========================================================")
 
     async def execute_mission():
-        console_task = None
+        console_server, console_task = None, None
         if args.demo_console_port:
             from uavx.disturbance.console_app import start_console
-            _, console_task = await start_console(orchestrator, orchestrator.flight_logger.run_dir,
-                                                   port=args.demo_console_port)
+            # Started (and confirmed listening) before the mission task below, so the operator can
+            # open it as soon as the sim starts; it is only stopped after the mission (including
+            # RTL/landing/recovery) is fully done, in the finally block below.
+            _, console_server, console_task = await start_console(
+                orchestrator, orchestrator.flight_logger.run_dir, port=args.demo_console_port)
             logger.info("DEMO1 disturbance console: http://127.0.0.1:%d/ (token in <log-dir>/demo1/console_token)",
                        args.demo_console_port)
         mission = asyncio.create_task(orchestrator.run(max_duration_s=args.duration, wall_clock_timeout_s=args.wall_clock_timeout))
@@ -321,7 +324,8 @@ def main():
             if reader is not None:
                 reader.cancel()
             if console_task is not None:
-                console_task.cancel()
+                from uavx.disturbance.console_app import stop_console
+                await stop_console(console_server, console_task)
         if res is not None:
             return res
         logger.critical("The mission returned no summary; recovery status %s.",

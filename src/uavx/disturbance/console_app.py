@@ -115,19 +115,16 @@ class DisturbanceConsole:
         params = body.get("params") if isinstance(body.get("params"), dict) else {}
         request_dict = {"event_id": f"CONSOLE_{dtype}_{target}_{int(time.time() * 1000)}",
                         "disturbance_type": dtype, "target": target, "params": params}
-        now_elapsed = getattr(self.orch, "_current_elapsed_s", 0.0)
         try:
             record = self.orch.inject_disturbance(request_dict)
         except Exception as exc:  # noqa: BLE001  the console must never crash the mission process
             logger.exception("Console injection raised")
             row = {"event_id": request_dict["event_id"], "disturbance_type": dtype, "target": target,
                    "lifecycle_state": "REJECTED", "status": "REJECTED", "error_details": repr(exc)}
-            with self.events_path.open("a", encoding="utf-8") as fh:
-                fh.write(json.dumps(row) + "\n")
+            self._log_event(row)
             return JSONResponse(row)
         row = record.to_dict()
-        with self.events_path.open("a", encoding="utf-8") as fh:
-            fh.write(json.dumps(row) + "\n")
+        self._log_event(row)
         return JSONResponse(row)
 
     async def safe_stop(self, request: Request):
@@ -135,8 +132,17 @@ class DisturbanceConsole:
             return JSONResponse({"error": "unauthorized"}, status_code=401)
         # The existing abort/RTL path: ends mission progression, staggered recovery follows.
         # Never disarms an airborne vehicle directly and never touches the simulator process.
+        already = getattr(self.orch, "_stop_request", None)
         self.orch._request_stop("OPERATOR_SAFE_STOP", "demo1 console")
-        return JSONResponse({"status": "SAFE_STOP_REQUESTED", "phase": getattr(self.orch, "_mission_phase", None)})
+        row = {"event_id": f"CONSOLE_SAFE_STOP_{int(time.time() * 1000)}", "disturbance_type": "SAFE_STOP",
+               "target": "ALL", "lifecycle_state": "COMPLETED" if already is None else "DUPLICATE",
+               "status": "SAFE_STOP_REQUESTED", "phase": getattr(self.orch, "_mission_phase", None)}
+        self._log_event(row)
+        return JSONResponse({"status": "SAFE_STOP_REQUESTED", "phase": row["phase"]})
+
+    def _log_event(self, row: Dict[str, Any]) -> None:
+        with self.events_path.open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(row) + "\n")
 
     async def scenario_export(self, request: Request):
         if not self._authorized(request):
@@ -167,9 +173,11 @@ class DisturbanceConsole:
 
 
 async def start_console(orchestrator: Any, log_dir: str, host: str = "127.0.0.1",
-                        port: int = DEFAULT_PORT) -> "tuple[Any, Any]":
-    """Returns (DisturbanceConsole, the asyncio Task running the server). Caller cancels the task
-    at mission end; binding failure (port in use) raises, same as any other optional subsystem."""
+                        port: int = DEFAULT_PORT) -> "tuple[Any, Any, Any]":
+    """Returns (DisturbanceConsole, the uvicorn Server, the asyncio Task running it). Binding
+    failure (port in use) raises here, before the mission starts, same as any other optional
+    subsystem. Caller stops it with stop_console(server, task) at mission end, not task.cancel()
+    (a bare cancel leaves uvicorn's lifespan task cancelled mid-flight and it logs a traceback)."""
     import asyncio
 
     import uvicorn
@@ -183,7 +191,23 @@ async def start_console(orchestrator: Any, log_dir: str, host: str = "127.0.0.1"
         await asyncio.sleep(0.05)
     if task.done() and task.exception() is not None:
         raise task.exception()
-    return console, task
+    return console, server, task
+
+
+async def stop_console(server: Any, task: Any, timeout_s: float = 5.0) -> None:
+    """Ask uvicorn to exit its own serve loop (clean lifespan shutdown) before falling back to a
+    cancel, so a normal mission end never logs a spurious CancelledError traceback."""
+    import asyncio
+
+    if task.done():
+        return
+    server.should_exit = True
+    try:
+        await asyncio.wait_for(task, timeout=timeout_s)
+    except asyncio.TimeoutError:
+        task.cancel()
+    except asyncio.CancelledError:
+        pass
 
 
 _PAGE = """<!doctype html>

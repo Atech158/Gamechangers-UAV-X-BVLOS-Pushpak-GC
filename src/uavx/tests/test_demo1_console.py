@@ -4,14 +4,17 @@ flight-control calls (_request_stop) are faked, since no simulator runs in a uni
 """
 from __future__ import annotations
 
+import asyncio
 import json
+import socket
+import urllib.request
 from types import SimpleNamespace as NS
 
 import pytest
 from starlette.testclient import TestClient
 
 from uavx.disturbance.disturbance_manager import DisturbanceManager
-from uavx.disturbance.console_app import DisturbanceConsole
+from uavx.disturbance.console_app import DisturbanceConsole, start_console, stop_console
 
 
 def make_console(tmp_path, n=3):
@@ -104,6 +107,10 @@ def test_safe_stop_calls_existing_abort_path_not_motor_kill(tmp_path):
     assert r.json()["status"] == "SAFE_STOP_REQUESTED"
     assert stop_calls == [("OPERATOR_SAFE_STOP", "demo1 console")]
     assert orch._stop_request == "OPERATOR_SAFE_STOP"
+    events = (tmp_path / "run" / "demo1" / "disturbance_events.jsonl").read_text().strip().splitlines()
+    assert len(events) == 1
+    row = json.loads(events[0])
+    assert row["disturbance_type"] == "SAFE_STOP" and row["lifecycle_state"] == "COMPLETED"
 
 
 def test_scenario_export_and_state_report_targets(tmp_path):
@@ -124,3 +131,36 @@ def test_frame_endpoint_404_without_evidence(tmp_path):
     client = TestClient(console.app)
     r = client.get(f"/demo1/frame/UAV_1?token={console.token}")
     assert r.status_code == 404
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def test_real_server_starts_before_caller_proceeds_and_stops_cleanly(tmp_path):
+    """CHUNK2 fix: the console must be confirmed listening before the caller (the mission) moves
+    on, and stop_console must not leave uvicorn's lifespan task cancelled mid-flight (the live
+    CancelledError traceback at mission shutdown)."""
+    _console, orch, _ = make_console(tmp_path)
+    port = _free_port()
+
+    async def scenario():
+        console, server, task = await start_console(orch, str(tmp_path / "run2"), port=port)
+        assert server.started  # confirmed listening before we do anything else, same as the mission does
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/state?token={console.token}")
+
+        def fetch():
+            with urllib.request.urlopen(req, timeout=2) as resp:
+                return resp.status
+
+        # A real blocking HTTP client in the same event loop as the server would deadlock it;
+        # off-thread, like any real client would be relative to this process.
+        status = await asyncio.get_running_loop().run_in_executor(None, fetch)
+        assert status == 200
+        await stop_console(server, task)
+        assert task.done()
+        assert task.exception() is None  # a clean lifespan shutdown, not a bare cancel
+
+    asyncio.run(scenario())
