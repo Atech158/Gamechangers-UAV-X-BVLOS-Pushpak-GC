@@ -45,7 +45,7 @@ SECONDARY_FAILSAFE_TEXTS = ("Radio Failsafe", "Radio + Battery Failsafe", "Batte
                             "Dead Reckoning started", "Crash:")
 COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
-AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK")   # 2F-1c-D: accepted from the autopilot component only
+AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "EKF_STATUS_REPORT", "GPS_RAW_INT", "LOCAL_POSITION_NED")   # 2F-1c-D: accepted from the autopilot component only
 SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
 TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
 
@@ -161,6 +161,8 @@ class ArduPilotFlightInterface:
         self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
         # Phase 2F-1c-A evidence only (no control logic reads these): raw values exactly as reported.
         self.battery_remaining_raw: Optional[int] = None   # SYS_STATUS.battery_remaining; -1 = autopilot unknown
+        self.ekf_flags: Optional[int] = None
+        self.ekf_pos_horiz_variance: Optional[float] = None
         self.landed_state_raw: Optional[int] = None        # EXTENDED_SYS_STATE.landed_state; None = never received
 
     @property
@@ -696,6 +698,7 @@ class ArduPilotFlightInterface:
                 self.position_received = True
                 self._telemetry.last_update_s = now
                 self._rx_monotonic["position"] = time.monotonic()
+                self._rx_monotonic["velocity"] = self._rx_monotonic["position"]
                 if self.speed_tracker is not None and self._telemetry.armed and float(-msg.z) > 0.5:
                     self.speed_tracker.add(self.autopilot_time_s, float(msg.vx), float(msg.vy), float(msg.vz))
 
@@ -732,6 +735,11 @@ class ArduPilotFlightInterface:
                 if self._world_geo is not None:
                     lat, lon = getattr(msg, "lat", 0), getattr(msg, "lon", 0)
                     self._gps_raw_enu = self._geo_to_world(lat / 1e7, lon / 1e7) if (lat, lon) != (0, 0) else None
+
+            elif mtype == "EKF_STATUS_REPORT":
+                self.ekf_flags = int(msg.flags)
+                self.ekf_pos_horiz_variance = float(msg.pos_horiz_variance)
+                self._rx_monotonic["ekf"] = time.monotonic()
 
             elif mtype == "EXTENDED_SYS_STATE":
                 self.landed_state_raw = int(msg.landed_state)              # 2F-1c-A: 1 = ON_GROUND, 0 = UNDEFINED
