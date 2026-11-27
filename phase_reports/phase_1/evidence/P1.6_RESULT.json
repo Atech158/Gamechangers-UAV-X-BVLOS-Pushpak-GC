@@ -2,27 +2,28 @@
   "phase_id": "P1.6",
   "workstream": "mission",
   "verdict": "PARTIAL",
-  "evidence_grade": "VERIFIED",
-  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
-  "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T23:11:38Z",
+  "offline_tests": "PASS",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": true,
+  "source_commit": "09c5e06bb937e6d326f9f1e30e1af1a5dd85495d",
+  "source_commit_note": "parent P1.5 tip; this phase commit SHA is pinned in the follow-up docs commit",
+  "branch": "dev/p1.6-1km",
+  "timestamp_utc": "2026-11-27T21:48:14Z",
   "tests": {
-    "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
-    "runtime": "NOT_RUN"
+    "targeted": "87 passed",
+    "socket_and_runtime": "NOT_RUN"
   },
   "artifacts": [
+    "config/p1_6_aruco_confirm.yaml",
+    "src/uavx/tests/test_p1_6_1km_config.py",
     "phase_reports/phase_1/P1_6_ARUCO_REPORT.md",
-    "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
-    "src/uavx/perception/verification.py",
-    "src/uavx/flight/airspace_reservation.py"
+    "phase_reports/phase_1/evidence/P1.6_OFFLINE_SUMMARY.txt"
   ],
-  "blockers": [
-    "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
-    "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
-    "Nearest-free-searcher selection for verification tasks not implemented (task goes to the vehicle at whose waypoint it is assigned)",
-    "perception.low_alt_verification is refused together with search.fleet_frame_routes (interrupted returns from verification approaches not validated)"
-  ],
-  "next_action": "Implement nearest-free-searcher assignment in VerificationCoordinator, then validate verification approaches against the fleet-route interrupted-return check.",
-  "vm_states_verified": false,
-  "cloud_spend_verified": false
+  "limitations": [
+    "Synthetic marker images are not genuine runtime camera evidence",
+    "Low-altitude confirmation and delivery within the 10 s reporting deadline remain unverified in runtime",
+    "Config is one searcher; fleet_frame_routes stays off because it is refused together with low_alt_verification",
+    "PREFLIGHT GATES DISABLED (owner t166u) in this yaml only; in-flight protections stay on"
+  ]
 }
