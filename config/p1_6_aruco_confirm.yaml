@@ -1,0 +1,101 @@
+# P1.6 offline configuration; runtime NOT RUN. Geometry comes from the manifest ROI.
+mission:
+  name: Phase1_6_Low_Altitude_ArUco_Confirmation
+  allotted_time_s: 300.0
+  rth_deadline_s: 240.0
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "1"            # one searcher for the smallest offline configuration
+  connect_timeout_s: 30.0
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+    # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
+    prearm_enforce_min_separation: false
+    # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
+    abort_on_pre_takeoff_telemetry_stale: false
+  search_sweep:                   # no `extent:` key here on purpose: SearchSweep.area() falls back to
+                                   # the manifest's roi.mission_extent_enu, whatever size the live world is.
+    overlap: 0.2
+    cruise_mps: 5.0
+    max_search_sim_s: 600.0
+    hold_sim_s: 5.0
+    arrive_tolerance_m: 3.0
+    min_leg_timeout_wall_s: 60.0
+    leg_timeout_rtf_floor: 0.25
+    wait_timeout_wall_s: 300.0
+    geofence_margin_m: 10.0
+    deadline_wall_s: 1800.0
+    revisit: 0
+    min_revisit_interval_sim_s: 120.0
+    endurance_sim_s: 0.0          # 0 = safety.battery.uav_max_flight_time_s (1200 s)
+    endurance_reserve_fraction: 0.25
+    landing_reserve_sim_s: 60.0
+    takeoff_allowance_sim_s: 30.0
+    max_revisit_rounds: 20.0
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -615.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  comm_range_m: 100.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:                        # 1 km campaign fence (same as config/first_autonomous_10uav.yaml on dev/world-1km)
+    min_x: -650.0
+    max_x: 520.0
+    min_y: -520.0
+    max_y: 520.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest: []
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+planner:
+  enforce_plan_budget: true
+perception:
+  camera_pipeline_enabled: true   # live RGB frames feed FrameCoverage (src/uavx/search/frame_coverage.py)
+  camera_frame_port: 15800
+  confirm_frames: 2
+  # no `coverage_extent:` key here on purpose: the frame-coverage grid extent is
+  # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
+
+  aruco_dict_name: DICT_4X4_50
+  verify_max_alt_m: 15.0
+  low_alt_verification: true
