@@ -55,7 +55,8 @@ class FleetSafetyConfig:
     command_response_latency_s: Optional[float] = None
     position_uncertainty_m: Optional[float] = None
     tracking_error_m: Optional[float] = None
-    telemetry_age_max_s: Optional[float] = None
+    telemetry_age_max_s: Optional[float] = None  # measured stopping-budget age
+    telemetry_freshness_max_s: float = 1.0  # PROVISIONAL live sample window
     hold_drift_m: Optional[float] = None
     hold_speed_max_mps: float = 0.5
     descent_land_handover_alt_m: float = 3.0  # PROVISIONAL — pending organizer written confirmation
@@ -96,7 +97,7 @@ class FleetSafetyConfig:
             else:
                 value = float(value)
             setattr(cfg, key, value)
-        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m"):
+        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m", "telemetry_freshness_max_s"):
             v = getattr(cfg, key)
             if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")

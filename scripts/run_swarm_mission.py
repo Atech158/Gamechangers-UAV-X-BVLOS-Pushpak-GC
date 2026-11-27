@@ -55,6 +55,14 @@ def refuse_unseparated_fleet(orchestrator):
         sys.exit(2)
 
 
+def staged_failure_exit_code(reason):
+    """Exit 4 signals a staged flight failure requiring safety review."""
+    return 4 if reason in {
+        'STAGED_DEGRADED', 'STAGED_COMMAND_FAILED', 'STAGED_TIMEOUT',
+        'STAGED_ABORT_HOLD', 'STAGED_SEPARATION_UNVERIFIED',
+    } else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description="UAV-X Autonomous Swarm Mission Runner (Stage 2 DTN)")
     parser.add_argument("--config", default="config/default_mission.yaml", help="Path to mission YAML config")
@@ -401,6 +409,9 @@ def main():
             logger.error("Landed and disarmed, but the simulation ran below the accepted real-time factor for too long: "
                          "this flight is not accepted (short_hop_result.rtf).")
             sys.exit(8)
+        if staged_failure_exit_code(getattr(summary, "termination_reason", None)):
+            logger.error("Exit 4: staged flight failed (%s).", summary.termination_reason)
+            sys.exit(4)
         if (getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION"
                 or needs_attention(getattr(summary, "termination_reason", None), orchestrator.safety_timeline)):
             # Phase 2F-1c-C: every vehicle is down and disarmed, but a recovery decision needed a human: not a success.
