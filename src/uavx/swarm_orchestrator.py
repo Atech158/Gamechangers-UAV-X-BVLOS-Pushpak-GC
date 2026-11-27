@@ -1488,12 +1488,25 @@ class SwarmOrchestrator:
                                        f'{u}: position or disarmed state unconfirmed: {why}')
                     return False
                 pad = identities[u].pad
-                if (not ok or st.armed or not all(math.isfinite(v) for v in
-                        (st.local_x_m, st.local_y_m, st.relative_altitude_m))
-                        or st.relative_altitude_m > 0.5
-                        or math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1])
-                        > self.fleet_safety_cfg.max_pad_offset_m):
-                    unconfirmed.append((u, why))
+                reasons = []
+                if not ok:
+                    reasons.append(why or "not commandable")
+                if st.armed:
+                    reasons.append("armed")
+                finite = all(math.isfinite(v) for v in
+                             (st.local_x_m, st.local_y_m, st.relative_altitude_m))
+                if not finite:
+                    reasons.append("non-finite position")
+                elif st.relative_altitude_m > 0.5:
+                    reasons.append(f"altitude {st.relative_altitude_m:.2f} m")
+                if finite:
+                    offset = math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1])
+                    if offset > self.fleet_safety_cfg.max_pad_offset_m:
+                        reasons.append(
+                            f"live position ({st.local_x_m:.1f}, {st.local_y_m:.1f}) is "
+                            f"{offset:.1f} m from manifest pad {pad}")
+                if reasons:
+                    unconfirmed.append((u, "; ".join(reasons)))
             if not unconfirmed:
                 return True
             if time.monotonic() >= deadline:

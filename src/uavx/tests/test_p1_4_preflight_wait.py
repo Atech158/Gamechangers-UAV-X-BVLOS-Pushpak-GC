@@ -96,3 +96,36 @@ def test_clearance_holds_next_wave_until_previous_is_outside_official_pad_bubble
     assert all(abs(y + 9) <= 22 for y in calls)
     assert orch._dispatch.await_count == 1
     assert orch._dispatch.await_args.args[1] == 'goto_location'
+
+
+def test_pad_gate_reports_world_frame_offset_when_ekf_home_pose_is_not_the_pad():
+    # COVERAGE-06: vehicles were on the official pads in GPS, disarmed, and commandable,
+    # but published local ENU stayed near (0, 0) (EKF3 origin = own pad) while the
+    # identity pad is world ENU. The gate must not confirm, and the stop reason must
+    # name the offset (not an empty 'unconfirmed: ').
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.fleet_safety_cfg = FleetSafetyConfig()
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(-606., -15.))]
+    orch.drones = {'u': SimpleNamespace(state=SimpleNamespace(
+        armed=False, local_x_m=0.012, local_y_m=0.013, relative_altitude_m=0.))}
+    orch._takeoff_safety_tick = AsyncMock()
+    orch._progress_stopped = lambda: False
+    orch._commandable = lambda _: (True, '')
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+
+    assert asyncio.run(orch._wait_wave_on_pad(['u'], 0)) is False
+    assert stops[0][0] == 'LAUNCH_PAD_NOT_CONFIRMED'
+    detail = stops[0][1]
+    assert 'unconfirmed:' in detail
+    assert '606' in detail
+    assert 'manifest pad' in detail
+    assert not detail.rstrip().endswith('unconfirmed:')
+
+
+def test_p1_4_config_uses_manifest_origin_frame():
+    from pathlib import Path
+    from uavx.config import load_mission_config
+    cfg = load_mission_config(str(Path(__file__).resolve().parents[3] / 'config/p1_4_camera_coverage_search.yaml'))
+    assert cfg.flight_backend.local_frame == 'manifest_origin'
+
