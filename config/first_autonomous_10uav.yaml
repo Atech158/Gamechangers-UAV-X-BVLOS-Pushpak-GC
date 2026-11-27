@@ -36,17 +36,20 @@ flight_backend:
     hold_speed_max_mps: 0.5
     descent_land_handover_alt_m: 3.0  # PROVISIONAL — pending organizer written confirmation
     sourced_from: phase_reports/staged/measurements/OA-MEAS-BRAKE-03/stop_budget.json
+    # EXPERIMENTAL_ASSUMPTION: passes measured 38.4 m horizontal hold spacing
+    # against webots_v1_n10 manifest; official R_SAFE metric pending.
+    # The staged executor returns after hold/return and does not yet run search_sweep.
     holding_points:
-      "1": [-295, -48]
-      "2": [-295, -24]
-      "3": [-295, 48]
-      "4": [-295, 24]
-      "5": [-295, 0]
-      "6": [-322, -48]
-      "7": [-322, -24]
-      "8": [-322, 48]
-      "9": [-322, 24]
-      "10": [-322, 0]
+      "1": [-140.0, -210.0]
+      "2": [-140.0, -90.0]
+      "3": [-140.0, 30.0]
+      "4": [-140.0, 90.0]
+      "5": [-140.0, 210.0]
+      "6": [-140.0, 270.0]
+      "7": [-140.0, -270.0]
+      "8": [-140.0, -150.0]
+      "9": [-140.0, -30.0]
+      "10": [-140.0, 150.0]
     base_layer_alt_m: 20.0
     layer_spacing_m: 5.0
     max_layer_alt_m: 40.0
