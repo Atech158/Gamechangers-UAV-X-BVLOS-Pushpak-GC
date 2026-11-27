@@ -5131,7 +5131,11 @@ class SwarmOrchestrator:
         if not self.perception_config.camera_pipeline_enabled or self.flight_backend != FLIGHT_BACKEND_ARDUPILOT:
             return
         roi = getattr(self.uavsim_manifest, "roi", None) or {}
-        extent = tuple(self.perception_config.coverage_extent or roi.get("mission_extent_enu") or (-250.0, 250.0, -250.0, 250.0))
+        # Prefer configured coverage, then the run manifest ROI; never assume a 500 m forest.
+        extent = tuple(self.perception_config.coverage_extent or roi.get("mission_extent_enu") or ())
+        if len(extent) != 4:
+            gf = self.config.safety.geofence
+            extent = (float(gf.min_x_m), float(gf.max_x_m), float(gf.min_y_m), float(gf.max_y_m))
         if self.search_sweep is not None:
             gf = self.config.safety.geofence
             area = self.search_sweep.area(roi)

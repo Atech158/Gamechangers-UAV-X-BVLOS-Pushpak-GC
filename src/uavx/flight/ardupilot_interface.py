@@ -78,7 +78,7 @@ class ArduPilotFlightInterface:
         uav_id: str,
         sysid: int = 1,
         mavlink_endpoint: str = "udpin:127.0.0.1:14650",
-        spawn_enu: Tuple[float, float, float] = (-356.0, 0.0, 0.2),
+        spawn_enu: Tuple[float, float, float] = (-356.0, 0.0, 0.2),  # unused after manifest bind; do not treat as world geometry
         camera_topic: Optional[str] = None,
         max_speed_mps: float = 5.0,
     ):
@@ -1145,7 +1145,7 @@ class ArduPilotFlightInterface:
         Explicit return-to-spawn navigation.
         CRITICAL SAFETY RULE: Never use ArduPilot native RTL because UAVSim sets
         ArduPilot home at (0, 0, 0) in the forest center. We navigate explicitly
-        to the manifest spawn coordinates on the western apron (-356m, y, alt),
+        to the manifest spawn coordinates on the vehicle's own pad,
         then command LAND.
         """
         target_spawn = spawn_enu or self.spawn_enu
