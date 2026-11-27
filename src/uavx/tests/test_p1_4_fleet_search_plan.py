@@ -183,3 +183,48 @@ def test_official_6m_pads_plan_exempts_grounded_segments():
                 for i, n in enumerate(sorted(official))]
     make_plan(vehicles, min_separation_m=20, position_error_m=1, altitude_m=20,
               ceiling_m=100, speed_mps=5, step_s=0.1)
+
+
+def test_endurance_budget_keeps_gate_perimeter_suffix_on_official_pads():
+    """Close official pads append a gate/perimeter suffix after the last lane.
+
+    budget_search_routes must trim real lanes only, not treat that suffix as a
+    lane (the 0fd9c42 flight failed at init with 'route tail does not match a lane').
+    """
+    from uavx.flight.fleet_search_plan import (
+        budget_search_routes, endurance_costs, _gate_points, _last_trimmable_lane,
+    )
+    official = {'a': (-606.0, -15.0), 'b': (-606.0, -9.0)}
+    lanes, routes = make_search_routes((-500, 500, -500, 500), official, 20,
+                                       math.pi / 2, math.pi / 2, 0.2, 20, 1)
+    for name, route in routes.items():
+        assert _last_trimmable_lane(route, lanes[name]) is not None
+        # The raw tail pair is the corridor, not a lane — that was the init crash.
+        tail = route[-3:-1]
+        assert all(set(map(tuple, ln)) != set(map(tuple, tail)) for ln in lanes[name])
+    cost_kw = dict(reserve_fraction=.1, cruise_mps=5, land_speed_mps=2, altitude_m=20,
+                   takeoff_allowance_s=0, hold_s=0, landing_allowance_s=0)
+    budget_kw = dict(cost_kw, min_separation_m=20, position_error_m=1)
+    order = ['b', 'a']
+    full_costs = endurance_costs(routes, order, endurance_s=1e6, **cost_kw)
+    # Reserve shrinks with the budget, so subtract from the endurance-free launch+search+queue
+    # term: E must be < L/(1-r) to force a trim. 200 s under that is one-to-two lanes.
+    reserve = cost_kw['reserve_fraction']
+    l_max = max(c - 1e6 * reserve for c in full_costs.values())
+    cap = l_max / (1.0 - reserve) - 200.0
+    kept, paths, trimmed, costs = budget_search_routes(
+        lanes, routes, order, endurance_s=cap, **budget_kw)
+    assert any(trimmed[n] for n in official)
+    for name in official:
+        assert paths[name][0] == official[name] and paths[name][-1] == official[name]
+        for lane in trimmed[name]:
+            assert lane in lanes[name]
+            assert lane not in kept[name]
+        # The clearance gate stays on the remaining path (suffix is preserved).
+        gates = _gate_points(official, 22.0)
+        assert gates[name] in paths[name]
+        # Remaining body still has only real lanes immediately before the suffix.
+        if kept[name]:
+            pair = _last_trimmable_lane(paths[name], kept[name])
+            assert pair is not None
+    assert all(c <= cap + 1e-9 for c in costs.values())
