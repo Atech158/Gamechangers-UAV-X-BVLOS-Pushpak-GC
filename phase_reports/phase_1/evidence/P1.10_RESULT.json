@@ -1,0 +1,16 @@
+{
+  "phase_id": "P1.10",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "offline_tests": "PASS",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": false,
+  "source_commit": "2ec7c9d0d1034eea63ba309da76a87bf7a373cef",
+  "branch": "dev/p1.10-1km",
+  "timestamp_utc": "2026-11-27T21:52:07Z",
+  "tests": {"targeted": "41 passed", "initial": "1 failed, 40 passed; corrected candidate and test", "runtime": "NOT_RUN"},
+  "artifacts": ["config/p1_10_full_campaign.yaml", "src/uavx/tests/test_p1_10_1km_config.py", "phase_reports/phase_1/P1_10_FULL_MISSION_REPORT.md", "phase_reports/phase_1/evidence/P1.10_OFFLINE_SUMMARY.txt", "phase_reports/phase_1/evidence/P1.10_offline_tests.txt", "phase_reports/phase_1/evidence/P1.10_offline_tests_initial.txt"],
+  "sha256": {"config/p1_10_full_campaign.yaml": "5339095e98274cf8e87a75bd496a9ddd491d33f7cd232a59c4ab82832e1b5b69", "src/uavx/tests/test_p1_10_1km_config.py": "ee7ba393fda30efe7c10a2c358e83f3d992e6e594fb322eec6df4d0b66c268a0", "phase_reports/phase_1/evidence/P1.10_offline_tests.txt": "53d23ed921fdafea6cb330120682f34f4fdc378254f8baa870e1ce63fd62df3a"},
+  "limitations": ["Fleet-route and low-altitude verification combination is rejected by existing safety gate; full mission is blocked", "P1.9 recovery and recharge handoff issues require status review", "Final dynamic POI, relay feasibility, reporting, deadlines, safety and recovery have not been demonstrated", "Referenced policy, rules, handoff and result schema files absent; schema compatibility unverified", "Two t166u preflight flags disabled in phase configuration only; code defaults on", "Runtime requires authorization, watchdog, binary/config pins and exclusive slot"]
+}
