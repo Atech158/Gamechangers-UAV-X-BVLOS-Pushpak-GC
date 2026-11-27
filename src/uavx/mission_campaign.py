@@ -89,6 +89,8 @@ class CampaignConfig:
         if min(c.endurance_s, c.min_sortie_usable_s, c.coverage_cell_m) <= 0 or min(
                 c.landing_reserve_s, c.recharge_full_s, c.turnaround_s, c.max_wait_sim_s, c.clock_tolerance_s) < 0:
             problems.append("endurance and minimum sortie must be positive; times non-negative")
+        if not math.isfinite(c.wait_poll_wall_s) or c.wait_poll_wall_s <= 0:
+            problems.append("wait_poll_wall_s must be finite and positive")
         if c.usable_per_charge_s < c.min_sortie_usable_s:
             problems.append("a full charge does not even give one minimum sortie")
         if problems:
@@ -372,20 +374,27 @@ class MissionCampaign:
         """Wait for sim time to reach t_s (recharge). False if no sim clock is available or it stops advancing."""
         if self.sim_now is None:
             return False
-        waited_polls, last = 0, None
+        if not math.isfinite(self.cfg.wait_poll_wall_s) or self.cfg.wait_poll_wall_s <= 0:
+            return False
+        waited_polls = 0
         while True:
             now = await self.sim_now()
             if now is not None:
-                self.state.sim_now_s = max(self.state.sim_now_s, float(now))
-            if self.state.sim_now_s >= t_s:
-                return True
-            if now is not None and last is not None and now <= last:
+                try:
+                    now = float(now)
+                except (TypeError, ValueError, OverflowError):
+                    return False
+                if not math.isfinite(now):
+                    return False
+            if now is not None and now > self.state.sim_now_s:
+                self.state.sim_now_s = now
+                waited_polls = 0
+            else:
                 waited_polls += 1
                 if waited_polls * self.cfg.wait_poll_wall_s > 120.0:     # sim clock frozen for 2 min of wall time
                     return False
-            else:
-                waited_polls = 0
-            last = now
+            if self.state.sim_now_s >= t_s:
+                return True
             await self.sleep(self.cfg.wait_poll_wall_s)
 
     async def run(self) -> Dict[str, Any]:
@@ -397,7 +406,8 @@ class MissionCampaign:
                 t = next_ready_time(cfg, s)
                 logger.info("Campaign waiting for recharge: %s", why)
                 if t is None or not await self._wait_until(t):
-                    s.verdict, s.detail = "FLEET_EXHAUSTED", f"could not wait for recharge ({why})"
+                    reason = "no simulation clock supplied" if self.sim_now is None else "simulation clock unavailable or stalled"
+                    s.verdict, s.detail = "FLEET_EXHAUSTED", f"could not wait for readiness: {reason} ({why})"
                     break
                 continue
             if verdict != "CONTINUE":

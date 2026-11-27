@@ -40,7 +40,8 @@ async def no_sleep(_s):
 
 # ------------------------------------------------------------------------------------------- configuration
 @pytest.mark.parametrize("bad", [{"nonsense": 1}, {"marker_ids": [1, 1]}, {"marker_ids": []}, {"max_waves": 0},
-                                 {"max_campaign_sim_s": 1000}, {"reserve_fraction": 1.0}, {"endurance_s": 300}])
+                                 {"max_campaign_sim_s": 1000}, {"reserve_fraction": 1.0}, {"endurance_s": 300},
+                                 {"wait_poll_wall_s": 0}, {"wait_poll_wall_s": float("nan")}])
 def test_bad_campaign_settings_are_refused(bad):
     with pytest.raises(ValueError):
         CampaignConfig.from_dict(bad)
@@ -141,6 +142,30 @@ def test_without_a_sim_clock_a_needed_wait_is_reported_as_exhaustion():
     run_wave, seen = fake_runner([([0], 900.0, SAFE, "SEARCH_COMPLETE", {})])
     rec = run(MissionCampaign(cfg, [("v0", 1), ("v1", 2)], run_wave))
     assert len(seen) == 1 and rec["verdict"] == "FLEET_EXHAUSTED"
+    assert "no simulation clock supplied" in rec["detail"]
+
+
+@pytest.mark.parametrize("sample", [float("inf"), float("nan"), "bad"])
+def test_invalid_clock_cannot_authorize_another_wave(sample):
+    async def sim_now():
+        return sample
+    cfg = CampaignConfig.from_dict({"recharge_full_s": 600})
+    run_wave, seen = fake_runner([([0], 900.0, SAFE, "SEARCH_COMPLETE", {})])
+    rec = run(MissionCampaign(cfg, [("v0", 1), ("v1", 2)], run_wave, sim_now=sim_now, sleep=no_sleep))
+    assert len(seen) == 1 and rec["verdict"] == "FLEET_EXHAUSTED"
+    assert rec["sim_now_s"] == 900.0
+
+
+def test_missing_clock_samples_stop_wait_without_inventing_time():
+    calls = []
+    async def sim_now():
+        calls.append(1)
+        return None
+    cfg = CampaignConfig.from_dict({"recharge_full_s": 600})
+    run_wave, seen = fake_runner([([0], 900.0, SAFE, "SEARCH_COMPLETE", {})])
+    rec = run(MissionCampaign(cfg, [("v0", 1), ("v1", 2)], run_wave, sim_now=sim_now, sleep=no_sleep))
+    assert len(seen) == 1 and rec["verdict"] == "FLEET_EXHAUSTED"
+    assert rec["sim_now_s"] == 900.0 and len(calls) == 25
 
 
 def test_choose_wave_prefers_energy_then_fewest_sorties_then_sysid():
