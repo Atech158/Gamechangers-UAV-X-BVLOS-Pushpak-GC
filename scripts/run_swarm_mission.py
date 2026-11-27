@@ -21,6 +21,7 @@ sys.path.insert(0, str(project_root / "src"))
 from uavx.config import load_mission_config, MISSION_MAX_DURATION_S
 from uavx.swarm_orchestrator import SwarmOrchestrator
 from uavx.telemetry.pdr import format_pdr
+from uavx.flight.recovery_outcome import needs_attention
 
 
 logs_dir = project_root / "logs"
@@ -400,10 +401,10 @@ def main():
             logger.error("Landed and disarmed, but the simulation ran below the accepted real-time factor for too long: "
                          "this flight is not accepted (short_hop_result.rtf).")
             sys.exit(8)
-        if getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION":
+        if (getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION"
+                or needs_attention(getattr(summary, "termination_reason", None), orchestrator.safety_timeline)):
             # Phase 2F-1c-C: every vehicle is down and disarmed, but a recovery decision needed a human: not a success.
-            logger.critical("Exit 4: all vehicles landed and disarmed, but OPERATOR INTERVENTION was required "
-                            "(safety_timeline.operator_interventions).")
+            logger.critical("Exit 4: safety or recovery evidence requires operator attention (safety_timeline).")
             sys.exit(4)
     except Exception:
         # Phase 1.1: never reported as success. A vehicle may be airborne: the operator follows the crash procedure.

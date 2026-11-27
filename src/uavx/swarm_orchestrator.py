@@ -34,6 +34,7 @@ from uavx.flight.separation_guards import LiveUavState, get_guard
 from uavx.flight.backend import FLIGHT_BACKEND_ARDUPILOT, FlightBackend, normalize_flight_backend
 from uavx.flight.ardupilot_async_backend import ABORT_GRACE_S, LINK_FRESH_WALL_S, AsyncArduPilotBackend
 from uavx.flight.guarded_rts import RtsOutcome, safe_zone_from_manifest
+from uavx.flight.recovery_outcome import needs_attention
 from uavx.flight.uavsim_binding import (
     apply_uavsim_manifest_to_config,
     load_uavsim_manifest,
@@ -3778,6 +3779,10 @@ class SwarmOrchestrator:
         tl["recovery_completed_epoch_s"] = round(time.time(), 3)
         tl["autopilot_failsafe_log"] = [e for d in self.drones.values()
                                         for e in list(getattr(getattr(d, "iface", None), "failsafe_log", None) or [])]
+        sched = getattr(self, "landing_scheduler", None)
+        if sched is not None:
+            tl["recovery_states"] = {u: {"state": r.state.value, "reason": r.reason}
+                                     for u, r in sched.recs.items()}
         tl["commands"] = self.command_ledger.as_list()
         tl["airborne_after_recovery"] = left
         tl["final_vehicle_status"] = {u: {"status": a.status.value, "detail": a.detail}
@@ -3796,9 +3801,16 @@ class SwarmOrchestrator:
             # 2F-1c-C: everything is down, but a safety decision could not be made automatically: not a success.
             tl["recovery_status"] = "LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED"
             tl["termination_before_recovery"] = self._termination_reason
-            self._termination_reason = "RECOVERY_OPERATOR_INTERVENTION"
-            logger.critical("Every vehicle landed and disarmed, but OPERATOR INTERVENTION was required: %s",
+            if self._termination_reason not in {"MISSION_FAULT", "FLEET_PREFLIGHT_FAILED", "FLEET_NOT_VERIFIED",
+                                                "FLIGHT_BACKEND_CONNECT_FAILED", "SHORT_HOP_RETURN_NOT_VERIFIED",
+                                                "SHORT_HOP_CAMERA_NOT_VERIFIED", "SHORT_HOP_RTF_NOT_VERIFIED"}:
+                self._termination_reason = "RECOVERY_OPERATOR_INTERVENTION"
+            logger.critical("Every vehicle is confirmed down and disarmed, but OPERATOR INTERVENTION was required: %s",
                             tl["operator_interventions"])
+        elif needs_attention(self._termination_reason, tl):
+            tl["recovery_status"] = "DISARMED_ATTENTION_REQUIRED"
+            logger.critical("All vehicles are confirmed down and disarmed, but a safety stop, crash or recovery "
+                            "block requires operator attention; normal landing is not confirmed.")
         else:
             tl["recovery_status"] = "CONFIRMED_LANDED_DISARMED"
             logger.info("Recovery confirmed: every vehicle landed and disarmed.")
