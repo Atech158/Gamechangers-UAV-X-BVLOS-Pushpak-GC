@@ -619,8 +619,35 @@ def endurance_costs(routes, recovery_order, **kwargs):
     return {n: b["launch"][n] + b["shared_s"] + b["queue_s"][n] + b["reserve_s"] for n in recovery_order}
 
 
+
+def _last_trimmable_lane(route, lanes):
+    """Remove the last search-lane pair from a route, keeping any gate/perimeter suffix.
+
+    Classic routes are [pad, lane points..., pad]; official close-pad routes end
+    ... last_lane, perimeter, gate, pad. The previous implementation always
+    stripped route[-3:-1] as if that pair were a lane, which raises
+    'route tail does not match a lane' on a corridor suffix. Returns
+    (shorter_route, removed_lane) or None when no remaining lane pair is in
+    the route body.
+    """
+    if len(route) <= 2 or not lanes:
+        return None
+    mid = route[1:-1]
+    lane_of = {frozenset(map(tuple, ln)): ln for ln in lanes}
+    for j in range(len(mid) - 2, -1, -1):
+        key = frozenset((tuple(mid[j]), tuple(mid[j + 1])))
+        lane = lane_of.get(key)
+        if lane is None:
+            continue
+        shorter = list(route[: j + 1]) + list(route[j + 3 :])
+        if len(shorter) < 2:
+            continue
+        return shorter, lane
+    return None
+
+
 def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(), **budget):
-    """Trim whole route-tail lanes until all estimated costs fit; expose every removed lane."""
+    """Trim whole search lanes from the route body until costs fit; keep any gate/perimeter suffix."""
     kept = {n: list(ls) for n, ls in lanes.items()}
     paths = {n: list(r) for n, r in routes.items()}
     trimmed = {n: [] for n in routes}
@@ -635,17 +662,23 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
         for n, route in paths.items():
             if n in fixed_names or len(route) <= 2:
                 continue
+            pair = _last_trimmable_lane(route, kept[n])
+            if pair is None:
+                continue
+            shorter, _lane = pair
             trial = dict(paths)
-            trial[n] = route[:-3] + [route[-1]]
+            trial[n] = shorter
+            try:
+                # A trim that no longer validates (close-pad corridor geometry)
+                # is not a candidate; keep looking for a legal shorter plan.
+                validate_interrupted_returns(trial, min_separation_m, position_error_m)
+            except ValueError:
+                continue
             score = max(costs(trial).values())
-            candidates.append((score, n, trial[n]))
+            candidates.append((score, n, shorter, _lane))
         if not candidates:
             raise ValueError('fleet endurance budget cannot accommodate launch and serial recovery')
-        _, name, shorter = min(candidates, key=lambda c: (c[0], c[1]))
-        removed = paths[name][-3:-1]
-        lane = next((lane for lane in kept[name] if set(lane) == set(removed)), None)
-        if lane is None:
-            raise ValueError('route tail does not match a lane')
+        _, name, shorter, lane = min(candidates, key=lambda c: (c[0], c[1]))
         kept[name].remove(lane)
         trimmed[name].append(lane)
         paths[name] = shorter
