@@ -1,0 +1,903 @@
+......................................................FFFFFFFFFFFFFFFFFF [ 57%]
+FFF...................................................                   [100%]
+=================================== FAILURES ===================================
+____ test_drill_passes_when_the_autopilot_notices_and_sends_only_heartbeats ____
+
+copter = <function copter.<locals>.build at 0x73c0ff796400>
+
+    def test_drill_passes_when_the_autopilot_notices_and_sends_only_heartbeats(copter):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:229: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+___ test_drill_fails_when_the_loss_would_go_unnoticed[kw0-did NOT announce] ____
+
+copter = <function copter.<locals>.build at 0x73c0ff797530>, kw = {'deaf': True}
+why = 'did NOT announce'
+
+    @pytest.mark.parametrize("kw,why", [
+        ({"deaf": True}, "did NOT announce"), ({"masked": True}, "did NOT announce"),
+        ({"params": {"FS_GCS_ENABLE": 0.0}}, "did NOT announce"), ({"params": {"MAV_GCS_SYSID": 255.0}}, "did NOT announce")])
+    def test_drill_fails_when_the_loss_would_go_unnoticed(copter, kw, why):
+>       r = drill(link(copter(**kw)))
+                       ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:241: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+___ test_drill_fails_when_the_loss_would_go_unnoticed[kw1-did NOT announce] ____
+
+copter = <function copter.<locals>.build at 0x73c0ff7977f0>
+kw = {'masked': True}, why = 'did NOT announce'
+
+    @pytest.mark.parametrize("kw,why", [
+        ({"deaf": True}, "did NOT announce"), ({"masked": True}, "did NOT announce"),
+        ({"params": {"FS_GCS_ENABLE": 0.0}}, "did NOT announce"), ({"params": {"MAV_GCS_SYSID": 255.0}}, "did NOT announce")])
+    def test_drill_fails_when_the_loss_would_go_unnoticed(copter, kw, why):
+>       r = drill(link(copter(**kw)))
+                       ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:241: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+___ test_drill_fails_when_the_loss_would_go_unnoticed[kw2-did NOT announce] ____
+
+copter = <function copter.<locals>.build at 0x73c0f0988460>
+kw = {'params': {'FS_GCS_ENABLE': 0.0}}, why = 'did NOT announce'
+
+    @pytest.mark.parametrize("kw,why", [
+        ({"deaf": True}, "did NOT announce"), ({"masked": True}, "did NOT announce"),
+        ({"params": {"FS_GCS_ENABLE": 0.0}}, "did NOT announce"), ({"params": {"MAV_GCS_SYSID": 255.0}}, "did NOT announce")])
+    def test_drill_fails_when_the_loss_would_go_unnoticed(copter, kw, why):
+>       r = drill(link(copter(**kw)))
+                       ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:241: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+___ test_drill_fails_when_the_loss_would_go_unnoticed[kw3-did NOT announce] ____
+
+copter = <function copter.<locals>.build at 0x73c0f0988880>
+kw = {'params': {'MAV_GCS_SYSID': 255.0}}, why = 'did NOT announce'
+
+    @pytest.mark.parametrize("kw,why", [
+        ({"deaf": True}, "did NOT announce"), ({"masked": True}, "did NOT announce"),
+        ({"params": {"FS_GCS_ENABLE": 0.0}}, "did NOT announce"), ({"params": {"MAV_GCS_SYSID": 255.0}}, "did NOT announce")])
+    def test_drill_fails_when_the_loss_would_go_unnoticed(copter, kw, why):
+>       r = drill(link(copter(**kw)))
+                       ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:241: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+________ test_drill_refuses_an_armed_vehicle_and_never_withholds_there _________
+
+copter = <function copter.<locals>.build at 0x73c0f0989640>
+
+    def test_drill_refuses_an_armed_vehicle_and_never_withholds_there(copter):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:246: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+____________ test_drill_stops_at_once_if_the_vehicle_becomes_armed _____________
+
+copter = <function copter.<locals>.build at 0x73c0f0989dd0>
+
+    def test_drill_stops_at_once_if_the_vehicle_becomes_armed(copter):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:255: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_________________ test_independent_verifier_covers_every_mode __________________
+
+copter = <function copter.<locals>.build at 0x73c0f098a4b0>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-211/test_independent_verifier_cove0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x73c0f62d5810>
+
+    def test_independent_verifier_covers_every_mode(copter, tmp_path, monkeypatch):
+        from uavx.safety.failsafe_audit import COMPANION_LEASE_WALL_S
+        mod = load_verifier()
+        assert mod.LEASE_S == COMPANION_LEASE_WALL_S and mod.OBSERVE_MIN_S == 600.0
+        monkeypatch.setattr(mod, "OBSERVE_MIN_S", 3.0)
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:288: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+____________________ test_a_silent_autopilot_is_never_quiet ____________________
+
+    def test_a_silent_autopilot_is_never_quiet():
+>       w = load_verifier().Watch(free_port(), 1)
+                                  ^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:303: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_________________ test_a_frozen_autopilot_clock_is_never_quiet _________________
+
+copter = <function copter.<locals>.build at 0x73c0f09892d0>
+
+    def test_a_frozen_autopilot_clock_is_never_quiet(copter):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:310: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+________________ test_a_brief_failsafe_between_samples_is_seen _________________
+
+    def test_a_brief_failsafe_between_samples_is_seen():
+>       w = load_verifier().Watch(free_port(), 1)
+                                  ^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:319: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+___________ test_an_orphaned_child_ends_instead_of_holding_sysid_250 ___________
+
+copter = <function copter.<locals>.build at 0x73c0ff797e20>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-211/test_an_orphaned_child_ends_in0')
+
+    def test_an_orphaned_child_ends_instead_of_holding_sysid_250(copter, tmp_path):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:331: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+________ test_a_short_observation_or_missing_mode_is_not_complete[kw0] _________
+
+copter = <function copter.<locals>.build at 0x73c0ff7964b0>
+kw = {'observe_s': 3.0}
+
+    @pytest.mark.parametrize("kw", [{"observe_s": 3.0}, {"modes": ["exit"]}])
+    def test_a_short_observation_or_missing_mode_is_not_complete(copter, kw):
+        mod = load_verifier()
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:349: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+________ test_a_short_observation_or_missing_mode_is_not_complete[kw1] _________
+
+copter = <function copter.<locals>.build at 0x73c0f6277270>
+kw = {'modes': ['exit']}
+
+    @pytest.mark.parametrize("kw", [{"observe_s": 3.0}, {"modes": ["exit"]}])
+    def test_a_short_observation_or_missing_mode_is_not_complete(copter, kw):
+        mod = load_verifier()
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:349: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_________________ test_independent_verifier_fails_closed[kw0] __________________
+
+copter = <function copter.<locals>.build at 0x73c0f6275c70>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-211/test_independent_verifier_fail0')
+kw = {'deaf': True}
+
+    @pytest.mark.parametrize("kw", [{"deaf": True}, {"masked": True}, {"armed": True}])
+    def test_independent_verifier_fails_closed(copter, tmp_path, kw):
+>       c = copter(**kw)
+            ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_________________ test_independent_verifier_fails_closed[kw1] __________________
+
+copter = <function copter.<locals>.build at 0x73c0f6275850>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-211/test_independent_verifier_fail1')
+kw = {'masked': True}
+
+    @pytest.mark.parametrize("kw", [{"deaf": True}, {"masked": True}, {"armed": True}])
+    def test_independent_verifier_fails_closed(copter, tmp_path, kw):
+>       c = copter(**kw)
+            ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_________________ test_independent_verifier_fails_closed[kw2] __________________
+
+copter = <function copter.<locals>.build at 0x73c0f6274d50>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-211/test_independent_verifier_fail2')
+kw = {'armed': True}
+
+    @pytest.mark.parametrize("kw", [{"deaf": True}, {"masked": True}, {"armed": True}])
+    def test_independent_verifier_fails_closed(copter, tmp_path, kw):
+>       c = copter(**kw)
+            ^^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:361: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+__________________ test_a_partial_verification_is_not_a_pass ___________________
+
+copter = <function copter.<locals>.build at 0x73c0f6274880>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-211/test_a_partial_verification_is0')
+
+    def test_a_partial_verification_is_not_a_pass(copter, tmp_path):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:369: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+___ test_frozen_event_loop_with_a_live_link_thread_still_trips_the_autopilot ___
+
+copter = <function copter.<locals>.build at 0x73c0f62abb60>
+
+    def test_frozen_event_loop_with_a_live_link_thread_still_trips_the_autopilot(copter):
+        """The worst freeze: a long command keeps polling on its own thread while nothing supervises the flight."""
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:386: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_______________________ test_real_backend_runs_the_drill _______________________
+
+copter = <function copter.<locals>.build at 0x73c0f6288880>
+
+    def test_real_backend_runs_the_drill(copter):
+>       c = copter()
+            ^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:412: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:203: in build
+    c = Copter(**k)
+        ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:150: in __init__
+    self.port, self.observer = free_port(), free_port()
+                               ^^^^^^^^^^^
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+_________ test_an_audit_that_cannot_be_read_replaces_the_previous_one __________
+
+    def test_an_audit_that_cannot_be_read_replaces_the_previous_one():
+>       c = SimpleNamespace(port=free_port())
+                                 ^^^^^^^^^^^
+
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:426: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+src/uavx/tests/test_phase1_1_ed1_link_failsafe.py:140: in free_port
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <socket.socket fd=-1, family=0, type=0, proto=0>
+family = <AddressFamily.AF_INET: 2>, type = <SocketKind.SOCK_DGRAM: 2>
+proto = 0, fileno = None
+
+    def __init__(self, family=-1, type=-1, proto=-1, fileno=None):
+        # For user code address family and type values are IntEnum members, but
+        # for the underlying _socket.socket they're just integers. The
+        # constructor of _socket.socket converts the given argument to an
+        # integer automatically.
+        if fileno is None:
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_passes_when_the_autopilot_notices_and_sends_only_heartbeats
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw0-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw1-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw2-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw3-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_refuses_an_armed_vehicle_and_never_withholds_there
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_stops_at_once_if_the_vehicle_becomes_armed
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_covers_every_mode
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_silent_autopilot_is_never_quiet
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_frozen_autopilot_clock_is_never_quiet
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_brief_failsafe_between_samples_is_seen
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_an_orphaned_child_ends_instead_of_holding_sysid_250
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_short_observation_or_missing_mode_is_not_complete[kw0]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_short_observation_or_missing_mode_is_not_complete[kw1]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_fails_closed[kw0]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_fails_closed[kw1]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_fails_closed[kw2]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_partial_verification_is_not_a_pass
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_frozen_event_loop_with_a_live_link_thread_still_trips_the_autopilot
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_real_backend_runs_the_drill
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_an_audit_that_cannot_be_read_replaces_the_previous_one
+21 failed, 105 passed in 37.03s
