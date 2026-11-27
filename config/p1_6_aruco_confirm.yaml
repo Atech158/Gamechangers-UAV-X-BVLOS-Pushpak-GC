@@ -22,6 +22,7 @@ flight_backend:
     recovery_timeout_wall_s: 900.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): in-flight enforcement remains on (for multi-UAV reuse)
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     prearm_enforce_min_separation: false
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
