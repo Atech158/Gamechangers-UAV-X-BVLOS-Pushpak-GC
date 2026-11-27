@@ -16,6 +16,29 @@ Point = tuple[float, float, float]
 XY = tuple[float, float]
 
 
+def west_edge_holding(fleet, extent, fence, required_m):
+    """Place ordered holds near the manifest forest west edge, or refuse inadequate geometry."""
+    ordered = sorted(fleet, key=lambda v: (v.pad[1], v.pad[0], v.sysid))
+    if not ordered or not isinstance(extent, (list, tuple)) or len(extent) != 4:
+        raise ValueError("west-edge holds require a fleet and manifest mission extent")
+    values = [*extent, fence.min_x_m, fence.max_x_m, fence.min_y_m, fence.max_y_m, required_m]
+    if not all(math.isfinite(float(x)) for x in values) or required_m <= 0:
+        raise ValueError("invalid west-edge holding geometry")
+    xmin, xmax, ymin, ymax = map(float, extent)
+    if xmin >= xmax or ymin >= ymax or not all(math.isfinite(float(c)) for v in ordered for c in v.pad):
+        raise ValueError("invalid manifest extent or pads")
+    inset = required_m
+    x = xmin + 4 * required_m
+    bottom, top = fence.min_y_m + inset, fence.max_y_m - inset
+    if (not fence.min_x_m + inset < x < min(fence.max_x_m - inset, xmax)
+            or x <= max(v.pad[0] for v in ordered) or top <= bottom
+            or top - bottom < (len(ordered) - 1) * required_m):
+        raise ValueError("west-edge holding geometry does not fit")
+    step = (top - bottom) / max(1, len(ordered) - 1)
+    return {v.name: (x, bottom + i * step if len(ordered) > 1 else (bottom + top) / 2)
+            for i, v in enumerate(ordered)}
+
+
 @dataclass(frozen=True)
 class TimedPoint:
     time_s: float
@@ -120,24 +143,70 @@ def select_route(options: Sequence[Trajectory], active: Sequence[Trajectory], *,
 
 
 def normal_operation_budget(*, arm_preflight_s: float, climb_s: float, departure_s: float,
-                            transition_s: float, waiting_s: float, rtl_s: float,
+                            transition_s: float, waiting_s: float, recovery_queue_s: float, rtl_s: float,
                             landing_s: float, safety_slack_s: float,
                             endurance_s: float) -> tuple[dict[str, float], float, str | None]:
     """Account for bounded normal operation, with the established 25% and 60 s reserves.
+
+    `waiting_s` is this vehicle's own planned search/hold time; `recovery_queue_s` is the separate,
+    conservative estimate of how long it then sits in the serial landing queue (see recovery_queue_wait_s)
+    before an earlier vehicle has landed and it may start its own descent. Keeping them apart lets a
+    caller report honestly which one, if either, is the limiting term.
 
     All durations must be measured or conservatively bounded by the caller. Emergency
     recovery wall timeouts are independent limits and must never be supplied here.
     """
     terms = dict(arm_preflight=arm_preflight_s, climb=climb_s, departure=departure_s,
-                 transition=transition_s, waiting=waiting_s, rtl=rtl_s, landing=landing_s,
-                 safety_slack=safety_slack_s)
+                 transition=transition_s, waiting=waiting_s, recovery_queue=recovery_queue_s, rtl=rtl_s,
+                 landing=landing_s, safety_slack=safety_slack_s)
     if (not all(math.isfinite(x) and x >= 0 for x in terms.values()) or
             not math.isfinite(endurance_s) or endurance_s <= 0):
         raise ValueError('invalid normal operation budget')
     usable = endurance_s * .75 - 60.0
     total = sum(terms.values())
-    limiting = max(terms, key=terms.get) if total > usable else None
+    limiting = max(terms, key=terms.get) if total > usable and not math.isclose(total, usable, rel_tol=0.0, abs_tol=1e-9) else None
     return terms, usable, limiting
+
+
+def recovery_queue_wait_s(order: Sequence[str], landing_s: float) -> dict[str, float]:
+    """Conservative serial-recovery queue wait per vehicle: (position in `order`) * landing_s.
+
+    `order` must already be in the exact order LandingScheduler (flight/fleet_safety.py) would release
+    these vehicles (its own default: lowest layer first, then sysid) — this function does not sort.
+
+    MERGE POINT: LandingScheduler.next_release releases at most one descent at a time, REGARDLESS of
+    max_concurrent_descents (see its docstring); that is why every position behind the front of the queue
+    is charged a full extra landing_s here. If first10's grouped-recovery-wave work lands, this estimate
+    should charge landing_s once per WAVE instead of once per vehicle position.
+    """
+    if not math.isfinite(landing_s) or landing_s < 0:
+        raise ValueError('invalid landing_s')
+    if len(set(order)) != len(order):
+        raise ValueError('duplicate vehicle in recovery order')
+    return {name: i * landing_s for i, name in enumerate(order)}
+
+
+def planned_search_budget_s(*, usable_s: float, fixed_s: float, recovery_queue_s: float,
+                            max_search_sim_s: Optional[float]) -> tuple[float, float]:
+    """(search_budget_s, planned_search_s) for one vehicle.
+
+    search_budget_s is what is left of `usable_s` after this vehicle's own fixed departure/recovery
+    overhead (`fixed_s`) and its estimated recovery-queue wait (`recovery_queue_s`); <= 0 means refuse,
+    there is no positive search time available at all, independent of any cap. Otherwise planned_search_s
+    is that leftover, capped ABOVE by `max_search_sim_s` when one is given — an upper cap only, never
+    itself the planned waiting term, and never able to turn a <= 0 search_budget_s into a flyable plan.
+    """
+    if not all(math.isfinite(x) for x in (usable_s, fixed_s, recovery_queue_s)) or fixed_s < 0 or recovery_queue_s < 0:
+        raise ValueError('invalid departure budget inputs')
+    search_budget_s = usable_s - fixed_s - recovery_queue_s
+    if search_budget_s <= 0:
+        return search_budget_s, 0.0
+    if max_search_sim_s is None:
+        return search_budget_s, search_budget_s
+    cap = float(max_search_sim_s)
+    if not math.isfinite(cap) or cap <= 0:
+        raise ValueError('invalid max_search_sim_s cap')
+    return search_budget_s, min(cap, search_budget_s)
 
 
 # PROVISIONAL — pending organizer written confirmation / measurement. Conservative bounds for the normal-operation

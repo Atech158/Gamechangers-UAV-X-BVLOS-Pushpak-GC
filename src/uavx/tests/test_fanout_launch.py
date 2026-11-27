@@ -88,15 +88,52 @@ def test_invalid_time_and_limits_fail_closed():
 def test_normal_budget_preserves_reserves_and_identifies_largest_term():
     from uavx.flight.fanout_launch import normal_operation_budget
     terms, usable, limiting = normal_operation_budget(arm_preflight_s=30, climb_s=20,
-        departure_s=40, transition_s=50, waiting_s=600, rtl_s=50, landing_s=30,
+        departure_s=40, transition_s=50, waiting_s=600, recovery_queue_s=0, rtl_s=50, landing_s=30,
         safety_slack_s=30, endurance_s=1200)
     assert usable == 840
     assert sum(terms.values()) == 850
     assert limiting == 'waiting'
     with pytest.raises(ValueError):
         normal_operation_budget(arm_preflight_s=0, climb_s=0, departure_s=0,
-            transition_s=0, waiting_s=0, rtl_s=0, landing_s=0,
+            transition_s=0, waiting_s=0, recovery_queue_s=0, rtl_s=0, landing_s=0,
             safety_slack_s=float('nan'), endurance_s=1200)
+
+
+def test_normal_budget_separates_search_waiting_from_recovery_queue():
+    """The recovery-queue wait is its own term, distinct from the vehicle's own search/waiting time, so a
+    caller can tell the two apart in the reported limiting term."""
+    from uavx.flight.fanout_launch import normal_operation_budget
+    terms, usable, limiting = normal_operation_budget(arm_preflight_s=15, climb_s=20,
+        departure_s=40, transition_s=0, waiting_s=10, recovery_queue_s=700, rtl_s=50, landing_s=30,
+        safety_slack_s=30, endurance_s=1200)
+    assert terms['recovery_queue'] == 700 and terms['waiting'] == 10
+    assert limiting == 'recovery_queue'
+
+
+def test_recovery_queue_wait_charges_a_full_landing_per_position():
+    from uavx.flight.fanout_launch import recovery_queue_wait_s
+    wait = recovery_queue_wait_s(['a', 'b', 'c'], 30.0)
+    assert wait == {'a': 0.0, 'b': 30.0, 'c': 60.0}
+    with pytest.raises(ValueError):
+        recovery_queue_wait_s(['a', 'a'], 30.0)
+    with pytest.raises(ValueError):
+        recovery_queue_wait_s(['a'], float('nan'))
+
+
+def test_planned_search_budget_caps_above_but_never_rescues_a_nonpositive_budget():
+    from uavx.flight.fanout_launch import planned_search_budget_s
+    # Plenty of room: the cap binds.
+    budget, planned = planned_search_budget_s(usable_s=840, fixed_s=125, recovery_queue_s=60, max_search_sim_s=200)
+    assert budget == 655 and planned == 200
+    # No cap configured: the whole leftover is planned.
+    budget, planned = planned_search_budget_s(usable_s=840, fixed_s=125, recovery_queue_s=60, max_search_sim_s=None)
+    assert budget == 655 and planned == 655
+    # Tiny usable endurance: refused outright regardless of a huge cap.
+    budget, planned = planned_search_budget_s(usable_s=100, fixed_s=125, recovery_queue_s=60, max_search_sim_s=1e9)
+    assert budget <= 0 and planned == 0.0
+    # Huge cap alone never turns a nonpositive budget into a flyable one.
+    budget, planned = planned_search_budget_s(usable_s=185, fixed_s=125, recovery_queue_s=60, max_search_sim_s=1e9)
+    assert budget <= 0 and planned == 0.0
 
 
 def test_two_evaluation_files_change_separation_relay_and_candidate_choice(tmp_path):
@@ -286,62 +323,80 @@ def _f10_orchestrator():
     return orch
 
 
-def test_fanout_ten_uav_preflight_schedules_every_pad_but_refuses_on_search_budget():
+def test_fanout_ten_uav_preflight_schedules_every_pad_and_passes_the_dynamic_search_budget():
     """
-    E6. config/first_autonomous_10uav.yaml sets fleet_safety.departure: fanout with the OA-MEAS-BRAKE-03
-    holding fan (originally validated only for one-at-a-time serial departure). plan_fanout_launch's
-    scheduler (candidate curves + bounded start_s delays) finds a feasible concurrent schedule for all ten
-    real F10 pads: planning and required-separation are NOT the blocker. The real budget check this task
-    added (replacing STAGED_BUDGET_NOT_IMPLEMENTED) then refuses closed, because config/first_autonomous_10uav.yaml's
-    flight_backend.search_sweep.max_search_sim_s (720 s) plus conservative climb/departure/rtl/landing/arm/slack
-    overhead exceeds the usable endurance budget (battery.uav_max_flight_time_s 1200 s * 0.75 - 60 s = 840 s),
-    with "waiting" as the named limiting term for every vehicle. This refusal is NOT fanout-specific: the same
-    config with fleet_safety.departure left at the default "staged_holds" refuses identically (see
-    test_staged_holds_ten_uav_preflight_also_refuses_on_search_budget below) because the budget check is shared.
-    NEED SPOT FLIGHT is therefore not reachable yet from this exact config; see FINAL_REPORT.md.
+    E6. config/first_autonomous_10uav.yaml sets fleet_safety.departure: fanout with the (now manifest-
+    derived, no longer hardcoded) holding fan. plan_fanout_launch's scheduler (candidate curves + bounded
+    start_s delays) finds a feasible concurrent schedule for all ten real F10 pads: planning and
+    required-separation are not the blocker.
+
+    The old flat "waiting_s = search_sweep.max_search_sim_s (720 s) for every vehicle" budget check used
+    to refuse all ten outright. The real fix is DYNAMIC per-UAV search time: each vehicle's own planned
+    search/waiting time is whatever is left of the usable endurance (840 s) after its own fixed overhead
+    (arm/climb/departure/rtl/landing/safety_slack) and a conservative recovery-queue wait (position in
+    LandingScheduler's own (layer, sysid) release order, times LANDING_S), capped above (never forced up
+    to) by max_search_sim_s. With that, every one of the ten real pads now has positive leftover search
+    time well under the 720 s cap, so the preflight budget check PASSES for all ten — this refusal is
+    gone, not fanout-specific (see test_staged_holds_ten_uav_preflight_also_passes_the_dynamic_search_budget
+    below: the budget check is shared). See FINAL_REPORT.md for what else still blocks NEED SPOT FLIGHT.
     """
     orch = _f10_orchestrator()
     assert orch.fleet_safety_cfg.departure == 'fanout'
     failures = orch._run_fleet_preflight()
     assert len(orch.fanout_schedule) == 10          # every real pad got a feasible, time-clear candidate route
-    assert all('departure budget' in f and 'waiting' in f for f in failures)
-    assert len(failures) == 10
+    assert not [f for f in failures if 'departure budget' in f]
     budgets = orch.safety_timeline['departure_budget']
     assert len(budgets) == 10
-    assert all(b['limiting'] == 'waiting' for b in budgets.values())
+    assert all(b['limiting'] is None for b in budgets.values())
+    # Dynamic leftovers: every UAV gets a different, positive planned search time, never the flat 720 s cap...
+    planned = {n: b['planned_search_s'] for n, b in budgets.items()}
+    assert all(0 < p <= 720.0 for p in planned.values())
+    assert len(set(planned.values())) > 1
+    # ...and later-recovering vehicles (more positions ahead of them in the queue) get less of it.
+    recovery_queue = {n: b['recovery_queue_s'] for n, b in budgets.items()}
+    assert any(recovery_queue[n] > 0 for n in recovery_queue)
+    for n in budgets:
+        assert budgets[n]['total_s'] <= budgets[n]['usable_s'] + 1e-6
+        assert budgets[n]['search_budget_s'] >= budgets[n]['planned_search_s']
     fanout_log = orch.safety_timeline['fanout_launch']
     assert fanout_log['r_safe_m'] == 20.0 and fanout_log['r_comm_m'] == 100.0
     assert fanout_log['t_max_battery_s'] == 1200.0
 
 
-def test_staged_holds_ten_uav_preflight_also_refuses_on_search_budget():
+def test_staged_holds_ten_uav_preflight_also_passes_the_dynamic_search_budget():
     """Same config, departure forced back to the default staged_holds: the real budget check is shared, so
-    the search-duration-vs-endurance refusal is a property of the config, not a fanout scheduling defect."""
+    passing it is a property of the dynamic per-UAV search budget, not a fanout scheduling artifact."""
     orch = _f10_orchestrator()
     orch.fleet_safety_cfg.departure = 'staged_holds'
     failures = orch._run_fleet_preflight()
     assert len(orch.staged_holding_points) == 10    # the existing serial geometry still validates
-    assert all('departure budget' in f and 'waiting' in f for f in failures)
+    assert not [f for f in failures if 'departure budget' in f]
+    budgets = orch.safety_timeline['departure_budget']
+    assert len(budgets) == 10 and all(b['limiting'] is None for b in budgets.values())
+
+
+def test_tiny_usable_endurance_still_refuses_honestly_despite_a_huge_search_cap():
+    """A tiny battery (so usable endurance alone can't cover fixed overhead + recovery-queue wait) must
+    still refuse, honestly naming the real limiting term, even if max_search_sim_s is set absurdly high —
+    the cap is an upper bound only and must never be able to paper over a <= 0 search budget."""
+    orch = _f10_orchestrator()
+    orch.config.safety.battery.uav_max_flight_time_s = 100.0   # usable = 100*0.75-60 = 15 s: can't even arm+climb
+    orch.search_sweep.max_search_sim_s = 1e9
+    failures = orch._run_fleet_preflight()
+    budget_failures = [f for f in failures if 'departure budget' in f]
+    assert len(budget_failures) == 10
+    assert all('refused before any search time' in f for f in budget_failures)
+    budgets = orch.safety_timeline['departure_budget']
+    assert all(b['planned_search_s'] == 0.0 for b in budgets.values())
+    assert all(b['search_budget_s'] <= 0 for b in budgets.values())
+    assert all(b['limiting'] is not None and b['limiting'] != 'waiting' for b in budgets.values())
 
 
 def test_fanout_preflight_pipeline_generalizes_to_the_shifted_world_without_editing_the_yaml():
-    """
-    config/first_autonomous_10uav.yaml itself is NOT repointed at the new world (per instructions): it is
-    loaded unchanged. Only the constructor's own uavsim_manifest override (already an existing, documented
-    parameter — not a new code path) is given the new, shifted-world manifest instead of the real F10 one.
-    flight/uavsim_binding.apply_uavsim_manifest_to_config already re-derives config.safety.geofence and
-    config.gcs from manifest.roi/manifest.gcs/vehicles[].spawn.enu at construction time (existing behaviour,
-    not something this task added), so every pad and the fence the preflight uses come from the new
-    manifest automatically. The one genuinely non-relative piece of this config is its explicit
-    fleet_safety.holding_points list (absolute -140/-160-ish coordinates valid only in the OLD 500x500
-    world) — cleared here to fall back to the existing, already geofence-relative generate_staged_holding,
-    which is what actually proves the whole preflight (not just plan_fanout_launch in isolation)
-    generalizes. See FINAL_REPORT.md for why the configured holding_points themselves are flagged, not fixed.
-    """
+    """The full preflight follows the shifted manifest and all ten budgets fit."""
     from uavx.config import load_mission_config
     from uavx.swarm_orchestrator import SwarmOrchestrator
     cfg = load_mission_config('config/first_autonomous_10uav.yaml')
-    cfg.flight_backend.fleet_safety = dict(cfg.flight_backend.fleet_safety, holding_points={})
     data = shifted_world_manifest()
     orch = SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=data,
                              uavsim_vehicles='1,2,3,4,5,6,7,8,9,10')
@@ -358,4 +413,67 @@ def test_fanout_preflight_pipeline_generalizes_to_the_shifted_world_without_edit
     for entry in orch.fanout_schedule.values():
         assert all(orch.config.safety.geofence.min_x_m <= p.position[0] <= orch.config.safety.geofence.max_x_m
                   for p in entry.trajectory.points)
-    assert all('departure budget' in f and 'waiting' in f for f in failures)   # same pre-existing budget finding
+    budget_failures = [f for f in failures if 'departure budget' in f]
+    budgets = orch.safety_timeline['departure_budget']
+    assert len(budgets) == 10
+    assert all(b['limiting'] is None and b['planned_search_s'] > 0 for b in budgets.values())
+    assert not budget_failures
+    assert all(-500 <= p[0] < -300 for p in orch.staged_holding_points.values())
+    poi = next(p for p in orch.config.points_of_interest if p.id == 'HOVER_STATION')
+    assert (poi.local_x_m, poi.local_y_m) == ((-615.0 - 500.0) / 2, data['gcs']['pose_enu'][1])
+
+
+def test_west_edge_holds_refuse_missing_or_too_narrow_geometry():
+    from uavx.flight.fanout_launch import west_edge_holding
+    fleet = f10_fleet()
+    with pytest.raises(ValueError):
+        west_edge_holding(fleet, None, FENCE, 40)
+    with pytest.raises(ValueError):
+        west_edge_holding(fleet, [-250, 250, -250, 250],
+                          SimpleNamespace(min_x_m=-400, max_x_m=270, min_y_m=-50, max_y_m=50), 40)
+
+
+def test_manifest_poi_requires_overlay_and_valid_geometry():
+    from uavx.config import load_mission_config
+    from uavx.flight.uavsim_binding import apply_uavsim_manifest_to_config, load_uavsim_manifest, select_uavsim_vehicles
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    cfg = load_mission_config('config/first_autonomous_10uav.yaml')
+    with pytest.raises(ValueError, match='overlay before planning'):
+        SwarmOrchestrator(cfg, flight_backend='mavsdk')
+    data = shifted_world_manifest()
+    data['roi'].pop('mission_extent_enu')
+    manifest = load_uavsim_manifest(data)
+    with pytest.raises(ValueError, match='manifest-relative POI'):
+        apply_uavsim_manifest_to_config(cfg, manifest, select_uavsim_vehicles(manifest, '1,2'))
+    data = shifted_world_manifest()
+    data['gcs'].pop('pose_enu')
+    manifest = load_uavsim_manifest(data)
+    with pytest.raises(ValueError, match='manifest-relative POI'):
+        apply_uavsim_manifest_to_config(cfg, manifest, select_uavsim_vehicles(manifest, '1,2'))
+
+
+def test_translated_schema_v4_one_km_preflight():
+    from uavx.config import load_mission_config
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    data = shifted_world_manifest()
+    dx, dy = 100.0, 75.0
+    extent = data['roi']['mission_extent_enu']
+    data['roi']['mission_extent_enu'] = [extent[0]+dx, extent[1]+dx, extent[2]+dy, extent[3]+dy]
+    data['gcs']['pose_enu'][0] += dx
+    data['gcs']['pose_enu'][1] += dy
+    for v in data['vehicles']:
+        v['spawn']['enu'][0] += dx
+        v['spawn']['enu'][1] += dy
+    orch = SwarmOrchestrator(load_mission_config('config/first_autonomous_10uav.yaml'),
+                             flight_backend='ardupilot', uavsim_manifest=data,
+                             uavsim_vehicles='1,2,3,4,5,6,7,8,9,10')
+    for v in orch.fleet_identities:
+        orch.drones[v.name] = SimpleNamespace(state=SimpleNamespace(battery_percentage=100.0, armed=False, in_air=False),
+                                               iface=SimpleNamespace(_target_system=v.sysid))
+    orch.fleet_connection_verified = True
+    failures = orch._run_fleet_preflight()
+    assert len(orch.fanout_schedule) == 10 and not [x for x in failures if 'departure budget' in x]
+    assert all(b['limiting'] is None and b['planned_search_s'] > 0 for b in orch.safety_timeline['departure_budget'].values())
+    poi = orch.config.points_of_interest[0]
+    assert poi.local_x_m == (data['gcs']['pose_enu'][0] + data['roi']['mission_extent_enu'][0]) / 2
+    assert poi.local_y_m == data['gcs']['pose_enu'][1]

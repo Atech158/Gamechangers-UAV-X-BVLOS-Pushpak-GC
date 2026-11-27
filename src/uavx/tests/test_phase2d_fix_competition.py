@@ -63,7 +63,6 @@ def raw(**changes):
 # =============================================================================
 
 def test_official_values_match_the_clarifications():
-    assert OFFICIAL_LIMITS.survey_area_m == (500.0, 500.0)
     assert OFFICIAL_LIMITS.max_endurance_s == 1200.0
     assert OFFICIAL_LIMITS.max_radio_range_m == 100.0
     assert OFFICIAL_LIMITS.reporting_deadline_s == 10.0
@@ -168,7 +167,17 @@ def test_mission_config_disagreements_are_reported(change, text):
     assert len(findings) == 1 and text in findings[0]
 
 
-@pytest.mark.parametrize("roi,ok", [({"size_m": [500.0, 500.0]}, True), ({"size_m": [1000, 1000]}, False), ({}, False)])
+@pytest.mark.parametrize("roi,ok", [
+    ({"size_m": [500.0, 500.0]}, True),     # the old F10 world
+    ({"size_m": [1000, 1000]}, True),       # the new, organizer-updated 1 km world: no longer a stale mismatch
+    ({}, False),                            # no survey area published at all
+    ({"size_m": [500.0]}, False),           # malformed: not a pair
+    ({"size_m": [0.0, 500.0]}, False),      # non-positive
+    ({"size_m": [-100.0, 500.0]}, False),   # negative
+    ({"size_m": [float("nan"), 500.0]}, False),   # non-finite
+    ({"size_m": [float("inf"), 500.0]}, False),   # non-finite
+    ({"size_m": ["bogus", 500.0]}, False),  # non-numeric
+])
 def test_survey_area_is_checked_against_the_public_manifest(roi, ok):
     assert (check_manifest_area(SimpleNamespace(roi=roi)) is None) == ok
 

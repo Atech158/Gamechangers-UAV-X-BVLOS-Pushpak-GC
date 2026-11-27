@@ -393,6 +393,8 @@ class SwarmOrchestrator:
 
         if num_uavs is not None and num_uavs > 0:
             config.fleet = config.fleet[:num_uavs]
+        if any(p.manifest_west_edge_midpoint and not p.manifest_position_bound for p in config.points_of_interest):
+            raise ValueError("manifest-relative POI requires UAVSim manifest overlay before planning")
         self.config = config
         self.separation_guard = get_guard(config.safety.separation_guard)
         self.sim_mode = sim_mode.lower()  # "sitl" or "realtime"
@@ -786,7 +788,8 @@ class SwarmOrchestrator:
             homes={u.id: (u.home_position.x, u.home_position.y) for u in self.config.fleet},
             camera_required=bool(self.perception_config.camera_pipeline_enabled))
         if self.fleet_safety_cfg.staged_departure:
-            from uavx.flight.staged_geometry import validate_staged_geometry, generate_staged_holding
+            from uavx.flight.staged_geometry import validate_staged_geometry
+            from uavx.flight.fanout_launch import west_edge_holding
             from uavx.flight.staged_measurement import validate_measurement
             from uavx.flight.staged_departure import StoppingBudget
             from uavx.flight.ardupilot_async_backend import MIN_COMMAND_ALT_M
@@ -809,10 +812,10 @@ class SwarmOrchestrator:
                     if cfg.holding_points:
                         holding = {v.name: cfg.holding_points[str(v.sysid)] for v in active}
                     else:
-                        holding = generate_staged_holding(active, self.altitude_plan.altitudes,
-                            self.config.safety.geofence, self.config.safety.min_separation_m,
-                            cfg.position_error_m, margin + cfg.hold_drift_m + cfg.position_uncertainty_m
-                            + cfg.tracking_error_m, self.parked_identities)
+                        required = (self.config.safety.min_separation_m + 2 * cfg.position_error_m
+                                    + margin + cfg.hold_drift_m + cfg.position_uncertainty_m + cfg.tracking_error_m)
+                        extent = (getattr(getattr(self, "uavsim_manifest", None), "roi", None) or {}).get("mission_extent_enu")
+                        holding = west_edge_holding(active, extent, self.config.safety.geofence, required)
                 else:
                     points = self.fleet_safety_cfg.holding_points
                     holding = {v.name: points[str(v.sysid)] for v in active}
@@ -899,13 +902,30 @@ class SwarmOrchestrator:
         normal-operation budget (flight/fanout_launch.normal_operation_budget) for every vehicle that has a
         planned departure (either self.fanout_schedule or self.staged_holding_points). Independent of the
         abort-timeout limits (climb_timeout_wall_s / recovery_timeout_wall_s), which are never folded in here.
+
+        Each vehicle's own search/waiting time is DYNAMIC, not a flat copy of search_sweep.max_search_sim_s:
+        it is whatever is left of the usable endurance after this vehicle's own fixed overhead and its
+        estimated wait in the serial landing queue, capped ABOVE by max_search_sim_s when one is configured
+        (flight/fanout_launch.planned_search_budget_s). A vehicle with no positive search time left (fixed
+        overhead and recovery-queue wait alone already use up the usable budget) is refused outright, naming
+        the real limiting term — never reported as a generic "waiting" refusal.
+
+        MERGE POINT: the recovery-queue estimate (flight/fanout_launch.recovery_queue_wait_s) assumes
+        LandingScheduler's existing one-descent-at-a-time release order (lowest layer, then sysid — see
+        flight/fleet_safety.LandingScheduler.next_release, not changed here). If first10's grouped-recovery-
+        wave work lands, this estimate should charge landing_s once per WAVE instead of once per vehicle
+        position in that order.
         """
         from uavx.flight.fanout_launch import (ARM_PREFLIGHT_S, CONSERVATIVE_CLIMB_RATE_MPS, LANDING_S,
-                                               SAFETY_SLACK_S, normal_operation_budget)
+                                               SAFETY_SLACK_S, normal_operation_budget, planned_search_budget_s,
+                                               recovery_queue_wait_s)
         cfg = self.fleet_safety_cfg
         sweep = getattr(self, "search_sweep", None)
-        waiting_s = float(sweep.max_search_sim_s) if sweep is not None else 0.0
+        max_search_sim_s = float(sweep.max_search_sim_s) if sweep is not None else None
         endurance_s = float(self.config.safety.battery.uav_max_flight_time_s)
+        usable_s = endurance_s * .75 - 60.0
+        recovery_order = [v.name for v in sorted(active, key=lambda v: (self.altitude_plan.altitudes[v.name], v.sysid))]
+        recovery_wait = recovery_queue_wait_s(recovery_order, LANDING_S)
         out: List[str] = []
         budgets: Dict[str, Any] = {}
         for v in active:
@@ -923,13 +943,27 @@ class SwarmOrchestrator:
                 departure_s = math.dist(v.pad, dest_xy) / speed
             rtl_s = math.dist(dest_xy, v.pad) / speed
             climb_s = self.altitude_plan.altitudes[v.name] / CONSERVATIVE_CLIMB_RATE_MPS
+            recovery_queue_s = recovery_wait[v.name]
+            fixed_s = ARM_PREFLIGHT_S + climb_s + departure_s + rtl_s + LANDING_S + SAFETY_SLACK_S
+            search_budget_s, planned_search_s = planned_search_budget_s(
+                usable_s=usable_s, fixed_s=fixed_s, recovery_queue_s=recovery_queue_s,
+                max_search_sim_s=max_search_sim_s)
             terms, usable, limiting = normal_operation_budget(
                 arm_preflight_s=ARM_PREFLIGHT_S, climb_s=climb_s, departure_s=departure_s, transition_s=0.0,
-                waiting_s=waiting_s, rtl_s=rtl_s, landing_s=LANDING_S, safety_slack_s=SAFETY_SLACK_S,
-                endurance_s=endurance_s)
+                waiting_s=planned_search_s, recovery_queue_s=recovery_queue_s, rtl_s=rtl_s, landing_s=LANDING_S,
+                safety_slack_s=SAFETY_SLACK_S, endurance_s=endurance_s)
+            if search_budget_s <= 0 and limiting is None:
+                # No positive search time exists at all (fixed overhead + recovery-queue wait alone already
+                # consume the usable budget); name the real limiting term even though waiting_s was reported as 0.
+                limiting = max(terms, key=terms.get)
             budgets[v.name] = dict(terms=terms, usable_s=round(usable, 1), total_s=round(sum(terms.values()), 1),
-                                   limiting=limiting)
-            if limiting is not None:
+                                   limiting=limiting, search_budget_s=round(search_budget_s, 1),
+                                   recovery_queue_s=round(recovery_queue_s, 1), planned_search_s=round(planned_search_s, 1))
+            if search_budget_s <= 0:
+                out.append(f"{v.name}: departure budget refused before any search time ({search_budget_s:.0f} s "
+                          f"left of {usable_s:.0f} s usable after fixed overhead {fixed_s:.0f} s and recovery "
+                          f"queue wait {recovery_queue_s:.0f} s; limiting term: {limiting})")
+            elif limiting is not None:
                 out.append(f"{v.name}: departure budget {sum(terms.values()):.0f} s exceeds usable {usable:.0f} s "
                           f"(limiting term: {limiting})")
         self.safety_timeline["departure_budget"] = budgets

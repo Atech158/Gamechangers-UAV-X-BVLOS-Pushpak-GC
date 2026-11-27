@@ -33,7 +33,9 @@ import yaml
 
 @dataclass(frozen=True)
 class OfficialLimits:
-    survey_area_m: Tuple[float, float] = (500.0, 500.0)
+    # No fixed survey_area_m: the organizers have run both a 500x500 and a 1000x1000 world, so the
+    # official area for a given run comes from that run's own manifest (see check_manifest_area below),
+    # never a frozen constant here.
     max_endurance_s: float = 1200.0
     max_radio_range_m: float = 100.0
     reporting_deadline_s: float = 10.0
@@ -223,10 +225,21 @@ def check_mission_config(profile: CompetitionProfile, mission: Any) -> List[str]
 
 
 def check_manifest_area(manifest: Any) -> Optional[str]:
-    """The simulator's published survey area against the official one. Uses the public manifest only."""
+    """Validate the run's own published survey area. Uses the public manifest only.
+
+    The official survey area is whatever THIS run's manifest publishes (the organizers have run both a
+    500x500 and a 1000x1000 world; neither is a fixed constant), so this no longer compares against a
+    frozen default. It fails closed: missing, malformed or non-positive/non-finite size_m is a problem,
+    never silently accepted. The resolved size is recorded by the caller (e.g.
+    SwarmMetricsSummary.operational_area_m2), not returned here.
+    """
     size = (getattr(manifest, "roi", None) or {}).get("size_m")
     if not (isinstance(size, (list, tuple)) and len(size) == 2):
         return "manifest publishes no survey area"
-    if (float(size[0]), float(size[1])) != OFFICIAL_LIMITS.survey_area_m:
-        return f"manifest survey area {list(size)} differs from the official {list(OFFICIAL_LIMITS.survey_area_m)}"
+    try:
+        w, h = float(size[0]), float(size[1])
+    except (TypeError, ValueError):
+        return f"manifest survey area {list(size)} is not numeric"
+    if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
+        return f"manifest survey area {list(size)} is not a positive, finite size"
     return None

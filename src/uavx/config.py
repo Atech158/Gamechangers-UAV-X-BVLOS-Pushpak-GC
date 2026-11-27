@@ -123,6 +123,8 @@ class PointOfInterest:
     local_y_m: float = 0.0
     relative_altitude_m: float = 0.0
     spawn_time_s: float = 0.0
+    manifest_west_edge_midpoint: bool = False
+    manifest_position_bound: bool = False
 
 
 class RandomPOIGenerator:
@@ -499,6 +501,7 @@ def load_mission_config(
                     local_y_m=ly,
                     relative_altitude_m=rel_alt,
                     spawn_time_s=float(p.get("spawn_time_s", 0.0)),
+                    manifest_west_edge_midpoint=bool(p.get("manifest_west_edge_midpoint", False)),
                 )
             )
 
