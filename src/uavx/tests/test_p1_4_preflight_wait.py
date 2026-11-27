@@ -6,6 +6,43 @@ from uavx.flight.fleet_safety import FleetSafetyConfig
 from uavx.swarm_orchestrator import SwarmOrchestrator
 
 
+def test_pad_gate_waits_for_fresh_position():
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.fleet_safety_cfg = FleetSafetyConfig()
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(-606., -15.))]
+    orch.drones = {'u': SimpleNamespace(state=SimpleNamespace(
+        armed=False, local_x_m=-606., local_y_m=-15., relative_altitude_m=0.))}
+    orch._takeoff_safety_tick = AsyncMock()
+    orch._progress_stopped = lambda: False
+    orch._tick_s = lambda: .001
+    calls = []
+    def commandable(_):
+        calls.append(1)
+        return (len(calls) >= 3, 'link not fresh (position age None)')
+    orch._commandable = commandable
+    orch._request_stop = lambda *a: (_ for _ in ()).throw(AssertionError('unexpected stop'))
+
+    assert asyncio.run(orch._wait_wave_on_pad(['u'], 1)) is True
+    assert len(calls) == 3
+    assert orch._takeoff_safety_tick.await_count == 3
+
+
+def test_pad_gate_fails_closed_on_timeout():
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.fleet_safety_cfg = FleetSafetyConfig()
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(-606., -15.))]
+    orch.drones = {'u': SimpleNamespace(state=SimpleNamespace(
+        armed=False, local_x_m=-606., local_y_m=-15., relative_altitude_m=0.))}
+    orch._takeoff_safety_tick = AsyncMock()
+    orch._progress_stopped = lambda: False
+    orch._commandable = lambda _: (False, 'link not fresh (position age None)')
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+
+    assert asyncio.run(orch._wait_wave_on_pad(['u'], 0)) is False
+    assert stops[0][0] == 'LAUNCH_PAD_NOT_CONFIRMED'
+
+
 def test_preflight_defaults_and_wait_for_position():
     cfg = FleetSafetyConfig.from_dict({})
     assert cfg.prearm_enforce_min_separation is True
