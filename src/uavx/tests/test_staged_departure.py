@@ -92,3 +92,23 @@ def test_holder_fault_latches_degraded_without_hold(holder_change):
     assert seq.next_action(snap).command == 'BLOCK'
     assert seq.aborted
     assert seq.next_action(snap).command == 'BLOCK'
+
+
+def test_auto02_freshness_is_separate_from_measured_budget_age():
+    cfg = FleetSafetyConfig.from_dict({'telemetry_age_max_s': .019411, 'telemetry_freshness_max_s': 1.0})
+    fleet = [VehicleIdentity(f'u{i}', i + 1, (0, i * 50)) for i in range(10)]
+    seq = StagedDepartureSequencer(fleet, {v.name: 20 for v in fleet},
+        {v.name: (50, v.pad[1]) for v in fleet}, 20, 1,
+        StoppingBudget(2, .1, .1, 1, 1), 2,
+        max_age_s=cfg.telemetry_freshness_max_s, budget_age_s=cfg.telemetry_age_max_s)
+    snap = {v.name: sample((*v.pad, 0), age=.05 + i * .025) for i, v in enumerate(fleet)}
+    assert seq.next_action(snap).command == 'TAKEOFF'
+    assert seq.budget_age == .019411
+
+
+@pytest.mark.parametrize('kw', [{'age': 1.01}, {'gps': False}, {'ekf': False}])
+def test_airborne_unhealthy_observation_blocks(kw):
+    seq, snap = setup()
+    assert seq.next_action(snap).command == 'TAKEOFF'
+    snap['a'] = sample((0, 0, 5), armed=True, **kw)
+    assert seq.next_action(snap).command == 'BLOCK'

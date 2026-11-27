@@ -81,7 +81,7 @@ class StagedReturnSequencer(StagedDepartureSequencer):
             elif other_state != ReturnState.DISARMED or s.armed or landed.get(other.name) is not True:
                 self.aborted = True
                 return Action(name, 'BLOCK', 'other aircraft not confirmed parked')
-        required = (self.base + self.budget.distance(self.speed, self.max_age) + self.hold_drift
+        required = (self.base + self.budget.distance(self.speed, self.budget_age) + self.hold_drift
                     + self.budget.position_uncertainty_m + self.budget.tracking_error_m)
         if state in (ReturnState.RETURNING, ReturnState.DESCENDING, ReturnState.LANDING):
             age = max(s.age_s for s in samples)

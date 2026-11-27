@@ -1198,6 +1198,29 @@ class SwarmOrchestrator:
                 continue
         return snapshot
 
+    def _staged_telemetry_details(self, fleet, seq, snapshot):
+        """Describe invalid samples and individual stream ages."""
+        details = []
+        for vehicle in fleet:
+            sample = snapshot.get(vehicle.name)
+            if seq._valid(sample):
+                continue
+            drone = self.drones[vehicle.name]
+            ages = {}
+            for stream in ('position', 'velocity', 'gps', 'ekf', 'heartbeat'):
+                try:
+                    ages[stream] = drone.rx_age_s(stream)
+                except (AttributeError, TypeError, ValueError):
+                    ages[stream] = None
+            details.append(f"{vehicle.name} (sysid {vehicle.sysid}): "
+                f"age_s={getattr(sample, 'age_s', None)}, stream_age_s={ages}, "
+                f"gps_healthy={getattr(sample, 'gps_healthy', None)}, "
+                f"ekf_healthy={getattr(sample, 'ekf_healthy', None)}, "
+                f"position={getattr(sample, 'position', None)}, "
+                f"velocity={getattr(sample, 'velocity', None)}, "
+                f"missing_sample={sample is None}")
+        return '; '.join(details)
+
     async def _takeoff_staged(self) -> None:
         """PROVISIONAL — pending organizer written confirmation. Serial, supervised departure."""
         from uavx.flight.staged_departure import StagedDepartureSequencer, StoppingBudget, State
@@ -1209,7 +1232,8 @@ class SwarmOrchestrator:
         speed = self.config.safety.max_flight_speed_mps - self.config.flight_backend.speed_command_margin_mps
         seq = StagedDepartureSequencer(fleet, self.altitude_plan.altitudes, holding,
               self.config.safety.min_separation_m, cfg.position_error_m, budget, speed,
-              max_age_s=cfg.telemetry_age_max_s, hold_drift_m=cfg.hold_drift_m,
+              max_age_s=cfg.telemetry_freshness_max_s, budget_age_s=cfg.telemetry_age_max_s,
+              hold_drift_m=cfg.hold_drift_m,
               hold_speed_max_mps=cfg.hold_speed_max_mps)
         self.staged_departure = seq
         self._staged_executor_active = True
@@ -1221,22 +1245,48 @@ class SwarmOrchestrator:
         target_point = None
         pending_gate_action = None
         started = time.monotonic()
+        def next_departure_action():
+            snapshot = self._staged_snapshot(fleet)
+            action = seq.next_action(snapshot)
+            if action.command == 'BLOCK' and action.reason == 'stale or degraded telemetry':
+                action = type(action)(action.vehicle, action.command, action.reason + ': ' +
+                                      self._staged_telemetry_details(fleet, seq, snapshot))
+            return action
+
         async def gated_takeoff(name):
+            nonlocal pending_gate_action
             # No await between the refreshed whole-path gate and the gated dispatch.
             seq.states[name] = State.ARM_GATE
-            gate = seq.next_action(self._staged_snapshot(fleet))
+            gate = next_departure_action()
             if gate.command != 'TAKEOFF' or gate.vehicle != name:
+                pending_gate_action = gate
                 return False
             return await self._dispatch(name, 'takeoff', Owner.CLIMB, self.altitude_plan.altitude(name))
         async def gated_goto(name, lat, lon):
             nonlocal pending_gate_action
-            gate = seq.next_action(self._staged_snapshot(fleet))
+            gate = next_departure_action()
             if gate.command in ('BLOCK', 'HOLD'):
                 pending_gate_action = gate
                 return False
             return await self._dispatch(name, 'goto_location', Owner.CLIMB, lat, lon,
                                         self.altitude_plan.altitude(name))
         try:
+            # Wait for normal MAVLink streams before the first state-changing gate.
+            deadline = time.monotonic() + 5.0
+            while True:
+                snapshot = self._staged_snapshot(fleet)
+                if all(seq._valid(snapshot.get(v.name)) for v in fleet):
+                    break
+                if self._progress_stopped():
+                    return
+                if time.monotonic() >= deadline:
+                    detail = self._staged_telemetry_details(fleet, seq, snapshot)
+                    reason = f'stale or degraded telemetry: {detail}'
+                    seq.aborted = seq.degraded = True
+                    self.safety_timeline.setdefault('staged_faults', []).append(reason)
+                    self._request_stop('STAGED_DEGRADED', reason)
+                    return
+                await asyncio.sleep(interval)
             while True:
                 if task is not None and task.done():
                     ok = not task.cancelled() and task.exception() is None and task.result() is True
@@ -1245,9 +1295,12 @@ class SwarmOrchestrator:
                             self._request_stop('STAGED_COMMAND_FAILED', f'{mover}: {task_kind}')
                             return
                     if task_kind == 'takeoff':
-                        self.climb_status[mover] = 'CLIMBED'
+                        if not ok and pending_gate_action is not None:
+                            mover = None  # The refreshed gate refused before dispatch.
+                        elif ok:
+                            self.climb_status[mover] = 'CLIMBED'
                     task = None
-                action = pending_gate_action or seq.next_action(self._staged_snapshot(fleet))
+                action = pending_gate_action or next_departure_action()
                 pending_gate_action = None
                 if action.command == 'HOLD':
                     await self._interrupt_climb(action.vehicle, task, 'STAGED_PREDICTED_BREACH', action.reason, True)
@@ -1256,7 +1309,10 @@ class SwarmOrchestrator:
                 if action.command == 'BLOCK':
                     # Do not cancel a validated target on degraded data. Existing link and autopilot
                     # failsafes remain active. The command worker must finish before returning.
-                    self.safety_timeline.setdefault('staged_faults', []).append(action.reason)
+                    reason = action.reason
+                    if reason == 'stale or degraded telemetry':
+                        reason += ': ' + self._staged_telemetry_details(fleet, seq, self._staged_snapshot(fleet))
+                    self.safety_timeline.setdefault('staged_faults', []).append(reason)
                     while mover is not None:
                         await self._takeoff_safety_tick({mover: task} if task is not None and task_kind == 'takeoff' else {})
                         if self._progress_stopped():
@@ -1273,7 +1329,7 @@ class SwarmOrchestrator:
                                 math.dist(sample.velocity, (0, 0, 0)) <= seq.arrival_speed):
                             break
                         await asyncio.sleep(interval)
-                    self._request_stop('STAGED_DEGRADED', action.reason)
+                    self._request_stop('STAGED_DEGRADED', reason)
                     return
                 if action.command == 'COMPLETE':
                     if task is not None:
@@ -1974,7 +2030,8 @@ class SwarmOrchestrator:
             return True
         seq = StagedReturnSequencer(departure.fleet, departure.layers, departure.holding,
             self.config.safety.min_separation_m, cfg.position_error_m, departure.budget, departure.speed,
-            max_age_s=cfg.telemetry_age_max_s, hold_drift_m=cfg.hold_drift_m,
+            max_age_s=cfg.telemetry_freshness_max_s, budget_age_s=cfg.telemetry_age_max_s,
+              hold_drift_m=cfg.hold_drift_m,
             hold_speed_max_mps=cfg.hold_speed_max_mps, parked=parked,
             descent_land_handover_alt_m=cfg.descent_land_handover_alt_m)
         self.staged_return = seq
@@ -1996,7 +2053,7 @@ class SwarmOrchestrator:
             for v in all_vehicles:
                 d = self.drones[v.name]
                 age = d.rx_age_s('extended_sys_state')
-                result[v.name] = (age is not None and 0 <= age <= cfg.telemetry_age_max_s
+                result[v.name] = (age is not None and 0 <= age <= cfg.telemetry_freshness_max_s
                     and getattr(getattr(d, 'iface', None), 'landed_state_raw', None) == 1
                     and d.state.relative_altitude_m <= .5)
             return result
@@ -2013,7 +2070,11 @@ class SwarmOrchestrator:
                 probe.states[action.vehicle], probe.leg = ReturnState.RETURNING, 'pad'
             elif action.command == 'LAND':
                 probe.states[action.vehicle] = ReturnState.DESCENDING
-            check = probe.next_action(self._staged_snapshot(all_vehicles), landed())
+            snapshot = self._staged_snapshot(all_vehicles)
+            check = probe.next_action(snapshot, landed())
+            if check.command == 'BLOCK' and check.reason == 'stale or degraded telemetry':
+                self.safety_timeline.setdefault('staged_faults', []).append(
+                    check.reason + ': ' + self._staged_telemetry_details(all_vehicles, probe, snapshot))
             return check.command == action.command and check.vehicle == action.vehicle
 
         async def issue(action, point):
@@ -2067,6 +2128,8 @@ class SwarmOrchestrator:
                     stop_releases = True
                 elif action is not None and action.command == 'BLOCK':
                     fault = action.reason
+                    if 'stale or degraded telemetry' in fault:
+                        fault += ': ' + self._staged_telemetry_details(all_vehicles, seq, samples)
                     stop_releases = True
                 elif action is not None and action.command == 'COMPLETE':
                     return True

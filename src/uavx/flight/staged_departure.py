@@ -74,8 +74,13 @@ class StagedDepartureSequencer:
     def __init__(self, fleet: Sequence[VehicleIdentity], layers: Mapping[str, float],
                  holding: Mapping[str, tuple[float, float]], r_safe: float, position_error_m: float,
                  budget: StoppingBudget, commanded_speed_mps: float, *, max_age_s: float = 1.0,
+                 budget_age_s: float | None = None,
                  arrival_tolerance_m: float = 1.5, arrival_speed_mps: float = 0.3,
                  hold_drift_m: float = 1.5, hold_speed_max_mps: float = 0.5):
+        budget_age_s = max_age_s if budget_age_s is None else budget_age_s
+        if not math.isfinite(budget_age_s) or budget_age_s < 0:
+            raise ValueError("invalid stopping-budget telemetry age")
+        self.budget_age = budget_age_s
         self.fleet = sorted(fleet, key=lambda v: v.sysid)
         if not self.fleet or len({v.name for v in fleet}) != len(fleet) or len({v.sysid for v in fleet}) != len(fleet):
             raise ValueError("invalid vehicle identities")
@@ -126,7 +131,7 @@ class StagedDepartureSequencer:
                     self.aborted = self.degraded = True
                     return Action(name, "BLOCK", "held aircraft no longer confirmed")
         age = max(x.age_s for x in samples)
-        stop = self.budget.distance(self.speed, self.max_age)
+        stop = self.budget.distance(self.speed, self.budget_age)
         required = (self.base + stop + self.hold_drift + self.budget.position_uncertainty_m
                     + self.budget.tracking_error_m)
         if state in (State.CLIMBING, State.EXITING, State.TO_HOLD):

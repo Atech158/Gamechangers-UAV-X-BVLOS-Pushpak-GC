@@ -29,7 +29,8 @@ flight_backend:
     a_min_mps2: 2.916  # OA-MEAS-BRAKE-03; PROVISIONAL
     processing_delay_s: 0.000773  # OA-MEAS-BRAKE-03
     command_response_latency_s: 0.595728  # OA-MEAS-BRAKE-03
-    telemetry_age_max_s: 0.019411  # OA-MEAS-BRAKE-03
+    telemetry_age_max_s: 0.019411  # OA-MEAS-BRAKE-03 measured stopping-budget age
+    telemetry_freshness_max_s: 1.0  # EXPERIMENTAL_ASSUMPTION: live sample window (seconds)
     position_uncertainty_m: 1.5   # ASSUMED_CONFIG; PROVISIONAL — pending organizer written confirmation
     tracking_error_m: 0.429252  # OA-MEAS-BRAKE-03
     hold_drift_m: 5.630234  # OA-MEAS-BRAKE-03
