@@ -673,3 +673,39 @@ command worker; the broader attempts were interrupted. The focused runs above
 cover 81 existing cases and four new cases. No SITL, sockets, or commit were
 used. The fix is synthetic-test evidence only; the organizer's flight
 validation and written confirmation remain open.
+
+## Fix 2
+
+PROVISIONAL — pending organizer written confirmation.
+
+STATUS: DONE. Raw trial and climb-abort evidence is written and SHA-256 hashed
+before summary validation; a summary exception records `summary_error` in
+`invalid_trials.json` and retains the CLI's exit 5. Incomplete collected
+observations also retain hashed raw evidence. No stop budget is written when
+summary validation fails.
+
+A trial whose response travel covers its observed stopping distance is marked
+`covered_by_latency`; its measured mean deceleration still participates in
+`a_min`. Defined equivalent decelerations also participate. The budget records
+per-trial predicted and observed distances and requires every horizontal
+trial, including the aborted return, to pass with the combined worst response
+latency, telemetry age and processing delay. The climb-abort trace ends at
+first response, before a stop is observed, so it contributes to the timing
+maxima but its stopping-distance comparison is explicitly unavailable. The
+summary also reports maximum observed stopping distance, simulated time to
+stop and hold drift. Position uncertainty remains ASSUMED_CONFIG; no nominal
+WP_ACC or relaxed freshness is used.
+
+Focused socket-free verification: `timeout 300 python3 -m pytest -q
+src/uavx/tests/test_staged_brake_lifecycle.py
+src/uavx/tests/test_staged_brake_latency_summary.py
+src/uavx/tests/test_phase2c_guarded_rts.py -k 'not
+arm_wait_scales_with_measured_real_time_factor_and_climb_is_bounded_in_sim_time
+and not arm_wait_is_never_shorter_than_legacy_value and not
+backend_records_rts_outcome_and_reports_failure_honestly'` — 78 passed,
+3 deselected. The exclusions are the previously documented tests that stall
+without their command worker. The check-failure test injects an incorrect
+estimator result to exercise the independent guard; the prescribed estimator
+otherwise mathematically covers each trial when the global timing maxima are
+used. No SITL, sockets or commit. Organizer written confirmation and flight
+validation remain open.

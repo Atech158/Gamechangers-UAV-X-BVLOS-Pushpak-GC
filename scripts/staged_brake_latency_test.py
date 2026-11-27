@@ -182,6 +182,7 @@ def analyze_horizontal_trial(samples, *, direction, decision_monotonic, send_mon
         raise ValueError('invalid stopping duration')
     return {
         'v0_mps': v0, 'stopping_distance_m': stopping_distance,
+        'time_to_stop_s': duration,
         'mean_deceleration_mps2': (v0 - max(0.0, speed(stop))) / duration,
         'command_response_latency_s': samples[response_index]['rx_monotonic'] - send_monotonic,
         'processing_delay_s': send_monotonic - decision_monotonic,
@@ -676,14 +677,17 @@ def summarize_trials(trials):
         raise ValueError("at least one complete trial is required")
     equivalents, means, ages, latencies, errors, uncertainties = [], [], [], [], [], []
     variance_missing = False
+    estimators = []
     for t in trials:
         v = _number(t['v0_mps'], 'v0_mps', positive=True)
         distance = _number(t['stopping_distance_m'], 'stopping_distance_m', positive=True)
         latency = _number(t['command_response_latency_s'], 'command_response_latency_s')
         effective_distance = distance - v * latency
-        if effective_distance <= 0:
-            raise ValueError('stopping distance must exceed response travel')
-        equivalents.append(v * v / (2 * effective_distance))
+        equivalent = v * v / (2 * effective_distance) if effective_distance > 0 else None
+        if equivalent is not None:
+            equivalents.append(equivalent)
+        estimators.append({'covered_by_latency': equivalent is None,
+                           'equivalent_deceleration_mps2': equivalent})
         means.append(_number(t['mean_deceleration_mps2'], 'mean_deceleration_mps2', positive=True))
         ages.extend((_number(t['position_age_s'], 'position_age_s'),
                      _number(t['velocity_age_s'], 'velocity_age_s')))
@@ -702,13 +706,14 @@ def summarize_trials(trials):
             variance_missing = True
         else:
             _number(variance, 'ekf_pos_horiz_variance_max')
-    equivalent_min, mean_min = min(equivalents), min(means)
+    equivalent_min, mean_min = min(equivalents, default=None), min(means)
     return {
         'status': 'PROVISIONAL — pending organizer written confirmation',
         'trial_count': len(trials),
         'equivalent_deceleration_min_mps2': equivalent_min,
         'observed_mean_deceleration_min_mps2': mean_min,
-        'a_min_mps2': min(equivalent_min, mean_min),
+        'a_min_mps2': min([mean_min, *equivalents]),
+        'trial_estimators': estimators,
         'telemetry_age_p95_s': _p95(ages),
         'telemetry_age_max_s': max(ages),
         'command_response_latency_max_s': max(latencies),
@@ -718,6 +723,27 @@ def summarize_trials(trials):
 
 
 def write_measurement(output_dir, trials, *, climb_abort, flight_id, sim_revision, mission_revision,
+                      commanded_speed_mps, position_uncertainty_m=None):
+    """Preserve raw evidence and its hash before attempting any summary."""
+    directory = Path(output_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    raw = (json.dumps({'trials': trials, 'climb_abort': climb_abort}, indent=2,
+                      sort_keys=True, allow_nan=False) + '\n').encode()
+    (directory / 'raw_trials.json').write_bytes(raw)
+    digest = hashlib.sha256(raw).hexdigest()
+    (directory / 'raw_trials.sha256').write_text(digest + '  raw_trials.json\n')
+    try:
+        return _write_measurement_summary(output_dir, trials, climb_abort=climb_abort,
+            flight_id=flight_id, sim_revision=sim_revision, mission_revision=mission_revision,
+            commanded_speed_mps=commanded_speed_mps, position_uncertainty_m=position_uncertainty_m)
+    except Exception as exc:
+        (directory / 'invalid_trials.json').write_text(json.dumps({
+            'status': 'INVALID', 'summary_error': str(exc), 'raw_trials_sha256': digest,
+            'raw_trials_path': 'raw_trials.json'}, indent=2) + '\n')
+        raise
+
+
+def _write_measurement_summary(output_dir, trials, *, climb_abort, flight_id, sim_revision, mission_revision,
                       commanded_speed_mps, position_uncertainty_m=None):
     """Write a D5 budget bound to the exact raw bytes, after validating all inputs.
 
@@ -770,10 +796,29 @@ def write_measurement(output_dir, trials, *, climb_abort, flight_id, sim_revisio
     for name in ('a_min_mps2', 'telemetry_age_max_s', 'command_response_latency_max_s',
                  'tracking_error_max_m', 'position_uncertainty_max_m'):
         _number(summary[name], name, positive=True)
-    raw = (json.dumps({'trials': trials, 'climb_abort': climb_abort}, indent=2,
-                      sort_keys=True, allow_nan=False) + '\n').encode()
     directory = Path(output_dir)
     raw_path = directory / 'raw_trials.json'
+    raw = raw_path.read_bytes()
+    # PROVISIONAL — pending organizer written confirmation. The climb trace
+    # ends at response, so it cannot supply a stopping-distance comparison.
+    total_latency = response + max(summary['telemetry_age_max_s'], climb_age) + delay
+    comparisons = []
+    for index, trial in enumerate(trials):
+        v = trial['v0_mps']
+        observed = trial['stopping_distance_m']
+        predicted = v * total_latency + v * v / (2 * summary['a_min_mps2'])
+        comparisons.append({'trial_index': index, 'direction': trial['direction'],
+                            'observed_stopping_distance_m': observed,
+                            'predicted_stopping_distance_m': predicted,
+                            **summary['trial_estimators'][index]})
+        if predicted < observed:
+            raise ValueError(f'conservatism check failed for trial {index}: {predicted} < {observed}')
+    summary['conservatism_check'] = comparisons
+    summary['climb_abort_conservatism_check'] = 'unavailable: stop not observed'
+    summary['observed_stopping_distance_max_m'] = max(t['stopping_distance_m'] for t in trials)
+    summary['time_to_stop_max_s'] = max(_number(t['time_to_stop_s'], 'time_to_stop_s', positive=True) for t in trials)
+    summary['hold_drift_max_m'] = drift
+    summary['total_latency_max_s'] = total_latency
     budget = {
         'schema': 'uavx.staged_stop_budget.v1', 'flight_id': flight_id,
         'sim_revision': sim_revision, 'mission_revision': mission_revision,
@@ -787,11 +832,11 @@ def write_measurement(output_dir, trials, *, climb_abort, flight_id, sim_revisio
         'tracking_error_max_m': summary['tracking_error_max_m'],
         'position_uncertainty_max_m': max(summary['position_uncertainty_max_m'], climb_uncertainty),
         'hold_drift_max_m': drift, 'commanded_speed_mps': speed, 'label': 'PROVISIONAL',
+        'summary': summary,
         'position_uncertainty_source': 'ASSUMED_CONFIG' if position_uncertainty_m is not None else 'UNSPECIFIED',
     }
     encoded = (json.dumps(budget, indent=2, sort_keys=True, allow_nan=False) + '\n').encode()
     directory.mkdir(parents=True, exist_ok=True)
-    raw_path.write_bytes(raw)
     (directory / 'stop_budget.json').write_bytes(encoded)
     return budget
 
@@ -843,7 +888,7 @@ def _run_measurement(args):
     try:
         sys.addaudithook(ground_truth_guard)
         directory = Path(args.log_dir)
-        if any((directory / name).exists() for name in ('raw_trials.json', 'stop_budget.json', 'invalid_trials.json')):
+        if any((directory / name).exists() for name in ('raw_trials.json', 'raw_trials.sha256', 'stop_budget.json', 'invalid_trials.json')):
             print('REFUSED before arming: measurement output already exists', file=sys.stderr)
             return 2
         return asyncio.run(execute_measurement(orchestrator, args.log_dir, pins))
@@ -874,10 +919,24 @@ async def execute_measurement(orchestrator, output_dir, pins):
             if isinstance(value, (list, tuple)):
                 return [finite_json(v) for v in value]
             return value
-        (directory / 'invalid_trials.json').write_text(json.dumps(finite_json({
+        evidence = finite_json({'climb_abort': climb_record, 'trials': records})
+        raw = (json.dumps(evidence, indent=2, sort_keys=True, allow_nan=False) + '\n').encode()
+        digest = hashlib.sha256(raw).hexdigest()
+        (directory / 'raw_trials.json').write_bytes(raw)
+        (directory / 'raw_trials.sha256').write_text(digest + '  raw_trials.json\n')
+        (directory / 'invalid_trials.json').write_text(json.dumps({
             'status': 'INVALID', 'reason': str(getattr(orchestrator, 'measurement_error', reason)),
-            'climb_abort': climb_record, 'trials': records}), indent=2, allow_nan=False) + '\n')
+            'raw_trials_sha256': digest, **evidence}, indent=2, allow_nan=False) + '\n')
     if orchestrator.safety_timeline.get('recovery_status') != 'CONFIRMED_LANDED_DISARMED':
+        if not incomplete:
+            directory = Path(output_dir)
+            directory.mkdir(parents=True, exist_ok=True)
+            raw = (json.dumps({'trials': orchestrator.measurement_trials,
+                               'climb_abort': orchestrator.measurement_climb},
+                              indent=2, sort_keys=True, allow_nan=False) + '\n').encode()
+            (directory / 'raw_trials.json').write_bytes(raw)
+            (directory / 'raw_trials.sha256').write_text(
+                hashlib.sha256(raw).hexdigest() + '  raw_trials.json\n')
         return 3
     if reason == 'MISSION_FAULT':
         return 5

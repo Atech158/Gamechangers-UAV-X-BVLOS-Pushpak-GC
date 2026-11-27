@@ -17,7 +17,7 @@ spec.loader.exec_module(brake)
 def trial(**changes):
     data = dict(v0_mps=4.0, stopping_distance_m=10.0,
                 command_response_latency_s=0.5, mean_deceleration_mps2=0.8,
-                position_age_s=0.1, velocity_age_s=0.2, tracking_error_m=0.3,
+                position_age_s=0.1, velocity_age_s=0.2, tracking_error_m=0.3, time_to_stop_s=5.0,
                 ekf_pos_horiz_variance_max=0.25, position_uncertainty_m=0.5)
     data.update(changes)
     return data
@@ -65,7 +65,7 @@ def test_main_refuses_missing_pins(capsys):
     assert 'REFUSED before arming' in capsys.readouterr().err
 
 
-@pytest.mark.parametrize('changes', [dict(stopping_distance_m=2), dict(v0_mps=0),
+@pytest.mark.parametrize('changes', [dict(v0_mps=0),
                                      dict(position_age_s=float('nan')), dict(mean_deceleration_mps2=-1),
                                      dict(ekf_pos_horiz_variance_max=-1)])
 def test_invalid_trial_is_rejected(changes):
@@ -108,7 +108,9 @@ def test_budget_refuses_incomplete_observations(tmp_path):
         brake.write_measurement(tmp_path, trials,
             climb_abort=climb_abort(),
             flight_id='flight', sim_revision='sim', mission_revision='mission', commanded_speed_mps=4.8)
-    assert not list(tmp_path.iterdir())
+    assert (tmp_path / 'raw_trials.json').exists()
+    assert 'summary_error' in json.loads((tmp_path / 'invalid_trials.json').read_text())
+    assert not (tmp_path / 'stop_budget.json').exists()
 
 
 @pytest.mark.parametrize('missing_from', ['horizontal', 'climb'])
@@ -123,7 +125,9 @@ def test_budget_refuses_missing_physical_uncertainty(tmp_path, missing_from):
     with pytest.raises(ValueError):
         brake.write_measurement(tmp_path, trials, climb_abort=climb, flight_id='flight',
                                 sim_revision='sim', mission_revision='mission', commanded_speed_mps=4.8)
-    assert not list(tmp_path.iterdir())
+    assert (tmp_path / 'raw_trials.json').exists()
+    assert 'summary_error' in json.loads((tmp_path / 'invalid_trials.json').read_text())
+    assert not (tmp_path / 'stop_budget.json').exists()
 
 
 def test_budget_refuses_unsubstantiated_climb_timing(tmp_path):
@@ -133,7 +137,9 @@ def test_budget_refuses_unsubstantiated_climb_timing(tmp_path):
         brake.write_measurement(tmp_path, trials,
             climb_abort=climb_abort(processing_delay_s=0.01), flight_id='flight',
             sim_revision='sim', mission_revision='mission', commanded_speed_mps=4.8)
-    assert not list(tmp_path.iterdir())
+    assert (tmp_path / 'raw_trials.json').exists()
+    assert 'summary_error' in json.loads((tmp_path / 'invalid_trials.json').read_text())
+    assert not (tmp_path / 'stop_budget.json').exists()
 
 
 def test_analyzer_uses_position_clock_and_requires_drift_window():
@@ -730,3 +736,41 @@ def test_horizontal_trial_records_resync_and_stream_failures_as_invalid(failure)
         assert record['status'] == 'INVALID'
         assert record['resync_discarded_samples'] == 1
     asyncio.run(run())
+
+
+def test_jerk_limited_trial_covered_by_latency(tmp_path):
+    trials = [trial(direction='departure', processing_delay_s=0.1, hold_drift_m=0.4,
+                    stopping_distance_m=1.5) for _ in range(4)]
+    trials.append(trial(direction='return', processing_delay_s=0.2, hold_drift_m=0.5))
+    budget = brake.write_measurement(tmp_path, trials, climb_abort=climb_abort(),
+        flight_id='f', sim_revision='s', mission_revision='m', commanded_speed_mps=4.8)
+    summary = budget['summary']
+    assert summary['trial_estimators'][0]['covered_by_latency']
+    assert summary['trial_estimators'][0]['equivalent_deceleration_mps2'] is None
+    assert summary['a_min_mps2'] == 0.8
+    assert all(c['predicted_stopping_distance_m'] >= c['observed_stopping_distance_m']
+               for c in summary['conservatism_check'])
+    assert summary['observed_stopping_distance_max_m'] == 10
+    assert summary['time_to_stop_max_s'] == 5
+    assert summary['hold_drift_max_m'] == 0.5
+
+
+def test_failed_conservatism_check_preserves_raw(tmp_path, monkeypatch):
+    trials = [trial(direction='departure', processing_delay_s=0.1, hold_drift_m=0.4, stopping_distance_m=20.0) for _ in range(4)]
+    trials.append(trial(direction='return', processing_delay_s=0.2, hold_drift_m=0.5))
+    original = brake.summarize_trials
+    def broken_estimator(items):
+        summary = original(items)
+        summary['a_min_mps2'] = 1000.0  # simulate a non-conservative estimator regression
+        return summary
+    monkeypatch.setattr(brake, 'summarize_trials', broken_estimator)
+    with pytest.raises(ValueError, match='conservatism check failed'):
+        brake.write_measurement(tmp_path, trials, climb_abort=climb_abort(), flight_id='f',
+            sim_revision='s', mission_revision='m', commanded_speed_mps=4.8)
+    raw = (tmp_path / 'raw_trials.json').read_bytes()
+    invalid = json.loads((tmp_path / 'invalid_trials.json').read_text())
+    assert json.loads(raw)['trials'] == trials
+    assert invalid['raw_trials_sha256'] == hashlib.sha256(raw).hexdigest()
+    assert (tmp_path / 'raw_trials.sha256').read_text().startswith(invalid['raw_trials_sha256'])
+    assert 'conservatism check failed' in invalid['summary_error']
+    assert not (tmp_path / 'stop_budget.json').exists()
