@@ -5,8 +5,8 @@ UAVSim has no radio: its MAVLink ports work at any distance. The stack has to en
 a radio network, not a real one. Its results show what the reporting logic does under stated assumptions, and bandwidth
 is one of them, because no official figure exists. Treat bandwidth-derived latency accordingly.
 
-Routing reuses RelayManager's graph search, with a strict range limit, and honours its link overrides and failed nodes, so
-the existing disturbance commands act on reports too. A node with no route holds the data (store and carry) and retries.
+Routing reuses RelayManager's graph search, with a strict range limit, and honours its link overrides and failed nodes.
+Without an end-to-end route, a message can move to a closer reachable carrier, then wait for that carrier to connect.
 """
 
 from __future__ import annotations
@@ -146,7 +146,7 @@ class ReportLink:
                 continue
             link = self._graph(nodes)[sender][transfer.to_node]
             failed = sender in self.relay.failed_nodes or transfer.to_node in self.relay.failed_nodes
-            if failed or not link.is_connected or link.distance_m > self.config.max_range_m:
+            if failed or not link.is_connected or link.loss_rate >= 0.80 or link.distance_m > self.config.max_range_m:
                 # The link broke during the transfer. What was sent is lost; the sender still holds the message.
                 del self._active[sender]
                 self.hop_aborts += 1
@@ -168,6 +168,8 @@ class ReportLink:
                         SimStamp(now_s, self.reference, sender), round(distance_m, 2))
         self.hops.append(hop)
         self._emit("PacketHop", {**hop.__dict__, "kind": transfer.message.kind})
+        visited = transfer.message.route_taken or []
+        transfer.message.route_taken = list(dict.fromkeys([*visited, sender, transfer.to_node]))
         if transfer.to_node == self.relay.gcs_id:
             self._deliver(transfer.message, now_s)
         else:
@@ -180,6 +182,8 @@ class ReportLink:
             return
         if message.kind == "REPORT":
             self.gcs.on_report(message.packet, now_s)
+            if self.gcs.is_confirmed(message.packet_id):
+                self._acknowledge(message.packet_id, now_s)
             return
         blob = message.blob
         if fault == "CORRUPT" and blob:
@@ -196,7 +200,14 @@ class ReportLink:
         if entry is None:
             return
         source = entry[2]
-        if self._route_from(source, self._positions()):
+        nodes = self._positions()
+        graph = self._graph(nodes)
+        # Acknowledgments travel GCS -> source; do not assume overrides are symmetric.
+        reverse = {node: {} for node in graph}
+        for a, links in graph.items():
+            for b, link in links.items():
+                reverse[b][a] = link
+        if self.relay.find_route_to_gcs(source, graph=reverse, max_range_m=self.config.max_range_m):
             self._acked[packet_id] = now_s
             self._packets.pop(packet_id, None)
             self._emit("AckReceivedBySource", {"packet_id": packet_id, "received_by_uav_at_s": now_s})
@@ -207,8 +218,22 @@ class ReportLink:
                 continue
             route = self._route_from(node, nodes)
             if not route or len(route) < 2:
-                self.store_and_carry_ticks += 1
-                continue
+                # Greedy custody transfer is bounded by the set of already visited nodes.
+                # It never makes a disconnected or out-of-range hop and does not assume
+                # the carrier will reach the GCS; a stranded message stays queued there.
+                graph = self._graph(nodes)
+                visited = set(queue[0].route_taken or ()) | {node}
+                current = self._distance(nodes[node], self.gcs_position)
+                candidates = [(self._distance(nodes[peer], self.gcs_position), peer)
+                              for peer, link in graph[node].items()
+                              if node not in self.relay.failed_nodes and peer not in self.relay.failed_nodes
+                              and peer not in visited and link.is_connected and link.loss_rate < 0.80
+                              and link.distance_m <= self.config.max_range_m
+                              and self._distance(nodes[peer], self.gcs_position) < current]
+                if not candidates:
+                    self.store_and_carry_ticks += 1
+                    continue
+                route = [node, min(candidates)[1]]
             message = queue.popleft()
             duration = message.size_bytes / self.config.bandwidth_bytes_per_s + self.config.hop_latency_s
             self._active[node] = _Transfer(message, route[1], now_s, now_s + duration)
@@ -219,10 +244,13 @@ class ReportLink:
             if now_s - sent >= self.config.ack_timeout_s:
                 self._resend(packet_id, now_s, evidence_only=False)
 
-    def _in_network(self, packet_id: str) -> bool:
-        if any(t.message.packet_id == packet_id for t in self._active.values()):
+    def _in_network(self, packet_id: str, kind: str) -> bool:
+        if any(t.message.packet_id == packet_id and t.message.kind == kind
+               and sender not in self.relay.failed_nodes and t.to_node not in self.relay.failed_nodes
+               for sender, t in self._active.items()):
             return True
-        return any(m.packet_id == packet_id for q in self._queues.values() for m in q)
+        return any(m.packet_id == packet_id and m.kind == kind for node, q in self._queues.items()
+                   if node not in self.relay.failed_nodes for m in q)
 
     def _resend(self, packet_id: str, now_s: float, evidence_only: bool) -> None:
         entry = self._packets.get(packet_id)
@@ -230,16 +258,19 @@ class ReportLink:
             return
         packet, blob, source = entry
         self._sent_at[packet_id] = now_s
-        if self._in_network(packet_id):
-            return      # still queued behind a broken link: sending another copy would only add load
+        report_missing = not evidence_only and not self._in_network(packet_id, "REPORT")
+        evidence_missing = not self._in_network(packet_id, "EVIDENCE")
+        if not report_missing and not evidence_missing:
+            return      # both needed parts are already in the network
         if self._resends.get(packet_id, 0) >= self.config.max_resends:
             return      # it stays held at the source and is reported as undelivered
         self._resends[packet_id] = self._resends.get(packet_id, 0) + 1
         self.resends_total += 1
         queue = self._queues.setdefault(source, deque())
-        if not evidence_only:
+        if report_missing:
             queue.append(_Message("REPORT", packet_id, REPORT_BYTES, packet=packet))
-        queue.append(_Message("EVIDENCE", packet_id, len(blob), blob=blob))
+        if evidence_missing:
+            queue.append(_Message("EVIDENCE", packet_id, len(blob), blob=blob))
 
     def stats(self) -> Dict[str, Any]:
         return {"model": "range-limited hop model; UAVSim has no radio", "max_range_m": self.config.max_range_m,
