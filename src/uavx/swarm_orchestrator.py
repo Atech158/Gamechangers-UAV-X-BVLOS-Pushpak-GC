@@ -2870,8 +2870,8 @@ class SwarmOrchestrator:
             except ValueError as first:
                 if relay is None:
                     raise
-                # Reserve the relay's pad band for its transit and station. Its
-                # lanes are explicitly unflown; searchers must never cross it.
+                # Start with pad bands and try to reassign relay lanes while
+                # checking each searcher's complete interrupted-return envelope.
                 from uavx.flight.fleet_search_plan import plan_pad_bands, _boustrophedon
                 pads = {v.name: (float(v.pad[0]), float(v.pad[1])) for v in present}
                 hfov, vfov = math.radians(perc.hfov_deg), math.radians(perc.vfov_deg)
@@ -2884,6 +2884,43 @@ class SwarmOrchestrator:
                         lanes = {n: ls for n, ls in candidate.items() if n not in relay.relay_of}
                         routes = {n: _boustrophedon(pads[n], ls) + [pads[n]] for n, ls in lanes.items()}
                         add_relay_routes(lanes, routes, present)
+                        safe_lanes = {n: list(ls) for n, ls in lanes.items()}
+                        safe_routes = {n: list(route) for n, route in routes.items()}
+                        safe_reserved = {n: list(ls) for n, ls in reserved.items()}
+                        for relay_name, relay_lanes in reserved.items():
+                            remaining = []
+                            for a, b in relay_lanes:
+                                pending = [(a, b, True)]
+                                while pending:
+                                    start, end, whole = pending.pop(0)
+                                    segment = (start, end)
+                                    for name in sorted(lanes, key=lambda n: (math.dist(pads[n], segment[0]), n)):
+                                        if name in relay.relay_of or len(lanes[name]) >= sweep.max_lanes:
+                                            continue
+                                        trial = lanes[name] + [segment]
+                                        route = _boustrophedon(pads[name], trial) + [pads[name]]
+                                        try:
+                                            for other, other_route in routes.items():
+                                                if other != name:
+                                                    validate_interrupted_returns({name: route, other: other_route}, sep, err)
+                                        except ValueError:
+                                            continue
+                                        lanes[name] = trial
+                                        routes[name] = route
+                                        break
+                                    else:
+                                        if whole and math.dist(start, end) > 50.0:
+                                            count = math.ceil(math.dist(start, end) / 50.0)
+                                            points = [tuple(start[j] + (end[j] - start[j]) * i / count
+                                                            for j in (0, 1)) for i in range(count + 1)]
+                                            pending.extend((points[i], points[i + 1], False) for i in range(count))
+                                        else:
+                                            remaining.append(segment)
+                            reserved[relay_name] = remaining
+                        try:
+                            validate_interrupted_returns(routes, sep, err)
+                        except ValueError:
+                            lanes, routes, reserved = safe_lanes, safe_routes, safe_reserved
                     except ValueError:
                         continue
                     reserved_lanes = reserved
@@ -2893,8 +2930,14 @@ class SwarmOrchestrator:
             if self.coverage_history_input is not None:
                 history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=area)
                 search_routes = {n: r for n, r in routes.items() if relay is None or n not in relay.relay_of}
-                routes.update(order_routes_by_history(search_routes, history, min(footprint_m(alt)) / 2.0, sep, err))
-                validate_interrupted_returns(routes, sep, err)
+                try:
+                    reordered = dict(routes)
+                    reordered.update(order_routes_by_history(search_routes, history, min(footprint_m(alt)) / 2.0, sep, err))
+                    validate_interrupted_returns(reordered, sep, err)
+                except ValueError:
+                    pass  # Keep the already validated routes if history ordering is unsafe.
+                else:
+                    routes = reordered
             recovery_order = [v.name for v in sorted(present, key=lambda v: (v.sysid, v.name), reverse=True)]
             had_lanes = {n: bool(ls) for n, ls in lanes.items()}       # before the endurance budget trims any
             lanes, routes, trimmed, costs = budget_search_routes(
