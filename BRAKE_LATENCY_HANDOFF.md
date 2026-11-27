@@ -639,3 +639,37 @@ failure: the test expects CONFIRMED_LANDED_DISARMED while unchanged recovery
 accounting returns DISARMED_ATTENTION_REQUIRED after the safety stop. Its
 forced-landing and no-hold assertions pass. No SITL, sockets or commit were used.
 The C1 command and runtime estimate above remain applicable.
+
+## Fix 1
+
+PROVISIONAL — pending organizer written confirmation.
+
+STATUS: DONE for the measurement-tool backlog fix. The session is created
+before takeoff; after the climb-abort observation and re-climb, the first
+arrival wait previously read the oldest unconsumed position sample. A healthy
+current telemetry snapshot did not make that queued sample fresh, so its
+existing current-time health check correctly aborted the mission.
+
+The climb collector, horizontal trial starts, and target-arrival waits now
+resynchronize to the newest observation and require that observation to pass
+both existing sample health checks. `resync_discarded_samples` records the
+number of skipped sequence numbers (including samples already evicted from
+the bounded history), attributed to the relevant climb or horizontal trial in
+valid and invalid evidence. Sampling remains continuous through each stop
+and drift window; ordinary reads still reject sequence gaps and stale samples.
+Guarded/aborted recovery uses the existing recovery path, not this sample
+queue. Trial starts and results are logged at INFO on the console. No safety
+limits or recovery behavior were changed.
+
+Socket-free tests cover a stale backlog with a fresh newest sample, a stale
+newest sample resulting in INVALID, and an in-trial gap resulting in INVALID.
+Focused verification:
+
+- `timeout 300 python3 -m pytest -q src/uavx/tests/test_staged_brake_lifecycle.py src/uavx/tests/test_staged_brake_latency_summary.py src/uavx/tests/test_phase2c_guarded_rts.py -k 'not arm_wait_scales_with_measured_real_time_factor_and_climb_is_bounded_in_sim_time and not arm_wait_is_never_shorter_than_legacy_value and not backend_records_rts_outcome_and_reports_failure_honestly'` — 77 passed, 3 deselected (73 existing and 4 new cases).
+- `timeout 300 python3 -m pytest -q src/uavx/tests/test_phase2f_1c_b_climb.py -k 'deadline_during_simultaneous_climbs or stop_signal_during_simultaneous_climbs or missing_telemetry_is_never_a_pass or interrupt_is_idempotent_no_duplicate_commands'` — 8 passed, 26 deselected.
+
+The three excluded, unrelated backend tests stalled when run without their
+command worker; the broader attempts were interrupted. The focused runs above
+cover 81 existing cases and four new cases. No SITL, sockets, or commit were
+used. The fix is synthetic-test evidence only; the organizer's flight
+validation and written confirmation remain open.
