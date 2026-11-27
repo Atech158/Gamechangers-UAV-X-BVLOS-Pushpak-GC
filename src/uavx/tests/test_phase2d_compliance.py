@@ -133,7 +133,7 @@ def adapter(conn=None, governed=True, commanded=4.8, tracker=None):
     return iface
 
 
-@pytest.fixture
+@pytest.fixture(autouse=True)
 def fast_params(monkeypatch):
     """An unanswered parameter request should fail in milliseconds in these tests."""
     import uavx.flight.ardupilot_interface as mod
