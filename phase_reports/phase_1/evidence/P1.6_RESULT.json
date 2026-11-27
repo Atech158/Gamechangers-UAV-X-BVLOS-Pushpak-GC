@@ -6,8 +6,7 @@
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
   "ready_for_sim": true,
-  "source_commit": "09c5e06bb937e6d326f9f1e30e1af1a5dd85495d",
-  "source_commit_note": "parent P1.5 tip; this phase commit SHA is pinned in the follow-up docs commit",
+  "source_commit": "11e5da2e895ea688f7acfa8f5fc90fbb219daa2b",
   "branch": "dev/p1.6-1km",
   "timestamp_utc": "2026-11-27T21:48:14Z",
   "tests": {
