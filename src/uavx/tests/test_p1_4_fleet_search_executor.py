@@ -231,7 +231,7 @@ def test_fleet_relay_crossing_is_rejected_before_launch(safe, tmp_path):
     assert not safe.instances
 
 
-def test_relay_corridor_reserves_unflown_band_and_checks_returns(safe, tmp_path):
+def test_relay_corridor_reassigns_safe_segments_and_checks_returns(safe, tmp_path):
     cfg = cfg_for(tmp_path, n=6, extent=[-250.0, 250.0, -250.0, 250.0],
                   relays=1, relay_comm_range_m=100, max_search_sim_s=100)
     cfg.gcs.local_x_m, cfg.gcs.local_y_m = -365.0, 0.0
@@ -243,8 +243,32 @@ def test_relay_corridor_reserves_unflown_band_and_checks_returns(safe, tmp_path)
     relay = next(iter(fr['relay_plan'].relay_of))
     assert fr['unflown_lanes'][relay]
     assert not fr['lanes'][relay]
+    assert any(a[1] < 0 and b[1] < 0 for name, lanes in fr['lanes'].items()
+               if name != relay for a, b in lanes)
     assert validate_interrupted_returns(fr['routes'], fr['min_separation_m'], fr['position_error_m'])
     assert not safe.instances
+
+
+def test_history_reorder_failure_keeps_valid_routes(safe, tmp_path, monkeypatch):
+    from uavx.coverage_history import CoverageHistory
+    import uavx.flight.fleet_search_plan as fleet_plan
+
+    extent = [-250.0, 250.0, -250.0, 250.0]
+    cfg = cfg_for(tmp_path, n=6, extent=extent, relays=1,
+                  relay_comm_range_m=100, max_search_sim_s=100)
+    cfg.gcs.local_x_m, cfg.gcs.local_y_m = -365.0, 0.0
+    pads = {i: {"spawn": {"enu": [0.0, 30.0 * i, 0.195, 0, 0, 0.04]}} for i in range(6)}
+    orch = SwarmOrchestrator(config=cfg, sim_mode="sitl", is_smoke_test=True,
+                             custom_log_dir=str(tmp_path / "history"),
+                             uavsim_manifest=fleet_manifest(n=6, overrides=pads))
+    orch.coverage_history_input = CoverageHistory(tuple(extent), 25.0).to_dict()
+
+    def fail_reorder(*args, **kwargs):
+        raise ValueError("routes violate separation 22 m")
+
+    monkeypatch.setattr(fleet_plan, "order_routes_by_history", fail_reorder)
+    fr = orch._plan_fleet_frame_routes(cfg, cfg.flight_backend)
+    assert validate_interrupted_returns(fr['routes'], fr['min_separation_m'], fr['position_error_m'])
 
 
 # ------------------------------------------------------------------- P1.? runtime endurance deadline / on-station
