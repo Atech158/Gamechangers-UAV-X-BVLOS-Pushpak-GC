@@ -218,7 +218,8 @@ def apply_uavsim_manifest_to_config(
       * fleet  -> exactly the given vehicle(s) (id = manifest name, sysid, endpoint, home = spawn ENU)
       * gcs    -> manifest gcs.pose_enu (if present), lat/lon in the orchestrator frame
       * geofence x/y -> manifest ROI extent expanded to include GCS + spawn (+ margin)
-    POIs are left untouched; use validate_pois_in_geofence() to check them.
+    Manifest-relative test POIs are bound here; other POIs are left untouched.
+    Use validate_pois_in_geofence() to check them.
     """
     cfg = copy.deepcopy(config)
     vehicles = [vehicle] if isinstance(vehicle, UAVSimVehicle) else list(vehicle)
@@ -262,6 +263,17 @@ def apply_uavsim_manifest_to_config(
         ys += [float(extent[2]), float(extent[3])]
     else:
         logger.warning("Manifest has no roi.mission_extent_enu; geofence covers only GCS and spawn")
+
+    for poi in cfg.points_of_interest:
+        if poi.manifest_west_edge_midpoint:
+            if (gcs_xy is None or not isinstance(extent, (list, tuple)) or len(extent) != 4
+                    or not all(math.isfinite(float(x)) for x in (*gcs_xy, *extent))
+                    or float(extent[0]) >= float(extent[1]) or float(extent[2]) >= float(extent[3])):
+                raise ValueError("manifest-relative POI requires finite gcs.pose_enu and roi.mission_extent_enu")
+            poi.local_x_m = (gcs_xy[0] + float(extent[0])) / 2.0
+            poi.local_y_m = gcs_xy[1]
+            poi.latitude_deg, poi.longitude_deg = local_xy_to_gps(poi.local_x_m, poi.local_y_m)
+            poi.manifest_position_bound = True
 
     gf = cfg.safety.geofence
     gf.min_x_m, gf.max_x_m = min(xs) - GEOFENCE_MARGIN_M, max(xs) + GEOFENCE_MARGIN_M
