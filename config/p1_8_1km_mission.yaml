@@ -6,6 +6,7 @@ mission:
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
+  expected_params: {MOT_HOVER_LEARN: 0, MOT_THST_HOVER: 0.35}
   companion_heartbeat_sysid: 250
   uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
   uavsim_vehicle: null

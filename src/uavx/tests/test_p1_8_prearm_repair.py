@@ -65,6 +65,9 @@ def test_real_config_guard_ready_tilt_and_exception(tmp_path, monkeypatch, caplo
     from uavx.tests.test_p1_8_route_mode import construct
     caplog.set_level("INFO")
     o = construct(tmp_path)
+    async def confirmed(_):
+        return True
+    o._prearm_param_check = confirmed
     assert o.short_hop is None
     vehicle = o.fleet_identities[0]
     st = NS(armed=False, local_x_m=vehicle.pad[0], local_y_m=vehicle.pad[1],
@@ -98,3 +101,49 @@ def test_guard_exception_is_recorded_in_dispatch(tmp_path, monkeypatch):
     d.rx_age_s = lambda kind: (_ for _ in ()).throw(ValueError('bad attitude'))
     assert not asyncio.run(o._dispatch('a', 'takeoff', Owner.CLIMB, 20.))
     assert o.command_ledger.last('a', 'takeoff').detail == 'pre-arm guard error: ValueError: bad attitude'
+
+
+def test_p1_8_parameter_overlay_and_guard(tmp_path, monkeypatch, caplog):
+    from pathlib import Path
+    from uavx.tests.test_p1_8_route_mode import construct
+    root = Path(__file__).resolve().parents[3]
+    lines = (root / 'config/p1_8_hover_calibration.parm').read_text().splitlines()
+    assert [line for line in lines if line and not line.startswith('#')] == ['MOT_HOVER_LEARN 0', 'MOT_THST_HOVER 0.35']
+    config = construct(tmp_path).config
+    assert config.flight_backend.expected_params == {'MOT_HOVER_LEARN': 0, 'MOT_THST_HOVER': .35}
+    o, d = setup_guard(tmp_path)
+    o.config = config
+    values = {'MOT_HOVER_LEARN': 0., 'MOT_THST_HOVER': .35}
+    d.iface.param_values = {}
+    d.iface._target_system = d.iface._target_component = 1
+    writes = []
+    class Mav:
+        def param_request_read_send(self, system, component, name, index):
+            name = name.decode()
+            if name in values:
+                d.iface.param_values[name] = values[name]
+        def param_set_send(self, system, component, name, value, kind):
+            name = name.decode()
+            writes.append((name, value))
+            values[name] = value
+    d.iface._conn = NS(mav=Mav())
+    async def advance(_):
+        d.sim_time_s += 1
+        d.iface.companion_heartbeats_sent += 1
+    monkeypatch.setattr(asyncio, 'sleep', advance)
+    caplog.set_level('INFO')
+    assert asyncio.run(o._prearm_pad_guard('a'))[0]
+    assert not writes and 'ok=True' in caplog.text
+    values['MOT_THST_HOVER'] = .185
+    assert asyncio.run(o._prearm_pad_guard('a'))[0]
+    assert writes == [('MOT_THST_HOVER', .35)] and 'mismatch=0.185 reset=0.35' in caplog.text
+    del values['MOT_HOVER_LEARN']
+    assert not asyncio.run(o._prearm_pad_guard('a'))[0]
+    assert caplog.text.count('ok=False') >= 2
+    assert writes == [('MOT_THST_HOVER', .35)]
+
+
+def test_absent_parameter_config_does_nothing(tmp_path):
+    o, d = setup_guard(tmp_path)
+    assert asyncio.run(o._prearm_param_check('a'))
+    assert not hasattr(d.iface, '_conn')
