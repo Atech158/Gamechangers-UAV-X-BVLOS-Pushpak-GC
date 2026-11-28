@@ -324,6 +324,7 @@ class CameraPipeline:
         # counts towards confirmation nor starts the reporting clock.
         self.verify_max_alt_m, self.on_candidate, self.high_altitude_sightings = verify_max_alt_m, on_candidate, 0
         self.confirmation_gate = confirmation_gate
+        self.on_legal_candidate = None
         self.observation_gate = observation_gate
         self.min_marker_side_px = min_marker_side_px
         self.confirm_position_tolerance_m = None
@@ -348,6 +349,7 @@ class CameraPipeline:
         self.observations = 0
         self.rejected_marker_ids = 0
         self.unlocated_sightings = 0
+        self.unlocated_reasons: Dict[str, int] = {}
 
     def _reject(self, reason: str) -> PipelineResult:
         self.frames_rejected[reason] = self.frames_rejected.get(reason, 0) + 1
@@ -398,16 +400,20 @@ class CameraPipeline:
 
     def _on_marker(self, marker_id: int, corners: np.ndarray, raw: RawCameraFrame, observation: CameraObservation,
                    pose: Optional[PoseSample], pose_age: float) -> Optional[TargetDetection]:
-        if pose is None or pose_age > POSE_MAX_AGE_S or pose.z < MIN_LOCATE_HEIGHT_M:
-            self.unlocated_sightings += 1      # an id with no usable position cannot be reported as a located target
+        reason = ("missing_pose" if pose is None else "stale_pose" if pose_age > POSE_MAX_AGE_S
+                  else "too_low_altitude" if pose.z < MIN_LOCATE_HEIGHT_M else None)
+        if reason is not None:
+            self._unlocated(reason)
             return None
         if marker_side_px(corners) < self.min_marker_side_px:
             return None
         center = corners.mean(axis=0)
         try:
             x, y = project_pixel_to_ground(float(center[0]), float(center[1]), raw.width, raw.height, pose, self.hfov_rad)
-        except ValueError:
-            self.unlocated_sightings += 1
+        except ValueError as exc:
+            self._unlocated("missing_or_invalid_attitude" if str(exc) == "camera attitude is missing or invalid"
+                            else "ray_miss" if str(exc) == "pixel ray does not meet the ground"
+                            else "projection_error")
             return None
         if self.observation_gate is not None and not self.observation_gate(raw.uav_id, pose, (x, y)):
             self._sightings.pop((raw.uav_id, marker_id), None)
@@ -426,6 +432,9 @@ class CameraPipeline:
         if marker_id in self.known_reported:
             self.suppressed_known_sightings += 1
             return None
+
+        if self.on_legal_candidate is not None:
+            self.on_legal_candidate(marker_id, raw.uav_id, (x, y), raw.stamp_s)
 
         key = (raw.uav_id, marker_id)
         sighting = self._sightings.get(key)
@@ -466,10 +475,14 @@ class CameraPipeline:
         self._detected[marker_id] = detection
         return detection
 
+    def _unlocated(self, reason: str) -> None:
+        self.unlocated_sightings += 1
+        self.unlocated_reasons[reason] = self.unlocated_reasons.get(reason, 0) + 1
+
     def stats(self) -> Dict[str, Any]:
         return {"frames_in": self.frames_in, "observations": self.observations,
                 "frames_rejected": dict(self.frames_rejected), "detections": len(self._detected),
-                "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings,
+                "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings, "unlocated_reasons": dict(self.unlocated_reasons),
                 **({} if self.verify_max_alt_m is None else {"verify_max_alt_m": self.verify_max_alt_m,
                                                              "high_altitude_sightings": self.high_altitude_sightings}),
                 "known_reported_marker_ids": sorted(self.known_reported),

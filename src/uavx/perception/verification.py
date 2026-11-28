@@ -160,7 +160,9 @@ class VerificationCoordinator:
         self.queue = VerifierQueue(timeout_s)
         self.gate = AssociationGate(tracker, distance_m, max_age_s)
         pipeline.confirm_position_tolerance_m = distance_m
+        self.in_place_candidates = set()
         pipeline.on_candidate = self.marker_candidate
+        pipeline.on_legal_candidate = self.legal_marker_candidate
         pipeline.confirmation_gate = self.confirmation
 
     def add_candidate(self, enu, stamp_s, uav_id, *, marker_id=None, class_name=None, confidence=0.0, priority=0.0):
@@ -171,6 +173,31 @@ class VerificationCoordinator:
 
     def marker_candidate(self, marker_id, uav_id, enu, stamp_s):
         return self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
+
+    def legal_marker_candidate(self, marker_id, uav_id, enu, stamp_s):
+        # A pre-existing candidate must retain its assigned-verification requirement.
+        nearby = [c for c in self.tracker.items if c.state != "VERIFIED"
+                  and 0 <= stamp_s - c.last_s <= self.gate.max_age_s
+                  and math.dist(c.enu, enu) <= self.gate.distance_m]
+        if not nearby:
+            previous_ids = {c.candidate_id for c in self.tracker.items}
+            candidate = self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
+            if candidate is not None and candidate.candidate_id not in previous_ids:
+                self.in_place_candidates.add((candidate.candidate_id, uav_id, marker_id))
+
+    def assigned_or_in_place_confirmation(self, detection, observation, pose):
+        eligible = [c for c in self.tracker.items if c.state != "VERIFIED"
+                    and 0 <= detection.details["frame_stamp_s"] - c.last_s <= self.gate.max_age_s
+                    and math.dist(c.enu, detection.estimated_enu) <= self.gate.distance_m]
+        if len(eligible) != 1:
+            if len(eligible) > 1:
+                self.gate(detection, observation, pose)
+            return False
+        candidate = eligible[0]
+        task = self.queue.tasks.get(candidate.candidate_id)
+        assigned = task is not None and task.status == "ASSIGNED" and task.uav_id == detection.uav_id
+        in_place = (candidate.candidate_id, detection.uav_id, detection.marker_id) in self.in_place_candidates
+        return (assigned or in_place) and self.confirmation(detection, observation, pose)
 
     def confirmation(self, detection, observation, pose):
         if not self.gate(detection, observation, pose):

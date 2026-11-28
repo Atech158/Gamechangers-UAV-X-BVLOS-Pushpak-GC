@@ -5389,18 +5389,7 @@ class SwarmOrchestrator:
                 distance_m=self.perception_config.verification_association_m,
                 max_age_s=self.perception_config.verification_candidate_max_age_s,
                 timeout_s=self.perception_config.verification_timeout_s)
-            coordinator = self.verification
-            def assigned_confirmation(detection, observation, pose):
-                eligible = [c for c in coordinator.tracker.items if c.state != "VERIFIED"
-                            and 0 <= detection.details["frame_stamp_s"] - c.last_s <= coordinator.gate.max_age_s
-                            and math.dist(c.enu, detection.estimated_enu) <= coordinator.gate.distance_m]
-                assigned = len(eligible) == 1 and any(
-                    t.status == "ASSIGNED" and t.uav_id == detection.uav_id
-                    and t.candidate_id == eligible[0].candidate_id for t in coordinator.queue.tasks.values())
-                if len(eligible) > 1:
-                    coordinator.gate(detection, observation, pose)  # record ambiguity
-                return assigned and coordinator.confirmation(detection, observation, pose)
-            pipeline.confirmation_gate = assigned_confirmation
+            pipeline.confirmation_gate = self.verification.assigned_or_in_place_confirmation
         self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
         try:
             self.frame_receiver.start()
