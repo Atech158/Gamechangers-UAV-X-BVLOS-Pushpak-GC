@@ -216,7 +216,9 @@ def test_safety_event_withdraws_guidance_and_recovers(safe, tmp_path):
     assert fired and orch._termination_reason == "SAFETY_RECOVERY_REQUIRED"
     assert orch.search_result["legs"][V0]["outcome"] in ("SUSPENDED", "STOPPED")
     assert len(calls_of(f, "goto_location")) <= 2
-    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+    # OA-03: a safety stop with all vehicles later landed+disarmed is DISARMED_ATTENTION_REQUIRED,
+    # not a normal CONFIRMED_LANDED_DISARMED (see 5502a2d climb-suite test update). Test-only.
+    assert orch.safety_timeline["recovery_status"] == "DISARMED_ATTENTION_REQUIRED"
 
 
 def test_plan_outside_the_geofence_is_rejected_before_any_waypoint(safe, tmp_path):

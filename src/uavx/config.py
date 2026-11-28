@@ -272,6 +272,7 @@ class PerceptionConfig:
     object_model_path: str = ""               # a COPY of the weights, outside Git and outside the training workspace
     object_model_sha256: Tuple[str, ...] = ()
     object_conf: float = 0.25
+    object_survivor_conf: Optional[float] = None
     object_iou: float = 0.7
     object_threads: int = 2
     object_timeout_s: float = 1.0
@@ -570,6 +571,7 @@ def load_mission_config(
             object_model_path=str(perc.get("object_model_path", "")),
             object_model_sha256=tuple(str(h) for h in perc.get("object_model_sha256", ())),
             object_conf=float(perc.get("object_conf", 0.25)),
+            object_survivor_conf=float(perc["object_survivor_conf"]) if perc.get("object_survivor_conf") is not None else None,
             object_iou=float(perc.get("object_iou", 0.7)),
             object_threads=int(perc.get("object_threads", 2)),
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
