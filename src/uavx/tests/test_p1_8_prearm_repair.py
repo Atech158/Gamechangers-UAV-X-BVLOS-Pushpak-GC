@@ -59,3 +59,42 @@ def test_attitude_csv_columns():
     b = NS(state=st, iface=NS(_target_system=1), uav_id='a', rx_age_s=lambda k: .1)
     row = sample_vehicle('a', 1, b, 'PRE_TAKEOFF', 'HOLD')
     assert (row['roll_deg'], row['pitch_deg'], row['attitude_age_s']) == (1.2, -2.3, .1)
+
+
+def test_real_config_guard_ready_tilt_and_exception(tmp_path, monkeypatch, caplog):
+    from uavx.tests.test_p1_8_route_mode import construct
+    caplog.set_level("INFO")
+    o = construct(tmp_path)
+    assert o.short_hop is None
+    vehicle = o.fleet_identities[0]
+    st = NS(armed=False, local_x_m=vehicle.pad[0], local_y_m=vehicle.pad[1],
+            relative_altitude_m=0., roll_deg=0., pitch_deg=0., yaw_deg=0.,
+            velocity_ned=(0., 0., 0.), flight_mode='GUIDED')
+    iface = NS(companion_heartbeats_sent=1, companion_lease_ok=True, gcs_failsafe_active=False)
+    d = NS(state=st, iface=iface, sim_time_s=0., rx_age_s=lambda kind: 0.1)
+    o.drones = {vehicle.name: d}
+    o._lease_task = NS(done=lambda: False)
+    async def advance(_):
+        d.sim_time_s += 1
+        iface.companion_heartbeats_sent += 1
+    monkeypatch.setattr(asyncio, 'sleep', advance)
+    assert asyncio.run(o._prearm_pad_guard(vehicle.name)) == (True, 'ready')
+    st.roll_deg = 6.
+    assert asyncio.run(o._prearm_pad_guard(vehicle.name)) == (False, 'attitude exceeds 5 degrees')
+    assert 'attitude exceeds 5 degrees' in caplog.text
+    d.rx_age_s = lambda kind: (_ for _ in ()).throw(RuntimeError('broken sensor'))
+    assert asyncio.run(o._prearm_pad_guard(vehicle.name)) == (False, 'pre-arm guard error: RuntimeError: broken sensor')
+    assert 'Traceback' in caplog.text
+
+
+def test_guard_exception_is_recorded_in_dispatch(tmp_path, monkeypatch):
+    import uavx.swarm_orchestrator as mod
+    from uavx.flight.command_delivery import CommandLedger, Owner
+    o, d = setup_guard(tmp_path)
+    o.altitude_plan = object()
+    o.command_ledger = CommandLedger()
+    o.not_launched_vehicle_names = []
+    monkeypatch.setattr(mod, 'AsyncArduPilotBackend', NS)
+    d.rx_age_s = lambda kind: (_ for _ in ()).throw(ValueError('bad attitude'))
+    assert not asyncio.run(o._dispatch('a', 'takeoff', Owner.CLIMB, 20.))
+    assert o.command_ledger.last('a', 'takeoff').detail == 'pre-arm guard error: ValueError: bad attitude'
