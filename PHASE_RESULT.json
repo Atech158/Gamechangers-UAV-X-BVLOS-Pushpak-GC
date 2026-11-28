@@ -7,10 +7,10 @@
   "world_fidelity_note": "Pin resolved on Main; branch may advance. Stage this exact clean generator revision on Spot before launch.",
   "tests": {
     "focused": {
-      "passed": 101,
+      "passed": 105,
       "skipped": 1,
       "failed": 0,
-      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p15_sidecar_background.py src/uavx/tests/test_p1_5_detector_search_v2.py src/uavx/tests/test_p15_prop_diag.py src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
+      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p15_prop_diag_run.py src/uavx/tests/test_p15_sidecar_background.py src/uavx/tests/test_p1_5_detector_search_v2.py src/uavx/tests/test_p15_prop_diag.py src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
     },
     "baseline_focused_existing": {
       "passed": 88,
@@ -47,7 +47,8 @@
     "wrapper": {
       "bash_n": "passed (2026-11-28)",
       "scored_official_look_dry_run": "passed",
-      "diag_rejection": "passed"
+      "diag_rejection": "passed",
+      "diag_dry_run": "passed; explicitly reports live diagnostic blocked"
     }
   },
   "offline_findings": {
@@ -101,11 +102,18 @@
       "command": "scp /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh /home/azureuser/grokbot_runs/pipeline/nf_up_1km_fid.py pushpak-spot:/home/azureuser/grokbot_runs/pipeline/ && ssh pushpak-spot \"FLIGHT_ID=P1.5-1UAV-DETECTOR-05 NF_MISSION_COMMIT=$(git -C /home/azureuser/uavx-wt-p1.5-1km rev-parse HEAD) NF_GEN=$(git -C /home/azureuser/uavx-project rev-parse dev/world-fidelity-1km) MODE=scored OFFICIAL_LOOK=1 WAITN=480 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh\"",
       "execution": "Run on techfest-Main; scp stages the two pipeline files and ssh runs the wrapper on Pushpak-Spot. After launcher commits, prepare the clean Spot mission checkout at that commit and clean Spot generator checkout at the resolved NF_GEN pin before executing. Observe SIM_SLOT priority.",
       "pass_criteria": "5/5 classes reported within scorer radius, ArUco 8/8, clean landing, MISSION_EXIT 0"
+    },
+    {
+      "id": "P1.5-1UAV-DIAG-01",
+      "mode": "diag",
+      "command": "scp /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh /home/azureuser/grokbot_runs/pipeline/nf_up_1km_fid.py pushpak-spot:/home/azureuser/grokbot_runs/pipeline/ && ssh pushpak-spot \"FLIGHT_ID=P1.5-1UAV-DIAG-01 NF_MISSION_COMMIT=$(git -C /home/azureuser/uavx-wt-p1.5-1km rev-parse HEAD) NF_GEN=$(git -C /home/azureuser/uavx-project rev-parse dev/world-fidelity-1km) MODE=diag OFFICIAL_LOOK=1 WAITN=480 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh\"",
+      "execution": "BLOCKED: illustrative launcher command only; the wrapper refuses live MODE=diag until integration is complete. Do not execute as a flight.",
+      "pass_criteria": "Frames, poses and pre-NMS proposals logged at all 12 hovers and both passes; clean landing and no safety abort."
     }
   ],
   "outstanding": [
-    "P3 live harness remains incomplete: integrate and test the supervised flight adapter and mission perception; verify pass-speed command acceptance and endurance reserve before wiring MODE=diag.",
+    "P3 live diagnostic route injection, speed control and supervised execution remain unimplemented; MODE=diag is blocked. The generated route exceeds the unchanged 600 s search budget even optimistically. Resolve the search plan within the safety constraints before flight.",
     "Spot checkout layout and full launch are not verified in this offline environment; stage and verify exact mission and generator pins on Spot."
   ],
-  "note": "Scored readiness follows earlier orchestrator acceptance of P1 and P2. P3 remains incomplete; no simulator was run and diagnostic flight is not ready."
+  "note": "Scored readiness follows earlier orchestrator acceptance of P1 and P2. Diagnostic flight remains blocked; no simulator was run."
 }
