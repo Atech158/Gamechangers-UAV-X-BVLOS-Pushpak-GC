@@ -1,3 +1,4 @@
+# Blocked candidate; use p1_10_ten_uav_1km.yaml for the bounded in-place verification segment.
 # P1.10 offline candidate: blocked by fleet-route/low-altitude verification safety gate.
 # Runtime NOT RUN; geometry comes from the manifest ROI.
 mission:
