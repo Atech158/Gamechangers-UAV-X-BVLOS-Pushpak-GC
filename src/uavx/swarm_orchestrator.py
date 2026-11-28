@@ -60,6 +60,7 @@ from uavx.perception.camera_source import FrameReceiver
 from uavx.planner.mission_planner import MissionPlanner, PoITaskState
 from uavx.reporting.link import ReportLinkConfig
 from uavx.perception.objects import ObjectDetectionWorker, SidecarObjectDetector
+from uavx.perception.diag import FrameDiagConfig
 from uavx.reporting.service import DetectionReportingService
 from uavx.perception.mission_reporting import MissionReportingService
 from uavx.safety.safety_monitor import SafetyMonitor, SafetyViolation
@@ -5322,7 +5323,9 @@ class SwarmOrchestrator:
         try:
             return ObjectDetectionWorker(SidecarObjectDetector(
                 p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
-                p.object_timeout_s, survivor_conf=p.object_survivor_conf), frame_stride=p.object_frame_stride)
+                p.object_timeout_s, survivor_conf=p.object_survivor_conf,
+                diag_low_conf=p.diag_frame_log_low_conf if p.diag_frame_log_enabled else None),
+                frame_stride=p.object_frame_stride)
         except Exception:  # noqa: BLE001
             logger.exception("Object detection could not start; marker reporting continues without it")
             return None
@@ -5367,6 +5370,25 @@ class SwarmOrchestrator:
                 return False
             return search_observation_allowed(self._mission_phase, pose, point, extent)
 
+        def observation_gate_diag(uav_id, pose, point):
+            """P1.5 DETECTOR-04 diagnosis ONLY: a decomposed re-statement of observation_gate's own checks, so a
+            rejected frame's JSONL record can say WHY. Never consulted by observation_gate itself."""
+            drone = self.drones.get(uav_id)
+            mode = str(getattr(drone.state, "flight_mode", "")).upper() if drone is not None else ""
+            rec = self.landing_scheduler.recs.get(uav_id) if self.landing_scheduler else None
+            return {
+                "phase_ok": self._mission_phase == "SEARCH",
+                "drone_known": drone is not None,
+                "not_outcome": uav_id not in self.vehicle_outcomes,
+                "mode_ok": mode not in ("LAND", "RTL"),
+                "landing_ok": rec is None or rec.state.value == "QUEUED",
+                "roi_altitude_ok": search_observation_allowed(self._mission_phase, pose, point, extent),
+            }
+
+        p = self.perception_config
+        diag_config = FrameDiagConfig(enabled=True, every_n=p.diag_frame_log_every_n,
+                                      max_frames=p.diag_frame_log_max_frames, max_bytes=p.diag_frame_log_max_bytes,
+                                      low_conf=p.diag_frame_log_low_conf) if p.diag_frame_log_enabled else None
         self.reporting = MissionReportingService(
             self.relay_manager, self._reporting_positions,
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
@@ -5379,6 +5401,10 @@ class SwarmOrchestrator:
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
             hfov_rad=math.radians(self.perception_config.hfov_deg),
             vfov_rad=math.radians(self.perception_config.vfov_deg),
+            diag_config=diag_config,
+            observation_gate_diag=observation_gate_diag if self.search_sweep is not None else None,
+            diag_class_floors={0: p.object_survivor_conf if p.object_survivor_conf is not None else p.object_conf,
+                               1: p.object_conf, 2: p.object_conf, 3: p.object_conf, 4: p.object_conf},
             observation_gate=observation_gate if self.search_sweep is not None else None,
             camera_topics={v.name: v.camera_topic for v in
                            (self.fleet_identities or identities_from_vehicles(self.uavsim_vehicles or []))})

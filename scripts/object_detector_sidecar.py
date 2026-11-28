@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 
 
 def retain_boxes(boxes, conf, survivor_conf):
@@ -15,11 +16,52 @@ def retain_boxes(boxes, conf, survivor_conf):
     return [box for box in boxes if box[1] >= (survivor_conf if box[0] == 0 else conf)]
 
 
+def letterbox_geometry(h, w, imgsz):
+    """Ultralytics' own letterbox convention (scale-then-centre-pad to a square imgsz), computed independently so a
+    diagnostic frame can be mapped back to the original pixels without touching ultralytics internals. Pure
+    arithmetic: no model, no I/O; safe to unit test."""
+    scale = min(imgsz / h, imgsz / w)
+    new_w, new_h = round(w * scale), round(h * scale)
+    pad_w, pad_h = (imgsz - new_w) / 2.0, (imgsz - new_h) / 2.0
+    return {"scale": scale, "new_unpad": [new_w, new_h], "pad": [pad_w, pad_h]}
+
+
+def _boxes_with_scores(result):
+    """[class, conf, xyxy] for every box in an ultralytics Results, whatever the confidence floor used to get it."""
+    b = result.boxes
+    return [[int(c), float(s), [float(v) for v in x]] for c, s, x in zip(b.cls.tolist(), b.conf.tolist(), b.xyxy.tolist())]
+
+
+def diag_raw_proposals(model, img, diag_low_conf, iou, imgsz=640):
+    """P1.5 DETECTOR-04 diagnosis: all proposals at a very low floor, before the production class filter, with
+    class-agnostic NMS both off (today's per-class NMS) and on. Two extra forward passes -- ultralytics has no
+    public hook to reuse the production pass's raw logits -- gated entirely behind --diag-low-conf, so a run
+    without it never pays this cost."""
+    t0 = time.monotonic()
+    nms_off = model.predict(img, imgsz=imgsz, conf=diag_low_conf, iou=iou, agnostic_nms=False, device="cpu",
+                            verbose=False)[0]
+    nms_on = model.predict(img, imgsz=imgsz, conf=diag_low_conf, iou=iou, agnostic_nms=True, device="cpu",
+                           verbose=False)[0]
+    h, w = img.shape[:2]
+    return {
+        "low_conf": diag_low_conf,
+        "imgsz": imgsz,
+        "orig_shape": [h, w],
+        "letterbox": letterbox_geometry(h, w, imgsz),
+        "latency_ms": round((time.monotonic() - t0) * 1e3, 1),
+        "nms_off": _boxes_with_scores(nms_off),
+        "nms_on": _boxes_with_scores(nms_on),
+    }
+
+
 def main():
     ap = argparse.ArgumentParser()
     for a, t in (("weights", str), ("sha256", str), ("conf", float), ("iou", float), ("threads", int)):
         ap.add_argument("--" + a, type=t, required=True)
     ap.add_argument("--survivor-conf", type=float, default=None)
+    # P1.5 DETECTOR-04 diagnosis only (perception/diag.py); None (default) never runs the extra passes below,
+    # even if a request line asks for them.
+    ap.add_argument("--diag-low-conf", type=float, default=None)
     a = ap.parse_args()
     if a.survivor_conf is None:
         a.survivor_conf = a.conf
@@ -48,10 +90,13 @@ def main():
             return 0
         try:
             img = np.frombuffer(data, np.uint8).reshape(h["h"], h["w"], 3)
-            b = model.predict(img, imgsz=640, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)[0].boxes
-            boxes = [[int(c), float(s), [float(v) for v in x]]
-                     for c, s, x in zip(b.cls.tolist(), b.conf.tolist(), b.xyxy.tolist())]
+            result = model.predict(img, imgsz=640, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)[0]
+            boxes = _boxes_with_scores(result)
             ans = {"id": h["id"], "boxes": retain_boxes(boxes, a.conf, a.survivor_conf)}
+            # Diagnostic only, and only when both this process was started with a floor AND this specific frame
+            # asked for it; the production "boxes" above are computed identically either way.
+            if h.get("diag") and a.diag_low_conf is not None:
+                ans["diag"] = diag_raw_proposals(model, img, a.diag_low_conf, a.iou)
         except Exception as exc:  # noqa: BLE001
             ans = {"id": h["id"], "error": repr(exc)}
         reply.write(json.dumps(ans) + "\n")

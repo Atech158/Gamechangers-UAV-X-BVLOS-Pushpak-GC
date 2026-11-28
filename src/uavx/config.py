@@ -289,6 +289,25 @@ class PerceptionConfig:
     coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
     coverage_max_altitude_m: float = 25.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
+    # P1.5 DETECTOR-04 diagnosis: per-frame raw-frame + raw-proposal + gate-state logging, OFF by default (never
+    # changes a detection decision; see perception/diag.py). Written under <mission log dir>/perception_diag/.
+    diag_frame_log_enabled: bool = False
+    diag_frame_log_every_n: int = 1
+    diag_frame_log_max_frames: int = 8000
+    diag_frame_log_max_bytes: int = 1_500_000_000
+    diag_frame_log_low_conf: float = 0.001
+
+
+def _diag_frame_log_kwargs(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """perception.diag_frame_log.* -> PerceptionConfig.diag_frame_log_* kwargs. Absent -> every default off."""
+    d = PerceptionConfig
+    return {
+        "diag_frame_log_enabled": raw.get("enabled", d.diag_frame_log_enabled) is True,
+        "diag_frame_log_every_n": int(raw.get("every_n", d.diag_frame_log_every_n)),
+        "diag_frame_log_max_frames": int(raw.get("max_frames", d.diag_frame_log_max_frames)),
+        "diag_frame_log_max_bytes": int(raw.get("max_bytes", d.diag_frame_log_max_bytes)),
+        "diag_frame_log_low_conf": float(raw.get("low_conf", d.diag_frame_log_low_conf)),
+    }
 
 
 @dataclass
@@ -582,6 +601,7 @@ def load_mission_config(
             verification_association_m=float(perc.get("verification_association_m", 8.0)),
             verification_candidate_max_age_s=float(perc.get("verification_candidate_max_age_s", 120.0)),
             coverage_extent=tuple(float(v) for v in perc["coverage_extent"]) if perc.get("coverage_extent") else None,
+            **_diag_frame_log_kwargs(perc.get("diag_frame_log") or {}),
         )
 
     # Logical Mesh (Optional Phase 1)
