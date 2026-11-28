@@ -1,31 +1,15 @@
 # P1.10 offline planning smoke; mission execution still stops after fan-out.
 #
-# Geometry derivation (search.fleet_frame_routes fan-out mode flies every vehicle, relay
-# included, at the single shared fleet_safety.base_layer_alt_m = 15 m, the official UAVSim
-# manual's search-altitude floor, so it cannot be lowered to buy more relay reach):
-#  - GCS is at local (-615, 0, 1.5). comm_range_m (direct-GCS radius) is 20 m; comms.max_range_m
-#    (R_COMM, UAV-UAV) is 100 m. relay_safety_margin 0.93 (our own conservative planning derate,
-#    not an organizer limit - R_COMM and the GCS radius above are used at their full, unrelaxed
-#    values) gives safe_range_m = 93 m and gcs_safe_range_m = 18.6 m.
-#  - The sole relay station sits on the line from the GCS to the search area's centroid, at
-#    horizontal_reach(18.6, 15-1.5) =~ 18.5 m from the GCS (flight/relay_plan.chain_stations);
-#    for this area that places it at about (-602.3, -1.8, 15).
-#  - extent [-585, -505, -20, 0] (80 m x 20 m) splits into two 40 m searcher strips
-#    (min_separation_m 20 + 2*position_error_m 1 = 22 m border each): each strip is
-#    40 - 22 = 18 m wide net, giving 2 camera-footprint lanes per strip (spacing
-#    2*15*tan(57.3 deg)*min(1,aspect)*(1-overlap) =~ 28 m at this altitude; the strip's actual
-#    lane count comes from the live plan, not this arithmetic - see
-#    test_p1_10_fanout_planning.py::test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real,
-#    which checks the live lane count) instead of the single degenerate (0 m spacing) lane the
-#    old, 115+ m away [-550,-490,40,160] extent produced.
-#  - Every sampled point of both searchers' full routes (hold -> lanes -> hold) is within
-#    safe_range_m of the relay station or gcs_safe_range_m of the GCS directly: verified by
-#    test_p1_10_fanout_planning.py::test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real,
-#    which asserts connected_fraction == 1.0 for this config rather than restating the geometry
-#    here.
-# The three holds are chosen outside one another's stopping envelopes AND outside the pad
-# cluster's 36.47 m fan-out launch-separation floor (required_m in flight/fanout_launch.py),
-# checked with the actual apron and the complete search routes at preflight.
+# Geometry derivation: the GCS is at (-615, 0, 1.5); R_COMM is 100 m and
+# the direct-GCS radius is 20 m. The default 0.9 planning margin gives a
+# 90 m UAV hop and an 18 m GCS-facing hop. At 15 m altitude, the relay
+# station is approximately (-603.22, -1.76, 15).
+# Extent [-588, -508, -20, 0] shifts the previous 80 m by 20 m area 3 m
+# toward the GCS. Each searcher has two lanes at 14.5 m spacing. The complete
+# hold-to-hold routes have connected_fraction 1.0 at the 0.9 margin, as
+# checked by test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real.
+# The existing holds pass the fan-out launch-separation, route-separation,
+# interrupted-return, relay-plan and plan-budget preflight checks.
 mission:
   name: Phase1_10_Three_UAV_Smoke
   allotted_time_s: 300.0
@@ -74,11 +58,10 @@ flight_backend:
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     abort_on_pre_takeoff_telemetry_stale: false
   search_sweep:
-    extent: [-585.0, -505.0, -20.0, 0.0]
+    extent: [-588.0, -508.0, -20.0, 0.0]
     relays: 1
     relay_comm_range_m: 0.0     # 0 = the mission's comms.max_range_m (R_COMM, 100 m, unrelaxed)
-    relay_safety_margin: 0.93   # our own planning derate (see the file-level comment); R_COMM
-                                 # and the 20 m direct-GCS radius stay at their full values
+    relay_safety_margin: 0.9    # default planning derate; R_COMM and GCS radius unchanged
     overlap: 0.2
     cruise_mps: 5.0
     max_search_sim_s: 600.0
