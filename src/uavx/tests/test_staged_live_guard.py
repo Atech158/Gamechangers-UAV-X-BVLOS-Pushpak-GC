@@ -80,3 +80,42 @@ def test_armed_on_ground_counts_and_disarmed_parked_does_not():
     assert 'predicted separation' in orch._staged_live_guard()
     orch.drones['b'].state.armed = False
     assert orch._staged_live_guard() is None
+
+
+def test_settling_guard_preserves_live_clearance_and_telemetry():
+    orch = setup_guard()
+    assert 'predicted separation' in orch._staged_live_guard()
+    assert orch._staged_live_guard(settling=True) is None
+    orch.drones['b'].state.local_x_m = 21
+    assert 'predicted separation' in orch._staged_live_guard(settling=True)
+    orch.drones['b'].state.local_x_m = 30
+    orch.drones['b'].rx_age_s = lambda kind: 100
+    assert 'stale' in orch._staged_live_guard(settling=True)
+
+
+def test_search_stop_sends_all_holds_before_prediction_rechecked():
+    import asyncio
+    orch = setup_guard()
+    orch.fanin_plan = NS(order=('a', 'b'))
+    orch.fleet_identities = [NS(name='a'), NS(name='b')]
+    orch.parked_identities = []
+    orch._hop_emergency_landing = set()
+    orch.safety_timeline = {}
+    orch.fleet_safety_cfg.recovery_timeout_wall_s = 0
+    commands = []
+    async def dispatch(name, command, owner):
+        commands.append((name, command))
+        return True
+    orch._dispatch = dispatch
+    async def run():
+        task = asyncio.create_task(orch._recover_fanout_search(['a', 'b']))
+        await asyncio.sleep(.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    orch.fleet_identities = [NS(name='a', sysid=1, pad=(0, 0)), NS(name='b', sysid=2, pad=(30, 0))]
+    orch.staged_holding_points = {'a': (0, 0), 'b': (30, 0)}
+    orch._tick_s = lambda: .01
+    orch.recovery_watch = NS(progress=lambda *args: None)
+    orch._commandable = lambda n: (True, '')
+    asyncio.run(run())
+    assert commands[:2] == [('a', 'hold'), ('b', 'hold')]

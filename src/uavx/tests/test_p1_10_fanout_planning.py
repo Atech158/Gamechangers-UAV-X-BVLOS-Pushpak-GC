@@ -116,3 +116,25 @@ def test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real(tmp_path):
                                        relay.safe_range_m, 5.0, pad=pad, gcs_safe_range_m=relay.gcs_safe_range_m)
         assert profile.connected_fraction == 1.0, (name, profile)
         assert profile.longest_disconnected_m == 0.0
+
+
+def test_smoke_old_station_lane_clearance_rejected_preflight(tmp_path):
+    orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
+    orch.config.flight_backend.search_sweep.update(extent=[-588., -508., -20., 0.], overlap=0.2)
+    failures = orch._run_fleet_preflight()
+    assert any('predicted station-lane clearance' in failure for failure in failures)
+
+
+def test_smoke_fixed_markers_inside_lane_camera_footprints(tmp_path):
+    from uavx.flight.search_sweep import footprint_m
+
+    orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
+    assert orch._run_fleet_preflight() == []
+    fr = orch.fleet_frame_routes
+    extent = orch.config.flight_backend.search_sweep['extent']
+    radius = min(footprint_m(fr['altitude_m'])) / 2
+    lanes = [segment for segments in fr['lanes'].values() for segment in segments]
+    for x, y in [(-570, -8), (-520, -12), (-568, -17)]:
+        assert extent[0] <= x <= extent[1] and extent[2] <= y <= extent[3]
+        assert any(abs(x - a[0]) <= radius and min(a[1], b[1]) <= y <= max(a[1], b[1])
+                   for a, b in lanes)
