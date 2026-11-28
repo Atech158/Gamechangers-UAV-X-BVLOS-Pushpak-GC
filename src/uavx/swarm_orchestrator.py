@@ -46,7 +46,7 @@ from uavx.flight.uavsim_binding import (
     world_origin_from_manifest,
 )
 from uavx.search.frame_coverage import FrameCoverage
-from uavx.perception.camera_pipeline import PoseSample
+from uavx.perception.camera_pipeline import PoseSample, mount_rpy_deg_to_gimbal_q
 from uavx.perception.verification import VerificationCoordinator, TrafficPosition, plan_approach
 from uavx.flight.airspace_reservation import AirspaceReservations
 from uavx.perception.camera_router import FleetCameraRouter
@@ -5645,6 +5645,28 @@ class SwarmOrchestrator:
                     logger.exception("Detection reporting tick failed; flight is unaffected")
             await asyncio.sleep(0.05)
 
+    def _camera_attitude(self, uav_id: str, drone: Any):
+        """A static camera follows its manifest mount, not the autopilot gimbal."""
+        for vehicle in getattr(self, "uavsim_vehicles", ()):
+            if vehicle.name != uav_id:
+                continue
+            caps = vehicle.capabilities if isinstance(vehicle.capabilities, dict) else {}
+            sensors = caps.get("sensors", [])
+            cameras = [s for s in sensors if isinstance(s, dict) and s.get("id") == "camera"] if isinstance(sensors, list) else []
+            if not cameras and isinstance(caps.get("camera"), dict):
+                cameras = [caps["camera"]]
+            for camera in cameras:
+                if camera.get("mount") == "gimbal_static":
+                    try:
+                        pitch = float(camera["pitch_down_deg"])
+                        if not math.isfinite(pitch):
+                            return None
+                        return mount_rpy_deg_to_gimbal_q(0.0, -pitch, 0.0)
+                    except (KeyError, TypeError, ValueError):
+                        return None
+            break
+        return getattr(drone.iface, "gimbal_q", None)
+
     def _reporting_tick(self) -> None:
         for uav_id, drone in self.drones.items():
             sim_s = getattr(drone.iface, "position_time_s", getattr(drone, "sim_time_s", None))
@@ -5653,7 +5675,7 @@ class SwarmOrchestrator:
             state = drone.state
             self.telemetry_map.setdefault(uav_id, state)
             self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
-                                                          state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
+                                                          state.yaw_deg, SwarmOrchestrator._camera_attitude(self, uav_id, drone)))
             clock = getattr(self.reporting, "clock", None)
             if clock is not None and hasattr(clock, "observe_autopilot"):
                 clock.observe_autopilot(uav_id, sim_s)
