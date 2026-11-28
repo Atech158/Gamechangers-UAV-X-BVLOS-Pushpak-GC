@@ -60,3 +60,20 @@ def test_energy_recharge_and_late_delivery():
     assert evaluate(cfg, state)[0] == 'COMPLETE'
     state.sim_now_s = 1799
     assert evaluate(cfg, state)[0] != 'COMPLETE'
+
+
+def test_wave_and_time_bounds_cannot_report_an_incomplete_campaign_complete():
+    """The TEAM safety bounds (max_waves, max_campaign_sim_s) are not an official end time: hitting either one
+    with markers still missing must report BUDGET_EXHAUSTED, never COMPLETE, so a campaign cannot be read as a
+    pass just because it stopped. Uses the real P1.8 campaign config (max_waves=20, max_campaign_sim_s=3600)."""
+    cfg = campaign_config(str(CAMPAIGN), load_mission_config(str(MISSION)))
+    state = CampaignState({'v': CampaignVehicle('v', 1)})
+    state.delivered = list(range(9))                      # one marker (9) never delivered
+    state.waves = [{"index": i} for i in range(cfg.max_waves)]
+    state.sim_now_s = cfg.max_campaign_sim_s - 1.0
+    verdict, reason = evaluate(cfg, state)
+    assert verdict == 'BUDGET_EXHAUSTED' and '9' in reason
+    state.waves = []
+    state.sim_now_s = cfg.max_campaign_sim_s
+    verdict, reason = evaluate(cfg, state)
+    assert verdict == 'BUDGET_EXHAUSTED' and '9' in reason
