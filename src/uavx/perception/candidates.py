@@ -48,7 +48,10 @@ class CandidateTracker:
         if enu is None or not all(math.isfinite(v) for v in (*enu, stamp_s)):
             self.refused += 1
             return None
-        near = self._near(enu)
+        # A decoded ID is an identity, even when projection error puts two
+        # plates inside the spatial merge radius.
+        near = ([c for c in self.items if marker_id in c.marker_ids] if marker_id is not None
+                else [c for c in self._near(enu) if not c.marker_ids])
         if near:
             c = near[0]
         elif len(self.items) >= self.MAX:
@@ -65,6 +68,8 @@ class CandidateTracker:
             c.classes[class_name] = c.classes.get(class_name, 0.0) + float(confidence)
         if marker_id is not None and marker_id not in c.marker_ids:
             c.marker_ids.append(marker_id)
+        if marker_id is not None and c.state == "AMBIGUOUS":
+            c.state = "CANDIDATE"
         if uav_id not in c.uavs:
             c.uavs.append(uav_id)
         return c

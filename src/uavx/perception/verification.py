@@ -126,11 +126,19 @@ class AssociationGate:
         self.events = []
         self.last_status = None
 
-    def __call__(self, detection, observation, pose):
+    def matches(self, detection):
         stamp = detection.details["frame_stamp_s"]
-        matches = [c for c in self.tracker.items if c.state != "VERIFIED"
+        eligible = [c for c in self.tracker.items if c.state != "VERIFIED"
                    and 0 <= stamp - c.last_s <= self.max_age_s
                    and math.dist(c.enu, detection.estimated_enu) <= self.distance_m]
+        identified = [c for c in eligible if detection.marker_id in c.marker_ids]
+        if any(detection.marker_id in c.marker_ids for c in self.tracker.items):
+            return identified
+        return [c for c in eligible if not c.marker_ids]
+
+    def __call__(self, detection, observation, pose):
+        stamp = detection.details["frame_stamp_s"]
+        matches = self.matches(detection)
         if len(matches) != 1:
             self.last_status = "AMBIGUOUS" if len(matches) > 1 else "UNMATCHED"
             for c in matches:
@@ -210,9 +218,9 @@ class VerificationCoordinator:
 
     def legal_marker_candidate(self, marker_id, uav_id, enu, stamp_s):
         # A pre-existing candidate must retain its assigned-verification requirement.
-        nearby = [c for c in self.tracker.items if c.state != "VERIFIED"
-                  and 0 <= stamp_s - c.last_s <= self.gate.max_age_s
-                  and math.dist(c.enu, enu) <= self.gate.distance_m]
+        nearby = [c for c in self.tracker.items if marker_id in c.marker_ids and c.state != "VERIFIED"]
+        if nearby:
+            self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
         if not nearby:
             previous_ids = {c.candidate_id for c in self.tracker.items}
             candidate = self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
@@ -225,9 +233,7 @@ class VerificationCoordinator:
                     self.in_place_candidates.add((candidate.candidate_id, uav_id, marker_id))
 
     def assigned_or_in_place_confirmation(self, detection, observation, pose):
-        eligible = [c for c in self.tracker.items if c.state != "VERIFIED"
-                    and 0 <= detection.details["frame_stamp_s"] - c.last_s <= self.gate.max_age_s
-                    and math.dist(c.enu, detection.estimated_enu) <= self.gate.distance_m]
+        eligible = self.gate.matches(detection)
         if len(eligible) != 1:
             if len(eligible) > 1:
                 self.gate(detection, observation, pose)
