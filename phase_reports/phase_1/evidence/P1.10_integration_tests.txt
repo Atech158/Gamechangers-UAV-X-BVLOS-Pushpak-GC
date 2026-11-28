@@ -1,6 +1,4 @@
-BASELINE ONLY: unmerged HEAD 92e5a78; suite interrupted before completion, no integration result.
-........................................................................ [ 94%]
-....                                                                     [100%]
-76 passed in 61.16s (0:01:01)
-
-Focused baseline: test_p1_10_ready_config.py and test_p1_10_1km_config.py: 6 passed in 0.44s.
+........................................
+Broad suite interrupted after 40 progress dots; no pytest summary, so results are incomplete and baseline failures are unverified.
+Focused command: PYTHONPATH=$PWD/src:$PWD /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_10_official_geometry.py src/uavx/tests/test_p1_10_ready_config.py src/uavx/tests/test_p1_10_1km_config.py src/uavx/tests/test_fanout_launch.py src/uavx/tests/test_fanout_executor.py
+37 passed in 3.92s

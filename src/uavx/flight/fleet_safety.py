@@ -48,6 +48,10 @@ class FleetSafetyConfig:
     max_concurrent_descents: int = 1
     # Phase 1.1 first-flight gates. Off by default (earlier profiles unchanged); ON in config/first_flight_*.yaml.
     staged_departure: bool = False        # PROVISIONAL — pending organizer written confirmation
+    # PROVISIONAL — pending organizer written confirmation. Which route a staged departure flies to its
+    # holding point: "staged_holds" (default) is the existing serial one-mover-at-a-time fan; "fanout" plans
+    # concurrent straight/left/right/custom candidate trajectories (flight/fanout_launch.py) instead.
+    departure: str = "staged_holds"
     holding_points: Dict[str, Tuple[float, float]] = field(default_factory=dict)
     # PROVISIONAL — pending organizer written confirmation. Values must be measured.
     a_min_mps2: Optional[float] = None
@@ -80,9 +84,11 @@ class FleetSafetyConfig:
         for key, value in (raw or {}).items():
             if not hasattr(cfg, key):
                 raise ValueError(f"Unknown fleet_safety setting {key!r}")
-            if key == "sourced_from":
+            if key in ("sourced_from", "departure"):
                 if not isinstance(value, str):
-                    raise ValueError("fleet_safety.sourced_from must be a path")
+                    raise ValueError(f"fleet_safety.{key} must be a string")
+                if key == "departure" and value not in ("fanout", "staged_holds"):
+                    raise ValueError(f"fleet_safety.departure {value!r}: fanout or staged_holds")
             elif key in ("a_min_mps2", "processing_delay_s", "command_response_latency_s", "position_uncertainty_m", "tracking_error_m", "telemetry_age_max_s", "hold_drift_m"):
                 value = None if value is None else float(value)
                 if value is not None and (not math.isfinite(value) or value < 0 or (key == "a_min_mps2" and value == 0)):

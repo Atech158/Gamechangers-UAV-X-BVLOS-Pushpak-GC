@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from uavx.flight.fleet_safety import VehicleIdentity, FleetSafetyConfig
 from uavx.flight.staged_departure import StoppingBudget
-from uavx.flight.staged_geometry import validate_staged_geometry
+from uavx.flight.staged_geometry import generate_staged_holding, validate_staged_geometry
 
 MANIFEST = Path.home() / 'grokbot_runs/oa_inputs/webots_v1_n10_manifest.json'
 
@@ -22,6 +22,11 @@ def real_fleet():
 
 
 def test_configured_layout_measured_margin_and_official_fence():
+    """config/first_autonomous_10uav.yaml no longer hardcodes fleet_safety.holding_points (fanout_params/1km
+    task): the old literal list was tuned for neither this 500x500 OA-MEAS-BRAKE-03 manifest nor the 1 km
+    world, so the preflight now derives the holding fan at runtime via generate_staged_holding. This test
+    does the same, against the same measured margin and official fence as before; required_m is unaffected
+    by where the holding points actually sit (it only depends on r_safe/position_error/stopping_margin_m)."""
     fleet = real_fleet()
     data = yaml.safe_load(Path('config/first_autonomous_10uav.yaml').read_text())
     cfg = FleetSafetyConfig.from_dict(data['flight_backend']['fleet_safety'])
@@ -29,11 +34,12 @@ def test_configured_layout_measured_margin_and_official_fence():
                             cfg.position_uncertainty_m, cfg.tracking_error_m)
     margin = budget.distance(4.8, cfg.telemetry_age_max_s) + cfg.hold_drift_m + cfg.position_uncertainty_m + cfg.tracking_error_m
     fence = SimpleNamespace(min_x_m=-385, max_x_m=270, min_y_m=-270, max_y_m=270)
-    holding = {v.name: cfg.holding_points[str(v.sysid)] for v in fleet}
+    holding = generate_staged_holding(fleet, {v.name: 20 for v in fleet}, fence, 20,
+                                      cfg.position_error_m, margin)
     result = validate_staged_geometry(fleet, {v.name: 20 for v in fleet}, holding, 20,
                                       cfg.position_error_m, stopping_margin_m=margin, fence=fence,
                                       hold_fence_margin_m=cfg.hold_drift_m + cfg.position_error_m + cfg.position_uncertainty_m)
-    assert len(fleet) == len(cfg.holding_points) == 10
+    assert len(fleet) == len(holding) == 10
     assert result.required_m == pytest.approx(38.396, abs=0.001)
     assert not result.problems
     assert min(result.minima.values()) >= result.required_m

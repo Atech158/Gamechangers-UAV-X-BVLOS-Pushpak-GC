@@ -23,7 +23,7 @@ def test_profile_and_safety_config():
     cfg = load_mission_config('config/first_autonomous_10uav.yaml')
     assert cfg.flight_backend.uavsim_vehicles == '1,2,3,4,5,6,7,8,9,10'
     assert cfg.safety.separation_guard == 'brake_backoff'
-    assert cfg.planner.enforce_plan_budget is False
+    assert cfg.planner.enforce_plan_budget is True
     assert cfg.safety.max_flight_speed_mps == 5
     assert cfg.safety.min_separation_m == 20
     assert cfg.flight_backend.fleet_safety['staged_departure'] is True
