@@ -28,6 +28,9 @@ def test_p1_7_config_uses_manifest_geometry_and_preserves_safety():
     assert cfg.planner.enforce_plan_budget is True
     assert cfg.perception.camera_pipeline_enabled and cfg.perception.low_alt_verification
     assert cfg.perception.verify_max_alt_m == 16.5
+    # Measured on P1.7-2UAV-MULTIHOP-03 (RTF up to 6.96, telemetry_rate_hz 5 -> up to 1.39 simulated seconds
+    # between fresh poses): 1.5 s covers that with a small margin, still under 2 position-update periods.
+    assert cfg.perception.detect_max_pose_age_s == 1.5
     assert cfg.perception.aruco_dict_name == 'DICT_4X4_50'
     assert cfg.perception.confirm_frames == 2
     assert not cfg.search.fleet_frame_routes
@@ -200,6 +203,31 @@ def test_p1_7_search_extent_covers_planted_targets_inside_one_relay_hop():
     st = relay.stations[0].position
     assert st[2] == pytest.approx(15.0)
     assert math.dist(st, gcs) <= cfg.gcs.comm_range_m + 1e-6
+
+
+def test_p1_7_lane_spacing_images_every_planted_marker():
+    """Every planted marker's x must fall inside the imaging swath of at least one flown lane.
+
+    Lane spacing (flight/search_sweep.py SearchSweep.lane_spacing_m) is the SHORTER camera footprint side times
+    (1 - overlap): conservative so neighbouring lanes never leave a gap, but that same shrink also means the strip
+    width is NOT simply covered edge to edge by the lanes' centre lines - a marker near the strip edge could in
+    principle fall outside every lane's actual (wider, un-shrunk) footprint. This computes the real footprint from
+    SearchSweep/footprint_m (not a hardcoded number) so a future overlap or extent change that breaks coverage of
+    any of the eight planted markers fails here instead of silently losing a marker at runtime.
+    """
+    from uavx.flight.search_sweep import SearchSweep, footprint_m
+
+    cfg = load_mission_config(str(CONFIG))
+    sweep = SearchSweep.from_dict(cfg.flight_backend.search_sweep)
+    xmin, xmax, ymin, ymax = sweep.extent
+    altitude_m = 20.0        # the P1.7 base searcher layer (fleet_safety.base_layer_alt_m)
+    pad = (-606.0, -15.0)    # searcher pad, as in the construct tests above
+    waypoints = sweep.lanes((xmin, xmax, ymin, ymax), altitude_m, pad)
+    lane_xs = sorted({x for x, _ in waypoints})
+    swath_m = min(footprint_m(altitude_m))
+    for mid, (x, y) in P17_PLANTED_MARKERS.items():
+        assert any(abs(x - lx) <= swath_m / 2.0 for lx in lane_xs), (mid, x, lane_xs, swath_m)
+        assert ymin - 1e-9 <= y <= ymax + 1e-9, (mid, y)
 
 
 def test_explicit_fleet_routes_still_refuse_low_alt_verification(tmp_path):

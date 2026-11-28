@@ -116,3 +116,12 @@ perception:
   aruco_dict_name: DICT_4X4_50
   verify_max_alt_m: 16.5
   low_alt_verification: true
+  # Measured on P1.7-2UAV-MULTIHOP-03 (logs/p17_multihop_03/evidence_flight/mission/flight_summary.json):
+  # Real-Time Factor mean 5.81, max 6.96; MAVLink position stream is paced by telemetry_rate_hz (5, a WALL-clock
+  # rate), not by the sim clock. At RTF 6.96 a nominal 1/5 = 0.2 wall-s position-update gap is 0.2 * 6.96 = 1.39
+  # simulated seconds between fresh poses - already over the module default (camera_pipeline.POSE_MAX_AGE_S = 1.0
+  # simulated second), which is why that run saw 499 stale_pose rejections against only 396 legal-altitude-eligible
+  # sightings (reporting_summary.json camera block) even though every sighting had a pose less than 1 real
+  # position-update period old. 1.5 s covers the measured worst case (1.39 s) with a small margin and is still
+  # under 2 position-update periods (2.8 s): a pose this old is stale, not merely between two fresh ones.
+  detect_max_pose_age_s: 1.5

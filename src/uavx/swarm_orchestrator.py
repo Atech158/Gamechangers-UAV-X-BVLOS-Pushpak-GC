@@ -4476,6 +4476,9 @@ class SwarmOrchestrator:
             if leg["outcome"] in ("COMPLETE", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
                 continue
             await self._dispatch(u_id, "hold", Owner.MISSION)   # this vehicle only; recovered with the others
+        if self.verification is not None:
+            drain_ids = [u for u in ids if res["legs"].get(u, {}).get("outcome") == "COMPLETE" and not withdrawn(u)]
+            res["verification_drain_rounds"] = await self._drain_pending_verifications(drain_ids, alts)
         clock.update()
         res["sweep_sim_s"] = round(clock.sim_elapsed_s - sweep_start_sim, 1)
         if self._progress_stopped():
@@ -5439,6 +5442,7 @@ class SwarmOrchestrator:
             confirm_frames=self.perception_config.confirm_frames,
             known_reported_marker_ids=self.known_reported_marker_ids,
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
+            pose_max_age_s=self.perception_config.detect_max_pose_age_s,
             hfov_rad=math.radians(self.perception_config.hfov_deg),
             vfov_rad=math.radians(self.perception_config.vfov_deg),
             observation_gate=observation_gate if self.search_sweep is not None else None,
@@ -5581,6 +5585,33 @@ class SwarmOrchestrator:
             manager = getattr(self, '_airspace_reservations', None)
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
+
+    async def _drain_pending_verifications(self, drain_ids: Sequence[str], alts: Mapping[str, float]) -> int:
+        """Phase 1.7 fix: a candidate that is QUEUED or still ASSIGNED when the last search lane is flown must get
+        its low-altitude divert BEFORE recovery starts (honest confirm-or-timeout), not be silently abandoned to
+        RTH. ``drain_ids`` are idle (COMPLETE, hovering) searchers; each gets repeated chances until every task
+        resolves to COMPLETED or ABANDONED - terminal states, since VerifierQueue.assign() never re-queues an
+        ABANDONED task - and _verification_at_waypoint's own verification_timeout_s bounds each attempt, so this
+        is bounded even when no safe or free searcher exists for a candidate. Returns the number of rounds run."""
+        if self.verification is None or not drain_ids or self._progress_stopped():
+            return 0
+        queue = self.verification.queue
+
+        def pending_tasks():
+            return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
+
+        rounds = 0
+        while drain_ids and pending_tasks() and not self._progress_stopped() and rounds < len(queue.tasks) + 10:
+            rounds += 1
+            before = {tid: t.status for tid, t in queue.tasks.items()}
+            for u_id in drain_ids:
+                if self._progress_stopped():
+                    break
+                await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
+            if len(queue.tasks) == len(before) and all(
+                    queue.tasks[tid].status == st for tid, st in before.items()):
+                break    # a full round with no status change: nothing further is assignable right now
+        return rounds
 
     def _free_verification_searchers(self, ids: Sequence[str]) -> Dict[str, Tuple[float, float, float]]:
         """Fresh, airborne, non-withdrawn positions of candidate searchers: the pool ``VerifierQueue.assign``

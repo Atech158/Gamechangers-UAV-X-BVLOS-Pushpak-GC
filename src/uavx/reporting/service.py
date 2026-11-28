@@ -15,7 +15,7 @@ from typing import Any, Callable, Dict, Iterable, Optional, Tuple
 
 from uavx.competition import OFFICIAL_LIMITS
 from uavx.perception.aruco_detector import ArUcoDetector
-from uavx.perception.camera_pipeline import CAMERA_HFOV_RAD, CameraPipeline, PoseHistory, PoseSample, RawCameraFrame, SimClockTracker, project_pixel_to_ground
+from uavx.perception.camera_pipeline import CAMERA_HFOV_RAD, POSE_MAX_AGE_S, CameraPipeline, PoseHistory, PoseSample, RawCameraFrame, SimClockTracker, project_pixel_to_ground
 from uavx.perception.candidates import CandidateTracker
 from uavx.perception.objects import FrameRef, ObjectDetectionWorker, with_ground
 from uavx.planner.target_registry import CoverageGrid, ReportingState, TargetRegistry, footprint_half_extents
@@ -35,7 +35,7 @@ class DetectionReportingService:
                  deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s, detector: Optional[Any] = None,
                  confirm_frames: int = 2, message_filter: Optional[Callable] = None, coverage_cell_m: float = 25.0,
                  known_reported_marker_ids: Iterable[int] = (), object_worker: Optional[ObjectDetectionWorker] = None,
-                 verify_max_alt_m: Optional[float] = None):
+                 verify_max_alt_m: Optional[float] = None, pose_max_age_s: float = POSE_MAX_AGE_S):
         self.candidates = CandidateTracker() if object_worker is not None or verify_max_alt_m is not None else None
         self.object_worker, self.object_errors, self.object_counts = object_worker, 0, {}
         self.reference = ClockSource.WORLD_SIM
@@ -52,7 +52,8 @@ class DetectionReportingService:
         self.pipeline = CameraPipeline(self.detector, self.poses, self.clock, hfov_rad, confirm_frames,
                                        on_sighting=self._on_sighting,
                                        known_reported_marker_ids=known_reported_marker_ids,
-                                       verify_max_alt_m=verify_max_alt_m, on_candidate=self._on_marker_candidate)
+                                       verify_max_alt_m=verify_max_alt_m, on_candidate=self._on_marker_candidate,
+                                       pose_max_age_s=pose_max_age_s)
         self.evidence = EvidenceStore(self.output_dir / "evidence_uav")
         self.gcs = GcsReportReceiver(self.reference, self.output_dir / "evidence_gcs", relay.gcs_id, deadline_s,
                                      event_sink=self._log_event)
