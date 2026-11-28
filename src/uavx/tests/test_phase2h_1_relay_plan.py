@@ -58,6 +58,19 @@ def test_chain_heads_toward_the_area_and_stops_at_its_centroid():
     assert len(stations) < 5 and any("centroid" in p for p in problems)   # surplus relays are refused, not stacked
 
 
+def test_centred_gcs_can_extend_connectivity_into_a_large_area():
+    gcs = (0.0, 0.0, 0.0)
+    stations, problems = chain_stations(gcs, (-250.0, 250.0, -250.0, 250.0), [20.0, 20.0], 90.0)
+    assert not problems
+    assert len(stations) == 2
+    assert not connected((200.0, 0.0, 20.0), gcs, [], 90.0)
+    assert connected((200.0, 0.0, 20.0), gcs, stations, 90.0)
+    prev = gcs
+    for station in stations:
+        assert math.dist(prev, station.position) <= 90.0 + 1e-6
+        prev = station.position
+
+
 def test_roles_take_the_pads_nearest_the_gcs_as_relays():
     fleet = [veh("a", 1, -350.0), veh("b", 2, -356.0), veh("c", 3, -344.0)]
     relays, searchers = assign_roles(fleet, 1, (GCS[0], GCS[1]))

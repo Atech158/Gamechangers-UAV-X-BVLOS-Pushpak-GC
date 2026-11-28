@@ -1,0 +1,100 @@
+{
+  "a_min_mps2": 2.9161235690116984,
+  "command_response_latency_max_s": 0.5957271199999923,
+  "commanded_speed_mps": 4.8,
+  "created_utc": "2026-11-27T07:55:06.617417+00:00",
+  "flight_id": "61a902fe-e255-470b-9ce2-dd0c8ab2ac5c",
+  "hold_drift_max_m": 5.630233803425558,
+  "label": "PROVISIONAL",
+  "mission_revision": "86083e8b8147212882b2dcafd32d3b204969bbff",
+  "position_uncertainty_max_m": 1.5,
+  "position_uncertainty_source": "ASSUMED_CONFIG",
+  "processing_delay_max_s": 0.0007723479998276161,
+  "raw_trials_path": "raw_trials.json",
+  "raw_trials_sha256": "ea424e45cc7cdeb672a6b7643013aaa0ef7e8a5b903c0daea60e7a7a6b1569e5",
+  "schema": "uavx.staged_stop_budget.v1",
+  "sim_revision": "1445efb2820d151dee40b79ef4128dca7e4a75e02630b49354e557c7e35e66eb",
+  "summary": {
+    "a_min_mps2": 2.9161235690116984,
+    "climb_abort_conservatism_check": "unavailable: stop not observed",
+    "command_response_latency_max_s": 0.5957271199999923,
+    "conservatism_check": [
+      {
+        "covered_by_latency": false,
+        "direction": "departure",
+        "equivalent_deceleration_mps2": 4.628565803952196,
+        "observed_stopping_distance_m": 5.05659294128418,
+        "predicted_stopping_distance_m": 6.559102508954005,
+        "trial_index": 0
+      },
+      {
+        "covered_by_latency": false,
+        "direction": "departure",
+        "equivalent_deceleration_mps2": 3.9626973305896875,
+        "observed_stopping_distance_m": 5.47456169128418,
+        "predicted_stopping_distance_m": 6.606350681297105,
+        "trial_index": 1
+      },
+      {
+        "covered_by_latency": false,
+        "direction": "departure",
+        "equivalent_deceleration_mps2": 4.265537025337959,
+        "observed_stopping_distance_m": 5.42486572265625,
+        "predicted_stopping_distance_m": 6.729051995947142,
+        "trial_index": 2
+      },
+      {
+        "covered_by_latency": false,
+        "direction": "departure",
+        "equivalent_deceleration_mps2": 4.650718216347225,
+        "observed_stopping_distance_m": 5.074003219604492,
+        "predicted_stopping_distance_m": 6.597940277933119,
+        "trial_index": 3
+      },
+      {
+        "covered_by_latency": false,
+        "direction": "return",
+        "equivalent_deceleration_mps2": 4.057110923728793,
+        "observed_stopping_distance_m": 5.44769287109375,
+        "predicted_stopping_distance_m": 6.642018161305801,
+        "trial_index": 4
+      }
+    ],
+    "equivalent_deceleration_min_mps2": 3.9626973305896875,
+    "hold_drift_max_m": 5.630233803425558,
+    "observed_mean_deceleration_min_mps2": 2.9161235690116984,
+    "observed_stopping_distance_max_m": 5.47456169128418,
+    "position_uncertainty_max_m": 1.5,
+    "status": "PROVISIONAL \u2014 pending organizer written confirmation",
+    "telemetry_age_max_s": 0.01941075600007025,
+    "telemetry_age_p95_s": 0.01941075600007025,
+    "time_to_stop_max_s": 1.6000000000000227,
+    "total_latency_max_s": 0.6159102239998901,
+    "tracking_error_max_m": 0.42925129644572735,
+    "trial_count": 5,
+    "trial_estimators": [
+      {
+        "covered_by_latency": false,
+        "equivalent_deceleration_mps2": 4.628565803952196
+      },
+      {
+        "covered_by_latency": false,
+        "equivalent_deceleration_mps2": 3.9626973305896875
+      },
+      {
+        "covered_by_latency": false,
+        "equivalent_deceleration_mps2": 4.265537025337959
+      },
+      {
+        "covered_by_latency": false,
+        "equivalent_deceleration_mps2": 4.650718216347225
+      },
+      {
+        "covered_by_latency": false,
+        "equivalent_deceleration_mps2": 4.057110923728793
+      }
+    ]
+  },
+  "telemetry_age_max_s": 0.01941075600007025,
+  "tracking_error_max_m": 0.42925129644572735
+}

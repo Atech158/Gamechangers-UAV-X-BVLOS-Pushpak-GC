@@ -137,6 +137,15 @@ def interrupts(orch):
     return {e["uav"]: e for e in orch.safety_timeline.get("climb_interruptions", [])}
 
 
+def assert_landed_after_safety_stop(orch):
+    tl = orch.safety_timeline
+    assert orch._stop_request == "SAFETY_RECOVERY_REQUIRED"
+    assert tl["airborne_after_recovery"] == []
+    assert set(tl["final_vehicle_status"]) == set(orch.drones)
+    assert all(v["status"] == "CONFIRMED_LANDED_DISARMED" for v in tl["final_vehicle_status"].values())
+    assert tl["recovery_status"] == "DISARMED_ATTENTION_REQUIRED"
+
+
 def commands_after_takeoff(fake):
     names = fake.names()
     return names[names.index("takeoff") + 1:] if "takeoff" in names else names
@@ -262,7 +271,7 @@ def test_critical_battery_with_position_during_climb(cf, tmp_path, n):
     u = V[2] if n > 2 else V[0]
     assert interrupts(orch)[u]["reason"] == "BATTERY_CRITICAL_BATTERY"
     assert interrupts(orch)[u]["outcome"] == "INTERRUPTED_HELD"
-    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+    assert_landed_after_safety_stop(orch)
 
 
 def test_critical_battery_without_gps_gets_the_existing_forced_landing_not_a_hold(cf, tmp_path):
@@ -276,7 +285,7 @@ def test_critical_battery_without_gps_gets_the_existing_forced_landing_not_a_hol
     assert calls_of(f[V[1]], "forced_land") and not calls_of(f[V[1]], "hold")
     assert not calls_of(f[V[0]], "forced_land")
     assert not calls_of(f[V[1]], "return_to_spawn")                    # never re-commanded after its landing
-    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+    assert_landed_after_safety_stop(orch)
 
 
 def test_battery_unknown_minus_one_interrupts_the_climb(cf, tmp_path):

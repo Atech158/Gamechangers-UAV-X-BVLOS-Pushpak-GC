@@ -82,6 +82,14 @@ class SearchSweep:
     deadline_wall_s: float = 2400.0
     safety_tick_wall_s: float = 0.5
     recovery_confirm_wall_s: float = 120.0
+    # Phase 1.9 campaign fix: 0 (default) = unchanged single-mission behaviour, where a searcher the endurance
+    # budget trims to zero lanes still launches and lands with everyone else (a single mission has no next wave
+    # to give it a lane later, so this keeps every harness/acceptance invariant about the full requested fleet
+    # participating). 1 = a multi-wave campaign may instead drop such a
+    # searcher from THIS wave before flight and re-plan without it, so the budget is not spent recovering a
+    # vehicle that would fly no search lane; the campaign keeps it eligible for the next wave. Campaign waves
+    # with coverage history also enable this behavior without changing the default.
+    drop_laneless_searchers: float = 0.0
 
     @classmethod
     def from_dict(cls, raw: Optional[Mapping[str, Any]]) -> "SearchSweep":
@@ -112,6 +120,8 @@ class SearchSweep:
                              "relay_safety_margin in (0, 1]")
         if s.hold_sim_s < 0 or s.recovery_confirm_wall_s < 0 or s.geofence_margin_m < 0:
             raise ValueError("search_sweep hold, recovery confirmation and geofence margin must be non-negative")
+        if s.drop_laneless_searchers not in (0.0, 1.0):
+            raise ValueError("search_sweep drop_laneless_searchers must be 0 or 1")
         return s
 
     # ------------------------------------------------------------------ geometry

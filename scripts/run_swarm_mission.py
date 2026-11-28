@@ -19,7 +19,7 @@ project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root / "src"))
 
 from uavx.config import load_mission_config, MISSION_MAX_DURATION_S
-from uavx.swarm_orchestrator import SwarmOrchestrator
+from uavx.swarm_orchestrator import FleetRoutePlanningError, SwarmOrchestrator
 from uavx.telemetry.pdr import format_pdr
 from uavx.flight.recovery_outcome import needs_attention
 
@@ -53,6 +53,14 @@ def refuse_unseparated_fleet(orchestrator):
         logger.critical("Refused: %d vehicles without fleet_safety.enforce_min_separation. Nothing was started.",
                         len(orchestrator.fleet_identities))
         sys.exit(2)
+
+
+def staged_failure_exit_code(reason):
+    """Exit 4 signals a staged flight failure requiring safety review."""
+    return 4 if reason in {
+        'STAGED_DEGRADED', 'STAGED_COMMAND_FAILED', 'STAGED_TIMEOUT',
+        'STAGED_ABORT_HOLD', 'STAGED_SEPARATION_UNVERIFIED',
+    } else 0
 
 
 def main():
@@ -233,25 +241,29 @@ def main():
         disturbances_input = args.disturbances
         logger.info("Loaded disturbances from CLI string: %s", disturbances_input)
 
-    orchestrator = SwarmOrchestrator(
-        config=config,
-        sim_mode=args.sim_mode,
-        num_uavs=args.num_uavs,
-        is_smoke_test=args.smoke_test,
-        custom_log_dir=args.log_dir,
-        world_sdf_path=world_sdf_path,
-        fault_scenario=args.fault_scenario,
-        enable_voice=args.voice,
-        disturbances=disturbances_input,
-        flight_backend=args.flight_backend,
-        uavsim_manifest=args.uavsim_manifest,
-        uavsim_vehicle=args.uavsim_vehicle,
-        deadline_epoch_s=args.deadline_epoch,
-        uavsim_vehicles=args.uavsim_vehicles,
-        flight_pins=args.flight_pins,
-        m001_weights=args.m001_weights,
-        m001_python=args.m001_python,
-    )
+    try:
+        orchestrator = SwarmOrchestrator(
+            config=config,
+            sim_mode=args.sim_mode,
+            num_uavs=args.num_uavs,
+            is_smoke_test=args.smoke_test,
+            custom_log_dir=args.log_dir,
+            world_sdf_path=world_sdf_path,
+            fault_scenario=args.fault_scenario,
+            enable_voice=args.voice,
+            disturbances=disturbances_input,
+            flight_backend=args.flight_backend,
+            uavsim_manifest=args.uavsim_manifest,
+            uavsim_vehicle=args.uavsim_vehicle,
+            deadline_epoch_s=args.deadline_epoch,
+            uavsim_vehicles=args.uavsim_vehicles,
+            flight_pins=args.flight_pins,
+            m001_weights=args.m001_weights,
+            m001_python=args.m001_python,
+        )
+    except FleetRoutePlanningError as exc:
+        logger.error("Exit 2: fleet route planning refused the mission before takeoff: %s", exc)
+        sys.exit(2)
     if args.sim_mode == "sitl" and getattr(getattr(orchestrator, "fleet_safety_cfg", None), "require_flight_pins", False):
         from uavx.safety.flight_pins import ground_truth_guard
         sys.addaudithook(ground_truth_guard)
@@ -400,6 +412,9 @@ def main():
         if args.voice:
             from uavx.telemetry.mobile_audio_server import stop_mobile_audio_server
             stop_mobile_audio_server()
+        if getattr(summary, "termination_reason", None) == "FLEET_PREFLIGHT_FAILED":
+            logger.error("Exit 2: fleet preflight refused the mission before takeoff.")
+            sys.exit(2)
         if getattr(summary, "termination_reason", None) == "RECOVERY_UNCONFIRMED":
             logger.critical("Exit 3: recovery NOT confirmed (a vehicle may be airborne). Do NOT stop the simulator.")
             sys.exit(3)
@@ -423,6 +438,9 @@ def main():
             logger.error("Landed and disarmed, but the simulation ran below the accepted real-time factor for too long: "
                          "this flight is not accepted (short_hop_result.rtf).")
             sys.exit(8)
+        if staged_failure_exit_code(getattr(summary, "termination_reason", None)):
+            logger.error("Exit 4: staged flight failed (%s).", summary.termination_reason)
+            sys.exit(4)
         if (getattr(summary, "termination_reason", None) == "RECOVERY_OPERATOR_INTERVENTION"
                 or needs_attention(getattr(summary, "termination_reason", None), orchestrator.safety_timeline)):
             # Phase 2F-1c-C: every vehicle is down and disarmed, but a recovery decision needed a human: not a success.

@@ -204,6 +204,82 @@ def test_carrying_back_into_range_delivers_and_records_the_true_latency():
     assert timing.status == ReportStatus.WITHIN_DEADLINE and 6.0 < timing.latency_s < 7.5
 
 
+def test_disconnected_relay_carries_both_parts_until_it_reaches_gcs():
+    net = Net({"U1": (-100.0, 0.0, 20.0), "R1": (-190.0, 0.0, 20.0)})
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.run(2.0)
+    assert not net.gcs.is_confirmed(p.packet_id)
+    assert [(h.from_node, h.to_node) for h in net.link.hops] == [("U1", "R1")] * 2
+    assert p.packet_id in net.link._packets
+    net.pos["R1"] = (-300.0, 0.0, 20.0)
+    net.run(2.0)
+    assert net.gcs.is_confirmed(p.packet_id)
+    assert all(h.range_m <= 100.0 for h in net.link.hops)
+    assert net.link.stats()["undelivered_at_source"] == 1  # no return route for an ACK
+
+
+def test_partial_relay_obeys_outage_and_does_not_cycle():
+    net = Net({"U1": (-100.0, 0.0, 20.0), "R1": (-190.0, 0.0, 20.0)})
+    net.relay.set_link_override("U1", "R1", loss_rate=1.0, is_connected=False)
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.run(2.0)
+    assert not net.link.hops
+    net.relay.clear_link_override("U1", "R1")
+    net.run(2.0)
+    net.pos["U1"] = (-250.0, 0.0, 20.0)  # now nearer the GCS; it was already visited
+    net.run(2.0)
+    assert len(net.link.hops) == 2 and not net.gcs.is_confirmed(p.packet_id)
+
+
+def test_failed_carrier_does_not_block_source_retry():
+    net = Net({"U1": (-100.0, 0.0, 20.0), "R1": (-190.0, 0.0, 20.0)})
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.run(1.0)
+    assert len(net.link.hops) == 2
+    net.relay.failed_nodes.add("R1")
+    net.pos["U1"] = (-300.0, 0.0, 20.0)
+    net.run(6.0)
+    assert net.gcs.is_confirmed(p.packet_id)
+    assert net.link.stats()["acknowledged"] == 1
+
+
+def test_lost_report_is_retried_while_evidence_waits_at_carrier():
+    net = Net({"U1": (-100.0, 0.0, 20.0), "R1": (-190.0, 0.0, 20.0)})
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.link._queues["U1"].popleft()  # model a lost report, with evidence still in flight
+    net.run(5.0)
+    assert net.link.resends_total == 1
+    assert len(net.link._queues["R1"]) == 2
+    net.pos["R1"] = (-300.0, 0.0, 20.0)
+    net.run(1.0)
+    assert net.gcs.is_confirmed(p.packet_id)
+
+
+def test_report_after_early_evidence_acknowledges_only_after_verification():
+    net = Net({"U1": (-300.0, 0.0, 20.0)})
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.link._queues["U1"].rotate(1)  # evidence reaches the receiver first
+    net.run(1.0)
+    assert net.gcs.is_confirmed(p.packet_id)
+    assert net.link.stats()["acknowledged"] == 1
+
+
+def test_ack_requires_reverse_direction_connectivity():
+    net = Net({"U1": (-300.0, 0.0, 20.0)})
+    net.relay.link_overrides[(net.gcs_node, "U1")] = LinkQuality(1.0, 10.0, -120.0, False, 0.0)
+    p, blob = packet()
+    net.link.submit(p, blob, net.t)
+    net.run(1.0)
+    assert net.gcs.is_confirmed(p.packet_id)
+    assert net.link.stats()["acknowledged"] == 0
+    assert p.packet_id in net.link._packets
+
+
 def test_carrying_too_long_is_late_however_fast_the_final_hop():
     net = Net({"U1": (-200.0, 0.0, 20.0)})
     p, blob = packet()
@@ -261,6 +337,16 @@ def test_range_lost_during_a_transfer_aborts_the_hop_and_it_is_not_credited():
     net.pos["U1"] = (-300.0, 0.0, 20.0)
     net.run(6.0)
     assert net.gcs.is_confirmed(p.packet_id)
+
+
+def test_degraded_link_during_transfer_aborts_before_receipt():
+    net = Net({"U1": (-300.0, 0.0, 20.0)}, ReportLinkConfig(bandwidth_bytes_per_s=1000.0))
+    p, blob = packet(blob=b"x" * 3000)
+    net.link.submit(p, blob, net.t)
+    net.run(0.5)
+    net.relay.set_link_override("U1", net.gcs_node, loss_rate=0.9, is_connected=True)
+    net.run(2.0)
+    assert net.link.hop_aborts >= 1 and not net.gcs.reports
 
 
 def test_outage_from_the_disturbance_layer_stops_reports_until_cleared():

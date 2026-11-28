@@ -29,7 +29,7 @@ def main():
     print("=" * 80)
     print(f"Local Server URL : http://{host}:{port}")
     print(f"Camera Topic     : /ardupilot_iris_gimbal_0/gimbal_cam/image_raw")
-    print(f"MAVLink Polling  : UDP 127.0.0.1:14750..14780 (extra_out)")
+    print(f"MAVLink Polling  : UDP 127.0.0.1:14651..14681 (extra_out)")
     print(f"Security Mode    : STRICT LOCALHOST BINDING (127.0.0.1)")
     print("-" * 80)
     print("MAC SSH TUNNEL COMMAND:")
