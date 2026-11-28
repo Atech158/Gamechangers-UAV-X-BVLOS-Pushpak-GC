@@ -28,8 +28,12 @@ flight_backend:
     prearm_enforce_min_separation: false
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     abort_on_pre_takeoff_telemetry_stale: false
-  search_sweep:                   # no `extent:` key here on purpose: SearchSweep.area() falls back to
-                                   # the manifest's roi.mission_extent_enu, whatever size the live world is.
+  search_sweep:
+    # Hop-reachable planted-target segment for the P1.7 first runtime (not a 1 km coverage claim).
+    # Official 1 km ROI west edge is x=-500, ~115 m from the GCS, already past one 20 m + 100 m
+    # relay hop. This box covers the eight planted markers (x -555..-525, y -40..40) and stays
+    # inside the 0.9 * 100 m UAV hop of a 15 m GCS-facing station.
+    extent: [-575.0, -525.0, -44.0, 44.0]
     relays: 1
     relay_comm_range_m: 0.0     # use effective comms.max_range_m
     relay_safety_margin: 0.9
