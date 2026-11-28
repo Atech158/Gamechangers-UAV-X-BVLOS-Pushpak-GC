@@ -285,6 +285,8 @@ class PerceptionConfig:
     verification_candidate_max_age_s: float = 120.0
     coverage_max_pose_age_s: float = 1.0
     coverage_max_tilt_deg: float = 30.0
+    coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
+    coverage_max_altitude_m: float = 25.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
 
 
@@ -554,6 +556,8 @@ def load_mission_config(
             max_marker_id=int(perc.get("max_marker_id", 9)),
             coverage_max_pose_age_s=float(perc.get("coverage_max_pose_age_s", PerceptionConfig.coverage_max_pose_age_s)),
             coverage_max_tilt_deg=float(perc.get("coverage_max_tilt_deg", PerceptionConfig.coverage_max_tilt_deg)),
+            coverage_min_altitude_m=float(perc.get("coverage_min_altitude_m", PerceptionConfig.coverage_min_altitude_m)),
+            coverage_max_altitude_m=float(perc.get("coverage_max_altitude_m", PerceptionConfig.coverage_max_altitude_m)),
             hfov_deg=float(perc.get("hfov_deg", PerceptionConfig.hfov_deg)),
             vfov_deg=float(perc.get("vfov_deg", PerceptionConfig.vfov_deg)),
             enable_ai_guidance=bool(perc.get("enable_ai_guidance", False)),

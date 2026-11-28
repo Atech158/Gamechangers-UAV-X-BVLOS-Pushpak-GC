@@ -4,6 +4,7 @@ This is a planning primitive, not a flight authorization. Every pair of complete
 tracks is checked for arbitrary holds, including the planned return to the pad.
 The executor must still enforce the same routes and live safety gates.
 """
+import itertools
 import math
 
 from uavx.flight.fleet_safety import _segment_distance
@@ -120,33 +121,56 @@ def _infer_return_corridor(route, pad, need):
     xs = [p[0] for p in route]
     ys = [p[1] for p in route]
     xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
-    best = None
-    for a, b in zip(route, route[1:]):
+
+    def classify(a, b):
         length = math.hypot(b[0] - a[0], b[1] - a[1])
         if length < need:
-            continue
+            return None
         if abs(a[1] - b[1]) <= 1e-6:
             y = a[1]
             if abs(y - ymin) <= 1e-6:
-                cand = (gate, "south", ymin, length)
-            elif abs(y - ymax) <= 1e-6:
-                cand = (gate, "north", ymax, length)
-            else:
-                continue
+                return (gate, "south", ymin, length)
+            if abs(y - ymax) <= 1e-6:
+                return (gate, "north", ymax, length)
         elif abs(a[0] - b[0]) <= 1e-6:
             x = a[0]
             if abs(x - xmin) <= 1e-6:
-                cand = (gate, "west", xmin, length)
-            elif abs(x - xmax) <= 1e-6:
-                cand = (gate, "east", xmax, length)
-            else:
-                continue
-        else:
-            continue
-        if best is None or cand[3] > best[3]:
-            best = cand
-    if best is None:
+                return (gate, "west", xmin, length)
+            if abs(x - xmax) <= 1e-6:
+                return (gate, "east", xmax, length)
         return None
+
+    # Use the planned entry/exit ring, not a mid-route lane that happens to
+    # sit on the current bounding box (trimming the last east lane and
+    # retracing it would otherwise switch the corridor from "north" to "east"
+    # and send interrupted returns through the teammate's lanes).
+    def first_after_leaving(points):
+        away = False
+        for a, b in zip(points, points[1:]):
+            if min(math.hypot(a[0] - pad[0], a[1] - pad[1]),
+                   math.hypot(b[0] - pad[0], b[1] - pad[1])) >= 2 * need:
+                away = True
+            if not away:
+                continue
+            cand = classify(a, b)
+            if cand is not None:
+                return cand
+        return None
+
+    entry = first_after_leaving(route)
+    exit_ = first_after_leaving(list(reversed(route)))
+    ring = [c for c in (entry, exit_) if c is not None]
+    if not ring:
+        # Fall back to the longest bbox edge on the whole route.
+        best = None
+        for a, b in zip(route, route[1:]):
+            cand = classify(a, b)
+            if cand is not None and (best is None or cand[3] > best[3]):
+                best = cand
+        ring = [best] if best is not None else []
+    if not ring:
+        return None
+    best = max(ring, key=lambda c: c[3])
     return best[0], best[1], best[2]
 
 
@@ -418,6 +442,29 @@ def _gate_points(pads, need):
     return gates
 
 
+def _enter_extent(start, extent):
+    """Move from a pad/gate outside the scored area onto its boundary before a long transit.
+
+    Official FrameCoverage geofence-rejects any pose outside the coverage extent
+    (ROI intersected with the campaign fence). Close official pads sit at x=-606 m,
+    west of the 1 km ROI (x=-500 m). A long north/south run at the pad meridian
+    therefore scores nothing; the same run on the west ROI edge is inside the
+    extent and is a shorter approach to the first in-ROI lane.
+    """
+    xmin, xmax, ymin, ymax = (float(v) for v in extent)
+    x, y = float(start[0]), float(start[1])
+    if xmin <= x <= xmax and ymin <= y <= ymax:
+        return [(x, y)]
+    nx = min(max(x, xmin), xmax)
+    ny = min(max(y, ymin), ymax)
+    via = [(x, y)]
+    if (nx, y) != via[-1]:
+        via.append((nx, y))
+    if (nx, ny) != via[-1]:
+        via.append((nx, ny))
+    return _dedupe_path(via)
+
+
 def _perimeter_via(start, goal, extent, side):
     xmin, xmax, ymin, ymax = (float(v) for v in extent)
     if side == "south":
@@ -460,17 +507,44 @@ def _gated_perimeter_plan(extent, pads, lanes, need):
     xmin, xmax, ymin, ymax = (float(v) for v in extent)
     gated_lanes = {}
     routes = {}
+    # plan_lanes splits close-pad vehicles into west/east x-blocks. That forces
+    # the east vehicle into a long in-ROI transit (~525 m) before its first lane,
+    # which blows the official 1200 s budget and left COVERAGE-07's second UAV
+    # on an empty out-of-ROI tour. Give both vehicles the full width, split into
+    # non-overlapping north/south halves, so each enters from the near ROI edge.
+    xs = sorted({float(a[0]) for segs in lanes.values() for a, b in segs})
+    if len(xs) >= 2:
+        spacing = min(xs[i + 1] - xs[i] for i in range(len(xs) - 1) if xs[i + 1] - xs[i] > 1e-6)
+        filled = [xs[0]]
+        for x in xs[1:]:
+            while x - filled[-1] > spacing * 1.51:
+                filled.append(filled[-1] + spacing)
+            if x - filled[-1] > 1e-9:
+                filled.append(x)
+        xs = filled
+    mid = 0.5 * (ymin + ymax)
     for i, name in enumerate(names):
         side = "south" if i % 2 == 0 else "north"
         if side == "south":
-            y_lo, y_hi = ymin, ymax - need
+            y_lo, y_hi = ymin, mid - need / 2.0
         else:
-            y_lo, y_hi = ymin + need, ymax
+            y_lo, y_hi = mid + need / 2.0, ymax
         clipped = []
-        for a, b in lanes[name]:
-            item = _clip_lane(a, b, y_lo, y_hi)
+        for x in xs:
+            item = _clip_lane((x, y_lo), (x, y_hi), y_lo, y_hi)
             if item is not None:
                 clipped.append(item)
+        pad_xs = [float(p[0]) for p in pads.values()]
+        x_lo, x_hi = xmin, xmax
+        # Pads west (official 1 km: x=-606) enter along xmin; keep lanes a full
+        # `need` east of that in-extent transit so FrameCoverage and R_SAFE agree.
+        if max(pad_xs) < xmin:
+            x_lo = xmin + need
+        elif min(pad_xs) > xmax:
+            x_hi = xmax - need
+        clipped = [item for item in clipped
+                   if x_lo - 1e-9 <= item[0][0] <= x_hi + 1e-9
+                   and x_lo - 1e-9 <= item[1][0] <= x_hi + 1e-9]
         if not clipped:
             raise ValueError(f"{name}: no search lane remains after transit-corridor crop")
         gated_lanes[name] = clipped
@@ -489,9 +563,10 @@ def _gated_perimeter_plan(extent, pads, lanes, need):
                 lane_pts.extend((b, a)); prev = a
         pad = (float(pads[name][0]), float(pads[name][1]))
         gate = gates[name]
-        go = _perimeter_via(gate, lane_pts[0], extent, side)
-        back = _perimeter_via(lane_pts[-1], gate, extent, side)
-        routes[name] = _dedupe_path([pad] + go + lane_pts[1:-1] + back + [pad])
+        entry = _enter_extent(gate, extent)
+        go = _perimeter_via(entry[-1], lane_pts[0], extent, side)
+        back = _perimeter_via(lane_pts[-1], entry[-1], extent, side)
+        routes[name] = _dedupe_path([pad] + entry + go[1:] + lane_pts[1:-1] + back + entry[::-1][1:] + [pad])
     return gated_lanes, routes
 
 
@@ -620,6 +695,44 @@ def endurance_costs(routes, recovery_order, **kwargs):
 
 
 
+def _axis_aligned_join(head, tail):
+    """Join two polylines with an axis-aligned via; never insert a diagonal.
+
+    Splicing a south-edge lane end directly to a north-west suffix corner would
+    cut across the other vehicle's in-ROI lanes and fail the 22 m check. Prefer
+    a via that already lies on the existing route (retrace a flown lane or edge).
+    """
+    head, tail = list(head), list(tail)
+    if not head:
+        return tail
+    if not tail:
+        return head
+    p = (float(head[-1][0]), float(head[-1][1]))
+    q = (float(tail[0][0]), float(tail[0][1]))
+    head[-1], tail[0] = p, q
+    if math.hypot(p[0] - q[0], p[1] - q[1]) <= 1e-9:
+        return head + tail[1:]
+    if abs(p[0] - q[0]) <= 1e-9 or abs(p[1] - q[1]) <= 1e-9:
+        return head + tail
+    via_y = (p[0], q[1])
+    via_x = (q[0], p[1])
+
+    def on_route(v):
+        return any(math.hypot(v[0] - e[0], v[1] - e[1]) <= 1e-6 for e in head + tail)
+
+    if on_route(via_y) and not on_route(via_x):
+        via = via_y
+    elif on_route(via_x) and not on_route(via_y):
+        via = via_x
+    elif len(head) >= 2 and abs(float(head[-2][0]) - p[0]) <= 1e-9:
+        via = via_y
+    elif len(head) >= 2 and abs(float(head[-2][1]) - p[1]) <= 1e-9:
+        via = via_x
+    else:
+        via = via_y
+    return head + [via] + tail
+
+
 def _last_trimmable_lane(route, lanes):
     """Remove the last search-lane pair from a route, keeping any gate/perimeter suffix.
 
@@ -628,7 +741,8 @@ def _last_trimmable_lane(route, lanes):
     stripped route[-3:-1] as if that pair were a lane, which raises
     'route tail does not match a lane' on a corridor suffix. Returns
     (shorter_route, removed_lane) or None when no remaining lane pair is in
-    the route body.
+    the route body. The splice is axis-aligned so a trim cannot invent a
+    diagonal through the other vehicle's lanes.
     """
     if len(route) <= 2 or not lanes:
         return None
@@ -639,10 +753,85 @@ def _last_trimmable_lane(route, lanes):
         lane = lane_of.get(key)
         if lane is None:
             continue
-        shorter = list(route[: j + 1]) + list(route[j + 3 :])
+        # Do not _dedupe_path the whole route: classic plans keep a repeated
+        # pad point so the first lane (which starts at the pad) stays visible.
+        shorter = _axis_aligned_join(route[: j + 1], route[j + 3 :])
         if len(shorter) < 2:
-            continue
+            shorter = [route[0], route[-1]]
         return shorter, lane
+    return None
+
+
+
+def _wrap_short_lane(full_route, lanes, start, finish):
+    """Keep the close-pad gate/perimeter prefix and suffix around a shortened lane."""
+    start, finish = tuple(start), tuple(finish)
+    lane_pts = {tuple(p) for ab in lanes for p in ab}
+    idxs = [i for i, p in enumerate(full_route) if tuple(p) in lane_pts]
+    # Index 0 may itself be a lane end (classic routes start the first lane at the pad).
+    prefix = list(full_route[:idxs[0]]) if idxs and idxs[0] > 0 else [full_route[0]]
+    suffix = list(full_route[idxs[-1] + 1:]) if idxs and idxs[-1] + 1 < len(full_route) else [full_route[-1]]
+    # Fly the stub from the end nearer the prefix (the ROI-edge entry), then
+    # join back with an axis-aligned via (no interior diagonal).
+    if math.dist(prefix[-1], finish) < math.dist(prefix[-1], start) - 1e-9:
+        start, finish = finish, start
+    return _dedupe_path(_axis_aligned_join(_axis_aligned_join(prefix, [start, finish]), suffix))
+
+
+def _collapse_laneless(paths, kept, fixed_names):
+    """Replace a laneless gate/perimeter tour with a pad-only stay [pad, pad]."""
+    collapsed = False
+    for name in list(paths):
+        if name in fixed_names or kept.get(name):
+            continue
+        start, end = paths[name][0], paths[name][-1]
+        short = [start, end]
+        if paths[name] != short:
+            paths[name] = short
+            collapsed = True
+    return collapsed
+
+
+def _try_short_in_roi_lanes(routes, lanes, paths, fixed_names, validate, costs, endurance_s):
+    """Wrap a shortened in-ROI segment in each vehicle's original prefix/suffix.
+
+    Prefers giving every search vehicle a lane, then falls back to fewer vehicles,
+    so official 1200 s / 0.25 reserve can keep both UAVs inside the scored extent.
+    """
+    names = [n for n in sorted(paths) if n not in fixed_names and lanes.get(n)]
+    if not names:
+        return None
+    for count in range(len(names), 0, -1):
+        for chosen in itertools.combinations(names, count):
+            for fraction in (1.0, 0.5, 0.25, 0.1, 0.05):
+                trial = dict(paths)
+                kept_try = {n: [] for n in paths}
+                ok = True
+                for name in chosen:
+                    found = False
+                    for a, b in lanes[name]:
+                        for start, end in ((a, b), (b, a)):
+                            finish = tuple(x + fraction * (y - x) for x, y in zip(start, end))
+                            if math.dist(start, finish) <= 1e-6:
+                                continue
+                            trial[name] = _wrap_short_lane(routes[name], lanes[name], start, finish)
+                            try:
+                                validate(trial)
+                            except ValueError:
+                                continue
+                            kept_try[name] = [(start, finish)]
+                            found = True
+                            break
+                        if found:
+                            break
+                    if not found:
+                        ok = False
+                        break
+                if not ok:
+                    continue
+                trial_cost = costs(trial)
+                if max(trial_cost.values()) <= endurance_s + 1e-9:
+                    return kept_try, trial, trial_cost
     return None
 
 
@@ -653,6 +842,8 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
     trimmed = {n: [] for n in routes}
     def costs(rs):
         return endurance_costs(rs, recovery_order, **budget)
+    def validate(rs):
+        validate_interrupted_returns(rs, min_separation_m, position_error_m)
     while True:
         current = costs(paths)
         excess = max(current.values()) - budget['endurance_s']
@@ -671,38 +862,43 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
             try:
                 # A trim that no longer validates (close-pad corridor geometry)
                 # is not a candidate; keep looking for a legal shorter plan.
-                validate_interrupted_returns(trial, min_separation_m, position_error_m)
+                validate(trial)
             except ValueError:
                 continue
             score = max(costs(trial).values())
             candidates.append((score, n, shorter, _lane))
         if not candidates:
+            # Prefer a shortened in-ROI lane over collapsing to a pad-only stay
+            # (pad-only often fits official 1200 s, but then accepted_frames stay 0).
+            if any(lanes.get(n) and not kept.get(n) for n in paths if n not in fixed_names):
+                base = {n: list(r) for n, r in paths.items()}
+                _collapse_laneless(base, kept, fixed_names)
+                short = _try_short_in_roi_lanes(
+                    routes, lanes, base, fixed_names, validate, costs, budget['endurance_s'])
+                if short is not None:
+                    kept_try, trial, trial_cost = short
+                    for name, segs in kept_try.items():
+                        if segs:
+                            kept[name] = segs
+                    return kept, trial, trimmed, trial_cost
+            if _collapse_laneless(paths, kept, fixed_names):
+                validate(paths)
+                continue
+            # Launch + recovery may themselves exceed a tight cap. Stay on the
+            # pad when that fits; otherwise the serial-recovery floor is infeasible.
+            if all(len(paths[n]) <= 2 for n in paths):
+                current = costs(paths)
+                if max(current.values()) <= budget['endurance_s'] + 1e-9:
+                    break
             raise ValueError('fleet endurance budget cannot accommodate launch and serial recovery')
         _, name, shorter, lane = min(candidates, key=lambda c: (c[0], c[1]))
         kept[name].remove(lane)
         trimmed[name].append(lane)
         paths[name] = shorter
-    validate_interrupted_returns(paths, min_separation_m, position_error_m)
-    if any(lanes.values()) and not any(kept.values()):
-        # A whole strip may be too expensive even though part of one is legal.
-        # Try actual shortened lane segments, checking the complete return envelope
-        # and the same endurance model used for the full routes.
-        for name in sorted(paths):
-            if name in fixed_names:
-                continue
-            for a, b in lanes[name]:
-                for start, end in ((a, b), (b, a)):
-                    for fraction in (0.5, 0.25, 0.1, 0.05):
-                        finish = tuple(x + fraction * (y - x) for x, y in zip(start, end))
-                        trial = dict(paths)
-                        trial[name] = paths[name][:1] + [start, finish] + paths[name][1:]
-                        try:
-                            validate_interrupted_returns(trial, min_separation_m, position_error_m)
-                        except ValueError:
-                            continue
-                        trial_cost = costs(trial)
-                        if max(trial_cost.values()) <= budget['endurance_s'] + 1e-9:
-                            kept[name] = [(start, finish)]
-                            return kept, trial, trimmed, trial_cost
-        raise ValueError('fleet endurance budget cannot accommodate a non-empty legal search lane')
+    validate(paths)
+    # A vehicle whose last in-ROI lane was trimmed must not keep a long empty
+    # gate/perimeter tour (COVERAGE-07: UAV1 flew ~1018 m along x=-606 with no lane).
+    if _collapse_laneless(paths, kept, fixed_names):
+        validate(paths)
+        current = costs(paths)
     return kept, paths, trimmed, current
