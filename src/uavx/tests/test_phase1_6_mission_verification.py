@@ -123,3 +123,62 @@ def test_waypoint_approach_confirms_and_returns_to_search():
     assert state.relative_altitude_m == 20 and len(sightings) == 1
     assert orch.verification.gate.events[0]['marker_id'] == 4
     assert next(iter(orch.verification.queue.tasks.values())).status == 'COMPLETED'
+
+
+def test_drain_confirms_a_still_queued_candidate_before_recovery():
+    """Phase 1.7 fix: a candidate that is still QUEUED when the last search lane is flown (no free searcher had
+    reached a waypoint since it was discovered) must not be left for RTH to abandon; the post-sweep drain gives
+    the now-idle searcher a chance to divert, exactly as a mid-sweep waypoint would have."""
+    cfg = load_mission_config(ONE)
+    cfg.perception.verify_max_alt_m = 15
+    cfg.perception.verification_timeout_s = 1
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.config, orch.perception_config = cfg, cfg.perception
+    pose = pose_at(z=20, t=100)
+    state = SimpleNamespace(local_x_m=pose.x, local_y_m=pose.y, relative_altitude_m=20, armed=True)
+    orch.drones = {UAV: SimpleNamespace(state=state)}
+    poses, clock = PoseHistory(), SimClockTracker()
+    pipe = CameraPipeline(ArUcoDetector(), poses, clock, verify_max_alt_m=15)
+    orch.verification = VerificationCoordinator(pipe, CandidateTracker(), distance_m=8, max_age_s=20, timeout_s=10)
+    orch.reporting = SimpleNamespace(clock=clock)
+    orch._verification_active_paths = {}
+    orch._progress_stopped = lambda: False
+    feed_pose(poses, clock, pose)
+    pipe.process(frame_of(render(pose, []), 1, 100))        # establishes the clock offset; no marker in view
+    # Discovered as a high-altitude candidate during the sweep (no sighting fed yet): QUEUED, never ASSIGNED,
+    # because the only searcher never reached a waypoint check after it appeared.
+    orch.verification.add_candidate((pose.x, pose.y), 100, UAV, marker_id=4)
+    assert next(iter(orch.verification.queue.tasks.values())).status == 'QUEUED'
+    commands = []
+    async def dispatch(uav, op, *args):
+        commands.append(op)
+        if op == 'goto_location':
+            altitude = args[-1]
+            state.relative_altitude_m = altitude
+            if altitude == 15:
+                for seq, stamp in ((1, 100.1), (2, 100.2)):
+                    p = pose_at(z=altitude, t=stamp)
+                    feed_pose(poses, clock, p)
+                    pipe.process(frame_of(render(p, [(4, p.x, p.y)]), seq, stamp))
+        return True
+    orch._dispatch = dispatch
+    rounds = asyncio.run(orch._drain_pending_verifications([UAV], {UAV: 20}))
+    assert rounds >= 1
+    assert commands == ['goto_location', 'hold', 'goto_location']
+    assert state.relative_altitude_m == 20
+    assert next(iter(orch.verification.queue.tasks.values())).status == 'COMPLETED'
+
+
+def test_drain_is_a_no_op_without_pending_work_or_a_free_searcher():
+    cfg = load_mission_config(ONE)
+    cfg.perception.verify_max_alt_m = 15
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.config, orch.perception_config = cfg, cfg.perception
+    pipe = CameraPipeline(ArUcoDetector(), PoseHistory(), SimClockTracker(), verify_max_alt_m=15)
+    orch.verification = VerificationCoordinator(pipe, CandidateTracker(), distance_m=8, max_age_s=20, timeout_s=10)
+    orch.drones, orch._progress_stopped = {}, lambda: False
+    assert asyncio.run(orch._drain_pending_verifications([], {})) == 0            # no idle searcher at all
+    orch.verification.add_candidate((0, 0), 100, 'a', marker_id=4)
+    assert asyncio.run(orch._drain_pending_verifications([], {})) == 0            # a pending task, still no searcher
+    orch._progress_stopped = lambda: True
+    assert asyncio.run(orch._drain_pending_verifications(['a'], {'a': 20})) == 0  # already stopped: never attempts

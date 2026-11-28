@@ -262,9 +262,16 @@ class SwarmOrchestrator:
                 # Harness finding 2: layered 1-6 UAV search (5 m layer steps) cannot hold a 3-D R_SAFE when tracks
                 # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
                 # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
+                # Auto-enabling fleet-frame routes for any 2+ UAV search would also
+                # trip the unvalidated fleet_frame_routes + low_alt_verification gate.
+                # P1.7 is 1 searcher + 1 hover relay with low-alt verification: keep
+                # layered altitudes, serial waves, and in-flight separation instead.
+                # An explicit search.fleet_frame_routes: true still refuses as before.
+                low_alt_verification = bool(getattr(getattr(config, "perception", None), "low_alt_verification", False))
                 require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
                                          and not self.fleet_safety_cfg.staged_departure
-                                         and len(self.uavsim_vehicles) >= 2)
+                                         and len(self.uavsim_vehicles) >= 2
+                                         and not low_alt_verification)
                 fleet_route_search = ((fleet_routes_on or require_search_routes)
                                       and bool(getattr(fb_cfg, "search_sweep", None))
                                       and not getattr(fb_cfg, "short_hop", None))
@@ -331,6 +338,7 @@ class SwarmOrchestrator:
                     self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
                         self._altitude_ceiling(config), self.horizontal_transition_plan.altitude_m)
                 else:
+                    self._assign_gcs_facing_relay_layer(config)
                     self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
                                                       ceiling_m=self._altitude_ceiling(config))
                 companion = fb_cfg.companion_heartbeat_sysid
@@ -3343,7 +3351,7 @@ class SwarmOrchestrator:
             # Handle DATA_MULE_ISOLATED return flight
             if dtn_state == "DATA_MULE_ISOLATED":
                 climb_alt = self._get_data_mule_climb_altitude(uav_id)
-                gcs_cfg = self.config.gcs
+                gcs_cfg = config.gcs
                 gcs_lat, gcs_lon, _ = self.bridge.local_cartesian_to_gps(gcs_cfg.local_x_m, gcs_cfg.local_y_m, climb_alt)
                 self.flight_logger.record_action(
                     uav_id=uav_id,
@@ -3667,6 +3675,32 @@ class SwarmOrchestrator:
                         for u, p in self.search_result.get("plans", {}).items()}
         return out
 
+    def _assign_gcs_facing_relay_layer(self, config: Any) -> None:
+        """Hold only the GCS-facing relay at min_layer_alt_m so the 3-D direct-GCS hop can close.
+
+        The reporting layer measures 3-D range. At base_layer_alt_m (20 m) the vertical gap
+        to a 1.5 m GCS already exceeds the 20 m * 0.9 planning budget, so chain_stations
+        correctly refuses that layer. min_layer_alt_m (15 m, tree-clearance floor) leaves
+        enough budget without weakening the 20 m organizer radius. Searchers keep the
+        normal base layer. Explicit altitude_overrides win.
+        """
+        sweep_raw = getattr(config.flight_backend, "search_sweep", None)
+        if not sweep_raw or not self.fleet_identities:
+            return
+        n_relays = int(sweep_raw.get("relays", 0) or 0) if isinstance(sweep_raw, dict) else int(getattr(sweep_raw, "relays", 0) or 0)
+        if n_relays < 1:
+            return
+        from uavx.flight.relay_plan import assign_roles
+        g = config.gcs
+        relays, _searchers = assign_roles(self.fleet_identities, 1, (float(g.local_x_m), float(g.local_y_m)))
+        if not relays:
+            return
+        relay = relays[0]
+        overrides = self.fleet_safety_cfg.altitude_overrides
+        if relay.name in overrides or str(relay.sysid) in overrides:
+            return
+        overrides[relay.name] = float(self.fleet_safety_cfg.min_layer_alt_m)
+
     def _plan_fleet_frame_routes(self, config: Any, fb_cfg: Any) -> Dict[str, Any]:
         """Phase 1.4: validated 7-10 UAV search routes at the shared layer, from the configured R_SAFE
         (safety.min_separation_m), camera FOV, manifest ROI and geofence. Raises if any pair of complete routes or
@@ -3690,7 +3724,7 @@ class SwarmOrchestrator:
                     getattr(self.uavsim_manifest, "roi", None)),
                 {v.name: alt for v in self.fleet_identities},
                 sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
-                config.safety.geofence, sweep.geofence_margin_m)
+                config.safety.geofence, sweep.geofence_margin_m, gcs_comm_range_m=float(g.comm_range_m))
             if relay.problems:
                 raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
             search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
@@ -3966,7 +4000,8 @@ class SwarmOrchestrator:
                 for name, p in plans.items():
                     def profile(stations):
                         return _finite(connectivity_profile(p["pad"], p["waypoints"], p["altitude_m"], gcs,
-                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"]).__dict__)
+                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"],
+                            gcs_safe_range_m=relay_plan.gcs_safe_range_m).__dict__)
                     conn[name] = {"with_relays": profile(relay_plan.stations), "without_relays": profile([])}
             res["unflown_lanes"] = fleet_routes["unflown_lanes"]
             res["endurance_cost_s"] = fleet_routes["endurance_cost_s"]
@@ -3979,7 +4014,8 @@ class SwarmOrchestrator:
                 (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
                 sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
                 sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
-                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget)
+                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget,
+                gcs_comm_range_m=float(g.comm_range_m))
         problems = history_problems + problems
         # Phase 2H-6: report-network monitor (passive, always on) and optional relay recovery (default off).
         monitor: Optional[ConnectivityMonitor] = None
@@ -4446,6 +4482,9 @@ class SwarmOrchestrator:
             if leg["outcome"] in ("COMPLETE", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
                 continue
             await self._dispatch(u_id, "hold", Owner.MISSION)   # this vehicle only; recovered with the others
+        if self.verification is not None:
+            drain_ids = [u for u in ids if res["legs"].get(u, {}).get("outcome") == "COMPLETE" and not withdrawn(u)]
+            res["verification_drain_rounds"] = await self._drain_pending_verifications(drain_ids, alts)
         clock.update()
         res["sweep_sim_s"] = round(clock.sim_elapsed_s - sweep_start_sim, 1)
         if self._progress_stopped():
@@ -5371,9 +5410,8 @@ class SwarmOrchestrator:
         if self.search_sweep is not None:
             gf = self.config.safety.geofence
             area = self.search_sweep.area(roi)
-            manifest_area = roi.get("mission_extent_enu") or area
-            extent = (max(area[0], manifest_area[0], gf.min_x_m), min(area[1], manifest_area[1], gf.max_x_m),
-                      max(area[2], manifest_area[2], gf.min_y_m), min(area[3], manifest_area[3], gf.max_y_m))
+            from uavx.search.frame_coverage import sweep_coverage_extent
+            extent = sweep_coverage_extent(area, gf)
             # Official UAVSim manual: search at 15–25 m. Intersect with the campaign fence.
             min_alt = max(float(gf.min_alt_m), 0.0, float(self.perception_config.coverage_min_altitude_m))
             max_alt = min(float(gf.max_alt_m), float(self.config.flight_backend.max_altitude_m),
@@ -5404,11 +5442,13 @@ class SwarmOrchestrator:
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
             Path(self.flight_logger.run_dir) / "reporting", extent,
             ReportLinkConfig(max_range_m=float(self.config.comms.max_range_m),
+                             gcs_range_m=float(gcs.comm_range_m),
                              bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
             deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
             confirm_frames=self.perception_config.confirm_frames,
             known_reported_marker_ids=self.known_reported_marker_ids,
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
+            pose_max_age_s=self.perception_config.detect_max_pose_age_s,
             hfov_rad=math.radians(self.perception_config.hfov_deg),
             vfov_rad=math.radians(self.perception_config.vfov_deg),
             observation_gate=observation_gate if self.search_sweep is not None else None,
@@ -5560,6 +5600,33 @@ class SwarmOrchestrator:
             manager = getattr(self, '_airspace_reservations', None)
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
+
+    async def _drain_pending_verifications(self, drain_ids: Sequence[str], alts: Mapping[str, float]) -> int:
+        """Phase 1.7 fix: a candidate that is QUEUED or still ASSIGNED when the last search lane is flown must get
+        its low-altitude divert BEFORE recovery starts (honest confirm-or-timeout), not be silently abandoned to
+        RTH. ``drain_ids`` are idle (COMPLETE, hovering) searchers; each gets repeated chances until every task
+        resolves to COMPLETED or ABANDONED - terminal states, since VerifierQueue.assign() never re-queues an
+        ABANDONED task - and _verification_at_waypoint's own verification_timeout_s bounds each attempt, so this
+        is bounded even when no safe or free searcher exists for a candidate. Returns the number of rounds run."""
+        if self.verification is None or not drain_ids or self._progress_stopped():
+            return 0
+        queue = self.verification.queue
+
+        def pending_tasks():
+            return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
+
+        rounds = 0
+        while drain_ids and pending_tasks() and not self._progress_stopped() and rounds < len(queue.tasks) + 10:
+            rounds += 1
+            before = {tid: t.status for tid, t in queue.tasks.items()}
+            for u_id in drain_ids:
+                if self._progress_stopped():
+                    break
+                await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
+            if len(queue.tasks) == len(before) and all(
+                    queue.tasks[tid].status == st for tid, st in before.items()):
+                break    # a full round with no status change: nothing further is assignable right now
+        return rounds
 
     def _free_verification_searchers(self, ids: Sequence[str]) -> Dict[str, Tuple[float, float, float]]:
         """Fresh, airborne, non-withdrawn positions of candidate searchers: the pool ``VerifierQueue.assign``
