@@ -47,7 +47,7 @@ COMPANION_HEARTBEAT_WALL_S = 1.0   # fallback when simulated time is unavailable
 COMPANION_HEARTBEAT_SIM_S = 1.0    # FS_GCS_TIMEOUT is measured in simulated seconds
 COMPANION_POLL_WALL_S = 0.05      # at 10x, at most 0.5 simulated seconds between polls
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
-AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "EKF_STATUS_REPORT", "GPS_RAW_INT", "LOCAL_POSITION_NED")   # 2F-1c-D: accepted from the autopilot component only
+AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "EKF_STATUS_REPORT", "GPS_RAW_INT", "LOCAL_POSITION_NED", "ATTITUDE")   # accepted from the autopilot component only
 SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
 TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
 
@@ -748,8 +748,11 @@ class ArduPilotFlightInterface:
                 self._rx_monotonic["global_position"] = time.monotonic()   # 2F-1c-A: freshness of lat/lon
 
             elif mtype == "ATTITUDE":
+                self._telemetry.roll_deg = math.degrees(msg.roll)
+                self._telemetry.pitch_deg = math.degrees(msg.pitch)
                 self._telemetry.yaw_deg = math.degrees(msg.yaw) % 360.0
                 self._telemetry.last_update_s = now
+                self._rx_monotonic["attitude"] = time.monotonic()
 
             elif mtype == "SYS_STATUS":
                 self.battery_remaining_raw = int(msg.battery_remaining)    # 2F-1c-A: -1 kept visible as UNKNOWN
