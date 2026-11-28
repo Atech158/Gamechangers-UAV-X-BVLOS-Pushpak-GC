@@ -45,7 +45,8 @@ SECONDARY_FAILSAFE_TEXTS = ("Radio Failsafe", "Radio + Battery Failsafe", "Batte
                             "Dead Reckoning started", "Crash:")
 COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
-AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "EKF_STATUS_REPORT", "GPS_RAW_INT", "LOCAL_POSITION_NED")   # 2F-1c-D: accepted from the autopilot component only
+AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT")
+# 2F-1c-D / D4: health and command evidence must originate at the autopilot component.
 SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
 TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
 
@@ -122,6 +123,10 @@ class ArduPilotFlightInterface:
         self.position_received = False
         # Phase 2D: monotonic receive times for link health, independent of the simulation clock.
         self._rx_monotonic: Dict[str, float] = {}
+        # PROVISIONAL — pending organizer written confirmation. Read-only,
+        # bounded snapshots preserve individual position messages for timing.
+        self.position_samples: deque = deque(maxlen=4096)
+        self._position_sample_seq = 0
         # Phase 2D speed governor; inert until enable_speed_governor() is called (legacy callers never do).
         self.speed_tracker: Optional[Any] = None
         self._speed_command_mps: Optional[float] = None
@@ -715,8 +720,29 @@ class ArduPilotFlightInterface:
                 self._telemetry.last_position_update_s = now
                 self.position_received = True
                 self._telemetry.last_update_s = now
-                self._rx_monotonic["position"] = time.monotonic()
-                self._rx_monotonic["velocity"] = self._rx_monotonic["position"]
+                rx = time.monotonic()
+                self._rx_monotonic["position"] = rx
+                self._rx_monotonic["velocity"] = rx
+                self._telemetry.pos_rx_monotonic = rx
+                self._telemetry.vel_rx_monotonic = rx
+                self._telemetry.pos_boot_time_s = (float(boot_ms) / 1000.0
+                                                   if boot_ms is not None else None)
+                self._position_sample_seq += 1
+                self.position_samples.append({
+                    'sequence': self._position_sample_seq,
+                    'rx_monotonic': rx, 'pos_rx_monotonic': rx, 'vel_rx_monotonic': rx,
+                    'boot_s': self._telemetry.pos_boot_time_s,
+                    'x': float(msg.y) + off_e, 'y': float(msg.x) + off_n,
+                    'up_m': float(-msg.z), 'vx': float(msg.vy), 'vy': float(msg.vx),
+                    'up_velocity_mps': float(-msg.vz),
+                    'variance': self._telemetry.ekf_pos_horiz_variance,
+                    'ekf_pos_horiz_variance': self._telemetry.ekf_pos_horiz_variance,
+                    'ekf_flags': self._telemetry.ekf_flags,
+                    'ekf_rx_monotonic': self._telemetry.ekf_rx_monotonic,
+                    'gps_fix_type': self._telemetry.gps_fix_type,
+                    'gps_satellites': self._telemetry.gps_satellites,
+                    'gps_rx_monotonic': self._telemetry.gps_rx_monotonic,
+                })
                 if self.speed_tracker is not None and self._telemetry.armed and float(-msg.z) > 0.5:
                     self.speed_tracker.add(self.autopilot_time_s, float(msg.vx), float(msg.vy), float(msg.vz))
 
@@ -748,16 +774,19 @@ class ArduPilotFlightInterface:
 
             elif mtype == "GPS_RAW_INT":
                 self._telemetry.gps_num_satellites = msg.satellites_visible
+                self._telemetry.gps_satellites = int(msg.satellites_visible)
                 self._telemetry.gps_fix_type = f"FIX_{msg.fix_type}"
-                self._rx_monotonic["gps"] = time.monotonic()
+                self._telemetry.gps_rx_monotonic = self._rx_monotonic["gps"] = time.monotonic()
                 if self._world_geo is not None:
                     lat, lon = getattr(msg, "lat", 0), getattr(msg, "lon", 0)
                     self._gps_raw_enu = self._geo_to_world(lat / 1e7, lon / 1e7) if (lat, lon) != (0, 0) else None
 
             elif mtype == "EKF_STATUS_REPORT":
+                self._telemetry.ekf_flags = int(msg.flags)
+                self._telemetry.ekf_pos_horiz_variance = float(msg.pos_horiz_variance)
+                self._telemetry.ekf_rx_monotonic = self._rx_monotonic["ekf"] = time.monotonic()
                 self.ekf_flags = int(msg.flags)
                 self.ekf_pos_horiz_variance = float(msg.pos_horiz_variance)
-                self._rx_monotonic["ekf"] = time.monotonic()
 
             elif mtype == "EXTENDED_SYS_STATE":
                 self.landed_state_raw = int(msg.landed_state)              # 2F-1c-A: 1 = ON_GROUND, 0 = UNDEFINED

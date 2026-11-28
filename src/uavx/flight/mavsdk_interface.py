@@ -54,6 +54,16 @@ class UAVTelemetryState:
     battery_current_a: Optional[float] = None
     gps_num_satellites: int = 0
     gps_fix_type: str = "NONE"
+    # PROVISIONAL — pending organizer written confirmation. Unknown until received.
+    gps_satellites: Optional[int] = None
+    ekf_flags: Optional[int] = None
+    ekf_pos_horiz_variance: Optional[float] = None
+    pos_rx_monotonic: Optional[float] = None
+    vel_rx_monotonic: Optional[float] = None
+    # LOCAL_POSITION_NED's own simulation clock, not another message's clock.
+    pos_boot_time_s: Optional[float] = None
+    gps_rx_monotonic: Optional[float] = None
+    ekf_rx_monotonic: Optional[float] = None
     home_latitude_deg: float = 0.0
     home_longitude_deg: float = 0.0
     home_altitude_m: float = 0.0
