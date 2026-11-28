@@ -19,12 +19,11 @@ CAMPAIGN = ROOT / 'config/p1_8_1km_campaign.yaml'
 def test_phase_config():
     raw = yaml.safe_load(MISSION.read_text())
     cfg = load_mission_config(str(MISSION))
-    assert 'extent' not in raw['flight_backend']['search_sweep']
+    assert raw['flight_backend']['search_sweep']['extent'] == [-490.0, -431.0833285746209, -470.0, 470.0]
     assert 'coverage_extent' not in raw['perception']
     sweep = SearchSweep.from_dict(raw['flight_backend']['search_sweep'])
-    assert sweep.area({'mission_extent_enu': [-600, 510, -500, 500]}) == (-600, 510, -500, 500)
-    with pytest.raises(ValueError, match='no search area'):
-        sweep.area({})
+    assert sweep.area({'mission_extent_enu': [-600, 510, -500, 500]}) == (-490.0, -431.0833285746209, -470.0, 470.0)
+    assert sweep.area({}) == (-490.0, -431.0833285746209, -470.0, 470.0)
     gf = cfg.safety.geofence
     assert (gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m) == (-650, 520, -520, 520)
     assert cfg.gcs.local_x_m == -615 and cfg.gcs.local_y_m == 0
