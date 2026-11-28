@@ -1,0 +1,36 @@
+{
+  "phase": "P1.9",
+  "ready_for_sim": true,
+  "commit": "959b23f0e399a4eb1deea0f556387d8f7927bc74",
+  "docs_commit": "01d9028d0530cc7b5c46d23c5bd863b068b45212",
+  "branch": "dev/p1.9-1km",
+  "tests": {
+    "test_p1_9_1km_config.py": "2 passed",
+    "test_p1_9_campaign_followup.py": "3 passed",
+    "test_p1_9_evaluation_params.py": "3 passed",
+    "test_p1_9_resilience_offline.py": "18 passed, 1 xfailed",
+    "test_p1_9_bcd.py": "6 passed",
+    "test_phase2e_watchdog.py": "30 passed",
+    "test_phase2e_reporting.py": "49 passed",
+    "test_phase2h_4_campaign.py": "33 passed",
+    "test_phase2f_1c_d_resilience.py": "59 passed, 26 failed; failures reproduce at demo1 9fce218 and are pre-existing and unrelated"
+  },
+  "sim_command": [
+    "MODE=flight FAULT=none FLIGHT_ID=p19_baseline NF_MISSION_COMMIT=959b23f0e399a4eb1deea0f556387d8f7927bc74 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p19.sh",
+    "MODE=flight FAULT=companion_kill FLIGHT_ID=p19_companion_kill NF_MISSION_COMMIT=959b23f0e399a4eb1deea0f556387d8f7927bc74 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p19.sh"
+  ],
+  "pass_criteria": [
+    "Intended scenario occurred, safety gates remained enforced, no critical failure was auto-waived, and no geofence breach occurred.",
+    "Baseline completes the mission with independent position and vehicle-state evidence throughout and at shutdown.",
+    "Companion failure is injected during airborne SEARCH, followed by observed RTL or LAND and fresh telemetry showing disarmed on the ground (absolute relative altitude at most 1 m).",
+    "Review the full trajectory against effective horizontal, altitude and geographic limits; the observer verdict alone is insufficient.",
+    "Cleanup completes within the authorized budget, the vehicle is observed disarmed on the ground, and complete logs and pins are saved."
+  ],
+  "limitations": [
+    "Runtime scenarios have not been run; acceptance is not demonstrated.",
+    "External autopilot recovery after mission-process death remains an offline xfail and requires the companion_kill SITL scenario.",
+    "The single-UAV harness cannot inject wind, GCS or relay loss, ACK loss, or a watchdog hang; these are covered offline only.",
+    "The single-UAV harness cannot demonstrate multi-UAV failure, reassignment or separation; the planted scene does not establish full 1 km coverage or organizer-world fidelity.",
+    "Flight requires owner/orchestrator authorization, a budget watchdog, pinned binaries and configuration, and an exclusive scheduler slot."
+  ]
+}
