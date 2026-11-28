@@ -19,6 +19,19 @@ flight_backend:
   speed_command_margin_mps: 0.2
   sim_stall_abort_wall_s: 120.0
   fleet_safety:
+    staged_departure: true
+    departure: fanout
+    # OA-MEAS-BRAKE-03; provisional stopping measurements and assumptions.
+    a_min_mps2: 2.916
+    processing_delay_s: 0.000773
+    command_response_latency_s: 0.595728
+    telemetry_age_max_s: 0.019411
+    telemetry_freshness_max_s: 1.0
+    position_uncertainty_m: 1.5
+    tracking_error_m: 0.429252
+    hold_drift_m: 5.630234
+    hold_speed_max_mps: 0.5
+    sourced_from: phase_reports/staged/measurements/OA-MEAS-BRAKE-03/stop_budget.json
     enforce_min_separation: true
     base_layer_alt_m: 15.0
     layer_spacing_m: 5.0

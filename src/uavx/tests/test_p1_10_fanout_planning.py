@@ -1,0 +1,91 @@
+"""Offline fan-out and holding-origin route planning on the official apron."""
+from types import SimpleNamespace
+
+import pytest
+
+from uavx.config import load_mission_config
+from uavx.swarm_orchestrator import SwarmOrchestrator
+from uavx.tests.test_p1_10_official_geometry import official_manifest
+
+
+def make_plan(path, n, tmp_path):
+    cfg = load_mission_config(path)
+    cfg.logging.output_dir = str(tmp_path / 'metrics')
+    orch = SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=official_manifest(n),
+                             uavsim_vehicles=','.join(map(str, range(1, n + 1))),
+                             custom_log_dir=str(tmp_path / 'run'))
+    for v in orch.fleet_identities:
+        orch.drones[v.name] = SimpleNamespace(state=SimpleNamespace(battery_percentage=100., armed=False, in_air=False),
+                                              iface=SimpleNamespace(_target_system=v.sysid))
+    orch.fleet_connection_verified = True
+    return orch
+
+
+def test_smoke_plan_proves_both_legs_and_budget(tmp_path):
+    orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
+    assert orch._run_fleet_preflight() == []
+    timeline = orch.safety_timeline
+    assert timeline['fanout_launch']['passed']
+    proof = timeline['fanout_fleet_routes']
+    assert proof['passed'] and proof['start'] == 'holding'
+    assert proof['required_separation_m'] == 22
+    assert proof['route_separation_validation'] == 'passed'
+    assert proof['interrupted_return_validation'] == proof['relay_plan'] == proof['plan_budget'] == 'passed'
+    assert len(timeline['departure_budget']) == 3
+    assert all(x['limiting'] is None and x['planned_search_s'] > 0 for x in timeline['departure_budget'].values())
+    routes = orch.fleet_frame_routes
+    assert len(routes['relay_plan'].searchers) == 2 and len(routes['relay_plan'].relay_of) == 1
+    assert all(tuple(route[0]) == tuple(route[-1]) == tuple(orch.staged_holding_points[name])
+               for name, route in routes['routes'].items())
+    assert all(tuple(entry.trajectory.points[-1].position[:2]) == tuple(routes['routes'][name][0])
+               for name, entry in orch.fanout_schedule.items())
+    assert not routes['dropped_searchers']
+
+
+def test_ten_vehicle_current_extent_is_refused_after_fanout_proof(tmp_path):
+    orch = make_plan('config/p1_10_ten_uav_1km.yaml', 10, tmp_path)
+    failures = orch._run_fleet_preflight()
+    assert orch.safety_timeline['fanout_launch']['passed']
+    assert failures == ['fanout fleet routes: area too narrow for separated strips']
+    assert orch.safety_timeline['fanout_fleet_routes']['passed'] is False
+    assert orch.fleet_frame_routes is None
+
+
+def test_route_failure_cannot_reuse_previous_plan(tmp_path, monkeypatch):
+    orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
+    assert not orch._run_fleet_preflight()
+    def refuse(*args, **kwargs):
+        raise ValueError('injected route refusal')
+    monkeypatch.setattr(orch, '_plan_fleet_frame_routes', refuse)
+    assert 'fanout fleet routes: injected route refusal' in orch._run_fleet_preflight()
+    assert orch.fleet_frame_routes is None
+    assert not orch.safety_timeline['fanout_fleet_routes']['passed']
+
+
+def test_fanout_failure_refuses_and_clears_previous_route(tmp_path, monkeypatch):
+    orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
+    assert not orch._run_fleet_preflight()
+    monkeypatch.setattr(orch, '_plan_fanout_departure', lambda *args: ['fanout: injected refusal'])
+    failures = orch._run_fleet_preflight()
+    assert 'fanout: injected refusal' in failures
+    assert 'fanout fleet routes: complete fanout schedule required' in failures
+    assert orch.fleet_frame_routes is None
+    assert not orch.safety_timeline['fanout_fleet_routes']['passed']
+    assert 'fanout_launch' not in orch.safety_timeline
+
+
+def test_low_alt_gate_still_refuses_fanout(tmp_path):
+    cfg = load_mission_config('config/p1_10_smoke_minimal.yaml')
+    cfg.perception.low_alt_verification = True
+    with pytest.raises(ValueError, match='fleet_frame_routes with perception.low_alt_verification'):
+        SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=official_manifest(3),
+                          uavsim_vehicles='1,2,3', custom_log_dir=str(tmp_path / 'run'))
+
+
+def test_non_fanout_still_rejects_official_pad_routes(tmp_path):
+    cfg = load_mission_config('config/p1_10_smoke_minimal.yaml')
+    cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
+    cfg.flight_backend.search_sweep['extent'] = [-600, -400, -60, 60]
+    with pytest.raises(ValueError, match='routes violate separation 22 m'):
+        SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=official_manifest(3),
+                          uavsim_vehicles='1,2,3', custom_log_dir=str(tmp_path / 'run'))

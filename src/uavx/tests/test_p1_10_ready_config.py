@@ -57,12 +57,14 @@ def test_bounded_candidate_settings():
 
 def test_bounded_candidate_is_not_yet_plannable(tmp_path):
     cfg = load_mission_config(str(CONFIG))
+    cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     with pytest.raises(ValueError, match='area too narrow for separated strips'):
         construct(cfg, tmp_path)
 
 
 def test_wider_candidate_fails_route_separation(tmp_path):
     cfg = load_mission_config(str(CONFIG))
+    cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     cfg.flight_backend.search_sweep['extent'] = [-600, -400, -60, 60]
     with pytest.raises(ValueError, match='routes violate separation 22 m'):
         construct(cfg, tmp_path)
