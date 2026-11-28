@@ -79,3 +79,32 @@ def test_heartbeat_stops_after_supervision_lease_expires():
     iface._companion_hb_last -= 2
     iface._maybe_send_companion_heartbeat()
     assert iface.companion_heartbeats_sent == sent
+
+
+@pytest.mark.parametrize("rate", [7, 10])
+def test_companion_sim_clock_cadence_and_withhold(monkeypatch, rate):
+    import uavx.flight.ardupilot_interface as interface_mod
+
+    clock = [0.0]
+    monkeypatch.setattr(interface_mod.time, "monotonic", lambda: clock[0])
+    iface = compliance.adapter(HeartbeatConn())
+    iface.enable_companion_heartbeat(250)
+    iface.renew_companion_lease(100)
+    sends = []
+    for step in range(201):
+        clock[0] = step * 0.05
+        iface.autopilot_time_s = clock[0] * rate
+        before = iface.companion_heartbeats_sent
+        iface._maybe_send_companion_heartbeat()
+        if iface.companion_heartbeats_sent != before:
+            sends.append(iface.autopilot_time_s)
+    assert max(b - a for a, b in zip(sends, sends[1:])) <= 1.5
+    iface.withhold_companion_heartbeat = True
+    clock[0] += 2
+    iface.autopilot_time_s += 20
+    iface._maybe_send_companion_heartbeat()
+    assert iface.companion_heartbeats_sent == len(sends)
+    iface.withhold_companion_heartbeat = False
+    iface._companion_lease_until = clock[0] - 1
+    iface._maybe_send_companion_heartbeat()
+    assert iface.companion_heartbeats_sent == len(sends)
