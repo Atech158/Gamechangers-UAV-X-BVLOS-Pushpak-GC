@@ -1780,6 +1780,34 @@ class SwarmOrchestrator:
                                    f'{u}: position or disarmed state unconfirmed: {why}')
                 return False
             await asyncio.sleep(min(self._tick_s(), max(0.0, deadline - time.monotonic())))
+    async def _wait_fanout_readiness(self, vehicles: Sequence[str], timeout_s: float) -> bool:
+        """Wait for every departure clock and fresh commandable telemetry before starting the schedule."""
+        deadline = time.monotonic() + timeout_s
+        while True:
+            if self._progress_stopped():
+                return False
+            missing_clock = []
+            unavailable = []
+            for name in vehicles:
+                sim = getattr(self.drones[name], 'sim_time_s', None)
+                if not isinstance(sim, (int, float)) or not math.isfinite(sim):
+                    missing_clock.append(name)
+                ok, why = self._commandable(name)
+                if not ok:
+                    unavailable.append((name, why))
+            if not missing_clock and not unavailable:
+                return True
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                if missing_clock:
+                    self._request_stop('FANOUT_CLOCK_UNAVAILABLE', missing_clock[0])
+                else:
+                    name, why = unavailable[0]
+                    self._request_stop('IDENTITY_FAULT' if why.startswith('identity') else 'TELEMETRY_STALE',
+                                       f'{name}: {why}')
+                return False
+            await asyncio.sleep(min(self._tick_s(), remaining))
+
     async def _takeoff_fanout(self) -> None:
         """
         PROVISIONAL — pending organizer written confirmation. Concurrent fan-out departure: every vehicle
@@ -1942,6 +1970,10 @@ class SwarmOrchestrator:
             self._termination_reason = "FLEET_PREFLIGHT_FAILED"
             logger.error("First-flight gates FAILED; nothing takes off: %s", failures)
             return
+        if cfg.staged_departure and cfg.departure == 'fanout':
+            # Match the existing pre-takeoff telemetry startup allowance (see _climb_wave_supervised).
+            if not await self._wait_fanout_readiness(list(self.fanout_schedule), min(cfg.climb_timeout_wall_s, 5.0)):
+                return
         logger.info("Fleet preflight passed. Launch waves %s, layers %s", self.launch_waves, self.altitude_plan.altitudes)
         self._mission_phase = "TAKEOFF"      # 2F-1c-B: whoever calls takeoff, the phase reflects the climb
         if cfg.staged_departure:
