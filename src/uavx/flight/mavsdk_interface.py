@@ -46,6 +46,8 @@ class UAVTelemetryState:
     local_x_m: float = 0.0
     local_y_m: float = 0.0
     local_z_m: float = 0.0
+    roll_deg: float = 0.0
+    pitch_deg: float = 0.0
     yaw_deg: float = 0.0
     ground_speed_m_s: float = 0.0
     velocity_ned: Tuple[float, float, float] = (0.0, 0.0, 0.0)
