@@ -114,6 +114,7 @@ class CampaignVehicle:
     ready_at_sim_s: float = 0.0
     sorties: int = 0
     retired: Optional[str] = None                   # reason it may not fly again in this campaign
+    launch_heading_deg: Optional[float] = None
 
 
 @dataclass
@@ -123,6 +124,7 @@ class WaveRequest:
     known_reported_marker_ids: List[int]
     sim_now_s: float
     coverage_history: Optional[Dict[str, Any]] = None    # Phase 2H-5: CoverageHistory.to_dict() for lane ordering
+    launch_headings: Dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -140,6 +142,7 @@ class WaveResult:
     # survived the endurance budget without them (see SwarmOrchestrator._plan_fleet_frame_routes). Never armed or
     # launched this wave: apply_wave must not charge them a sortie, flown time, or a turnaround/recharge wait.
     not_launched: List[str] = field(default_factory=list)
+    launch_headings: Dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -234,6 +237,9 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
         if name in res.not_launched:
             continue   # dropped pre-flight (no search lane survived the budget): untouched, eligible next wave
         v = state.vehicles[name]
+        heading = res.launch_headings.get(name)
+        if v.launch_heading_deg is None and isinstance(heading, (int, float)) and math.isfinite(heading):
+            v.launch_heading_deg = float(heading) % 360.0
         v.sorties += 1
         if name in res.flown_s:
             flown = max(0.0, float(res.flown_s[name]))
@@ -328,7 +334,8 @@ def wave_result_from_summary(summary: Any, vehicles: Sequence[str]) -> WaveResul
                       detected_marker_ids=detected, sim_end_s=sim_end,
                       flown_s={},          # not recorded per vehicle: apply_wave uses the wave's sim span instead
                       vehicle_outcomes={u: o for u, o in outcomes.items() if o != "ACTIVE"},
-                      observed_lanes=observed, unresolved=unresolved, not_launched=not_launched)
+                      observed_lanes=observed, unresolved=unresolved, not_launched=not_launched,
+                      launch_headings=dict(fd.get("launch_headings") or {}))
 
 
 # ----------------------------------------------------------------------------------------------- runner
@@ -423,7 +430,8 @@ class MissionCampaign:
                 break
             vehicles = choose_wave(cfg, s)
             req = WaveRequest(index, vehicles, list(s.delivered), s.sim_now_s,
-                              s.coverage.to_dict() if s.coverage is not None else None)
+                              s.coverage.to_dict() if s.coverage is not None else None,
+                              {n: v.launch_heading_deg for n, v in s.vehicles.items() if v.launch_heading_deg is not None})
             logger.info("Campaign wave %d: %s (known delivered %s, sim >= %.0f s; %s)", index, vehicles, s.delivered,
                         s.sim_now_s, why)
             try:
@@ -504,6 +512,9 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
         cv.ready_at_sim_s = float(v.get("ready_at_sim_s", 0.0))
         cv.sorties = int(v.get("sorties", 0))
         cv.retired = v.get("retired")
+        heading = v.get("launch_heading_deg")
+        if isinstance(heading, (int, float)) and math.isfinite(heading):
+            cv.launch_heading_deg = float(heading) % 360.0
     return c
 
 

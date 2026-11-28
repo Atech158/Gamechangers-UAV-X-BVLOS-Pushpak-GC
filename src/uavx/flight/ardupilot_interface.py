@@ -751,6 +751,7 @@ class ArduPilotFlightInterface:
                 self._telemetry.roll_deg = math.degrees(msg.roll)
                 self._telemetry.pitch_deg = math.degrees(msg.pitch)
                 self._telemetry.yaw_deg = math.degrees(msg.yaw) % 360.0
+                self.attitude_yaw_deg = self._telemetry.yaw_deg
                 self._telemetry.last_update_s = now
                 self._rx_monotonic["attitude"] = time.monotonic()
 
@@ -972,7 +973,7 @@ class ArduPilotFlightInterface:
             self._target_component,
             mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
             0,
-            0, 0, 0, 0, 0, 0,
+            0, 0, 0, float("nan"), 0, 0,
             target_altitude_m,
         )
 
@@ -1008,7 +1009,7 @@ class ArduPilotFlightInterface:
                     self._target_component,
                     mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
                     0,
-                    0, 0, 0, 0, 0, 0,
+                    0, 0, 0, float("nan"), 0, 0,
                     target_altitude_m,
                 )
                 last_takeoff_send = time.time()

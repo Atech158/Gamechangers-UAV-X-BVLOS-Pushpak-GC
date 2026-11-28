@@ -185,7 +185,9 @@ class SwarmOrchestrator:
         known_reported_marker_ids: Optional[List[int]] = None,
         coverage_history: Optional[Dict[str, Any]] = None,
         flight_pins: Optional[str] = None,
+        launch_headings: Optional[Dict[str, float]] = None,
     ):
+        self.launch_headings = dict(launch_headings or {})
         self.flight_pins_path = flight_pins
         # Phase 2H-5: persisted search coverage from earlier waves (coverage_history.CoverageHistory.to_dict()).
         # Validated at CHECK against this mission's search area; invalid state rejects the plan before any movement.
@@ -1822,6 +1824,21 @@ class SwarmOrchestrator:
                     reason = "ready"
                     logger.info("[%s] pre-arm sim_s=%s state=ready", u_id, now)
                     logger.info("[%s] heartbeat wait sim_s=%s lease_start=%s heartbeats=%s heartbeats_since_start=%s gcs_failsafe=%s result=ready", u_id, now, lease_since, getattr(iface, "companion_heartbeats_sent", 0), (iface.companion_heartbeats_sent - lease_first_count if lease_first_count is not None else 0), getattr(iface, "gcs_failsafe_active", None))
+                    if not hasattr(self, "launch_headings"):
+                        self.launch_headings = {}
+                    yaw = getattr(iface, "attitude_yaw_deg", None)
+                    if isinstance(yaw, (int, float)) and math.isfinite(yaw):
+                        self.launch_headings.setdefault(u_id, yaw % 360.0)
+                    fallback = None
+                    for item in (getattr(getattr(self, "uavsim_manifest", None), "raw_manifest", {}) or {}).get("vehicles", []):
+                        if item.get("name") == u_id:
+                            spawn = item.get("spawn") or {}
+                            fallback = spawn.get("heading_deg")
+                            webots = spawn.get("webots") or {}
+                            if fallback is None and webots.get("frame") == "NWU" and isinstance(webots.get("yaw"), (int, float)):
+                                fallback = -math.degrees(webots["yaw"])
+                            break
+                    iface.land_heading_deg = self.launch_headings.get(u_id, fallback)
                     self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
                     return True, reason
                 reason = "settling"
@@ -1841,7 +1858,7 @@ class SwarmOrchestrator:
     def _log_prearm_attitude(self, u_id, drone, vehicle, age, distance, reason):
         st = drone.state
         line = (f"[{u_id}] PRE-ARM/TAKEOFF roll={getattr(st, 'roll_deg', None)} "
-                f"pitch={getattr(st, 'pitch_deg', None)} yaw={getattr(st, 'yaw_deg', None)} "
+                f"pitch={getattr(st, 'pitch_deg', None)} yaw={getattr(drone.iface, 'attitude_yaw_deg', None)} "
                 f"attitude_age_s={age} position=({st.local_x_m:.2f},{st.local_y_m:.2f}) "
                 f"pad=({vehicle.pad[0]:.2f},{vehicle.pad[1]:.2f}) pad_distance_m={distance:.2f} "
                 f"mode={st.flight_mode} landed_state={getattr(drone.iface, 'landed_state_raw', None)} result={reason}")
@@ -5088,6 +5105,7 @@ class SwarmOrchestrator:
                                  "outcome": self.vehicle_outcomes.get(u_id, "ACTIVE"), "mavlink_isolation": diag}
         return {
             "vehicles": per_vehicle,
+            "launch_headings": dict(getattr(self, "launch_headings", {})),
             "connection_verified": self.fleet_connection_verified,
             "altitude_layers_m": dict(self.altitude_plan.altitudes) if self.altitude_plan else None,
             "locked_layers_m": dict(self.altitude_plan.locked) if self.altitude_plan else None,
