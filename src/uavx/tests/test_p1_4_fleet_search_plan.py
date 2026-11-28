@@ -303,3 +303,36 @@ def test_budget_collapses_empty_perimeter_tour_to_the_pad():
                        for p in paths[name])
     assert any(kept.values()) or any(trimmed[n] for n in official)
 
+
+
+def test_coverage_tracker_uses_real_lanes_when_gated_mid_path_is_odd():
+    """Close-pad prefix/suffix can leave an odd number of mid-path points.
+
+    COVERAGE-08 took off, then failed in SEARCH with CoverageTracker
+    ValueError('sweep waypoints must come in lane pairs') because it was
+    constructed from route[1:-1]. The tracker must use the real lanes; every
+    kept lane must still appear as a consecutive pair on the flown route.
+    """
+    from uavx.flight.fleet_search_plan import budget_search_routes
+    from uavx.flight.search_sweep import CoverageTracker
+    official = {'a': (-606.0, -15.0), 'b': (-606.0, -9.0)}
+    lanes, routes = make_search_routes((-500, 500, -500, 500), official, 20,
+                                       2.0, 1.5, 0.2, 20, 1)
+    kept, paths, _, _ = budget_search_routes(
+        lanes, routes, ['b', 'a'], min_separation_m=20, position_error_m=1,
+        endurance_s=1200, reserve_fraction=.25, cruise_mps=5, land_speed_mps=2,
+        altitude_m=20, takeoff_allowance_s=30, hold_s=5, landing_allowance_s=60)
+    assert all(kept[n] for n in official)
+    for name in official:
+        mid = paths[name][1:-1]
+        lane_pts = [p for ab in kept[name] for p in ab]
+        tracker = CoverageTracker(lane_pts)
+        assert len(tracker.lanes) == len(kept[name])
+        pairs = set()
+        for a, b in zip(paths[name], paths[name][1:]):
+            pairs.add(frozenset((tuple(a), tuple(b))))
+        for lane in kept[name]:
+            assert frozenset(map(tuple, lane)) in pairs
+        if len(mid) % 2:
+            with pytest.raises(ValueError, match="lane pairs"):
+                CoverageTracker(mid)

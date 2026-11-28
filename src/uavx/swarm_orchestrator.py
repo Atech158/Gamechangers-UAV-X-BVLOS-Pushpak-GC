@@ -3813,6 +3813,17 @@ class SwarmOrchestrator:
                 "recovery_order": recovery_order, "relay_plan": relay, "dropped_searchers": sorted(dropped_searchers)}
 
     @staticmethod
+    def _matching_lane_index(tracker, a, b, tol: float = 1e-6):
+        """Index of the search lane that is exactly the segment a→b (either direction), else None."""
+        for k, lane in enumerate(getattr(tracker, "lanes", ())):
+            if ((math.hypot(a[0] - lane.a[0], a[1] - lane.a[1]) <= tol
+                 and math.hypot(b[0] - lane.b[0], b[1] - lane.b[1]) <= tol)
+                    or (math.hypot(a[0] - lane.b[0], a[1] - lane.b[1]) <= tol
+                        and math.hypot(b[0] - lane.a[0], b[1] - lane.a[1]) <= tol)):
+                return k
+        return None
+
+    @staticmethod
     def _fleet_route_plans(fr: Dict[str, Any], active: Sequence[Any], alts: Dict[str, float],
                            sweep: SearchSweep) -> Dict[str, Dict[str, Any]]:
         """Per-vehicle search plans in the strip-plan shape the search loop flies: the lane points of the route."""
@@ -3831,7 +3842,12 @@ class SwarmOrchestrator:
                            "strip_index": k, "pad": tuple(route[0]), "altitude_m": alts[name],
                            "lane_spacing_m": round(us[1] - us[0], 2) if len(us) > 1 else 0.0,
                            "path_m": round(path, 1), "est_sim_s": round(path / sweep.cruise_mps, 1),
-                           "waypoints": [tuple(p) for p in route[1:-1]], "route": "FLEET_FRAME_ROUTE"}
+                           # Fly the full gated path (prefix + lanes + suffix). CoverageTracker and
+                           # imaging credit use only the real search lanes: a close-pad prefix/suffix
+                           # can leave an odd number of mid-path points (COVERAGE-08 ValueError).
+                           "waypoints": [tuple(p) for p in route[1:-1]],
+                           "lane_waypoints": [tuple(p) for p in pts] if lanes else [],
+                           "route": "FLEET_FRAME_ROUTE"}
         return plans
 
     async def _fleet_gap_revisits(self, fr, plans, ids, sweep, fly_to, withdrawn, res) -> None:
@@ -4037,7 +4053,8 @@ class SwarmOrchestrator:
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
         endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
-        trackers = {u: CoverageTracker(p["waypoints"], p["strip_index"]) for u, p in plans.items()}
+        trackers = {u: CoverageTracker(p.get("lane_waypoints", p["waypoints"]), p["strip_index"])
+                    for u, p in plans.items()}
         res["coverage"] = {}
 
         # Runtime endurance deadline (searchers AND relays): `launch` and `queue_s` (recovery-queue position,
@@ -4156,8 +4173,22 @@ class SwarmOrchestrator:
                 if out:
                     return out
                 leg["reached"] += 1
-                prev = (x, y)
-                if i % 2 == 0:
+                arrived = (x, y)
+                if fleet_routes is not None:
+                    # Prefix/suffix transits are not lanes. Credit only a real search-lane segment.
+                    k = self._matching_lane_index(tracker, prev, arrived)
+                    if k is not None:
+                        t_end = now_s()
+                        if self._camera_ok_between(u_id, lane_start, t_end):
+                            tracker.mark(k, t_end)
+                            credit(u_id, prev, arrived, alt, lane_start, t_end)
+                        else:
+                            leg["lanes_not_imaged"].append(tracker.lanes[k].lane_id)
+                    if i + 1 < len(plan["waypoints"]):
+                        nxt = plan["waypoints"][i + 1]
+                        if self._matching_lane_index(tracker, arrived, nxt) is not None:
+                            lane_start = now_s()
+                elif i % 2 == 0:
                     lane_start = now_s()              # the lane's near end: imaging of this lane starts here
                 else:
                     t_end = now_s()
@@ -4166,6 +4197,7 @@ class SwarmOrchestrator:
                         credit(u_id, plan["waypoints"][i - 1], (x, y), alt, lane_start, t_end)
                     else:                             # 2G-3: flown inside a camera gap: NOT searched
                         leg["lanes_not_imaged"].append(tracker.lanes[i // 2].lane_id)
+                prev = arrived
             if not sweep.revisit or fleet_routes is not None:
                 return "COMPLETE"     # Phase 1.4: fleet revisits are frame-gap routes, validated after the lane pass
             # Phase 2G-2: revisit rounds for targets that appear after first coverage (budget- and endurance-bounded)
@@ -4368,7 +4400,8 @@ class SwarmOrchestrator:
             leg["outcome"] = out if isinstance(out, str) else repr(out)
             if fleet_routes is not None:
                 original = len(fleet_routes["lanes"][u_id]) + len(fleet_routes["unflown_lanes"][u_id])
-                leg["coverage_fraction"] = round(min(len(fleet_routes["lanes"][u_id]), leg["reached"] // 2) / original, 3) if original else 0.0
+                imaged = sum(1 for l in trackers[u_id].lanes if l.visits)
+                leg["coverage_fraction"] = round(min(len(fleet_routes["lanes"][u_id]), imaged) / original, 3) if original else 0.0
                 leg["unflown_lane_count"] = len(fleet_routes["unflown_lanes"][u_id])
             else:
                 leg["coverage_fraction"] = round(SearchSweep.coverage_fraction(plans[u_id]["waypoints"], leg["reached"]), 3)
