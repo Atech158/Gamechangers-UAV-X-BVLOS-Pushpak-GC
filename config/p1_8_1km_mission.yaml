@@ -9,6 +9,7 @@ flight_backend:
   uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
   uavsim_vehicle: null
   uavsim_vehicles: "2"          # two vehicles per campaign wave; manifest must match
+  local_frame: manifest_origin
   connect_timeout_s: 30.0
   return_alt_m: 20.0
   max_altitude_m: 40.0
@@ -27,8 +28,13 @@ flight_backend:
     prearm_enforce_min_separation: false
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     abort_on_pre_takeoff_telemetry_stale: false
-  search_sweep:                   # no `extent:` key here on purpose: SearchSweep.area() falls back to
-                                   # the manifest's roi.mission_extent_enu, whatever size the live world is.
+  search_sweep:
+    # TEST-WORLD budget segment for P1.8 runtime (not a 1 km coverage claim), same convention as P1.7 extent
+    extent: [-490.0, -431.0833285746209, -470.0, 470.0]
+    # One searcher and one relay; the current world is not wholly hop-reachable.
+    relays: 1
+    relay_comm_range_m: 0.0
+    relay_safety_margin: 0.9
     overlap: 0.2
     cruise_mps: 5.0
     max_search_sim_s: 600.0
@@ -54,7 +60,7 @@ gcs:
   local_x_m: -615.0
   local_y_m: 0.0
   local_z_m: 1.5
-  comm_range_m: 100.0
+  comm_range_m: 20.0  # organizer-reported direct GCS range, as in P1.7
 safety:
   min_separation_m: 20.0
   max_flight_speed_mps: 5.0
@@ -98,5 +104,7 @@ perception:
   # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
 
   aruco_dict_name: DICT_4X4_50
-  verify_max_alt_m: 15.0
+  verify_max_alt_m: 16.5
+  verify_divert_alt_m: 15.0
+  detect_max_pose_age_s: 1.5
   low_alt_verification: true
