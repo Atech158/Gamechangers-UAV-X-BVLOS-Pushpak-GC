@@ -34,3 +34,12 @@ def test_p1_6_config_uses_manifest_geometry_and_preserves_safety():
     assert cfg.flight_backend.local_frame == 'manifest_origin'
     assert cfg.flight_backend.fleet_safety['prearm_enforce_min_separation'] is False
     assert cfg.flight_backend.fleet_safety['abort_on_pre_takeoff_telemetry_stale'] is False
+
+    assert cfg.mission.allotted_time_s >= 840.0
+    assert cfg.mission.allotted_time_s <= cfg.safety.battery.uav_max_flight_time_s
+    assert cfg.mission.rth_deadline_s < cfg.mission.allotted_time_s
+    assert cfg.mission.rth_deadline_s >= cfg.safety.battery.uav_max_flight_time_s * (1.0 - 0.25)
+    # Confirmation search must not cruise above verify_max_alt_m; otherwise high-alt
+    # sightings are not confirmable and the vehicle can stay on the 20 m layer for the
+    # whole sortie (P1.6-1UAV-ARUCO-01).
+    assert cfg.flight_backend.fleet_safety['base_layer_alt_m'] <= cfg.perception.verify_max_alt_m
