@@ -5324,7 +5324,8 @@ class SwarmOrchestrator:
             return ObjectDetectionWorker(SidecarObjectDetector(
                 p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
                 p.object_timeout_s, survivor_conf=p.object_survivor_conf,
-                diag_low_conf=p.diag_frame_log_low_conf if p.diag_frame_log_enabled else None, imgsz=p.object_imgsz),
+                diag_low_conf=p.diag_frame_log_low_conf if p.diag_frame_log_enabled else None, imgsz=p.object_imgsz,
+                diag_output=str(Path(self.flight_logger.run_dir) / "reporting" / "perception_diag" / "raw_proposals.jsonl") if p.diag_frame_log_enabled else None),
                 frame_stride=p.object_frame_stride)
         except Exception:  # noqa: BLE001
             logger.exception("Object detection could not start; marker reporting continues without it")
@@ -5388,7 +5389,7 @@ class SwarmOrchestrator:
         p = self.perception_config
         diag_config = FrameDiagConfig(enabled=True, every_n=p.diag_frame_log_every_n,
                                       max_frames=p.diag_frame_log_max_frames, max_bytes=p.diag_frame_log_max_bytes,
-                                      low_conf=p.diag_frame_log_low_conf) if p.diag_frame_log_enabled else None
+                                      low_conf=p.diag_frame_log_low_conf, imgsz=p.object_imgsz) if p.diag_frame_log_enabled else None
         self.reporting = MissionReportingService(
             self.relay_manager, self._reporting_positions,
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),

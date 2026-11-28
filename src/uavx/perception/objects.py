@@ -147,7 +147,8 @@ class SidecarObjectDetector:
 
     def __init__(self, python: str, weights: str, sha256_allowlist: Sequence[str], conf: float = 0.25, iou: float = 0.7,
                  threads: int = 2, timeout_s: float = 1.0, start_timeout_s: float = 90.0, script: str = str(SIDECAR),
-                 survivor_conf: Optional[float] = None, diag_low_conf: Optional[float] = None, imgsz: int = 640):
+                 survivor_conf: Optional[float] = None, diag_low_conf: Optional[float] = None, imgsz: int = 640,
+                 diag_output: Optional[str] = None):
         if not 0 < conf <= 1 or (survivor_conf is not None and not 0 < survivor_conf <= conf):
             raise ValueError("invalid object confidence threshold")
         if diag_low_conf is not None and not 0 < diag_low_conf <= conf:
@@ -161,6 +162,7 @@ class SidecarObjectDetector:
         # P1.5 DETECTOR-04 diagnosis: None (default) starts the sidecar exactly as before, with no diag code
         # path reachable even if a caller sets FrameRef.diag_requested. Not None adds one sidecar CLI flag.
         self.diag_low_conf = diag_low_conf
+        self.diag_output = diag_output
         self.start_timeout_s, self.script = start_timeout_s, script
         self._proc: Optional[subprocess.Popen] = None
         self._buf = b""
@@ -179,6 +181,8 @@ class SidecarObjectDetector:
                 args += ["--imgsz", str(self.imgsz)]
             if self.diag_low_conf is not None:
                 args += ["--diag-low-conf", str(self.diag_low_conf)]
+                if self.diag_output:
+                    args += ["--diag-output", self.diag_output]
             self._proc = subprocess.Popen(
                 args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as exc:
@@ -220,11 +224,9 @@ class SidecarObjectDetector:
     def detect(self, image: np.ndarray, frame: FrameRef) -> ObjectDetectionResult:
         if self._proc is None or self._proc.poll() is not None:
             raise ObjectDetectorError("BACKEND_UNAVAILABLE", "detector process is not running")
-        # The diag pass (two extra low-floor forward passes, see object_detector_sidecar.py) is asked for only
-        # when the caller flagged this exact frame AND this sidecar was started with a diag floor; a timeout_s
-        # sized for the single production pass would starve it, so it gets a generous separate budget.
+        # Diagnostic work is queued separately and does not extend the production timeout.
         diag = bool(frame.diag_requested) and self.diag_low_conf is not None
-        limit_s = max(self.timeout_s, 10.0) if diag else self.timeout_s
+        limit_s = self.timeout_s
         t0 = time.monotonic()
         head_obj = {"id": frame.observation_id, "w": frame.width, "h": frame.height}
         if diag:
@@ -246,7 +248,7 @@ class SidecarObjectDetector:
                 else:
                     known.append(item)
             boxes = parse_boxes(known, frame.width, frame.height)
-            diag_raw = _sanitize_diag_raw(ans.get("diag")) if diag else None
+            diag_raw = {"queue": ans.get("diag_queue")} if diag else None
         except Exception as exc:  # noqa: BLE001   the stream may be out of step: end this process, never guess
             self.shutdown()
             status = "TIMEOUT" if isinstance(exc, TimeoutError) else "ERROR"

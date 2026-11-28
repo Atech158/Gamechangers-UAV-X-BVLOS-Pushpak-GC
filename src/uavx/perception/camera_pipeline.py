@@ -301,6 +301,7 @@ class PipelineResult:
     rejected: Optional[str] = None
     markers_seen: List[int] = field(default_factory=list)
     footprint_pose: Optional[PoseSample] = None
+    pose_age_s: Optional[float] = None
 
 
 class CameraPipeline:
@@ -379,7 +380,8 @@ class CameraPipeline:
         if found:
             pose, pose_age = found
         result = PipelineResult(observation=observation, frame_bgr=image,
-                                footprint_pose=pose if pose_age <= POSE_MAX_AGE_S else None)
+                                footprint_pose=pose if pose_age <= POSE_MAX_AGE_S else None,
+                                pose_age_s=pose_age if math.isfinite(pose_age) else None)
 
         gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         corners, ids = self.detector.detect_markers(gray)
