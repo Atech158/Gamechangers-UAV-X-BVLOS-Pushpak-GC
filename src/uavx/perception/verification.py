@@ -5,10 +5,13 @@ revalidate before and during movement. Missing or stale traffic is unsafe.
 """
 from dataclasses import dataclass
 import math
+import logging
 from typing import Mapping, Optional, Tuple
 
 from uavx.perception.camera_pipeline import NADIR_TOLERANCE_DEG, camera_off_nadir_deg
 from uavx.perception.candidates import CandidateTracker
+
+logger = logging.getLogger(__name__)
 
 # A formal confirm has to be taken from a pose near the marker (about the
 # short-side half-footprint at 15 m, ~17.5 m, plus a little margin). A
@@ -24,6 +27,8 @@ class Task:
     status: str = "QUEUED"
     uav_id: Optional[str] = None
     assigned_s: Optional[float] = None
+    refusal_count: int = 0
+    refused_until_s: float = 0.0
 
 
 class VerifierQueue:
@@ -48,6 +53,7 @@ class VerifierQueue:
         for task in self.tasks.values():
             if task.status == "ASSIGNED" and now_s - task.assigned_s >= self.timeout_s:
                 task.status = "ABANDONED"
+                logger.info("Verification %s EXPIRED; ABANDONED reason=timeout", task.candidate_id)
 
     def assign(self, candidates, free_positions: Mapping[str, Tuple[float, float, float]], now_s: float,
                is_safe=None):
@@ -60,7 +66,7 @@ class VerifierQueue:
         assigned = []
         for task in sorted(self.tasks.values(), key=lambda t: (-t.priority, t.created_s, t.candidate_id)):
             c = by_id.get(task.candidate_id)
-            if task.status != "QUEUED" or c is None or c.state == "VERIFIED":
+            if task.status != "QUEUED" or now_s < task.refused_until_s or c is None or c.state == "VERIFIED":
                 continue
             choices = [(0 if is_safe is None or is_safe(uid, c) else 1, math.dist(p[:2], c.enu), uid)
                        for uid, p in free_positions.items()
@@ -69,6 +75,7 @@ class VerifierQueue:
                 _, _, task.uav_id = min(choices)
                 task.status, task.assigned_s = "ASSIGNED", now_s
                 busy.add(task.uav_id)
+                logger.info("Verification %s ASSIGNED uav=%s", task.candidate_id, task.uav_id)
                 assigned.append(task)
         return assigned
 
@@ -256,4 +263,5 @@ class VerificationCoordinator:
         task = self.queue.tasks.get(detection.details['candidate_id'])
         if task is not None:
             task.status = 'COMPLETED'
+            logger.info("Verification %s COMPLETED", task.candidate_id)
         return True

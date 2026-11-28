@@ -50,7 +50,7 @@ def test_unsafe_traffic_prevents_approach():
     orch._dispatch = dispatch
     assert asyncio.run(orch._verification_at_waypoint('a', 20)) is None
     assert not commands
-    assert next(iter(orch.verification.queue.tasks.values())).status == 'ABANDONED'
+    assert next(iter(orch.verification.queue.tasks.values())).status == 'QUEUED'
 
 
 def test_switch_defaults_off():

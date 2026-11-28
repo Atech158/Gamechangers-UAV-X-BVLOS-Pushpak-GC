@@ -186,7 +186,9 @@ class SwarmOrchestrator:
         coverage_history: Optional[Dict[str, Any]] = None,
         flight_pins: Optional[str] = None,
         launch_headings: Optional[Dict[str, float]] = None,
+        unverified_candidates: Optional[List[Dict[str, Any]]] = None,
     ):
+        self.unverified_candidates_input = list(unverified_candidates or [])
         self.launch_headings = dict(launch_headings or {})
         self.flight_pins_path = flight_pins
         # Phase 2H-5: persisted search coverage from earlier waves (coverage_history.CoverageHistory.to_dict()).
@@ -4337,6 +4339,9 @@ class SwarmOrchestrator:
                 self.perception_config.verification_timeout_s, sweep.landing_reserve_sim_s)
 
         self._verification_budget_ok = verification_budget_ok
+        # Register carry-over at search start even if the reserve gate later closes.
+        if self.verification is not None and plans:
+            self._seed_verification_candidates(next(iter(plans)))
 
         endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
         trackers = {u: CoverageTracker(p.get("lane_waypoints", p["waypoints"]), p["strip_index"])
@@ -5774,16 +5779,19 @@ class SwarmOrchestrator:
     def _verification_path(self, u_id, target_xy, altitude, ceiling):
         """Refuse missing or stale airborne traffic, including isolated vehicles."""
         now = time.monotonic()
+        self._verification_path_reason = "plan_approach None"
         traffic = {}
         for other, drone in self.drones.items():
             st = drone.state
             if not (st.armed or st.relative_altitude_m > 0.5):
                 continue
             if not self._positions_fresh([other])[other]:
+                self._verification_path_reason = f"stale position: {other}"
                 return None
             if other != u_id:
                 traffic[other] = TrafficPosition((st.local_x_m, st.local_y_m, st.relative_altitude_m), now)
         if u_id not in self.drones or not self._positions_fresh([u_id])[u_id]:
+            self._verification_path_reason = f"missing or stale position: {u_id}"
             return None
         st = self.drones[u_id].state
         return plan_approach((st.local_x_m, st.local_y_m, st.relative_altitude_m), target_xy,
@@ -5800,12 +5808,14 @@ class SwarmOrchestrator:
         now = time.monotonic()
         # A stale last-known ground state cannot prove that a vehicle is still grounded.
         freshness = self._positions_fresh(list(self.drones))
+        self._reservation_reason = f"stale positions: {[u for u, fresh in freshness.items() if not fresh]}"
         if not all(freshness.values()):
             return False
         airborne = {u: d for u, d in self.drones.items()
                     if d.state.armed or d.state.relative_altitude_m > 0.5}
         fresh = {u: freshness[u] for u in airborne}
         if u_id not in airborne or not all(fresh.values()):
+            self._reservation_reason = f"requester {u_id} not airborne or stale"
             return False
         try:
             for other, drone in airborne.items():
@@ -5820,8 +5830,12 @@ class SwarmOrchestrator:
                     manager.routes[other] = manager.make((pos, previous.points[-1]), now)
             route = manager.make(points, now, verification=verification,
                                  dwell_s=self.perception_config.verification_timeout_s if verification else 0)
-            return manager.grant(u_id, route, fresh, verification=verification)
-        except (ValueError, TypeError, AttributeError):
+            granted = manager.grant(u_id, route, fresh, verification=verification)
+            if not granted:
+                self._reservation_reason = f"route conflict or missing reservation: {[(u, r.points) for u, r in manager.routes.items() if u != u_id]}"
+            return granted
+        except (ValueError, TypeError, AttributeError) as exc:
+            self._reservation_reason = f"invalid reservation: {exc!r}"
             return False
 
     def _set_verification_active_path(self, u_id, path=None):
@@ -5863,26 +5877,49 @@ class SwarmOrchestrator:
         resolves to COMPLETED or ABANDONED - terminal states, since VerifierQueue.assign() never re-queues an
         ABANDONED task - and _verification_at_waypoint's own verification_timeout_s bounds each attempt, so this
         is bounded even when no safe or free searcher exists for a candidate. Returns the number of rounds run."""
-        if self.verification is None or not drain_ids or self._progress_stopped():
+        if self.verification is None:
             return 0
         queue = self.verification.queue
-
-        def pending_tasks():
-            return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
-
+        logger.info("Verification drain start ids=%s tasks=%s identified=%s", list(drain_ids),
+                    [(t.candidate_id, t.status) for t in queue.tasks.values()],
+                    [(c.candidate_id, c.marker_ids, getattr(queue.tasks.get(c.candidate_id), "status", None))
+                     for c in self.verification.tracker.items if c.marker_ids and c.state != "VERIFIED"])
+        if not drain_ids or self._progress_stopped():
+            return 0
+        start_s = self.reporting.clock.now()
+        if start_s is None:
+            return 0
         rounds = 0
-        while (drain_ids and pending_tasks() and not self._progress_stopped()
+        if not getattr(self, '_verification_budget_ok', lambda: True)():
+            logger.info("Verification drain skipped reason=reserve gate")
+        max_rounds = 5 * len(queue.tasks) + 10
+        while (any(t.status in ("QUEUED", "ASSIGNED") for t in queue.tasks.values())
+               and not self._progress_stopped()
                and getattr(self, '_verification_budget_ok', lambda: True)()
-               and rounds < len(queue.tasks) + 10):
+               and rounds < max_rounds):
+            now = self.reporting.clock.now()
+            if now is None or now - start_s >= 2 * self.perception_config.verification_timeout_s:
+                break
             rounds += 1
-            before = {tid: t.status for tid, t in queue.tasks.items()}
             for u_id in drain_ids:
-                if self._progress_stopped() or not getattr(self, '_verification_budget_ok', lambda: True)():
+                now = self.reporting.clock.now()
+                if (self._progress_stopped() or now is None
+                        or now - start_s >= 2 * self.perception_config.verification_timeout_s
+                        or not getattr(self, '_verification_budget_ok', lambda: True)()):
                     break
                 await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
-            if len(queue.tasks) == len(before) and all(
-                    queue.tasks[tid].status == st for tid, st in before.items()):
-                break    # a full round with no status change: nothing further is assignable right now
+            # Do not consume rounds while the only queued work is cooling down.
+            cooldown_wall_deadline = time.monotonic() + 5.0
+            while True:
+                now = self.reporting.clock.now()
+                queued = [t for t in queue.tasks.values() if t.status == "QUEUED"]
+                if (not queued or now is None or any(t.refused_until_s <= now for t in queued)
+                        or now - start_s >= 2 * self.perception_config.verification_timeout_s
+                        or time.monotonic() >= cooldown_wall_deadline
+                        or self._progress_stopped()
+                        or not getattr(self, '_verification_budget_ok', lambda: True)()):
+                    break
+                await asyncio.sleep(max(self._tick_s(), 0.2))
         return rounds
 
     def _free_verification_searchers(self, ids: Sequence[str]) -> Dict[str, Tuple[float, float, float]]:
@@ -5902,21 +5939,44 @@ class SwarmOrchestrator:
             out[u] = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
         return out
 
+    def _seed_verification_candidates(self, u_id):
+        stamp = self.reporting.clock.now()
+        if stamp is None:
+            return
+        seeded = getattr(self, "_seeded_verification_ids", set())
+        for seed in getattr(self, "unverified_candidates_input", []):
+            if seed["marker_id"] in getattr(self, "known_reported_marker_ids", []):
+                continue
+            candidate = self.verification.add_candidate(seed["enu"], stamp, u_id,
+                                                        marker_id=seed["marker_id"], priority=100.0)
+            if candidate is not None:
+                seeded.add(candidate.candidate_id)
+        self._seeded_verification_ids = seeded
+        self.unverified_candidates_input = []
+
     async def _verification_at_waypoint_reserved(self, u_id, search_alt, searcher_ids=None):
         coordinator = self.verification
         stamp = self.reporting.clock.now()
         if stamp is None or self._progress_stopped():
             return None
+        self._seed_verification_candidates(u_id)
         ids = list(dict.fromkeys([*(searcher_ids or ()), u_id]))
         free = self._free_verification_searchers(ids)
         if u_id not in free:
+            logger.info("Verification REFUSED_PATH uav=%s reason=searcher unavailable or stale", u_id)
             return None
         divert_alt_m = self.perception_config.verify_divert_alt_m
         altitude = (min(self.perception_config.verify_max_alt_m, search_alt) if divert_alt_m is None
                     else min(divert_alt_m, self.perception_config.verify_max_alt_m, search_alt))
         def is_safe(uid, c):
             return self._verification_path(uid, c.enu, altitude, self.perception_config.verify_max_alt_m) is not None
-        coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
+        assigned = coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
+        # A carried position is an old observation, but its association window must
+        # cover the newly assigned visit. Confirmation still needs a fresh detection.
+        seeded = getattr(self, "_seeded_verification_ids", set())
+        for assigned_task in assigned:
+            if assigned_task.candidate_id in seeded:
+                next(c for c in coordinator.tracker.items if c.candidate_id == assigned_task.candidate_id).last_s = stamp
         task = next((t for t in coordinator.queue.tasks.values()
                      if t.uav_id == u_id and t.status == "ASSIGNED"), None)
         if task is None:
@@ -5937,6 +5997,7 @@ class SwarmOrchestrator:
             self._set_verification_active_path(u_id, None)
             if task.status != "COMPLETED":
                 task.status = "ABANDONED"
+                logger.info("Verification %s ABANDONED reason=%s", task.candidate_id, reason)
             await self._dispatch(u_id, "hold", Owner.MISSION)
             if reason == "unsafe":
                 self._request_stop("VERIFICATION_UNSAFE", u_id)
@@ -5944,13 +6005,24 @@ class SwarmOrchestrator:
             return "STOPPED" if reason == "stopped" else None
         def safe(xy, alt, ceiling):
             return self._verification_path(u_id, xy, alt, ceiling)
+        def refuse(kind, reason):
+            task.refusal_count += 1
+            logger.info("Verification %s %s reason=%s count=%d", task.candidate_id, kind, reason, task.refusal_count)
+            task.uav_id = task.assigned_s = None
+            if task.refusal_count >= 5:
+                task.status = "ABANDONED"
+                logger.info("Verification %s ABANDONED reason=REFUSED_MAX", task.candidate_id)
+            else:
+                task.status = "QUEUED"
+                task.refused_until_s = sim_now_s() + 3.0
+                logger.info("Verification %s QUEUED reason=%s cooldown_until=%.1f", task.candidate_id, kind, task.refused_until_s)
         if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
-            task.status = "ABANDONED"
+            refuse("REFUSED_PATH", getattr(self, "_verification_path_reason", "path unsafe"))
             return None
         start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
         target = (candidate.enu[0], candidate.enu[1], altitude)
         if not self._reserve_airspace(u_id, (start, target, (target[0], target[1], search_alt)), verification=True):
-            task.status = "ABANDONED"
+            refuse("REFUSED_RESERVATION", getattr(self, "_reservation_reason", "reservation denied"))
             return None
         self._set_verification_active_path(u_id, (candidate.enu, altitude, self.perception_config.verify_max_alt_m))
         lat, lon = local_xy_to_gps(*candidate.enu)
@@ -5985,6 +6057,7 @@ class SwarmOrchestrator:
         self._set_verification_active_path(u_id, None)
         if task.status == "ASSIGNED":
             task.status = "ABANDONED"
+            logger.info("Verification %s EXPIRED; ABANDONED reason=timeout", task.candidate_id)
         logger.info("[%s] Verification divert %s finished: %s; restored %.1f m layer",
                     u_id, task.candidate_id, task.status, search_alt)
         return None
