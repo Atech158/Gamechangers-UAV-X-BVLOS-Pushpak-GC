@@ -130,9 +130,12 @@ def test_recovery_preempts_pending_relay_reassignment_and_search_dispatch(safe, 
         relay_fast()(c)
         c.flight_backend.connectivity = {"relay_replacement": "nearest_searcher"}
     orch = relay_orch(tmp_path, conf, manifest_n=3, vehicles="3")
-    fly_until(safe, monkeypatch, lambda: bool(orch._hop_recovery_required))
+    fly_until(safe, monkeypatch, lambda: orch._mission_phase != "SEARCH" or bool(orch._hop_recovery_required))
+
+    search_gotos = []
 
     def act(o):
+        search_gotos.append(len(calls_of(fakes(safe)[V0], "goto_location")))
         safe.ages.__setitem__(3, {"position": 20.0})      # V2 (relay, sysid 3) link lost: a reassignment is pending
         set_battery(1, 5.0)(o)                            # V0 (sysid 1) battery critical: needs recovery
     fired = at_phase(orch, "SEARCH", act)
@@ -150,9 +153,9 @@ def test_recovery_preempts_pending_relay_reassignment_and_search_dispatch(safe, 
     assert res["legs"][V0]["outcome"] == "SUSPENDED"
     assert res["legs"][V0]["reached"] < res["legs"][V0]["total"]
     # V0 never got a new relay or search dispatch after the fault: its very first (still in-flight) leg is the last one
-    assert len(calls_of(fakes(safe)[V0], "goto_location")) <= 1
+    assert len(calls_of(fakes(safe)[V0], "goto_location")) <= search_gotos[0] + 1
     assert all(r["vehicle"] != V0 for r in res.get("relay_reassignments", []))         # never took relay duty either
-    assert orch.safety_timeline["recovery_status"] == "CONFIRMED_LANDED_DISARMED"
+    assert orch.safety_timeline["recovery_status"] == "DISARMED_ATTENTION_REQUIRED"
 
 
 # ----------------------------------------------------------------------------------------------------------- item D

@@ -9,6 +9,24 @@ from uavx.flight.fleet_safety import FleetSafetyConfig
 from uavx.flight.search_sweep import SearchSweep
 
 CONFIG = Path(__file__).resolve().parents[3] / 'config/p1_9_resilience.yaml'
+P1_6_CONFIG = CONFIG.with_name('p1_6_aruco_confirm.yaml')
+
+
+def test_alignment_with_p1_6():
+    raw = yaml.safe_load(CONFIG.read_text())
+    reference = yaml.safe_load(P1_6_CONFIG.read_text())
+    for path, expected in [
+        (('mission', 'allotted_time_s'), 1200.0),
+        (('mission', 'rth_deadline_s'), 900.0),
+        (('flight_backend', 'local_frame'), 'manifest_origin'),
+        (('flight_backend', 'fleet_safety', 'base_layer_alt_m'), 15.0),
+        (('perception', 'verify_max_alt_m'), 16.5),
+    ]:
+        actual, aligned = raw, reference
+        for key in path:
+            actual, aligned = actual[key], aligned[key]
+        assert actual == expected
+        assert actual == aligned
 
 
 def test_manifest_geometry_and_safety_contract():
