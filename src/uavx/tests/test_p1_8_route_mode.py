@@ -40,3 +40,11 @@ def test_real_config_uses_layered_routes_and_one_relay(tmp_path):
 def test_explicit_fleet_routes_still_refused(tmp_path):
     with pytest.raises(FleetRoutePlanningError, match='fleet_frame_routes with perception.low_alt_verification is not validated yet'):
         construct(tmp_path, explicit=True)
+
+
+def test_searcher_layer_and_verification_altitude(tmp_path):
+    orch = construct(tmp_path)
+    _, searchers = assign_roles(orch.fleet_identities, 1, (-615., 0.))
+    search_alt = orch.altitude_plan.altitude(searchers[0].name)
+    assert search_alt == pytest.approx(20.0)
+    assert orch.perception_config.verify_divert_alt_m <= orch.perception_config.verify_max_alt_m == 16.5

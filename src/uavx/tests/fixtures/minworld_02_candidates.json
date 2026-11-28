@@ -1,0 +1,100 @@
+{
+  "source": "MINWORLD-02 wave_0 reporting/reporting_summary.json candidate aggregates; raw sighting events were not persisted",
+  "candidates": [
+    {
+      "candidate_id": "CAND_0001",
+      "enu": [
+        -472.6812309809782,
+        -317.16131466952066
+      ],
+      "first_s": 890.2,
+      "last_s": 899.1,
+      "observations": 89,
+      "classes": {},
+      "marker_ids": [
+        2
+      ],
+      "uavs": [
+        "ardupilot_iris_gimbal_0"
+      ],
+      "state": "CANDIDATE",
+      "verified_by": null
+    },
+    {
+      "candidate_id": "CAND_0002",
+      "enu": [
+        -463.43790964939035,
+        -28.02588630979566
+      ],
+      "first_s": 950.9000000000001,
+      "last_s": 959.7,
+      "observations": 89,
+      "classes": {},
+      "marker_ids": [
+        6
+      ],
+      "uavs": [
+        "ardupilot_iris_gimbal_0"
+      ],
+      "state": "CANDIDATE",
+      "verified_by": null
+    },
+    {
+      "candidate_id": "CAND_0003",
+      "enu": [
+        -487.7397304212573,
+        107.85118982946406
+      ],
+      "first_s": 979.3000000000001,
+      "last_s": 988.0,
+      "observations": 87,
+      "classes": {},
+      "marker_ids": [
+        0
+      ],
+      "uavs": [
+        "ardupilot_iris_gimbal_0"
+      ],
+      "state": "CANDIDATE",
+      "verified_by": null
+    },
+    {
+      "candidate_id": "CAND_0004",
+      "enu": [
+        -475.9863443526628,
+        280.78278283042215
+      ],
+      "first_s": 1015.3000000000001,
+      "last_s": 1156.0,
+      "observations": 254,
+      "classes": {},
+      "marker_ids": [
+        5
+      ],
+      "uavs": [
+        "ardupilot_iris_gimbal_0"
+      ],
+      "state": "CANDIDATE",
+      "verified_by": null
+    },
+    {
+      "candidate_id": "CAND_0005",
+      "enu": [
+        -437.0549272135279,
+        23.177512978882792
+      ],
+      "first_s": 1283.5,
+      "last_s": 1291.1000000000001,
+      "observations": 77,
+      "classes": {},
+      "marker_ids": [
+        8
+      ],
+      "uavs": [
+        "ardupilot_iris_gimbal_0"
+      ],
+      "state": "CANDIDATE",
+      "verified_by": null
+    }
+  ]
+}
