@@ -273,6 +273,12 @@ class SwarmOrchestrator:
                 if (self.fleet_safety_cfg.departure == "fanout" and fleet_routes_on
                         and low_alt_verification):
                     raise ValueError("search.fleet_frame_routes with perception.low_alt_verification is not validated yet")
+                if (self.fleet_safety_cfg.departure == "fanout" and fleet_routes_on
+                        and not self.fleet_safety_cfg.staged_departure):
+                    raise ValueError("fanout fleet routes require staged_departure")
+                if (self.fleet_safety_cfg.departure == "fanout" and fleet_routes_on
+                        and not getattr(fb_cfg, "search_sweep", None)):
+                    raise ValueError("fanout fleet routes require search_sweep")
                 require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
                                          and not self.fleet_safety_cfg.staged_departure
                                          and len(self.uavsim_vehicles) >= 2
@@ -834,6 +840,10 @@ class SwarmOrchestrator:
             failures.extend(measurement_failures)
             self.staged_holding_points = {}
             self.fanout_schedule = {}
+            if cfg.departure == 'fanout' and getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False):
+                self.fleet_frame_routes = None
+                self.safety_timeline.pop('fanout_fleet_routes', None)
+                self.safety_timeline.pop('fanout_launch', None)
             try:
                 margin = 0.0
                 if not measurement_failures:
@@ -851,7 +861,36 @@ class SwarmOrchestrator:
                     points = self.fleet_safety_cfg.holding_points
                     holding = {v.name: points[str(v.sysid)] for v in active}
                 if cfg.departure == "fanout":
-                    failures.extend(self._plan_fanout_departure(active, holding, speed, measurement_failures))
+                    fanout_failures = self._plan_fanout_departure(active, holding, speed, measurement_failures)
+                    failures.extend(fanout_failures)
+                    if (getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False)
+                            and self.search_sweep is not None):
+                        self.fleet_frame_routes = None
+                        if not fanout_failures and set(self.fanout_schedule) == {v.name for v in active}:
+                            try:
+                                self.fleet_frame_routes = self._plan_fleet_frame_routes(
+                                    self.config, self.config.flight_backend, starts=holding, fleet=active)
+                                if self.fleet_frame_routes.get('dropped_searchers'):
+                                    self.fleet_frame_routes = None
+                                    raise ValueError('fanout schedule includes budget-dropped searchers')
+                            except ValueError as exc:
+                                failures.append(f'fanout fleet routes: {exc}')
+                                self.safety_timeline['fanout_fleet_routes'] = {'passed': False, 'reason': str(exc)}
+                            else:
+                                self.safety_timeline['fanout_fleet_routes'] = {
+                                    'passed': True, 'start': 'holding',
+                                    'required_separation_m': (self.config.safety.min_separation_m
+                                                              + 2 * cfg.position_error_m),
+                                    'route_separation_validation': 'passed',
+                                    'interrupted_return_validation': 'passed',
+                                    'relay_plan': 'passed' if self.fleet_frame_routes['relay_plan'] else 'not requested',
+                                    'plan_budget': 'passed' if self.config.planner.enforce_plan_budget else 'disabled',
+                                    'route_starts': {n: list(p) for n, p in holding.items()},
+                                }
+                        else:
+                            failures.append('fanout fleet routes: complete fanout schedule required')
+                            self.safety_timeline['fanout_fleet_routes'] = {
+                                'passed': False, 'reason': 'complete fanout schedule required'}
                 else:
                     result = validate_staged_geometry(active, self.altitude_plan.altitudes, holding,
                         self.config.safety.min_separation_m, self.fleet_safety_cfg.position_error_m,
@@ -920,6 +959,7 @@ class SwarmOrchestrator:
             self.fanout_schedule = dict(plan.schedule)
             self.staged_holding_points = dict(holding)
         self.safety_timeline["fanout_launch"] = dict(
+            passed=plan.ok,
             r_safe_m=self.config.safety.min_separation_m, r_comm_m=self.config.comms.max_range_m,
             t_max_battery_s=self.config.safety.battery.uav_max_flight_time_s,
             min_separation_m=round(plan.min_separation_m, 2),
@@ -3912,7 +3952,7 @@ class SwarmOrchestrator:
             return
         overrides[relay.name] = float(self.fleet_safety_cfg.min_layer_alt_m)
 
-    def _plan_fleet_frame_routes(self, config: Any, fb_cfg: Any) -> Dict[str, Any]:
+    def _plan_fleet_frame_routes(self, config: Any, fb_cfg: Any, *, starts=None, fleet=None) -> Dict[str, Any]:
         """Phase 1.4: validated 7-10 UAV search routes at the shared layer, from the configured R_SAFE
         (safety.min_separation_m), camera FOV, manifest ROI and geofence. Raises if any pair of complete routes or
         direct interrupted returns to the pads could come closer than R_SAFE plus both position errors."""
@@ -3926,19 +3966,27 @@ class SwarmOrchestrator:
         alt = float(self.fleet_safety_cfg.base_layer_alt_m)
         sep, err = float(config.safety.min_separation_m), float(self.fleet_safety_cfg.position_error_m)
         relay = None
-        search_fleet = self.fleet_identities
+        physical_fleet = self.fleet_identities if fleet is None else fleet
+        if starts is None:
+            planning_fleet = physical_fleet
+        else:
+            from dataclasses import replace
+            if set(starts) != {v.name for v in physical_fleet}:
+                raise ValueError('holding points must cover the entire fleet')
+            planning_fleet = [replace(v, pad=tuple(starts[v.name])) for v in physical_fleet]
+        search_fleet = planning_fleet
         if sweep.relays:
             from uavx.flight.relay_plan import plan_relays
             g = config.gcs
-            relay = plan_relays(self.fleet_identities, int(sweep.relays),
+            relay = plan_relays(physical_fleet, int(sweep.relays),
                 (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)), sweep.area(
                     getattr(self.uavsim_manifest, "roi", None)),
-                {v.name: alt for v in self.fleet_identities},
+                {v.name: alt for v in physical_fleet},
                 sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
                 config.safety.geofence, sweep.geofence_margin_m, gcs_comm_range_m=float(g.comm_range_m))
             if relay.problems:
                 raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
-            search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
+            search_fleet = [v for v in planning_fleet if v.name in relay.searchers]
         area = sweep.area(getattr(self.uavsim_manifest, "roi", None))
         gf, margin = config.safety.geofence, sweep.geofence_margin_m
         budget = dict(endurance_s=min(float(config.safety.battery.uav_max_flight_time_s),
@@ -3981,7 +4029,7 @@ class SwarmOrchestrator:
         # job is the relay station, not a search lane, and fixed_names already protects their routes from trimming.
         dropped_searchers: List[str] = []
         while True:
-            present = [v for v in self.fleet_identities if v.name not in dropped_searchers]
+            present = [v for v in planning_fleet if v.name not in dropped_searchers]
             current_search = [v for v in search_fleet if v.name not in dropped_searchers]
             reserved_lanes = {}
             try:
@@ -4087,6 +4135,8 @@ class SwarmOrchestrator:
                 dropped_searchers.extend(laneless)
                 continue
             break
+        if starts is not None:
+            validate_interrupted_returns(routes, sep, err)
         for name, unflown in reserved_lanes.items():
             trimmed[name].extend(unflown)
         return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err,

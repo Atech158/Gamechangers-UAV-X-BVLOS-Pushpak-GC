@@ -23,6 +23,7 @@ def official_manifest(n):
 ])
 def test_official_apron_routes_are_refused(n, relays, extent, tmp_path):
     cfg = load_mission_config('config/p1_10_ten_uav_1km.yaml')
+    cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     cfg.flight_backend.uavsim_vehicles = ','.join(map(str, range(1, n + 1)))
     cfg.flight_backend.search_sweep.update(relays=relays, extent=extent)
     cfg.logging.output_dir = str(tmp_path / 'metrics')
