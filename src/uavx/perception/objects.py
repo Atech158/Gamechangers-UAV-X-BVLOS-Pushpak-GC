@@ -117,9 +117,13 @@ class SidecarObjectDetector:
     """The model in its own process: JSON lines and raw BGR over pipes, every read and write bounded in time."""
 
     def __init__(self, python: str, weights: str, sha256_allowlist: Sequence[str], conf: float = 0.25, iou: float = 0.7,
-                 threads: int = 2, timeout_s: float = 1.0, start_timeout_s: float = 90.0, script: str = str(SIDECAR)):
+                 threads: int = 2, timeout_s: float = 1.0, start_timeout_s: float = 90.0, script: str = str(SIDECAR),
+                 survivor_conf: Optional[float] = None):
+        if not 0 < conf <= 1 or (survivor_conf is not None and not 0 < survivor_conf <= conf):
+            raise ValueError("invalid object confidence threshold")
         self.python, self.weights, self.allow = python, weights, tuple(sha256_allowlist)
         self.conf, self.iou, self.threads, self.timeout_s = conf, iou, threads, timeout_s
+        self.survivor_conf = survivor_conf
         self.start_timeout_s, self.script = start_timeout_s, script
         self._proc: Optional[subprocess.Popen] = None
         self._buf = b""
@@ -133,7 +137,8 @@ class SidecarObjectDetector:
         try:
             self._proc = subprocess.Popen(
                 [self.python, "-I", self.script, "--weights", self.weights, "--sha256", h, "--conf", str(self.conf),
-                 "--iou", str(self.iou), "--threads", str(self.threads)],
+                 "--iou", str(self.iou), "--threads", str(self.threads), "--survivor-conf",
+                 str(self.survivor_conf if self.survivor_conf is not None else self.conf)],
                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as exc:
             raise ObjectDetectorError("BACKEND_UNAVAILABLE", str(exc))

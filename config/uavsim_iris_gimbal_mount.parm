@@ -1,0 +1,30 @@
+# Official UAVSim gazebo-iris-gimbal.parm mount fields (servo gimbal, 3 DOF).
+# Required so ArduCopter enables the mount (MNT1_TYPE=1) and emits
+# MOUNT_ORIENTATION (158). With MNT1_TYPE=0, FrameCoverage rejects every
+# in-ROI, in-altitude, pose-synced frame for attitude (P1.4-2UAV-COVERAGE-09:
+# accepted_frames=0, attitude=5395).
+# Source (read-only): ~/meity_grand_challenge/uavsim/config/gazebo-iris-gimbal.parm
+# Mount fields only: no FRAME_CLASS/FRAME_TYPE, MOT_PWM_*, or battery lines
+# from the official file are copied here.
+
+MNT1_TYPE        1
+MNT1_PITCH_MAX   45
+MNT1_PITCH_MIN   -135
+MNT1_ROLL_MAX    30
+MNT1_ROLL_MIN    -30
+MNT1_YAW_MAX     160
+MNT1_YAW_MIN     -160
+
+RC6_MAX          1900
+RC6_MIN          1100
+RC6_OPTION       212
+RC7_MAX          1900
+RC7_MIN          1100
+RC7_OPTION       213
+RC8_MAX          1900
+RC8_MIN          1100
+RC8_OPTION       214
+
+SERVO9_FUNCTION  8
+SERVO10_FUNCTION 7
+SERVO11_FUNCTION 6

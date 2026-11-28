@@ -122,3 +122,48 @@ def test_coordinator_requires_spatially_consistent_sightings():
         result = pipe.process(frame_of(render(pose, [(4, x, pose.y)]), seq, pose.autopilot_s))
         assert not result.detections
     assert not coordinator.gate.events
+
+
+def test_mission_gate_in_place_and_high_altitude_assignment():
+    from uavx.perception.verification import VerificationCoordinator
+    for initial_alt, ceiling in ((15.06, 16.5), (20, 15)):
+        poses, clock = PoseHistory(), SimClockTracker()
+        sightings = []
+        pipe = CameraPipeline(ArUcoDetector(), poses, clock, confirm_frames=2, verify_max_alt_m=ceiling,
+                              on_sighting=lambda *args: sightings.append(args))
+        coordinator = VerificationCoordinator(pipe, CandidateTracker(), distance_m=8, max_age_s=20, timeout_s=10)
+        pipe.confirmation_gate = coordinator.assigned_or_in_place_confirmation
+        def feed(z, t, seq):
+            pose = pose_at(z=z, t=t)
+            feed_pose(poses, clock, pose)
+            return pipe.process(frame_of(render(pose, [(4, pose.x, pose.y)]), seq, t))
+        assert not feed(initial_alt, 100, 1).detections
+        assert len(coordinator.tracker.items) == 1 and not sightings
+        if initial_alt <= ceiling:
+            assert len(feed(initial_alt, 100.1, 2).detections) == 1
+            assert len(sightings) == 1
+        else:
+            assert pipe.high_altitude_sightings == 1
+            assert not feed(10, 100.1, 2).detections
+            assert not feed(10, 100.2, 3).detections and not sightings
+            task = next(iter(coordinator.queue.tasks.values()))
+            task.status, task.uav_id = 'ASSIGNED', UAV
+            assert len(feed(10, 100.3, 4).detections) == 1
+            assert len(sightings) == 1
+
+
+def test_unlocated_reason_breakdown():
+    from dataclasses import replace
+    poses, clock = PoseHistory(), SimClockTracker()
+    pipe = CameraPipeline(ArUcoDetector(), poses, clock)
+    raw = frame_of(np.zeros((480, 640, 3), dtype=np.uint8), 1, 100)
+    corners = np.array([[300, 220], [340, 220], [340, 260], [300, 260]])
+    pose = pose_at(z=10, t=100)
+    for sample, age in ((None, 0), (pose, 2), (replace(pose, z=2), 0),
+                        (replace(pose, gimbal_q=None), 0),
+                        (replace(pose, gimbal_q=(1, 0, 0, 0)), 0)):
+        assert pipe._on_marker(4, corners, raw, None, sample, age) is None
+    assert pipe.stats()['unlocated_reasons'] == {
+        'missing_pose': 1, 'stale_pose': 1, 'too_low_altitude': 1,
+        'missing_or_invalid_attitude': 1, 'ray_miss': 1}
+    assert pipe.unlocated_sightings == 5
