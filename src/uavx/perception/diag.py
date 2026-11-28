@@ -26,6 +26,7 @@ class FrameDiagConfig:
     max_frames: int = 8000
     max_bytes: int = 1_500_000_000
     low_conf: float = 0.001
+    imgsz: int = 640
 
 
 def _pose_dict(pose: Any) -> Optional[Dict[str, Any]]:
@@ -99,7 +100,8 @@ class FrameDiagLogger:
 
     # ------------------------------------------------------------------ submission-time gate record
     def log_gate(self, observation_id: str, uav_id: str, frame_seq: Any, stamp_s: Any, width: Any, height: Any,
-                 pose: Any, allowed: bool, reasons: Optional[Dict[str, Any]] = None) -> bool:
+                 pose: Any, allowed: bool, reasons: Optional[Dict[str, Any]] = None,
+                 pose_age_s: Optional[float] = None) -> bool:
         """Called for EVERY frame considered for submission, whether the gate allowed it or not: one JSONL line
         results for each, up to the frame cap (never thinned by `every_n`, which only governs image/raw-proposal
         detail below). Returns whether this frame was ALSO sampled for that full detail."""
@@ -108,6 +110,10 @@ class FrameDiagLogger:
         with self._lock:
             self._processed += 1
         at_cap = self._frames_at_cap()
+        scale = min(self.cfg.imgsz / height, self.cfg.imgsz / width)
+        resized_w, resized_h = round(width * scale), round(height * scale)
+        network_w = ((resized_w + 31) // 32) * 32
+        network_h = ((resized_h + 31) // 32) * 32
         record = {
             "frame_id": observation_id,
             "uav_id": uav_id,
@@ -117,17 +123,23 @@ class FrameDiagLogger:
             "height": height,
             "wall_unix_s": round(time.time(), 3),
             "pose": _pose_dict(pose),
+            "pose_age_s": pose_age_s,
+            "network_imgsz": self.cfg.imgsz,
+            "letterbox_estimate": {"scale": scale, "new_unpad": [resized_w, resized_h],
+                                   "network_shape": [network_h, network_w],
+                                   "pad": [(network_w - resized_w) / 2, (network_h - resized_h) / 2]},
+            "worker_counters": dict(self._worker_stats),
             "gate": {"allowed": bool(allowed), **(reasons or {})},
         }
         sample = allowed and not at_cap and self._sample_for_detail()
-        if sample:
+        if allowed:
             with self._lock:
                 self._pending[observation_id] = record
                 while len(self._pending) > self._PENDING_CAP:
                     _, evicted = self._pending.popitem(last=False)
                     evicted["detection"] = {"status": "NOT_COMPLETED_OR_DROPPED"}
                     self._write(evicted)
-            return True
+            return sample
         self._write(record)
         return False
 

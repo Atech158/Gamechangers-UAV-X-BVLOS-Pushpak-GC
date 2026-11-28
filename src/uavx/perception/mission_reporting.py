@@ -76,7 +76,8 @@ class MissionReportingService(DetectionReportingService):
         if diag is not None:
             want_detail = diag.log_gate(
                 result.observation.observation_id, frame.uav_id, frame.seq, frame.stamp_s, frame.width, frame.height,
-                pose, allowed, None if allowed else self._diag_gate_reasons(frame, pose))
+                pose, allowed, None if allowed else self._diag_gate_reasons(frame, pose),
+                pose_age_s=getattr(result, "pose_age_s", None))
         if self.object_worker is None or not allowed:
             return
         try:
@@ -130,12 +131,13 @@ class MissionReportingService(DetectionReportingService):
                     c = self.candidates.add(b.ground_enu, r.frame.stamp_s, r.frame.uav_id, b.class_name, b.confidence)
                     if c is not None and c.observations == 1:
                         self._log_event("CandidateFound", c.as_dict())
-                if diag is not None and r.frame.diag_requested:
+                if diag is not None:
                     kept = {(b.class_id, tuple(round(v, 1) for v in b.xyxy_px)) for b in r.boxes}
                     raw = r.diag_raw or {}
                     diag.complete(r.frame.observation_id, {
                         "status": r.status, "inference_ms": r.inference_ms, "error": r.error,
                         "unknown_classes": r.unknown_classes, "post_filter_boxes": post_filter,
+                        "diagnostic_queue": raw.get("queue"),
                         "raw_nms_on": raw.get("nms_on"),
                         "raw_nms_off_with_drop_reason": self._diag_raw_drop_reasons(raw.get("nms_off") or [], kept),
                         "raw_imgsz": raw.get("imgsz"), "raw_orig_shape": raw.get("orig_shape"),
