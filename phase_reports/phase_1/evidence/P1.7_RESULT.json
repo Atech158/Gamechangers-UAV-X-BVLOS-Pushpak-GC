@@ -6,28 +6,39 @@
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
   "ready_for_sim": true,
-  "source_commit": "33760d517bf13eab04c6aaa615a9c3962b3a9de2",
+  "source_commit": "bb10d19fc43b6f54215d8466246a4af8561fcab0",
   "branch": "dev/p1.7-1km",
   "world_commit": "3a4197f27774a1078324b94f41f58c513349790d",
   "world_branch": "dev/world-1km-webots",
   "tree_dirty": false,
-  "timestamp_ist": "2026-11-28 10:59 IST",
+  "timestamp_ist": "2026-11-28 12:10 IST",
+  "confirmation_defect_fix_attempt": 1,
+  "fixed_against_runtime_evidence": "P1.7-2UAV-MULTIHOP-03 (grokbot_runs/pipeline/logs/p17_multihop_03), not reflown",
+  "software_fixes": [
+    "SEARCH_COMPLETE no longer starts recovery while VerifierQueue candidates are QUEUED/ASSIGNED: SwarmOrchestrator._drain_pending_verifications() gives every idle searcher repeated, bounded chances to divert and formally confirm (<=16.5 m, verify_max_alt_m unchanged) before the termination reason is computed.",
+    "camera_pipeline.CameraPipeline.pose_max_age_s is now configurable (PerceptionConfig.detect_max_pose_age_s, default unchanged at 1.0 s); P1.7 sets 1.5 s, justified against MULTIHOP-03's measured RTF 5.08-6.96 and 5 Hz wall-paced telemetry_rate_hz (up to ~1.39 simulated seconds between fresh poses - the measured cause of that run's 499 stale_pose rejections).",
+    "Verified (not changed): the current extent [-575,-525,-44,44] / overlap 0.2 already images all eight P17_PLANTED_MARKERS at the 20 m searcher layer, via a new test against the real footprint/lane-spacing math."
+  ],
   "tests": {
-    "targeted": "16 passed (test_p1_7_1km_config, relay GCS cutoff, gcs link)",
-    "related": "62 passed (P1.6 config/verification, relay_plan, p1_4 preflight wait)",
-    "scene": "22 passed, 2 skipped"
+    "targeted": "16 passed (test_p1_7_1km_config, relay GCS cutoff, gcs link) -> now 18 (new lane-coverage + detect_max_pose_age_s assertions)",
+    "related": "220 passed (P1.6 config/verification incl. 2 new _drain_pending_verifications tests, camera_pipeline incl. 2 new pose_max_age_s tests, relay_plan, coverage, p1_4 preflight/fleet-search)",
+    "pre_existing_failures_confirmed_unchanged": "7 (test_phase2g_1/2/3.py, test_phase2h_1b_relay_mission.py) - reproduced identically against f611ed2 via a tagged git stash before these edits; not touched by this fix"
   },
   "limits": {
     "gcs_m": 20.0,
     "inter_uav_m": 100.0,
     "gcs_facing_relay_alt_m": 15.0,
-    "searcher_alt_m": 20.0
+    "searcher_alt_m": 20.0,
+    "verify_max_alt_m": 16.5,
+    "detect_max_pose_age_s": 1.5
   },
   "residuals": [
     "A relay left at the 20 m search layer still cannot close the 3-D 20 m GCS hop; only the GCS-facing relay is assigned min_layer 15 m.",
-    "Formal confirmation from the 20 m search layer uses an assigned low-altitude divert (verify_max_alt_m=16.5).",
+    "Formal confirmation from the 20 m search layer uses an assigned low-altitude divert (verify_max_alt_m=16.5, unchanged).",
     "Written organizer confirmation of the 20 m direct-GCS radius is still pending (meeting-REPORTED).",
-    "Explicit fleet_frame_routes + low_alt_verification remains refused (not bypassed)."
+    "Explicit fleet_frame_routes + low_alt_verification remains refused (not bypassed).",
+    "The divert-before-RTH drain and the 1.5 s pose gate are offline-tested only; whether they actually raise confirmed-ID count above 1/8 at runtime is NOT_RUN and NOT_DEMONSTRATED.",
+    "detect_max_pose_age_s=1.5 s is sized from one evidence run's measured RTF/telemetry rate, not a closed-form bound; a future run at a higher RTF could still show some stale_pose."
   ],
   "scoring": "Hop-traced delivery and ACK; connected <10 sim-s; isolated or late FAIL; no early store-and-carry credit; both clean land; no runtime ground truth; 0/0 never PASS.",
   "harness": "env_p17.sh / flight_nf_p17.sh / make_pins_p17.sh, holder grokbot-p17, N=2, WAITN=600, scene pushpak_test_scene_p1_7.json"
