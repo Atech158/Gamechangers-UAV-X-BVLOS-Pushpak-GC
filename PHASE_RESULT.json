@@ -1,17 +1,17 @@
 {
   "phase": "P1.8",
   "ready_for_sim": true,
-  "commit": "390739322822b6d841a743975f2551a82f2e65a6",
+  "commit": "11947a22da5226ab3cb3c0154607c24efbe476a1",
   "branch": "dev/p1.8-1km",
   "tests": {
-    "cmd": "PYTHONPATH=$PWD/src:$PWD /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_8_1km_config.py src/uavx/tests/test_p1_8_acceptance.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_6_1km_config.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_4_mount_overlay.py src/uavx/tests/test_p1_4_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_search_perception.py tests/test_p1_8_measure.py",
-    "passed": 117,
+    "cmd": "PYTHONPATH=$PWD/src:$PWD /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_8_1km_config.py src/uavx/tests/test_p1_8_acceptance.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_6_1km_config.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_4_mount_overlay.py src/uavx/tests/test_p1_4_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_search_perception.py tests/test_p1_8_measure.py src/uavx/tests/test_p1_7_*.py src/uavx/tests/test_p1_8_route_mode.py src/uavx/tests/test_p1_8_store_carry.py",
+    "passed": 147,
     "failed": 0,
-    "note": "Full recorded offline suite: 117 passed; updated measurement tests: 2 passed."
+    "note": "P1.8 cmd + test_p1_7_*.py + test_p1_8_route_mode.py + test_p1_8_store_carry.py: 147 passed (timeout 900). test_p1_6_nearest_free_searcher: known separate hang, not run in suite."
   },
   "sim": {
     "host": "Spot via Main",
-    "command": "MODE=flight N_SPAWN=2 FLIGHT_ID=P1.8-2UAV-MINWORLD-01 bash ~/grokbot_runs/pipeline/flight_nf_p18.sh",
+    "command": "MODE=flight N_SPAWN=2 FLIGHT_ID=P1.8-2UAV-MINWORLD-02 bash ~/grokbot_runs/pipeline/flight_nf_p18.sh",
     "env": {
       "NF_GEN": "/home/azureuser/webots-v1/p12/webots-1km-gen",
       "PUSHPAK_TEST_SCENE": "/home/azureuser/webots-v1/p12/webots-1km-gen/webots/scene/pushpak_test_scene_p1_8.json",
@@ -21,18 +21,42 @@
   "labels": [
     "TEST-WORLD late-POI schedule from official draw, test-only Webots spawner",
     "EXPERIMENTAL_ASSUMPTION recharge_full_s=300",
-    "runtime NOT_RUN; acceptance NOT_DEMONSTRATED"
+    "REPAIRED after MINWORLD-01 (pre-takeoff refusal); runtime NOT_RUN; acceptance NOT_DEMONSTRATED"
   ],
   "residuals": [
     "World branch must be copied to Spot and all handoff scripts installed, including nf_up_1km_p18.py.",
     "Wave-end to next pre-wave clock gaps are measured from proxies when mission_console.txt is present; actual per-vehicle touchdown, arm and recharge times and airborne duration remain unmeasured. The pre-wave clock is rounded; ready_at is modeled and reflects final vehicle state. recharge_full_s=300 is experimental, not official.",
     "No simulator run; world and supervisor integration unverified.",
-    "P1.7 not merged; communication range residual remains.",
-    "Flown mission src pinned at 6e94fa2 (NF_MISSION_COMMIT unchanged; this commit adds only harness/analysis files). World branch ad0e16a must be present in NF_GEN on Spot.",
-    "Spot-side wiring of late_spawn.log (PUSHPAK_EVIDENCE_DIR) and measure script path is unverified until the first run."
+    "Spot-side wiring of late_spawn.log (PUSHPAK_EVIDENCE_DIR) and measure script path is unverified until the first run.",
+    "Live hop delivery only near GCS; late-POI deliveries beyond the hop are expected LATE via store-and-carry.",
+    "G4 tool uses a 25 m relay layer and fails direct-GCS geometry; orchestrator applies a 15 m relay override. With that override the offline planner passes, but this is not an unmodified G4 pass.",
+    "test_p1_6_nearest_free_searcher is a known separate hang.",
+    "Orchestrator review: scene ad0e16a NOT regenerated. All 10 scene plates (x -487.6..-437.2, y -365.7..313.4) lie inside the flown strip [-490,-431.08,-470,470] (orchestrator planner: 1 searcher, 2 lanes, est 476.6 sim-s < 600, problems []). compute_reachable_segment shrinking when fed its own output as an explicit extent is a margin-reapplication artefact, not a coverage gap."
   ],
-  "mission_code_commit": "6e94fa22c945d5caa3b3534016ae982dd072fbcd",
-  "harness_commit": "see git log (harness+measure files only; src/ unchanged vs 6e94fa2)",
+  "mission_code_commit": "11947a22da5226ab3cb3c0154607c24efbe476a1",
+  "harness_commit": "next docs commit on dev/p1.8-1km (env pin + this file)",
   "world_branch": "dev/p1.8-world-1km-webots",
-  "world_commit": "ad0e16a"
+  "world_commit": "ad0e16a",
+  "repair_note": "MINWORLD-01 refused before takeoff because fleet-frame routes were incompatible with low-alt verification. Merge 5291a2f includes f4f4a3b route-mode fix and preserves explicit-true refusal. One P1.7 relay; disconnected reports use store-and-carry. TEST-WORLD sweep extent [-490.0, -431.0833285746209, -470.0, 470.0]. Recomputing the world generator segment with this new config produces [-480.0, -441.0833285746209, -440.0, 440.0], so world regeneration is needed and readiness remains false.",
+  "planner": {
+    "g4_verdict": "FAIL: 25 m relay layer cannot reach GCS within 18 m safe range",
+    "runtime_override_verdict": "PASS (15 m relay layer; offline diagnostic)",
+    "sweep_sim_s": 476.6,
+    "lanes": 2,
+    "first_pass_sim_s": 668.1,
+    "usable_endurance_sim_s": 900,
+    "relay_station": [
+      -603.1,
+      0,
+      15
+    ],
+    "connected_fraction": 0.0539,
+    "worst_carry_s": 542.2,
+    "scene_segment_recomputed": [
+      -480.0,
+      -441.0833285746209,
+      -440.0,
+      440.0
+    ]
+  }
 }

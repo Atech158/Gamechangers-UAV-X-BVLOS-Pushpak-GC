@@ -8,8 +8,8 @@ if [ -d /home/azureuser/webots-v1/p12/mission-p18 ]; then
 else
   export M=/home/azureuser/uavx-wt-p1.8-1km
 fi
-# Pin to the reviewed offline mission commit.
-export NF_MISSION_COMMIT=6e94fa22c945d5caa3b3534016ae982dd072fbcd
+# The orchestrator must re-pin this value to the new mission commit after committing the repair.
+export NF_MISSION_COMMIT=11947a22da5226ab3cb3c0154607c24efbe476a1
 export EV=/home/azureuser/grokbot_runs/evidence/p1_8_campaign
 export CFG=config/p1_8_1km_mission.yaml
 export P18_CONFIRM_SPAWN_SOURCE=official-draw+test-only-spawner
