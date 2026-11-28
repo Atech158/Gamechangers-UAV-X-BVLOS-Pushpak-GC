@@ -1,31 +1,15 @@
-# P1.6 low-altitude verification — offline repair passed; runtime pending
+# P1.6 low-altitude ArUco confirmation — offline, partial
 
-Base HEAD `348861afbd046e0db99389451f5ce150ceb093db`, branch `dev/codex-p1x`; changes are uncommitted. No flight, simulator, or runtime session was started. P1.5 and runtime dependencies remain unverified.
+Official objective: high-sight candidates spawn verifier tasks; use ArUco 4x4_50 marker ID evidence, handle association uncertainty, and make collision-safe approaches. Acceptance requires genuine camera evidence supporting a low-altitude confirmed marker before the 10-second reporting clock. Runtime is **NOT_RUN**; that acceptance has not been demonstrated. No simulator, launch, or arm was performed in this session. Base: P1.5 tip `09c5e06bb937e6d326f9f1e30e1af1a5dd85495d` (t166u flags included), `dev/p1.6-1km`. Preflight gates disabled in the P1.6 yaml only (owner t166u); defaults remain ON.
 
-`perception.low_alt_verification` remains off by default. When enabled, the search sweep tracks each airborne vehicle's committed waypoint segment and explicitly grants the verifier's approach, dwell and return before dispatch. Its nominal time window is computed from the configured maximum speed and verification timeout. The reservation remains in force until replaced or released: swept horizontal segment clearance is checked for the entire lifetime, a conservative superset of time-stepped 3-D clearance, including arbitrary delays and vertical movement. Clearance uses the configured `safety.min_separation_m` plus twice `FleetSafetyConfig.position_error_m`. New search and relay waypoint commands are checked against active verifier routes; stale telemetry or missing reservation coverage denies a grant. The existing per-tick checks and hold/stop behavior remain in place. A denied verifier task is abandoned. Reservation checks can reject routes that would be safe at different times, and depend on mission-controlled waypoint commands and live safety handling for unexpected or externally commanded motion.
+The new one-searcher `config/p1_6_aruco_confirm.yaml` derives from the 1 km P1.4 search configuration. It enables the camera, low-altitude verification and a 15 m verification ceiling, with two confirmation frames and DICT_4X4_50. Search and coverage extents are omitted: search uses the manifest ROI and coverage intersects it with the campaign geofence. GCS x is -615 m, fence x -650..520 m and y -520..520 m, minimum separation 20 m, and plan-budget enforcement remains enabled. This configuration is an offline preparation, not a flight authorization or proof of feasibility for a particular manifest.
 
-The existing perception pipeline requires associated low-altitude marker evidence before the sighting callback and timestamp. Earlier limitations remain: nearest selection across all free searchers is not established; full KinematicFake camera/fleet integration and genuine runtime camera evidence have not been demonstrated. The offline verdict applies to this reservation repair and the listed tests, not flight acceptance. No reporting-owned files were changed.
+Existing code converts high-altitude decoded sightings into verifier candidates, gates low-altitude confirmation on association, and records frame and marker evidence. Ambiguous association does not confirm. Existing approach and airspace reservation checks fail closed for unsafe or stale traffic; the fleet-frame route combination is explicitly refused. These are offline behavior observations, not a guarantee against unforeseen runtime motion. The reporting clock begins at low-altitude confirmation; timely delivery to the GCS remains to be demonstrated. No dataset ground truth or invented marker IDs were used.
 
-Targeted command (72 passed, log `phase_reports/phase_1/evidence/P1.6_targeted_tests.txt`):
+Targeted offline command (87 passed, including t166u preflight wait tests):
 
-```
-timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_6_airspace_reservation.py src/uavx/tests/test_phase1_6_mission_verification.py src/uavx/tests/test_phase1_6_verification.py src/uavx/tests/test_phase1_2_perception.py src/uavx/perception/verification.py src/uavx/perception/camera_pipeline.py src/uavx/flight/airspace_reservation.py
-```
-
-Default-off search regression (8 passed, same log):
-
-```
-timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_3_horizontal_executor.py
+```sh
+PYTHONPATH=/home/azureuser/uavx-wt-p1.6-1km/src:/home/azureuser/uavx-wt-p1.6-1km /home/azureuser/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_6_1km_config.py src/uavx/tests/test_phase1_6_verification.py src/uavx/tests/test_phase1_6_mission_verification.py src/uavx/tests/test_p1_6_nearest_free_searcher.py src/uavx/tests/test_p1_6_airspace_reservation.py src/uavx/tests/test_p1_6_ten_uav_search_verification.py src/uavx/tests/test_phase1_2_perception.py
 ```
 
-Socket tests written but NOT RUN: sandbox has no sockets. Run outside the sandbox:
-
-```
-timeout 600 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_phase1_6_socket_verification.py src/uavx/tests/test_phase2g_3_camera_e2e.py
-```
-
-Live acceptance remains pending an authorized runtime and genuine image evidence.
-
-## Claude review (commit f35508f2501530d66fa76426820ca59d100309d0) — PARTIAL
-
-The opt-in low-altitude verification (default off) and the airspace reservation were reviewed: they deny on stale or missing traffic, and per-tick revalidation holds and stops on unsafe. No change was needed. It is now **refused together with search.fleet_frame_routes**, because interrupted returns from verification approaches are not validated against fleet routes. Still open: nearest-free-searcher selection. Targeted set: 781 passed, 1 skipped ([evidence/P1.3-P1.6_targeted_tests_claude.txt](evidence/P1.3-P1.6_targeted_tests_claude.txt)). Runtime: NOT_RUN.
+The synthetic OpenCV marker tests exercise decoding, low-altitude confirmation, evidence, wrong dictionary, invalid ID and ambiguity; they are not genuine runtime camera evidence. The tests also cover verifier assignment and safety reservations. Socket tests and live end-to-end reporting were not run. Full flight acceptance, genuine camera evidence, reporting latency, actual manifest and plan feasibility remain open. Overall verdict: **PARTIAL**, offline targeted tests passed.

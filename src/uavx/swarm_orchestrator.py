@@ -46,7 +46,7 @@ from uavx.flight.uavsim_binding import (
     world_origin_from_manifest,
 )
 from uavx.search.frame_coverage import FrameCoverage
-from uavx.perception.camera_pipeline import PoseSample
+from uavx.perception.camera_pipeline import PoseSample, mount_rpy_deg_to_gimbal_q
 from uavx.perception.verification import VerificationCoordinator, TrafficPosition, plan_approach
 from uavx.flight.airspace_reservation import AirspaceReservations
 from uavx.perception.camera_router import FleetCameraRouter
@@ -263,7 +263,8 @@ class SwarmOrchestrator:
                 # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
                 # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
                 require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
-                                         and not self.fleet_safety_cfg.staged_departure)
+                                         and not self.fleet_safety_cfg.staged_departure
+                                         and len(self.uavsim_vehicles) >= 2)
                 fleet_route_search = ((fleet_routes_on or require_search_routes)
                                       and bool(getattr(fb_cfg, "search_sweep", None))
                                       and not getattr(fb_cfg, "short_hop", None))
@@ -1971,7 +1972,10 @@ class SwarmOrchestrator:
                 break
             if time.monotonic() - wait_start >= wait_limit:
                 for u, why in unavailable.items():
-                    if cfg.abort_on_pre_takeoff_telemetry_stale or why.startswith("identity"):
+                    drone = self.drones.get(u)
+                    grounded = (drone is not None and not drone.state.armed
+                                and drone.state.relative_altitude_m <= 0.5)
+                    if cfg.abort_on_pre_takeoff_telemetry_stale or why.startswith("identity") or not grounded:
                         reason = "IDENTITY_FAULT" if why.startswith("identity") else "TELEMETRY_STALE"
                         self._hop_safety_event(u, f"CLIMB_{reason}", why, needs_recovery=True)
                     self.climb_status[u] = "TAKEOFF_FAILED"
@@ -5350,7 +5354,7 @@ class SwarmOrchestrator:
         try:
             return ObjectDetectionWorker(SidecarObjectDetector(
                 p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
-                p.object_timeout_s), frame_stride=p.object_frame_stride)
+                p.object_timeout_s, survivor_conf=p.object_survivor_conf), frame_stride=p.object_frame_stride)
         except Exception:  # noqa: BLE001
             logger.exception("Object detection could not start; marker reporting continues without it")
             return None
@@ -5367,8 +5371,9 @@ class SwarmOrchestrator:
         if self.search_sweep is not None:
             gf = self.config.safety.geofence
             area = self.search_sweep.area(roi)
-            extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
-                      max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            manifest_area = roi.get("mission_extent_enu") or area
+            extent = (max(area[0], manifest_area[0], gf.min_x_m), min(area[1], manifest_area[1], gf.max_x_m),
+                      max(area[2], manifest_area[2], gf.min_y_m), min(area[3], manifest_area[3], gf.max_y_m))
             # Official UAVSim manual: search at 15–25 m. Intersect with the campaign fence.
             min_alt = max(float(gf.min_alt_m), 0.0, float(self.perception_config.coverage_min_altitude_m))
             max_alt = min(float(gf.max_alt_m), float(self.config.flight_backend.max_altitude_m),
@@ -5381,6 +5386,19 @@ class SwarmOrchestrator:
                 self.search_sweep.min_revisit_interval_sim_s)
         gcs = self.config.gcs
         # Phase 1.5: mission adapter: configured hfov/vfov and the declared camera topic reach object detections.
+        from uavx.perception.candidates import search_observation_allowed
+
+        def observation_gate(uav_id, pose, point):
+            drone = self.drones.get(uav_id)
+            if self._mission_phase != "SEARCH" or drone is None or uav_id in self.vehicle_outcomes:
+                return False
+            if str(getattr(drone.state, "flight_mode", "")).upper() in ("LAND", "RTL"):
+                return False
+            rec = self.landing_scheduler.recs.get(uav_id) if self.landing_scheduler else None
+            if rec is not None and rec.state.value != "QUEUED":
+                return False
+            return search_observation_allowed(self._mission_phase, pose, point, extent)
+
         self.reporting = MissionReportingService(
             self.relay_manager, self._reporting_positions,
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
@@ -5393,6 +5411,7 @@ class SwarmOrchestrator:
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
             hfov_rad=math.radians(self.perception_config.hfov_deg),
             vfov_rad=math.radians(self.perception_config.vfov_deg),
+            observation_gate=observation_gate if self.search_sweep is not None else None,
             camera_topics={v.name: v.camera_topic for v in
                            (self.fleet_identities or identities_from_vehicles(self.uavsim_vehicles or []))})
         if self.perception_config.low_alt_verification:
@@ -5402,18 +5421,7 @@ class SwarmOrchestrator:
                 distance_m=self.perception_config.verification_association_m,
                 max_age_s=self.perception_config.verification_candidate_max_age_s,
                 timeout_s=self.perception_config.verification_timeout_s)
-            coordinator = self.verification
-            def assigned_confirmation(detection, observation, pose):
-                eligible = [c for c in coordinator.tracker.items if c.state != "VERIFIED"
-                            and 0 <= detection.details["frame_stamp_s"] - c.last_s <= coordinator.gate.max_age_s
-                            and math.dist(c.enu, detection.estimated_enu) <= coordinator.gate.distance_m]
-                assigned = len(eligible) == 1 and any(
-                    t.status == "ASSIGNED" and t.uav_id == detection.uav_id
-                    and t.candidate_id == eligible[0].candidate_id for t in coordinator.queue.tasks.values())
-                if len(eligible) > 1:
-                    coordinator.gate(detection, observation, pose)  # record ambiguity
-                return assigned and coordinator.confirmation(detection, observation, pose)
-            pipeline.confirmation_gate = assigned_confirmation
+            pipeline.confirmation_gate = self.verification.assigned_or_in_place_confirmation
         self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
         try:
             self.frame_receiver.start()
@@ -5667,6 +5675,28 @@ class SwarmOrchestrator:
                     logger.exception("Detection reporting tick failed; flight is unaffected")
             await asyncio.sleep(0.05)
 
+    def _camera_attitude(self, uav_id: str, drone: Any):
+        """A static camera follows its manifest mount, not the autopilot gimbal."""
+        for vehicle in getattr(self, "uavsim_vehicles", ()):
+            if vehicle.name != uav_id:
+                continue
+            caps = vehicle.capabilities if isinstance(vehicle.capabilities, dict) else {}
+            sensors = caps.get("sensors", [])
+            cameras = [s for s in sensors if isinstance(s, dict) and s.get("id") == "camera"] if isinstance(sensors, list) else []
+            if not cameras and isinstance(caps.get("camera"), dict):
+                cameras = [caps["camera"]]
+            for camera in cameras:
+                if camera.get("mount") == "gimbal_static":
+                    try:
+                        pitch = float(camera["pitch_down_deg"])
+                        if not math.isfinite(pitch):
+                            return None
+                        return mount_rpy_deg_to_gimbal_q(0.0, -pitch, 0.0)
+                    except (KeyError, TypeError, ValueError):
+                        return None
+            break
+        return getattr(drone.iface, "gimbal_q", None)
+
     def _reporting_tick(self) -> None:
         for uav_id, drone in self.drones.items():
             sim_s = getattr(drone.iface, "position_time_s", getattr(drone, "sim_time_s", None))
@@ -5675,7 +5705,7 @@ class SwarmOrchestrator:
             state = drone.state
             self.telemetry_map.setdefault(uav_id, state)
             self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
-                                                          state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
+                                                          state.yaw_deg, SwarmOrchestrator._camera_attitude(self, uav_id, drone)))
             clock = getattr(self.reporting, "clock", None)
             if clock is not None and hasattr(clock, "observe_autopilot"):
                 clock.observe_autopilot(uav_id, sim_s)

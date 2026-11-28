@@ -1,0 +1,17 @@
+# Orchestrator re-run 2026-11-28 02:06 IST (Asia/Calcutta)
+# Worktree: ~/uavx-wt-p1.5-1km  branch dev/p1.5-1km  base 4d79208 (dev/p1.4-1km, itself on techfest/dev/world-1km f0f0eb4)
+# P1.5 unique work: config/p1_5_detector_search.yaml (1 km GCS x=-615, fence -650..520/-520..520; extents omitted), reports, wrappers.
+# object_python remains a placeholder (no ultralytics in uavx-env or uavx-env-ai). Checkpoint present: ~/uavx-artifacts/models/m001/best.pt sha256 c847a45d...0586.
+#
+# test_safety_event_withdraws_guidance_and_recovers: CHEAP TEST-ONLY FIX applied.
+# This test injects a GEOFENCE safety event (needs_recovery=True). OA-03 (5502a2d) requires
+# recovery_status DISARMED_ATTENTION_REQUIRED when a safety stop occurs even if all vehicles
+# later land and disarm. The stale expectation CONFIRMED_LANDED_DISARMED was updated. No
+# flight/recovery production code changed. Test now passes.
+#
+# test_two_vehicle_search_each_flies_only_its_own_strip_at_its_own_layer: NOT changed.
+# Observed FAIL on this worktree (sep 7.81 m < 20 m, then UNEXPECTED_DISARM -> DISARMED_ATTENTION_REQUIRED)
+# and PASS twice on clean ~/uavx-wt-p1.4-1km with identical production source. Logged only; not a
+# production change and not treated as a P1.5 defect to "fix" by relaxing separation or OA-03.
+#
+# Runtime: NOT_RUN.
