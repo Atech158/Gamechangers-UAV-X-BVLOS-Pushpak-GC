@@ -57,6 +57,15 @@ def test_chooses_other_side_near_fence():
     assert all(-50 <= p.x <= 100 and -100 <= p.y <= 100 for p in points)
 
 
+def test_route_time_bound_counts_dwell_pass_and_return():
+    points = [diag.Waypoint('hover', 'tent', 10, 0, 15, 10),
+              diag.Waypoint('pass_start', 'tent', 20, 0, 20, speed_mps=2),
+              diag.Waypoint('pass_end', 'tent', 40, 0, 20, speed_mps=2)]
+    assert diag.route_time_lower_bound(points, (0, 0), 5) == 32
+    with pytest.raises(ValueError):
+        diag.route_time_lower_bound(points, (0, 0), 0)
+
+
 def test_route_executor_checks_safety_and_recovers():
     import asyncio
 

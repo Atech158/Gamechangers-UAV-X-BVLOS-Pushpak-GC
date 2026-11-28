@@ -79,6 +79,32 @@ def generate_waypoints(scene, bounds, altitudes=(15.0, 20.0, 25.0), offset=12.0,
     return waypoints
 
 
+def route_time_lower_bound(route, pad, transit_speed_mps):
+    """Optimistic flight-time bound, including the return, but excluding climb/landing.
+
+    This is only a rejection test: passing it does not establish that a route
+    fits the battery budget. Pass-end legs retain the requested pass speed.
+    """
+    speed = float(transit_speed_mps)
+    if not math.isfinite(speed) or speed <= 0:
+        raise ValueError('invalid transit speed')
+    xy = tuple(map(float, pad))
+    if len(xy) != 2 or not all(math.isfinite(v) for v in xy):
+        raise ValueError('invalid pad')
+    start = xy
+    elapsed = 0.0
+    for point in route:
+        target = (float(point.x), float(point.y))
+        pass_speed = float(point.speed_mps)
+        dwell = float(point.dwell_s)
+        if not all(math.isfinite(v) for v in (*target, pass_speed, dwell)) or pass_speed <= 0 or dwell < 0:
+            raise ValueError('invalid waypoint')
+        elapsed += math.dist(xy, target) / (min(speed, pass_speed) if point.kind == 'pass_end' else speed)
+        elapsed += dwell
+        xy = target
+    return elapsed + math.dist(xy, start) / speed
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--scene', required=True, help='scorer-only scene JSON; offline diagnostic use only')
