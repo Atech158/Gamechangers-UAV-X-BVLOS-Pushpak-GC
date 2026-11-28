@@ -1,0 +1,71 @@
+{
+  "phase": "P1.5",
+  "ready_for_sim": false,
+  "commit": "0ef868117b93018df8e795c9a01bab7cacdfb4b7",
+  "commit_note": "Base HEAD; changes are uncommitted for the orchestrator.",
+  "world_fidelity_tip": "3a4197f27774a1078324b94f41f58c513349790d",
+  "tests": {
+    "perception_focused": {
+      "passed": 69,
+      "skipped": 1,
+      "failed": 0
+    },
+    "matching_checks": {
+      "passed": 2
+    },
+    "full_requested_suite": "not run",
+    "requested_subset": {
+      "passed": 88,
+      "skipped": 1,
+      "failed": 0,
+      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
+    }
+  },
+  "offline_findings": {
+    "val_images": 39,
+    "train_export_images": 101,
+    "evaluations": 840,
+    "640_full_wreckage_025": {
+      "tp": 11,
+      "n": 14,
+      "fp": 1
+    },
+    "640_full_wreckage_005": {
+      "tp": 14,
+      "n": 14,
+      "fp": 8
+    },
+    "640_full_tent_025": {
+      "tp": 11,
+      "n": 11,
+      "fp": 1
+    },
+    "960_full_wreckage_025": {
+      "tp": 14,
+      "n": 14,
+      "fp": 3
+    }
+  },
+  "runs": [
+    {
+      "id": "P1.5-1UAV-DIAG-01",
+      "mode": "diag",
+      "command": null,
+      "pass_criteria": "Not ready: harness and wrapper not implemented."
+    },
+    {
+      "id": "P1.5-1UAV-DETECTOR-05",
+      "mode": "scored",
+      "command": null,
+      "pass_criteria": "5/5 classes reported within the scorer's radius, ArUco 8/8, clean landing, no gate disabled beyond the owner-approved preflight flag"
+    }
+  ],
+  "outstanding": [
+    "downscale and assess archived Webots frames",
+    "finish off-hot-path instrumentation and equivalence tests",
+    "implement and test harness and wrapper",
+    "create and test scored configuration",
+    "run complete requested tests"
+  ],
+  "note": "The world-fidelity branch may still be receiving commits; recheck its tip before preparing commands. No simulator was run."
+}
