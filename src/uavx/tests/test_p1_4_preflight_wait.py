@@ -1,4 +1,5 @@
 import asyncio
+import math
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -68,6 +69,26 @@ def test_preflight_defaults_and_wait_for_position():
     result = asyncio.run(orch._climb_wave_supervised(['u'], {'u': 20}, 1, {}))
     assert result == {'u': 'CLIMBED'}
 
+
+def test_clearance_target_clears_every_avoid_pad_on_an_official_6m_row():
+    """UAV 0 and UAV 4 are 24 m apart on official 6 m pads, so they can share a wave.
+    The next wave (UAV 1 and UAV 5) has pads 6 m from UAV 0 and UAV 4. A centroid
+    step of only 22 m along the row lands UAV 4 16 m from pad 5 — still inside the
+    bubble. The target must be outside every avoid pad's clearance."""
+    from types import SimpleNamespace as NS
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.fleet_identities = [
+        NS(name=f'u{i}', pad=(-356., -15. + 6.0 * i)) for i in range(6)
+    ]
+    orch.fleet_frame_routes = None
+    need = 22.0
+    # Same packing takeoff_fleet uses on this row: previous wave {0, 4}, next {1, 5}.
+    next_pads = [orch.fleet_identities[1].pad, orch.fleet_identities[5].pad]
+    for name in ('u0', 'u4'):
+        target = orch._clearance_target(name, next_pads, need)
+        own = next(v.pad for v in orch.fleet_identities if v.name == name)
+        for pad in list(next_pads) + [own]:
+            assert math.hypot(target[0] - pad[0], target[1] - pad[1]) >= need - 1e-9, (name, target, pad)
 
 def test_clearance_holds_next_wave_until_previous_is_outside_official_pad_bubble():
     from types import SimpleNamespace as NS

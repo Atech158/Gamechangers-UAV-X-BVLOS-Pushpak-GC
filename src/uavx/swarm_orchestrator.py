@@ -1420,20 +1420,46 @@ class SwarmOrchestrator:
         return float(self.config.safety.min_separation_m) + 2.0 * self.fleet_safety_cfg.position_error_m
 
     def _clearance_target(self, name: str, avoid_pads, need: float):
-        """First fleet-frame point, or a synthesized standoff, at least `need` from avoid pads and own pad."""
+        """A standoff at least `need` from every avoid pad and the vehicle's own pad.
+
+        A single step of length `need` away from the pad-cluster centroid is not
+        enough on the official 6 m row: two vehicles 24 m apart can share a wave,
+        and moving `need` along the row can land inside the next pad's 22 m bubble.
+        """
         identities = {v.name: v for v in self.fleet_identities}
         own = identities[name].pad
+        pads = list(avoid_pads) + [own]
+
+        def ok(pt):
+            return all(math.hypot(pt[0] - pad[0], pt[1] - pad[1]) >= need - 1e-9 for pad in pads)
+
         routes = (self.fleet_frame_routes or {}).get("routes") or {}
         for pt in routes.get(name) or ():
-            if all(math.hypot(pt[0] - pad[0], pt[1] - pad[1]) >= need - 1e-9 for pad in list(avoid_pads) + [own]):
-                return (float(pt[0]), float(pt[1]))
-        # Step away from the cluster centroid (or due east if coincident).
-        pads = list(avoid_pads) + [own]
+            cand = (float(pt[0]), float(pt[1]))
+            if ok(cand):
+                return cand
         cx = sum(p[0] for p in pads) / len(pads)
         cy = sum(p[1] for p in pads) / len(pads)
         dx, dy = own[0] - cx, own[1] - cy
-        nrm = math.hypot(dx, dy) or 1.0
-        return (own[0] + need * dx / nrm, own[1] + need * dy / nrm)
+        nrm = math.hypot(dx, dy)
+        directions = ([(dx / nrm, dy / nrm)] if nrm else []) + [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
+        span = math.hypot(max(p[0] for p in pads) - min(p[0] for p in pads),
+                          max(p[1] for p in pads) - min(p[1] for p in pads))
+        max_d = need + span + need + 3.0
+        seen = set()
+        for ux, uy in directions:
+            key = (round(ux, 6), round(uy, 6))
+            if key in seen:
+                continue
+            seen.add(key)
+            d = need
+            while d <= max_d + 1e-9:
+                cand = (own[0] + d * ux, own[1] + d * uy)
+                if ok(cand):
+                    return cand
+                d += 1.0
+        # Last resort: due east beyond the cluster span (toward a typical west-apron search area).
+        return (own[0] + max_d, own[1])
 
     def _airborne_near_pads(self, name: str, pads, need: float) -> bool:
         st = self.drones[name].state
