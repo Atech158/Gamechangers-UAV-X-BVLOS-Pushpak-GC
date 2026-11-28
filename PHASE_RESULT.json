@@ -1,7 +1,7 @@
 {
   "phase": "P1.8",
   "ready_for_sim": true,
-  "commit": "6e94fa22c945d5caa3b3534016ae982dd072fbcd",
+  "commit": "390739322822b6d841a743975f2551a82f2e65a6",
   "branch": "dev/p1.8-1km",
   "tests": {
     "cmd": "PYTHONPATH=$PWD/src:$PWD /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_8_1km_config.py src/uavx/tests/test_p1_8_acceptance.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_6_1km_config.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_4_mount_overlay.py src/uavx/tests/test_p1_4_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_search_perception.py tests/test_p1_8_measure.py",
@@ -24,10 +24,15 @@
     "runtime NOT_RUN; acceptance NOT_DEMONSTRATED"
   ],
   "residuals": [
-    "Changes uncommitted and unstaged: Git index is read-only; commit field is base HEAD. Orchestrator must commit and repin.",
     "World branch must be copied to Spot and all handoff scripts installed, including nf_up_1km_p18.py.",
     "Wave-end to next pre-wave clock gaps are measured from proxies when mission_console.txt is present; actual per-vehicle touchdown, arm and recharge times and airborne duration remain unmeasured. The pre-wave clock is rounded; ready_at is modeled and reflects final vehicle state. recharge_full_s=300 is experimental, not official.",
     "No simulator run; world and supervisor integration unverified.",
-    "P1.7 not merged; communication range residual remains."
-  ]
+    "P1.7 not merged; communication range residual remains.",
+    "Flown mission src pinned at 6e94fa2 (NF_MISSION_COMMIT unchanged; this commit adds only harness/analysis files). World branch ad0e16a must be present in NF_GEN on Spot.",
+    "Spot-side wiring of late_spawn.log (PUSHPAK_EVIDENCE_DIR) and measure script path is unverified until the first run."
+  ],
+  "mission_code_commit": "6e94fa22c945d5caa3b3534016ae982dd072fbcd",
+  "harness_commit": "see git log (harness+measure files only; src/ unchanged vs 6e94fa2)",
+  "world_branch": "dev/p1.8-world-1km-webots",
+  "world_commit": "ad0e16a"
 }
