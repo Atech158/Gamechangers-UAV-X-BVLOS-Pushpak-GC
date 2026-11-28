@@ -7,7 +7,13 @@ from dataclasses import dataclass
 import math
 from typing import Mapping, Optional, Tuple
 
+from uavx.perception.camera_pipeline import NADIR_TOLERANCE_DEG, camera_off_nadir_deg
 from uavx.perception.candidates import CandidateTracker
+
+# A formal confirm has to be taken from a pose near the marker (about the
+# short-side half-footprint at 15 m, ~17.5 m, plus a little margin). A
+# 30-40 m slant from another marker's divert pose is not a visit.
+CONFIRM_MAX_HORIZONTAL_M = 20.0
 
 
 @dataclass
@@ -120,11 +126,19 @@ class AssociationGate:
         self.events = []
         self.last_status = None
 
-    def __call__(self, detection, observation, pose):
+    def matches(self, detection):
         stamp = detection.details["frame_stamp_s"]
-        matches = [c for c in self.tracker.items if c.state != "VERIFIED"
+        eligible = [c for c in self.tracker.items if c.state != "VERIFIED"
                    and 0 <= stamp - c.last_s <= self.max_age_s
                    and math.dist(c.enu, detection.estimated_enu) <= self.distance_m]
+        identified = [c for c in eligible if detection.marker_id in c.marker_ids]
+        if any(detection.marker_id in c.marker_ids for c in self.tracker.items):
+            return identified
+        return [c for c in eligible if not c.marker_ids]
+
+    def __call__(self, detection, observation, pose):
+        stamp = detection.details["frame_stamp_s"]
+        matches = self.matches(detection)
         if len(matches) != 1:
             self.last_status = "AMBIGUOUS" if len(matches) > 1 else "UNMATCHED"
             for c in matches:
@@ -161,6 +175,7 @@ class VerificationCoordinator:
         self.gate = AssociationGate(tracker, distance_m, max_age_s)
         pipeline.confirm_position_tolerance_m = distance_m
         self.in_place_candidates = set()
+        self._diverting_uavs = set()
         pipeline.on_candidate = self.marker_candidate
         pipeline.on_legal_candidate = self.legal_marker_candidate
         pipeline.confirmation_gate = self.confirmation
@@ -174,21 +189,51 @@ class VerificationCoordinator:
     def marker_candidate(self, marker_id, uav_id, enu, stamp_s):
         return self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
 
+    def set_uav_diverting(self, uav_id, active: bool) -> None:
+        """A vehicle on a verification divert (outbound, hold, or climb-back)
+        must not in-place-formalize other markers from that pose."""
+        if active:
+            self._diverting_uavs.add(uav_id)
+        else:
+            self._diverting_uavs.discard(uav_id)
+
+    def uav_is_diverting(self, uav_id) -> bool:
+        return uav_id in self._diverting_uavs
+
+    def _confirmation_geometry_ok(self, detection, pose) -> bool:
+        details = detection.details or {}
+        off = details.get("off_nadir_deg")
+        if off is None and pose is not None:
+            off = camera_off_nadir_deg(getattr(pose, "gimbal_q", None))
+        if off is not None and off > NADIR_TOLERANCE_DEG:
+            return False
+        if details.get("position_steady") is False:
+            return False
+        estimate = getattr(detection, "estimated_enu", None)
+        if pose is not None and estimate is not None:
+            horiz = math.hypot(pose.x - estimate[0], pose.y - estimate[1])
+            if horiz > CONFIRM_MAX_HORIZONTAL_M:
+                return False
+        return True
+
     def legal_marker_candidate(self, marker_id, uav_id, enu, stamp_s):
         # A pre-existing candidate must retain its assigned-verification requirement.
-        nearby = [c for c in self.tracker.items if c.state != "VERIFIED"
-                  and 0 <= stamp_s - c.last_s <= self.gate.max_age_s
-                  and math.dist(c.enu, enu) <= self.gate.distance_m]
+        nearby = [c for c in self.tracker.items if marker_id in c.marker_ids and c.state != "VERIFIED"]
+        if nearby:
+            self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
         if not nearby:
             previous_ids = {c.candidate_id for c in self.tracker.items}
             candidate = self.add_candidate(enu, stamp_s, uav_id, marker_id=marker_id)
             if candidate is not None and candidate.candidate_id not in previous_ids:
-                self.in_place_candidates.add((candidate.candidate_id, uav_id, marker_id))
+                # In-place is only for a vehicle already at a legal confirmation
+                # altitude on its own search (P1.6). A 20 m searcher that has
+                # dropped to 15 m for someone else's divert must queue this
+                # candidate for its own near-marker visit.
+                if not self.uav_is_diverting(uav_id):
+                    self.in_place_candidates.add((candidate.candidate_id, uav_id, marker_id))
 
     def assigned_or_in_place_confirmation(self, detection, observation, pose):
-        eligible = [c for c in self.tracker.items if c.state != "VERIFIED"
-                    and 0 <= detection.details["frame_stamp_s"] - c.last_s <= self.gate.max_age_s
-                    and math.dist(c.enu, detection.estimated_enu) <= self.gate.distance_m]
+        eligible = self.gate.matches(detection)
         if len(eligible) != 1:
             if len(eligible) > 1:
                 self.gate(detection, observation, pose)
@@ -197,7 +242,13 @@ class VerificationCoordinator:
         task = self.queue.tasks.get(candidate.candidate_id)
         assigned = task is not None and task.status == "ASSIGNED" and task.uav_id == detection.uav_id
         in_place = (candidate.candidate_id, detection.uav_id, detection.marker_id) in self.in_place_candidates
-        return (assigned or in_place) and self.confirmation(detection, observation, pose)
+        if self.uav_is_diverting(detection.uav_id) and not assigned:
+            return False
+        if not (assigned or in_place):
+            return False
+        if not self._confirmation_geometry_ok(detection, pose):
+            return False
+        return self.confirmation(detection, observation, pose)
 
     def confirmation(self, detection, observation, pose):
         if not self.gate(detection, observation, pose):
