@@ -1,13 +1,13 @@
 {
   "phase": "P1.5",
-  "ready_for_sim": false,
+  "ready_for_sim": true,
   "commit": "SEE_LAUNCHER",
   "commit_note": "Uncommitted work; launcher commits after exit.",
-  "world_fidelity_tip": "b8e29182369b335b3960ddf9904d60a2441a73e8",
-  "world_fidelity_note": "Branch may advance; re-resolve before any future flight.",
+  "world_fidelity_tip": "a3182b80253e98447d3fd8f1a23eebe10c8933f7",
+  "world_fidelity_note": "Pin resolved on Main; branch may advance. Stage this exact clean generator revision on Spot before launch.",
   "tests": {
     "focused": {
-      "passed": 98,
+      "passed": 100,
       "skipped": 1,
       "failed": 0,
       "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p15_sidecar_background.py src/uavx/tests/test_p1_5_detector_search_v2.py src/uavx/tests/test_p15_prop_diag.py src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
@@ -16,7 +16,8 @@
       "passed": 88,
       "skipped": 1,
       "failed": 0,
-      "commit": "483ffd6"
+      "commit": "483ffd6",
+      "rerun": "2026-11-28"
     },
     "orchestrator_and_coverage": {
       "passed": 34,
@@ -42,6 +43,11 @@
       "same_failure": "test_climb_supervision_fault_interrupts_the_climb_then_recovers",
       "reason": "Both trees assert recovery command absent; camera socket also denied. Cause not established.",
       "command": "/home/azureuser/uavx-env/bin/python -m pytest -xq src/uavx/tests/test_phase1_1_first_flight.py"
+    },
+    "wrapper": {
+      "bash_n": "passed",
+      "scored_official_look_dry_run": "passed",
+      "diag_rejection": "passed"
     }
   },
   "offline_findings": {
@@ -88,11 +94,18 @@
     "downscale_evaluations": 72,
     "caveat": "Small validation set; real flight latency and root cause unestablished."
   },
-  "runs": [],
-  "outstanding": [
-    "Finish P1: move synchronous frame encoding and diagnostic JSONL I/O off the reporting path, account for queued work at shutdown and establish production timing equivalence under load; verify complete telemetry and bounded storage.",
-    "Finish P2 flight wrapper and dry run; finish P3 live harness with safety protections and fake-backend tests.",
-    "Resolve search altitude parameter source and verify preflight gate authorization before any flight."
+  "runs": [
+    {
+      "id": "P1.5-1UAV-DETECTOR-05",
+      "mode": "scored",
+      "command": "scp /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh /home/azureuser/grokbot_runs/pipeline/nf_up_1km_fid.py pushpak-spot:/home/azureuser/grokbot_runs/pipeline/ && ssh pushpak-spot \"FLIGHT_ID=P1.5-1UAV-DETECTOR-05 NF_MISSION_COMMIT=$(git -C /home/azureuser/uavx-wt-p1.5-1km rev-parse HEAD) NF_GEN=$(git -C /home/azureuser/uavx-project rev-parse dev/world-fidelity-1km) MODE=scored OFFICIAL_LOOK=1 WAITN=480 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh\"",
+      "execution": "Run on techfest-Main; scp stages the two pipeline files and ssh runs the wrapper on Pushpak-Spot. After launcher commits, prepare the clean Spot mission checkout at that commit and clean Spot generator checkout at the resolved NF_GEN pin before executing. Observe SIM_SLOT priority.",
+      "pass_criteria": "5/5 classes reported within scorer radius, ArUco 8/8, clean landing, MISSION_EXIT 0"
+    }
   ],
-  "note": "No simulator run; no root cause established. Diagnostic work is incomplete and the v2 configuration is not cleared for flight."
+  "outstanding": [
+    "P3 live harness remains incomplete: integrate a supervised flight adapter with mission camera/sidecar, in-flight geofence, battery and link monitoring, and guarded return/landing; validate with fake-backend tests before wiring MODE=diag.",
+    "Spot checkout layout and full launch are not verified in this offline environment; stage and verify exact mission and generator pins on Spot."
+  ],
+  "note": "Scored readiness follows the orchestrator acceptance of P1 and successful P2 dry run and focused tests. No simulator run; root cause unestablished. Diagnostic flight is not ready."
 }

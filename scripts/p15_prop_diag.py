@@ -91,5 +91,32 @@ def main(argv=None):
     return 0
 
 
+async def execute_route(driver, route):
+    """Exercise the route through an injected, safety-supervised flight adapter.
+
+    The adapter owns takeoff, live safety, camera, recovery and landing. This
+    function is deliberately not exposed by the CLI until such an adapter is
+    integrated with the mission supervisor.
+    """
+    airborne = False
+    try:
+        await driver.start()
+        airborne = True  # takeoff can fail after the vehicle leaves the ground
+        await driver.takeoff()
+        for point in route:
+            await driver.check_safety()
+            await driver.goto(point)
+            await driver.check_safety()
+            if point.dwell_s:
+                await driver.dwell(point.dwell_s)
+                await driver.check_safety()
+    finally:
+        try:
+            if airborne:
+                await driver.recover_and_land()
+        finally:
+            await driver.close()
+
+
 if __name__ == '__main__':
     raise SystemExit(main())
