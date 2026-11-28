@@ -28,6 +28,9 @@ def test_p1_7_config_uses_manifest_geometry_and_preserves_safety():
     assert cfg.planner.enforce_plan_budget is True
     assert cfg.perception.camera_pipeline_enabled and cfg.perception.low_alt_verification
     assert cfg.perception.verify_max_alt_m == 16.5
+    # MULTIHOP-04 fix: the divert target must sit comfortably below the 16.5 m confirmation ceiling, not on it.
+    assert cfg.perception.verify_divert_alt_m == 15.0
+    assert cfg.perception.verify_divert_alt_m < cfg.perception.verify_max_alt_m
     # Measured on P1.7-2UAV-MULTIHOP-03 (RTF up to 6.96, telemetry_rate_hz 5 -> up to 1.39 simulated seconds
     # between fresh poses): 1.5 s covers that with a small margin, still under 2 position-update periods.
     assert cfg.perception.detect_max_pose_age_s == 1.5
