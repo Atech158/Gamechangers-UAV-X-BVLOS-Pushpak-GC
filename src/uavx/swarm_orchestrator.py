@@ -1724,6 +1724,101 @@ class SwarmOrchestrator:
                 return False, f"link not fresh (heartbeat age {hb})"
         return True, ""
 
+    async def _prearm_pad_guard(self, u_id: str) -> Tuple[bool, str]:
+        """Require a level, stationary vehicle on its own pad before every launch.
+
+        Five degrees leaves room for normal pad/estimator noise while remaining far below
+        the autopilot crash-angle threshold. All dwell and timeout intervals use sim time;
+        a wall cap also refuses a stalled simulator.
+        """
+        drone = self.drones[u_id]
+        iface = drone.iface
+        vehicle = next((v for v in self.fleet_identities if v.name == u_id), None)
+        if vehicle is None:
+            return False, "assigned pad unavailable"
+        start = getattr(drone, "sim_time_s", None)
+        wall_start = time.monotonic()
+        stable_since = None
+        reason = "sim clock unavailable"
+        guided_requested = False
+        lease_since = None
+        lease_first_count = None
+        while time.monotonic() - wall_start < 60.0:
+            now = getattr(drone, "sim_time_s", None)
+            if start is None and now is not None:
+                start = now
+            st = drone.state
+            age = drone.rx_age_s("attitude")
+            pos_age = drone.rx_age_s("position")
+            vel_age = drone.rx_age_s("velocity")
+            v = getattr(st, "velocity_ned", None)
+            roll, pitch = getattr(st, "roll_deg", None), getattr(st, "pitch_deg", None)
+            distance = math.hypot(st.local_x_m - vehicle.pad[0], st.local_y_m - vehicle.pad[1])
+            lease = (self._lease_task is not None and not self._lease_task.done()
+                     and getattr(iface, "companion_heartbeats_sent", 0) > 0
+                     and getattr(iface, "companion_lease_ok", False)
+                     and not getattr(iface, "withhold_companion_heartbeat", False)
+                     and getattr(iface, "gcs_failsafe_active", None) is not True)
+            needs_lease = self.config.flight_backend.companion_heartbeat_sysid is not None
+            if lease and now is not None:
+                if lease_since is None:
+                    lease_since = now
+                    lease_first_count = iface.companion_heartbeats_sent
+            else:
+                lease_since = None
+                lease_first_count = None
+            lease_ready = (lease and lease_since is not None and now - lease_since >= 10.0
+                           and iface.companion_heartbeats_sent > lease_first_count)
+            if now is None or start is None or now < start:
+                reason = "sim clock unavailable or reset"
+            elif st.armed:
+                reason = "vehicle already armed"
+            elif needs_lease and not lease_ready:
+                reason = "companion heartbeat lease not running or GCS failsafe active"
+            elif any(a is None or not math.isfinite(a) or a < 0 or a > 5 for a in (age, pos_age, vel_age)):
+                reason = "attitude, position or velocity stale"
+            elif not all(isinstance(x, (int, float)) and math.isfinite(x) for x in (roll, pitch, distance)):
+                reason = "non-finite attitude or position"
+            elif abs(roll) > 5 or abs(pitch) > 5:
+                reason = "attitude exceeds 5 degrees"
+            elif not math.isfinite(st.relative_altitude_m) or st.relative_altitude_m > .5:
+                reason = "vehicle not on ground"
+            elif distance > self.short_hop.rtl_pad_tolerance_m:
+                reason = "outside assigned pad tolerance"
+            elif not v or not all(math.isfinite(x) for x in v) or math.hypot(v[0], v[1]) > .25 or abs(v[2]) > .2:
+                reason = "vehicle moving"
+            elif st.flight_mode != "GUIDED":
+                reason = "waiting for disarmed GUIDED mode"
+                if not guided_requested:
+                    guided_requested = True
+                    await drone._command("prearm_guided", iface.set_mode, "GUIDED", deadline_s=15.0)
+            else:
+                if stable_since is None:
+                    stable_since = now
+                if now - stable_since >= 3.0:
+                    reason = "ready"
+                    self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
+                    return True, reason
+                reason = "settling"
+            if reason != "settling":
+                stable_since = None
+            if now is not None and start is not None and now - start >= 30.0:
+                break
+            await asyncio.sleep(min(self._tick_s(), .2))
+        self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
+        return False, reason
+
+    def _log_prearm_attitude(self, u_id, drone, vehicle, age, distance, reason):
+        st = drone.state
+        line = (f"[{u_id}] PRE-ARM/TAKEOFF roll={getattr(st, 'roll_deg', None)} "
+                f"pitch={getattr(st, 'pitch_deg', None)} yaw={getattr(st, 'yaw_deg', None)} "
+                f"attitude_age_s={age} position=({st.local_x_m:.2f},{st.local_y_m:.2f}) "
+                f"pad=({vehicle.pad[0]:.2f},{vehicle.pad[1]:.2f}) pad_distance_m={distance:.2f} "
+                f"mode={st.flight_mode} landed_state={getattr(drone.iface, 'landed_state_raw', None)} result={reason}")
+        logger.info(line)
+        with open(self.flight_logger.telemetry_log_path, "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+
     async def _dispatch(self, u_id: str, op: str, owner: Owner, *args: Any) -> bool:
         """
         Phase 2F-1c-D: the ONLY way the 2-UAV mission path commands a vehicle. Identity, component, link freshness and
@@ -1733,6 +1828,14 @@ class SwarmOrchestrator:
         """
         ledger = self.command_ledger
         drone = self.drones.get(u_id)
+        if op == "takeoff" and isinstance(drone, AsyncArduPilotBackend) and self.altitude_plan is not None:
+            ready, reason = await self._prearm_pad_guard(u_id)
+            if not ready:
+                if u_id not in self.not_launched_vehicle_names:
+                    self.not_launched_vehicle_names.append(u_id)
+                ledger.record(u_id, op, owner, Delivery.FAILED, f"pre-arm refused: {reason}")
+                logger.error("[%s] pre-arm refused on ground: %s", u_id, reason)
+                return False
         if self.altitude_plan is not None:            # fleet (2F) path: the gate is enforced
             ok, why = self._commandable(u_id, need_position=op not in HEARTBEAT_ONLY)
         else:
