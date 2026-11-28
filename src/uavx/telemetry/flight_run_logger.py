@@ -309,6 +309,7 @@ class FlightRunLogger:
                     f"  {u_id:5s} [{role.upper():8s}] {arm_str:8s} {air_str:3s} mode={t.flight_mode:10s} "
                     f"pos=({t.latitude_deg:.6f}, {t.longitude_deg:.6f}) "
                     f"alt_rel={t.relative_altitude_m:5.1f}m alt_amsl={t.absolute_altitude_m:5.1f}m "
+                    f"roll={getattr(t, 'roll_deg', 0.0):.1f}deg pitch={getattr(t, 'pitch_deg', 0.0):.1f}deg "
                     f"bat={t.battery_percentage:3.0f}%\n"
                 )
             f.write("-" * 60 + "\n")
