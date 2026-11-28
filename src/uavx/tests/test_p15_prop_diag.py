@@ -55,3 +55,39 @@ def test_bad_scene_rejected():
 def test_chooses_other_side_near_fence():
     points = diag.generate_waypoints(scene(), (-50, 100, -100, 100))
     assert all(-50 <= p.x <= 100 and -100 <= p.y <= 100 for p in points)
+
+
+def test_route_executor_checks_safety_and_recovers():
+    import asyncio
+
+    class Fake:
+        def __init__(self): self.calls = []
+        async def start(self): self.calls.append('start')
+        async def takeoff(self): self.calls.append('takeoff')
+        async def check_safety(self): self.calls.append('safety')
+        async def goto(self, point): self.calls.append(('goto', point.target))
+        async def dwell(self, seconds): self.calls.append(('dwell', seconds))
+        async def recover_and_land(self): self.calls.append('land')
+        async def close(self): self.calls.append('close')
+
+    fake = Fake()
+    asyncio.run(diag.execute_route(fake, [diag.Waypoint('hover', 'tent', 1, 2, 15, 10)]))
+    assert fake.calls == ['start', 'takeoff', 'safety', ('goto', 'tent'), 'safety', ('dwell', 10), 'safety', 'land', 'close']
+
+
+def test_route_executor_recovers_when_safety_fails():
+    import asyncio
+
+    class Fake:
+        def __init__(self): self.calls = []
+        async def start(self): pass
+        async def takeoff(self): pass
+        async def check_safety(self): raise RuntimeError('link lost')
+        async def goto(self, point): self.calls.append('goto')
+        async def recover_and_land(self): self.calls.append('land')
+        async def close(self): self.calls.append('close')
+
+    fake = Fake()
+    with pytest.raises(RuntimeError, match='link lost'):
+        asyncio.run(diag.execute_route(fake, [diag.Waypoint('hover', 'tent', 1, 2, 15, 10)]))
+    assert fake.calls == ['land', 'close']
