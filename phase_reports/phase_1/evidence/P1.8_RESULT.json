@@ -6,7 +6,7 @@
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
   "ready_for_sim": true,
-  "source_commit": "cc71dfcc90dba3abee021415bea7c6f80bfed3bd",
+  "source_commit": "1651f364a7ec919f59eed0a44af5bf3e3caf0af5",
   "branch": "dev/p1.8-1km",
   "timestamp_utc": "2026-11-28T05:53:19Z",
   "tests": {
