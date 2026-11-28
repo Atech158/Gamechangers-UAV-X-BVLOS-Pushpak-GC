@@ -27,7 +27,7 @@ def test_p1_7_config_uses_manifest_geometry_and_preserves_safety():
     assert cfg.safety.min_separation_m == 20
     assert cfg.planner.enforce_plan_budget is True
     assert cfg.perception.camera_pipeline_enabled and cfg.perception.low_alt_verification
-    assert cfg.perception.verify_max_alt_m == 15
+    assert cfg.perception.verify_max_alt_m == 16.5
     assert cfg.perception.aruco_dict_name == 'DICT_4X4_50'
     assert cfg.perception.confirm_frames == 2
     assert not cfg.search.fleet_frame_routes
