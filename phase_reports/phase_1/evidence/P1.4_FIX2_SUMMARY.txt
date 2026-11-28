@@ -1,0 +1,3 @@
+P1.4 fix 2: enabled fleet-frame routes in the two-UAV coverage configuration; enforced non-staged search sweeps now select the validated shared-layer route planner even without the switch. Pre-arm still revalidates complete routes and interrupted returns with current separation and position error. Added an offline two-UAV regression including a colliding-route rejection. Documented unchanged frame coverage thresholds and pose/timestamp call sites.
+
+Requested P1.4 offline pytest suite: 38 passed in 15.72s. See P1.4_FIX2_PYTEST_TAIL.txt. This is not flight or coverage acceptance evidence.

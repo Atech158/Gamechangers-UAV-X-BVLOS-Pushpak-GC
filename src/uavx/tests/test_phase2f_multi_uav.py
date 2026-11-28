@@ -113,6 +113,12 @@ class FleetFakeBackend:
         self.vehicle, self.uav_id = vehicle, uav_id
         self.iface = SimpleNamespace(_target_system=int(vehicle.sysid), sysid=int(vehicle.sysid))
         self.state = UAVTelemetryState(uav_id=uav_id)
+        # Sit on the manifest pad, disarmed, like SITL before arm. Launch now
+        # fail-closes if the live position is not confirmed on the pad.
+        self.state.local_x_m = float(vehicle.spawn_enu[0])
+        self.state.local_y_m = float(vehicle.spawn_enu[1])
+        self.state.relative_altitude_m = 0.0
+        self.state.armed = False
         self.last_error, self.calls, self.rts_requested, self.sim_time_s = None, [], False, None
         FleetFakeBackend.instances.append(self)
 
