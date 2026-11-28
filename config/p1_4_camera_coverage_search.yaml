@@ -6,8 +6,17 @@
 # 1 km campaign geofence below (GCS x=-615, fence -650..520 / -520..520). This stays correct on the 1 km blank world: no lane, grid or coverage geometry here is a fixed-size crop of the ROI.
 mission:
   name: Phase1_4_TwoUAV_Camera_Coverage_Search
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  # allotted_time_s is OUR mission flight-clock cap, not an organizer limit; it was 300 s,
+  # well below the organizer's T_MAX_BATTERY (test/params.yaml: 20 min = 1200 s, matched by
+  # safety.battery.uav_max_flight_time_s below). At 300 s the single planned in-ROI lane
+  # (search_sweep's own 1200 s / 0.25 reserve budget, see fleet_search_plan.budget_search_routes)
+  # was cut off before it could finish (COVERAGE-10: SEARCH_PARTIAL/BUDGET_EXHAUSTED at ~450 s
+  # into a lane whose planned cost already fits the full legal 1200 s). Raise the flight clock
+  # to the legal ceiling so the planned route can actually fly to completion.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25): RTH
+  # triggers once the same 0.25 reserve the search plan already assumes is used up.
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot

@@ -305,6 +305,73 @@ def test_budget_collapses_empty_perimeter_tour_to_the_pad():
 
 
 
+def test_official_1km_1200s_budget_keeps_a_real_lane_and_is_provably_tight():
+    """COVERAGE-10: with mission.allotted_time_s raised to the legal 1200 s (see
+    test_p1_4_preflight_wait.test_p1_4_allotted_time_meets_the_legal_endurance_budget),
+    the plan still kept only one lane per UAV under the organizer's 1200 s / 0.25 reserve
+    budget, serial recovery and 22 m close-pad separation. That single lane is a full
+    north-south pass of the ROI's half-height, not a degenerate stub: this test proves
+    (a) it is substantial in-ROI coverage and (b) a second full lane for EITHER UAV,
+    alone, is not a close call but blows the legal budget by a wide margin — so the
+    result is a verified, budget-tight plan, not an unexplored planning bug. If a future
+    change makes a second full lane fit, update this test deliberately; if it instead
+    makes even the current single lane infeasible or move it outside the ROI, that is a
+    real regression this test must catch.
+    """
+    from pathlib import Path
+    from uavx.config import PerceptionConfig, load_mission_config
+    from uavx.flight.fleet_safety import FleetSafetyConfig
+    from uavx.flight.fleet_search_plan import _last_trimmable_lane, budget_search_routes, endurance_costs
+    from uavx.flight.guarded_rts import RtsPolicy
+    from uavx.flight.search_sweep import SearchSweep
+
+    cfg = load_mission_config(str(Path(__file__).resolve().parents[3] / 'config/p1_4_camera_coverage_search.yaml'))
+    sweep = SearchSweep.from_dict(cfg.flight_backend.search_sweep)
+    perc = PerceptionConfig()
+    fleet_cfg = FleetSafetyConfig()
+    official = {'a': (-606.0, -15.0), 'b': (-606.0, -9.0)}
+    extent = (-500.0, 500.0, -500.0, 500.0)
+    sep, err = cfg.safety.min_separation_m, fleet_cfg.position_error_m
+    alt = fleet_cfg.base_layer_alt_m
+
+    lanes, routes = make_search_routes(extent, official, alt, math.radians(perc.hfov_deg), math.radians(perc.vfov_deg),
+                                       sweep.overlap, sep, err)
+    budget = dict(endurance_s=cfg.safety.battery.uav_max_flight_time_s, reserve_fraction=sweep.endurance_reserve_fraction,
+                  cruise_mps=sweep.cruise_mps, land_speed_mps=RtsPolicy().land_speed_mps, altitude_m=alt,
+                  takeoff_allowance_s=sweep.takeoff_allowance_sim_s, hold_s=sweep.hold_sim_s,
+                  landing_allowance_s=sweep.landing_reserve_sim_s, minimum_shared_s=0)
+    order = ['b', 'a']
+    kept, paths, trimmed, costs = budget_search_routes(lanes, routes, order, min_separation_m=sep, position_error_m=err,
+                                                        **budget)
+
+    # (a) a real, substantial in-ROI lane for both UAVs, not a zero-length or tiny stub.
+    for name in official:
+        assert kept[name], f'{name}: no in-ROI lane kept'
+        across = 1 if abs(kept[name][0][0][0] - kept[name][0][1][0]) < abs(kept[name][0][0][1] - kept[name][0][1][1]) else 0
+        span = max(p[across] for ab in kept[name] for p in ab) - min(p[across] for ab in kept[name] for p in ab)
+        assert span >= 400.0, f'{name}: kept lane spans only {span:.1f} m, looks like a stub'
+        for a, b in kept[name]:
+            for x, y in (a, b):
+                assert extent[0] - 1e-6 <= x <= extent[1] + 1e-6 and extent[2] - 1e-6 <= y <= extent[3] + 1e-6
+    assert max(costs.values()) <= budget['endurance_s']
+
+    # (b) a second full lane for either UAV alone is not a close call: it blows the budget.
+    def keep_n(route, all_lanes, n):
+        kept_lanes, r = list(all_lanes), list(route)
+        while len(kept_lanes) > n:
+            r, lane = _last_trimmable_lane(r, kept_lanes)
+            kept_lanes.remove(lane)
+        return r
+
+    for grown in ('a', 'b'):
+        other = 'b' if grown == 'a' else 'a'
+        trial = {grown: keep_n(routes[grown], lanes[grown], 2), other: keep_n(routes[other], lanes[other], 1)}
+        trial_costs = endurance_costs(trial, order, **budget)
+        assert max(trial_costs.values()) > budget['endurance_s'] * 1.1, (
+            f'a second full lane for {grown} alone no longer blows the budget by a wide margin; '
+            'the single-lane-each result may no longer be the verified tight optimum')
+
+
 def test_coverage_tracker_uses_real_lanes_when_gated_mid_path_is_odd():
     """Close-pad prefix/suffix can leave an odd number of mid-path points.
 
