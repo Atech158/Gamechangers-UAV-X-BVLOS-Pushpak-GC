@@ -1,23 +1,34 @@
 {
   "phase_id": "P1.7",
+  "workstream": "mission",
   "verdict": "PARTIAL",
+  "offline_tests": "PASS",
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
-  "ready_for_sim": false,
+  "ready_for_sim": true,
+  "source_commit": "33760d517bf13eab04c6aaa615a9c3962b3a9de2",
   "branch": "dev/p1.7-1km",
-  "source_commit": "e060804802d12a4db9b4408ed737148b937ccfce",
-  "tree_dirty": true,
+  "world_commit": "3a4197f27774a1078324b94f41f58c513349790d",
   "world_branch": "dev/world-1km-webots",
-  "world_commit": "00d1f08ccd5d6d1dc167a2fbc00a4919abebe55f",
-  "world_tree_dirty": true,
-  "merge_status": "Prerequisite merges resolved in temporary clone and applied to working tree, not recorded: worktree Git metadata is read-only.",
-  "offline_tests": "237 passed; 3 camera socket tests unavailable because sandbox forbids socket creation; scene texture and segment checks 6 passed.",
-  "blockers": [
-    "GCS-safe radius is 18 m; at 20 m minimum layer the 18.5 m GCS-to-vehicle vertical difference already exceeds it, so no relay station can be planned.",
-    "Planted search segment is at least 125 m horizontally from GCS; one relay cannot bridge 20 m plus 100 m, so these targets cannot show a connected multi-hop report.",
-    "Verification divert from 20 m search layer and actual two-vehicle reach remain unproven.",
-    "Git metadata read-only; merges and scene are not committed; harness still pins old mission HEAD."
+  "tree_dirty": false,
+  "timestamp_ist": "2026-11-28 10:59 IST",
+  "tests": {
+    "targeted": "16 passed (test_p1_7_1km_config, relay GCS cutoff, gcs link)",
+    "related": "62 passed (P1.6 config/verification, relay_plan, p1_4 preflight wait)",
+    "scene": "22 passed, 2 skipped"
+  },
+  "limits": {
+    "gcs_m": 20.0,
+    "inter_uav_m": 100.0,
+    "gcs_facing_relay_alt_m": 15.0,
+    "searcher_alt_m": 20.0
+  },
+  "residuals": [
+    "A relay left at the 20 m search layer still cannot close the 3-D 20 m GCS hop; only the GCS-facing relay is assigned min_layer 15 m.",
+    "Formal confirmation from the 20 m search layer uses an assigned low-altitude divert (verify_max_alt_m=16.5).",
+    "Written organizer confirmation of the 20 m direct-GCS radius is still pending (meeting-REPORTED).",
+    "Explicit fleet_frame_routes + low_alt_verification remains refused (not bypassed)."
   ],
-  "limits": {"gcs_m": 20.0, "inter_uav_m": 100.0, "connected_delivery_sim_s_exclusive": 10.0},
-  "scoring": "Hop-traced delivery and ACK; isolated or late FAIL; no early store-and-carry credit; both clean land; no runtime ground truth; 0/0 never PASS."
+  "scoring": "Hop-traced delivery and ACK; connected <10 sim-s; isolated or late FAIL; no early store-and-carry credit; both clean land; no runtime ground truth; 0/0 never PASS.",
+  "harness": "env_p17.sh / flight_nf_p17.sh / make_pins_p17.sh, holder grokbot-p17, N=2, WAITN=600, scene pushpak_test_scene_p1_7.json"
 }
