@@ -1,8 +1,8 @@
 {
   "phase": "P1.5",
   "ready_for_sim": true,
-  "commit": "SEE_LAUNCHER",
-  "commit_note": "Uncommitted work; launcher commits after exit.",
+  "commit": "5ab6552f2013ff31d9a50e87c47c18039487ddc2",
+  "commit_note": "Code tip for DETECTOR-06 (object-report promotion fix 8fb1120 + replay tests 5ab6552). This file is committed in a later docs-only commit.",
   "world_fidelity_tip": "a3182b80253e98447d3fd8f1a23eebe10c8933f7",
   "world_fidelity_note": "Pin resolved on Main; branch may advance. Stage this exact clean generator revision on Spot before launch.",
   "tests": {
@@ -104,16 +104,15 @@
       "pass_criteria": "5/5 classes reported within scorer radius, ArUco 8/8, clean landing, MISSION_EXIT 0"
     },
     {
-      "id": "P1.5-1UAV-DIAG-01",
-      "mode": "diag",
-      "command": "scp /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh /home/azureuser/grokbot_runs/pipeline/nf_up_1km_fid.py pushpak-spot:/home/azureuser/grokbot_runs/pipeline/ && ssh pushpak-spot \"FLIGHT_ID=P1.5-1UAV-DIAG-01 NF_MISSION_COMMIT=$(git -C /home/azureuser/uavx-wt-p1.5-1km rev-parse HEAD) NF_GEN=$(git -C /home/azureuser/uavx-project rev-parse dev/world-fidelity-1km) MODE=diag OFFICIAL_LOOK=1 WAITN=480 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh\"",
-      "execution": "BLOCKED: illustrative launcher command only; the wrapper refuses live MODE=diag until integration is complete. Do not execute as a flight.",
-      "pass_criteria": "Frames, poses and pre-NMS proposals logged at all 12 hovers and both passes; clean landing and no safety abort."
+      "id": "P1.5-1UAV-DETECTOR-06",
+      "mode": "scored",
+      "command": "scp /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh /home/azureuser/grokbot_runs/pipeline/nf_up_1km_fid.py pushpak-spot:/home/azureuser/grokbot_runs/pipeline/ && ssh pushpak-spot \"FLIGHT_ID=P1.5-1UAV-DETECTOR-06 NF_MISSION_COMMIT=5ab6552f2013ff31d9a50e87c47c18039487ddc2 NF_GEN=a3182b80253e98447d3fd8f1a23eebe10c8933f7 PUSHPAK_UAVSIM_DIR=/home/azureuser/meity_grand_challenge/uavsim MODE=scored OFFICIAL_LOOK=1 WAITN=480 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh\"",
+      "pass_criteria": "5/5 object classes reported to GCS (object_class in report details) within scorer radius, ArUco 8/8, clean landing, MISSION_EXIT 0"
     }
   ],
   "outstanding": [
-    "P3 live diagnostic route injection, speed control and supervised execution remain unimplemented; MODE=diag is blocked. The generated route exceeds the unchanged 600 s search budget even optimistically. Resolve the search plan within the safety constraints before flight.",
-    "Spot checkout layout and full launch are not verified in this offline environment; stage and verify exact mission and generator pins on Spot."
+    "MODE=diag hover harness blocked (route >600 s budget); DIAG-01 NOT queued.",
+    "Object reports use synthetic negative marker_id (see claude_p15_promote_result.txt); coverage analytic only."
   ],
   "note": "Scored readiness follows earlier orchestrator acceptance of P1 and P2. Diagnostic flight remains blocked; no simulator was run."
 }
