@@ -118,6 +118,13 @@ from uavx.mesh import (
 logger = logging.getLogger(__name__)
 
 
+def _verification_reserve_ok(elapsed, budget, batteries, critical, burn_rate, timeout, landing_reserve):
+    visit = 2 * timeout
+    reserve = critical + burn_rate * (visit + landing_reserve)
+    return (elapsed + visit <= budget and bool(batteries)
+            and all(math.isfinite(pct) and pct > reserve for pct in batteries))
+
+
 class FleetRoutePlanningError(ValueError):
     """A fleet search could not be planned safely before flight."""
 
@@ -4118,6 +4125,18 @@ class SwarmOrchestrator:
             clock.update()
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
+        def verification_budget_ok() -> bool:
+            clock.update()
+            # Reserve a complete visit and climb, plus the configured landing
+            # allowance for every airborne participant, including relays.
+            return _verification_reserve_ok(
+                clock.sim_elapsed_s - sweep_start_sim, sweep.max_search_sim_s,
+                [self.telemetry_map[v.name].battery_percentage for v in active],
+                self.battery_rth_threshold_pct, self.battery_burn_rate_pct_per_s,
+                self.perception_config.verification_timeout_s, sweep.landing_reserve_sim_s)
+
+        self._verification_budget_ok = verification_budget_ok
+
         endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
         trackers = {u: CoverageTracker(p.get("lane_waypoints", p["waypoints"]), p["strip_index"])
                     for u, p in plans.items()}
@@ -4158,7 +4177,7 @@ class SwarmOrchestrator:
                 return "BUDGET_EXHAUSTED"
             if endurance_deadline_exceeded(u_id):
                 return "ENDURANCE_DEADLINE"
-            if self.verification is not None and u_id in plans:
+            if self.verification is not None and u_id in plans and verification_budget_ok():
                 searcher_ids = [v for v in plans if v not in reassign_to]      # relay-reassigned: not a searcher
                 outcome = await self._verification_at_waypoint(u_id, alt, searcher_ids)
                 if outcome:
@@ -5617,11 +5636,13 @@ class SwarmOrchestrator:
             return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
 
         rounds = 0
-        while drain_ids and pending_tasks() and not self._progress_stopped() and rounds < len(queue.tasks) + 10:
+        while (drain_ids and pending_tasks() and not self._progress_stopped()
+               and getattr(self, '_verification_budget_ok', lambda: True)()
+               and rounds < len(queue.tasks) + 10):
             rounds += 1
             before = {tid: t.status for tid, t in queue.tasks.items()}
             for u_id in drain_ids:
-                if self._progress_stopped():
+                if self._progress_stopped() or not getattr(self, '_verification_budget_ok', lambda: True)():
                     break
                 await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
             if len(queue.tasks) == len(before) and all(
@@ -5701,6 +5722,8 @@ class SwarmOrchestrator:
         while task.status == "ASSIGNED" and sim_now_s() < deadline_sim_s:
             if self._progress_stopped():
                 return await abort("stopped")
+            if not getattr(self, '_verification_budget_ok', lambda: True)():
+                return await abort("budget")
             if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
