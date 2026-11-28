@@ -6,8 +6,17 @@
 # 1 km campaign geofence below (GCS x=-615, fence -650..520 / -520..520). This stays correct on the 1 km blank world: no lane, grid or coverage geometry here is a fixed-size crop of the ROI.
 mission:
   name: Phase1_4_TwoUAV_Camera_Coverage_Search
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  # allotted_time_s is OUR mission flight-clock cap, not an organizer limit; it was 300 s,
+  # well below the organizer's T_MAX_BATTERY (test/params.yaml: 20 min = 1200 s, matched by
+  # safety.battery.uav_max_flight_time_s below). At 300 s the single planned in-ROI lane
+  # (search_sweep's own 1200 s / 0.25 reserve budget, see fleet_search_plan.budget_search_routes)
+  # was cut off before it could finish (COVERAGE-10: SEARCH_PARTIAL/BUDGET_EXHAUSTED at ~450 s
+  # into a lane whose planned cost already fits the full legal 1200 s). Raise the flight clock
+  # to the legal ceiling so the planned route can actually fly to completion.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25): RTH
+  # triggers once the same 0.25 reserve the search plan already assumes is used up.
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -15,6 +24,7 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "2"            # the 2 lowest manifest indices (sysids 1, 2)
   connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
   return_alt_m: 20.0
   max_altitude_m: 40.0
   speed_command_margin_mps: 0.2
@@ -27,6 +37,11 @@ flight_backend:
     recovery_timeout_wall_s: 900.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): in-flight enforcement remains on
+    # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
+    prearm_enforce_min_separation: false
+    # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
+    abort_on_pre_takeoff_telemetry_stale: false
   search_sweep:                   # no `extent:` key here on purpose: SearchSweep.area() falls back to
                                    # the manifest's roi.mission_extent_enu, whatever size the live world is.
     overlap: 0.2
@@ -84,6 +99,8 @@ comms:
   recovery_timeout_s: 15.0
 points_of_interest: []
 fleet: []
+search:
+  fleet_frame_routes: true
 logging:
   output_dir: logs
   summary_file: mission_metrics.json

@@ -19,6 +19,7 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "1"             # the 1 lowest manifest index (sysid 1)
   connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
   return_alt_m: 20.0
   max_altitude_m: 40.0
   speed_command_margin_mps: 0.2
@@ -31,6 +32,7 @@ flight_backend:
     recovery_timeout_wall_s: 900.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): in-flight enforcement remains on (for multi-UAV reuse)
     prearm_enforce_min_separation: false
     abort_on_pre_takeoff_telemetry_stale: false
   search_sweep:                    # no `extent:` key here on purpose: SearchSweep.area() falls back to
