@@ -129,3 +129,30 @@ def test_p1_4_config_uses_manifest_origin_frame():
     cfg = load_mission_config(str(Path(__file__).resolve().parents[3] / 'config/p1_4_camera_coverage_search.yaml'))
     assert cfg.flight_backend.local_frame == 'manifest_origin'
 
+
+def test_p1_4_allotted_time_meets_the_legal_endurance_budget():
+    """mission.allotted_time_s is OUR flight-clock cap, not an organizer limit.
+
+    It must not sit below the organizer's legal endurance budget (test/params.yaml
+    T_MAX_BATTERY = 20 min = 1200 s, matched here by safety.battery.uav_max_flight_time_s)
+    less the configured route-planning reserve (search_sweep.endurance_reserve_fraction):
+    at 300 s (COVERAGE-10) the mission clock cut off a planned in-ROI lane whose own
+    1200 s / 0.25 reserve budget already fit. It also must not exceed either the
+    organizer battery limit or the 45 min / 2700 s operational ceiling (Rule 1): those
+    are not per-UAV endurance to raise this flight clock past.
+    """
+    from pathlib import Path
+    from uavx.config import MISSION_MAX_DURATION_S, load_mission_config
+    from uavx.flight.search_sweep import SearchSweep
+    cfg = load_mission_config(str(Path(__file__).resolve().parents[3] / 'config/p1_4_camera_coverage_search.yaml'))
+    sweep = SearchSweep.from_dict(cfg.flight_backend.search_sweep)
+    endurance_s = cfg.safety.battery.uav_max_flight_time_s
+    assert sweep.endurance_sim_s == 0.0  # 0 = use safety.battery.uav_max_flight_time_s, as documented in the yaml
+    legal_budget_s = endurance_s * (1.0 - sweep.endurance_reserve_fraction)
+    assert cfg.mission.allotted_time_s >= legal_budget_s
+    assert cfg.mission.allotted_time_s <= endurance_s
+    assert cfg.mission.allotted_time_s <= MISSION_MAX_DURATION_S
+    # RTH must still trigger strictly before the mission clock runs out, and not so
+    # early it cuts off the reserve-adjusted legal budget it is meant to protect.
+    assert legal_budget_s <= cfg.mission.rth_deadline_s < cfg.mission.allotted_time_s
+
