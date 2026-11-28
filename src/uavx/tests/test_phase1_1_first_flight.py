@@ -61,6 +61,7 @@ class Pad(SafeFake):
 
     @property
     def sim_time_s(self):
+        self.iface.companion_heartbeats_sent += 1
         if Pad.rtf is None:
             return None
         if not self.state.armed and not self.calls_started():

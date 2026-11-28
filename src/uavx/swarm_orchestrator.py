@@ -1642,7 +1642,10 @@ class SwarmOrchestrator:
             for u_id in wave:
                 why = results.get(u_id)
                 if why in ("CLIMB_TIMEOUT", "TAKEOFF_FAILED"):
-                    logger.error("[%s] %s (%s)", u_id, why, getattr(self.drones[u_id], "last_error", None))
+                    record = self.command_ledger.last(u_id, "takeoff")
+                    detail = (record.detail if record and record.detail else
+                              getattr(self.drones[u_id], "last_error", None))
+                    logger.error("[%s] %s (%s)", u_id, why, detail)
                     await self._land_and_isolate(u_id, why)
         if not self._active_vehicle_ids():
             self._termination_reason = "TAKEOFF_FAILED"
@@ -1724,7 +1727,22 @@ class SwarmOrchestrator:
                 return False, f"link not fresh (heartbeat age {hb})"
         return True, ""
 
+    PREARM_DEFAULT_PAD_TOLERANCE_M = 2.0  # ShortHop default, metres
+
     async def _prearm_pad_guard(self, u_id: str) -> Tuple[bool, str]:
+        try:
+            return await self._prearm_pad_guard_check(u_id)
+        except Exception as exc:
+            reason = f"pre-arm guard error: {type(exc).__name__}: {exc}"
+            logger.exception("[%s] %s", u_id, reason)
+            try:
+                now = getattr(self.drones.get(u_id), "sim_time_s", None)
+            except Exception:
+                now = None
+            logger.info("[%s] pre-arm refused sim_s=%s: %s", u_id, now, reason)
+            return False, reason
+
+    async def _prearm_pad_guard_check(self, u_id: str) -> Tuple[bool, str]:
         """Require a level, stationary vehicle on its own pad before every launch.
 
         Five degrees leaves room for normal pad/estimator noise while remaining far below
@@ -1733,8 +1751,12 @@ class SwarmOrchestrator:
         """
         drone = self.drones[u_id]
         iface = drone.iface
+        tolerance = self.short_hop.rtl_pad_tolerance_m if self.short_hop is not None else self.PREARM_DEFAULT_PAD_TOLERANCE_M
+        if not math.isfinite(tolerance) or not 0.5 <= tolerance <= 5.0:
+            raise ValueError(f"invalid pad tolerance: {tolerance}")
         vehicle = next((v for v in self.fleet_identities if v.name == u_id), None)
         if vehicle is None:
+            logger.info("[%s] pre-arm refused sim_s=%s: assigned pad unavailable", u_id, getattr(drone, "sim_time_s", None))
             return False, "assigned pad unavailable"
         start = getattr(drone, "sim_time_s", None)
         wall_start = time.monotonic()
@@ -1743,6 +1765,7 @@ class SwarmOrchestrator:
         guided_requested = False
         lease_since = None
         lease_first_count = None
+        last_reason = None
         while time.monotonic() - wall_start < 60.0:
             now = getattr(drone, "sim_time_s", None)
             if start is None and now is not None:
@@ -1783,7 +1806,7 @@ class SwarmOrchestrator:
                 reason = "attitude exceeds 5 degrees"
             elif not math.isfinite(st.relative_altitude_m) or st.relative_altitude_m > .5:
                 reason = "vehicle not on ground"
-            elif distance > self.short_hop.rtl_pad_tolerance_m:
+            elif distance > tolerance:
                 reason = "outside assigned pad tolerance"
             elif not v or not all(math.isfinite(x) for x in v) or math.hypot(v[0], v[1]) > .25 or abs(v[2]) > .2:
                 reason = "vehicle moving"
@@ -1797,14 +1820,21 @@ class SwarmOrchestrator:
                     stable_since = now
                 if now - stable_since >= 3.0:
                     reason = "ready"
+                    logger.info("[%s] pre-arm sim_s=%s state=ready", u_id, now)
+                    logger.info("[%s] heartbeat wait sim_s=%s lease_start=%s heartbeats=%s heartbeats_since_start=%s gcs_failsafe=%s result=ready", u_id, now, lease_since, getattr(iface, "companion_heartbeats_sent", 0), (iface.companion_heartbeats_sent - lease_first_count if lease_first_count is not None else 0), getattr(iface, "gcs_failsafe_active", None))
                     self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
                     return True, reason
                 reason = "settling"
+            if reason != last_reason:
+                logger.info("[%s] pre-arm sim_s=%s state=%s", u_id, now, reason)
+                last_reason = reason
             if reason != "settling":
                 stable_since = None
             if now is not None and start is not None and now - start >= 30.0:
                 break
             await asyncio.sleep(min(self._tick_s(), .2))
+        logger.info("[%s] heartbeat wait sim_s=%s lease_start=%s heartbeats=%s heartbeats_since_start=%s gcs_failsafe=%s result=timeout", u_id, now, lease_since, getattr(iface, "companion_heartbeats_sent", 0), (iface.companion_heartbeats_sent - lease_first_count if lease_first_count is not None else 0), getattr(iface, "gcs_failsafe_active", None))
+        logger.info("[%s] pre-arm refused sim_s=%s: %s", u_id, now, reason)
         self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
         return False, reason
 
@@ -1816,8 +1846,10 @@ class SwarmOrchestrator:
                 f"pad=({vehicle.pad[0]:.2f},{vehicle.pad[1]:.2f}) pad_distance_m={distance:.2f} "
                 f"mode={st.flight_mode} landed_state={getattr(drone.iface, 'landed_state_raw', None)} result={reason}")
         logger.info(line)
-        with open(self.flight_logger.telemetry_log_path, "a", encoding="utf-8") as f:
-            f.write(line + "\n")
+        path = getattr(getattr(self, "flight_logger", None), "telemetry_log_path", None)
+        if path is not None:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
 
     async def _dispatch(self, u_id: str, op: str, owner: Owner, *args: Any) -> bool:
         """
@@ -1833,7 +1865,7 @@ class SwarmOrchestrator:
             if not ready:
                 if u_id not in self.not_launched_vehicle_names:
                     self.not_launched_vehicle_names.append(u_id)
-                ledger.record(u_id, op, owner, Delivery.FAILED, f"pre-arm refused: {reason}")
+                ledger.record(u_id, op, owner, Delivery.FAILED, reason if reason.startswith("pre-arm guard error:") else f"pre-arm refused: {reason}")
                 logger.error("[%s] pre-arm refused on ground: %s", u_id, reason)
                 return False
         if self.altitude_plan is not None:            # fleet (2F) path: the gate is enforced
@@ -2104,6 +2136,12 @@ class SwarmOrchestrator:
                     ok = (not task.cancelled()) and task.exception() is None and task.result() is True
                     if not ok:
                         self.climb_status[u] = "TAKEOFF_FAILED"
+                        if not task.cancelled() and task.exception() is not None:
+                            logger.error("[%s] takeoff task failed: %r", u, task.exception())
+                        else:
+                            record = self.command_ledger.last(u, "takeoff")
+                            logger.error("[%s] takeoff dispatch failed: %s", u,
+                                         record.detail if record else "cancelled without dispatch record")
                     else:
                         st = self.drones[u].state
                         if (self._commandable(u)[0] and st.armed and math.isfinite(st.relative_altitude_m)
