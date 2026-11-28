@@ -59,6 +59,7 @@ def main():
     for a, t in (("weights", str), ("sha256", str), ("conf", float), ("iou", float), ("threads", int)):
         ap.add_argument("--" + a, type=t, required=True)
     ap.add_argument("--survivor-conf", type=float, default=None)
+    ap.add_argument("--imgsz", type=int, default=640)
     # P1.5 DETECTOR-04 diagnosis only (perception/diag.py); None (default) never runs the extra passes below,
     # even if a request line asks for them.
     ap.add_argument("--diag-low-conf", type=float, default=None)
@@ -77,7 +78,7 @@ def main():
     torch.set_num_threads(a.threads)
     from ultralytics import YOLO
     model = YOLO(a.weights, task="detect")
-    model.predict(np.zeros((480, 640, 3), np.uint8), imgsz=640, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)
+    model.predict(np.zeros((480, 640, 3), np.uint8), imgsz=a.imgsz, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)
     reply.write(json.dumps({"names": {str(k): v for k, v in model.names.items()}}) + "\n")
     stdin = sys.stdin.buffer
     while True:
@@ -90,13 +91,13 @@ def main():
             return 0
         try:
             img = np.frombuffer(data, np.uint8).reshape(h["h"], h["w"], 3)
-            result = model.predict(img, imgsz=640, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)[0]
+            result = model.predict(img, imgsz=a.imgsz, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)[0]
             boxes = _boxes_with_scores(result)
             ans = {"id": h["id"], "boxes": retain_boxes(boxes, a.conf, a.survivor_conf)}
             # Diagnostic only, and only when both this process was started with a floor AND this specific frame
             # asked for it; the production "boxes" above are computed identically either way.
             if h.get("diag") and a.diag_low_conf is not None:
-                ans["diag"] = diag_raw_proposals(model, img, a.diag_low_conf, a.iou)
+                ans["diag"] = diag_raw_proposals(model, img, a.diag_low_conf, a.iou, imgsz=a.imgsz)
         except Exception as exc:  # noqa: BLE001
             ans = {"id": h["id"], "error": repr(exc)}
         reply.write(json.dumps(ans) + "\n")
