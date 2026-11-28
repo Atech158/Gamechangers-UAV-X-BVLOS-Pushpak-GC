@@ -113,6 +113,8 @@ perception:
   object_model_sha256:
     - c847a45dec3212c382ca36f8efb15749584d3abb518d7d09f3e955dbf8f80586
   object_conf: 0.25
+  # A visible survivor in DETECTOR-03 scored 0.014. Low-confidence candidates require later verification.
+  object_survivor_conf: 0.01
   object_iou: 0.7
   object_threads: 2
   object_timeout_s: 1.0

@@ -213,6 +213,14 @@ def test_sidecar_round_trip_and_orphan_free_exit(sidecar):
     wait(lambda: not os.path.exists(f"/proc/{pid}"))
 
 
+def test_survivor_confidence_floor_preserves_scores_and_other_class_thresholds():
+    from scripts.object_detector_sidecar import retain_boxes
+    boxes = [[0, 0.014, [1, 1, 5, 5]], [0, 0.009, [1, 1, 5, 5]],
+             [2, 0.2, [1, 1, 5, 5]], [2, 0.3, [1, 1, 5, 5]]]
+    assert retain_boxes(boxes, 0.25, 0.01) == [boxes[0], boxes[3]]
+    assert retain_boxes(boxes, 0.25, 0.25) == [boxes[3]]
+
+
 @pytest.mark.parametrize("mode,code", [("names", "CLASS_MAP_MISMATCH"), ("silent", "BACKEND_UNAVAILABLE"), ("dead", "BACKEND_UNAVAILABLE")])
 def test_sidecar_start_failures(sidecar, mode, code):
     d = sidecar(mode)
