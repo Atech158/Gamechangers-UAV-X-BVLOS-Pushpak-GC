@@ -34,7 +34,17 @@ flight_backend:
                                     # the manifest's roi.mission_extent_enu, whatever size the live world is.
     overlap: 0.2
     cruise_mps: 5.0
-    max_search_sim_s: 600.0
+    # DETECTOR-05 root cause (TASK 2): with endurance_sim_s 0 (-> 1200 s), endurance_reserve_fraction 0.25 and
+    # landing_reserve_sim_s 60, the existing reserve math already caps the usable search window at about
+    # 1200*0.75 - 60 = 840 s of flight time (~810 s of search, after the 30 s takeoff_allowance_sim_s). This
+    # 600.0 was a SEPARATE, tighter cap well below that safe ceiling -- not a battery, geofence or reserve
+    # limit -- and was the sole reason the flown mission covered only 8.75% (140/1600 cells) of a 1 km x 1 km
+    # area needing ~5693 sim-s at 5 m/s (see the "27 lanes ... about 5693 sim-s" log line). 800.0 removes most
+    # of that slack while keeping a 10 s margin under the ~810 s endurance-safe ceiling; no battery, geofence or
+    # reserve-fraction parameter changed. Expected effect: ~1.33x more search time -> ~11-12% coverage, still
+    # far from complete (full single-UAV coverage of this area needs ~9.5x more time than T_MAX_BATTERY allows
+    # at all); P1.5's pass criterion is 5/5 classes + ArUco 8/8 reported, not full coverage.
+    max_search_sim_s: 800.0
     hold_sim_s: 5.0
     arrive_tolerance_m: 3.0
     min_leg_timeout_wall_s: 60.0
@@ -112,6 +122,13 @@ perception:
   object_threads: 2
   object_timeout_s: 1.0
   object_frame_stride: 1
+  # P1.5-1UAV-DETECTOR-05 fix: object classes verify and report on their own class-confidence + multi-frame
+  # consistency, independent of any ArUco marker. See src/uavx/perception/candidates.py object_verification_ready.
+  object_report:
+    enabled: true
+    min_observations: 3        # distinct frames of the majority class
+    min_class_share: 0.6       # majority class's share of confidence-weighted votes at this site
+    min_mean_confidence: 0.3   # majority class's own mean confidence (detector floor here is 0.25)
   # Instrumentation remains incomplete; this configuration is not cleared for flight.
   diag_frame_log:
     enabled: true

@@ -84,6 +84,8 @@ class MissionReportingService(DetectionReportingService):
             fref = FrameRef(result.observation.observation_id, frame.uav_id, frame.seq, frame.stamp_s, frame.width,
                             frame.height, pose, camera_topic=self.camera_topics.get(frame.uav_id),
                             diag_requested=want_detail)
+            if getattr(self, "object_report_enabled", False):
+                self._cache_object_frame(fref.observation_id, result.frame_bgr)
             self.object_worker.submit(result.frame_bgr, fref)
             if want_detail and diag is not None:
                 diag.save_frame(fref.observation_id, result.frame_bgr)
@@ -112,6 +114,8 @@ class MissionReportingService(DetectionReportingService):
             return
         diag = getattr(self, "diag", None)
         try:
+            if getattr(self, "object_report_enabled", False):
+                self.candidates.merge_same_class()
             for r in self.object_worker.drain():
                 r = with_ground(r, self.project)
                 if r.frame.camera_topic is None and r.frame.uav_id in self.camera_topics:
@@ -131,6 +135,9 @@ class MissionReportingService(DetectionReportingService):
                     c = self.candidates.add(b.ground_enu, r.frame.stamp_s, r.frame.uav_id, b.class_name, b.confidence)
                     if c is not None and c.observations == 1:
                         self._log_event("CandidateFound", c.as_dict())
+                    if c is not None:
+                        self._consider_object_report(c, r.frame.uav_id, r.frame.frame_seq, r.frame.stamp_s,
+                                                     r.frame.camera_topic, r.frame.observation_id)
                 if diag is not None:
                     kept = {(b.class_id, tuple(round(v, 1) for v in b.xyxy_px)) for b in r.boxes}
                     raw = r.diag_raw or {}
