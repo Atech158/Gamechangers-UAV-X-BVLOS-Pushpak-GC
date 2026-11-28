@@ -1,8 +1,11 @@
 # P1.6 offline configuration; runtime NOT RUN. Geometry comes from the manifest ROI.
 mission:
   name: Phase1_6_Low_Altitude_ArUco_Confirmation
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  # allotted_time_s is OUR mission flight-clock cap (same rule as P1.4): raise it to
+  # T_MAX_BATTERY 1200 s so the clock is not below the reserve-adjusted endurance budget.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25).
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -16,7 +19,7 @@ flight_backend:
   speed_command_margin_mps: 0.2
   sim_stall_abort_wall_s: 120.0
   fleet_safety:
-    base_layer_alt_m: 20.0
+    base_layer_alt_m: 15.0    # at or below perception.verify_max_alt_m so confirmation search is already legal
     layer_spacing_m: 5.0
     max_layer_alt_m: 40.0
     climb_timeout_wall_s: 240.0
