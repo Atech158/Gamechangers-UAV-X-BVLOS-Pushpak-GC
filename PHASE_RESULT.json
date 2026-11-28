@@ -1,0 +1,33 @@
+{
+  "phase": "P1.8",
+  "ready_for_sim": true,
+  "commit": "6e94fa22c945d5caa3b3534016ae982dd072fbcd",
+  "branch": "dev/p1.8-1km",
+  "tests": {
+    "cmd": "PYTHONPATH=$PWD/src:$PWD /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_8_1km_config.py src/uavx/tests/test_p1_8_acceptance.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_6_1km_config.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_frame_coverage.py src/uavx/tests/test_p1_4_mount_overlay.py src/uavx/tests/test_p1_4_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_search_perception.py tests/test_p1_8_measure.py",
+    "passed": 117,
+    "failed": 0,
+    "note": "Full recorded offline suite: 117 passed; updated measurement tests: 2 passed."
+  },
+  "sim": {
+    "host": "Spot via Main",
+    "command": "MODE=flight N_SPAWN=2 FLIGHT_ID=P1.8-2UAV-MINWORLD-01 bash ~/grokbot_runs/pipeline/flight_nf_p18.sh",
+    "env": {
+      "NF_GEN": "/home/azureuser/webots-v1/p12/webots-1km-gen",
+      "PUSHPAK_TEST_SCENE": "/home/azureuser/webots-v1/p12/webots-1km-gen/webots/scene/pushpak_test_scene_p1_8.json",
+      "P18_CONFIRM_SPAWN_SOURCE": "official-draw+test-only-spawner"
+    }
+  },
+  "labels": [
+    "TEST-WORLD late-POI schedule from official draw, test-only Webots spawner",
+    "EXPERIMENTAL_ASSUMPTION recharge_full_s=300",
+    "runtime NOT_RUN; acceptance NOT_DEMONSTRATED"
+  ],
+  "residuals": [
+    "Changes uncommitted and unstaged: Git index is read-only; commit field is base HEAD. Orchestrator must commit and repin.",
+    "World branch must be copied to Spot and all handoff scripts installed, including nf_up_1km_p18.py.",
+    "Wave-end to next pre-wave clock gaps are measured from proxies when mission_console.txt is present; actual per-vehicle touchdown, arm and recharge times and airborne duration remain unmeasured. The pre-wave clock is rounded; ready_at is modeled and reflects final vehicle state. recharge_full_s=300 is experimental, not official.",
+    "No simulator run; world and supervisor integration unverified.",
+    "P1.7 not merged; communication range residual remains."
+  ]
+}
