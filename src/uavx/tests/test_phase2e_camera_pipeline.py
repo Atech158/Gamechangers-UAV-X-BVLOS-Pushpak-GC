@@ -217,9 +217,10 @@ def test_tilted_gimbal_changes_the_estimate_and_is_measured():
     assert y == pytest.approx(20.0 * math.tan(math.radians(20.0)), abs=1e-6) and x == pytest.approx(0.0, abs=1e-6)
 
 
-def test_pose_with_no_gimbal_report_is_taken_as_commanded():
+def test_pose_with_no_gimbal_report_cannot_be_projected():
     pose = PoseSample(1.0, 5.0, 6.0, 20.0, 0.0, None)
-    assert project_pixel_to_ground(W / 2.0, H / 2.0, W, H, pose) == pytest.approx((5.0, 6.0))
+    with pytest.raises(ValueError, match="camera attitude"):
+        project_pixel_to_ground(W / 2.0, H / 2.0, W, H, pose)
 
 
 def test_ray_above_the_horizon_cannot_be_projected():

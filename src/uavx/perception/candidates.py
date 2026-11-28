@@ -89,3 +89,22 @@ class CandidateTracker:
         return {"total": len(self.items), "pending": len(self.pending()), "refused": self.refused,
                 "verified": sum(c.state == "VERIFIED" for c in self.items),
                 "ambiguous": sum(c.state == "AMBIGUOUS" for c in self.items), "items": [c.as_dict() for c in self.items]}
+
+
+def search_observation_allowed(phase, pose, point, extent, *, recovering=False, min_altitude_m=5.0):
+    """Require a search-time pose and projected target inside the permitted search rectangle.
+
+    The caller must provide a point projected using a known camera attitude.
+    """
+    if phase != "SEARCH" or recovering or pose is None:
+        return False
+    try:
+        xmin, xmax, ymin, ymax = extent
+        values = (pose.x, pose.y, pose.z, *point, *extent)
+        if getattr(pose, "gimbal_q", None) is not None:
+            values = values + tuple(pose.gimbal_q)
+        return (all(math.isfinite(v) for v in values) and pose.z >= min_altitude_m
+                and all(xmin <= p[0] <= xmax and ymin <= p[1] <= ymax
+                        for p in ((pose.x, pose.y), point)))
+    except (TypeError, ValueError, AttributeError):
+        return False

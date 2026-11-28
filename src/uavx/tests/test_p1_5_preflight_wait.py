@@ -26,13 +26,21 @@ def test_defaults_and_wait_for_fresh_position():
     assert orch.fleet_safety_cfg.prearm_enforce_min_separation is True
     assert orch.fleet_safety_cfg.abort_on_pre_takeoff_telemetry_stale is True
     orch.fleet_safety_cfg.abort_on_pre_takeoff_telemetry_stale = False
-    orch._commandable = Mock(side_effect=[(False, 'link not fresh (position age None)'),
-                                          (False, 'link not fresh (position age None)'), (True, '')])
+    calls = []
+    def commandable(_):
+        calls.append(1)
+        # After the wait, climb-complete also calls _commandable; keep it True.
+        return (len(calls) >= 3, 'link not fresh (position age None)' if len(calls) < 3 else '')
+    orch._commandable = commandable
     async def dispatch(*args):
-        assert orch._commandable.call_count == 3
+        assert len(calls) >= 3
+        # Takeoff having returned True means the vehicle is at the layer.
+        orch.drones['u'].state.armed = True
+        orch.drones['u'].state.relative_altitude_m = 20
         return True
     orch._dispatch.side_effect = dispatch
     assert asyncio.run(orch._climb_wave_supervised(['u'], {'u': 20}, 1, {})) == {'u': 'CLIMBED'}
+    assert len(calls) >= 3
     orch._hop_safety_event.assert_not_called()
     assert orch._takeoff_safety_tick.await_args_list[0].args == ({},)
 

@@ -136,7 +136,7 @@ class ArUcoDetector:
         frame: np.ndarray,
         uav_pos: Tuple[float, float, float],
         uav_yaw_deg: float = 0.0,
-        camera_pitch_deg: float = 0.0,
+        camera_pitch_deg: float = -90.0,
         camera_roll_deg: float = 0.0,
         camera_yaw_deg: Optional[float] = None,
         now_s: Optional[float] = None,
@@ -182,7 +182,7 @@ class ArUcoDetector:
                 # Project to ground coordinates
                 world_pos = self._project_pixel_to_ground(
                     u=cx, v=cy, img_w=w, img_h=h,
-                    uav_pos=uav_pos, uav_yaw_deg=uav_yaw_deg,
+                    uav_pos=uav_pos, uav_yaw_deg=effective_yaw,
                     pitch_deg=camera_pitch_deg, roll_deg=camera_roll_deg
                 )
 
@@ -244,38 +244,13 @@ class ArUcoDetector:
         Ray-plane intersection from camera frame through pixel (u, v) to ground_z.
         Local ENU: X=East, Y=North, Z=Up.
         """
-        uav_x, uav_y, uav_z = uav_pos
-        height = max(0.5, uav_z - ground_z)
-
-        # Normalized camera coordinates relative to center
-        # u: [0..img_w], v: [0..img_h]
-        norm_x = (u - img_w / 2.0) / (img_w / 2.0)
-        norm_y = (v - img_h / 2.0) / (img_h / 2.0)
-
-        # Angular offsets in camera body
-        tan_h = math.tan(math.radians(self.hfov_deg / 2.0))
-        tan_v = math.tan(math.radians(self.vfov_deg / 2.0))
-
-        # Optical axis is pointing down (-Z in ENU when pitch=0, roll=0)
-        # With roll/pitch/yaw rotation:
-        yaw_rad = math.radians(uav_yaw_deg)
-        pitch_rad = math.radians(pitch_deg)
-        roll_rad = math.radians(roll_deg)
-
-        # Camera ray vector in body frame:
-        # dx_cam (right/East in nadir), dy_cam (forward/North in nadir), dz_cam (down)
-        dx_cam = norm_x * tan_h * height
-        dy_cam = -norm_y * tan_v * height  # image top is forward
-
-        # Rotate by UAV yaw
-        cos_y = math.cos(yaw_rad)
-        sin_y = math.sin(yaw_rad)
-        dx_world = dx_cam * cos_y - dy_cam * sin_y
-        dy_world = dx_cam * sin_y + dy_cam * cos_y
-
-        world_x = uav_x + dx_world
-        world_y = uav_y + dy_world
-        return (world_x, world_y, ground_z)
+        # MAVLink mount pitch is -90 degrees at nadir.
+        from uavx.perception.camera_pipeline import PoseSample, mount_rpy_deg_to_gimbal_q, project_pixel_to_ground
+        q = mount_rpy_deg_to_gimbal_q(roll_deg, pitch_deg, 0.0)
+        pose = PoseSample(0.0, *uav_pos, uav_yaw_deg, q)
+        x, y = project_pixel_to_ground(u, v, img_w, img_h, pose, math.radians(self.hfov_deg),
+                                       ground_z, math.radians(self.vfov_deg))
+        return x, y, ground_z
 
     def _process_rejected_candidates(
         self,
