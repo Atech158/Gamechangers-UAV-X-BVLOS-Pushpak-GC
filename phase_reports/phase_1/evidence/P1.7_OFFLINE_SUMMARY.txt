@@ -1,0 +1,11 @@
+P1.7 OFFLINE: PARTIAL; ready_for_sim TRUE; runtime NOT_RUN; acceptance NOT_DEMONSTRATED (offline model only).
+Closed since the last PARTIAL (2ec7c9d): a separate, tested direct-GCS-radius cutoff (ReportLinkConfig.gcs_range_m)
+distinct from inter-UAV R_COMM, with apply_evaluation_params no longer conflating the two; a real hop-traced GCS
+ACK (no longer modelled as instant) credited only on arrival and tracked in its own counters; a dedicated
+store-and-forward-survives-a-missing-relay test; a test proving the legacy RelayManager packet path (550 m
+exceptions, synthetic ACKs) is not this card's evidence path; and 10 new focused offline tests plus two corrected
+peer-test assertions. 251 targeted tests passed; see P1.7_offline_tests.txt and P1_7_GCS_LINK_REPORT.md.
+Deliberately NOT changed: config/p1_7_multihop_1km.yaml's gcs.comm_range_m stays 100 m (equal to R_COMM), not the
+clarified 20 m, because flight/relay_plan.py's relay-station placement has no GCS-specific cutoff yet - see the
+report for why tightening it alone would be worse, not better. No simulator, launch, arm or dataset ground truth.
+Do not interpret this preparation as flight authorization or acceptance.

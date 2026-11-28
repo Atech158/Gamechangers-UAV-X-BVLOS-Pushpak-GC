@@ -20,7 +20,12 @@ MISSION_RTH_DEADLINE_S: float = 2520.0  # 42 minutes coordinated RTH trigger
 UAV_MAX_FLIGHT_TIME_S: float = OFFICIAL_LIMITS.max_endurance_s  # official 20 min ceiling; shorter is allowed
 BATTERY_RTH_THRESHOLD_PCT: float = 20.0  # Reserve threshold to trigger return-to-base
 
-MAX_COMM_RANGE_M: float = OFFICIAL_LIMITS.max_radio_range_m  # official maximum radio range
+MAX_COMM_RANGE_M: float = OFFICIAL_LIMITS.max_radio_range_m  # official maximum radio range (inter-UAV R_COMM)
+
+# Direct GCS<->UAV radius is a SEPARATE rule from inter-UAV R_COMM (see uavx.competition.CLARIFIED_DIRECT_GCS_RANGE_M
+# and reference_original_kit/context/COMPETITION_RULES.md). Only REPORTED by the organizers (meeting, 2026-11-22);
+# written confirmation is still pending. apply_evaluation_params() must not overwrite this from R_COMM.
+DIRECT_GCS_RANGE_M: float = 20.0
 
 MIN_SEPARATION_M: float = 20.0          # 20.0m mandatory inter-vehicle safety barrier (Rule 5)
 MAX_OPERATIONAL_HEIGHT_M: float = 100.0 # 100.0m maximum operational altitude ceiling (Rule 5)
@@ -57,7 +62,7 @@ class GCSConfig:
     local_x_m: float
     local_y_m: float
     local_z_m: float
-    comm_range_m: float = MAX_COMM_RANGE_M
+    comm_range_m: float = DIRECT_GCS_RANGE_M   # direct GCS<->UAV radius; distinct from comms.max_range_m (R_COMM)
 
 
 @dataclass
@@ -272,6 +277,7 @@ class PerceptionConfig:
     object_model_path: str = ""               # a COPY of the weights, outside Git and outside the training workspace
     object_model_sha256: Tuple[str, ...] = ()
     object_conf: float = 0.25
+    object_survivor_conf: Optional[float] = None
     object_iou: float = 0.7
     object_threads: int = 2
     object_timeout_s: float = 1.0
@@ -279,12 +285,32 @@ class PerceptionConfig:
     # None = a marker is confirmed and reported from any altitude (unchanged). A number: only from at or below it; higher
     # sightings are candidates, and the 10 s reporting clock starts at the low-altitude confirmation.
     verify_max_alt_m: Optional[float] = None
+    # Phase 1.7 fix (MULTIHOP-04): the divert-and-confirm altitude. None keeps the legacy
+    # min(verify_max_alt_m, search_alt) target, which sits EXACTLY on the confirmation ceiling - altitude-hold
+    # noise then puts sightings a few cm over the ceiling and they never formalize (measured: a searcher held
+    # 57 wall-s at 16.51-16.56 m against a 16.5 m ceiling and never confirmed). Set this comfortably below
+    # verify_max_alt_m (15.0 m, the official 15-25 m lower bound) for real margin; it is still clamped to
+    # verify_max_alt_m and search_alt so misconfiguration can never divert above the confirmation ceiling.
+    verify_divert_alt_m: Optional[float] = None
     low_alt_verification: bool = False
+    # Per-divert-attempt budget in MISSION/SIM seconds (SwarmOrchestrator._verification_at_waypoint_reserved reads
+    # self.reporting.clock.now(), the same sim clock VerifierQueue.expire() already uses - never time.monotonic()).
+    # Phase 1.7 fix (MULTIHOP-04): the old code bounded this in WALL seconds, so at the measured RTF 5.538 a 60 s
+    # wall timeout let one stuck divert burn ~60 * 5.538 = ~332 sim-s of battery; two stuck attempts plus the
+    # confirmed ID-6 hover put the searcher at 19.8% and triggered battery RTH with 5 candidates still pending.
+    # Bounding this value in sim seconds instead removes the RTF multiplier, so 60 sim-s (tens of seconds, not
+    # hundreds) is enough for a divert of a few tens of metres plus settle, regardless of how slow the sim runs.
     verification_timeout_s: float = 60.0
     verification_association_m: float = 8.0
     verification_candidate_max_age_s: float = 120.0
+    # Marker detection/confirmation pose-freshness gate (perception/camera_pipeline.py: CameraPipeline.pose_max_age_s,
+    # default camera_pipeline.POSE_MAX_AGE_S = 1.0). Separate from coverage_max_pose_age_s below (FrameCoverage's own
+    # looser, per-cell-once gate): this one applies to every individual marker sighting.
+    detect_max_pose_age_s: float = 1.0
     coverage_max_pose_age_s: float = 1.0
     coverage_max_tilt_deg: float = 30.0
+    coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
+    coverage_max_altitude_m: float = 25.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
 
 
@@ -391,7 +417,7 @@ def load_mission_config(
         local_x_m=float(g["local_x_m"]),
         local_y_m=float(g["local_y_m"]),
         local_z_m=float(g["local_z_m"]),
-        comm_range_m=float(g.get("comm_range_m", MAX_COMM_RANGE_M)),
+        comm_range_m=float(g.get("comm_range_m", DIRECT_GCS_RANGE_M)),
     )
 
     # Safety
@@ -552,8 +578,11 @@ def load_mission_config(
             aruco_dict_name=str(perc.get("aruco_dict_name", "DICT_4X4_50")),
             min_marker_id=int(perc.get("min_marker_id", 0)),
             max_marker_id=int(perc.get("max_marker_id", 9)),
+            detect_max_pose_age_s=float(perc.get("detect_max_pose_age_s", PerceptionConfig.detect_max_pose_age_s)),
             coverage_max_pose_age_s=float(perc.get("coverage_max_pose_age_s", PerceptionConfig.coverage_max_pose_age_s)),
             coverage_max_tilt_deg=float(perc.get("coverage_max_tilt_deg", PerceptionConfig.coverage_max_tilt_deg)),
+            coverage_min_altitude_m=float(perc.get("coverage_min_altitude_m", PerceptionConfig.coverage_min_altitude_m)),
+            coverage_max_altitude_m=float(perc.get("coverage_max_altitude_m", PerceptionConfig.coverage_max_altitude_m)),
             hfov_deg=float(perc.get("hfov_deg", PerceptionConfig.hfov_deg)),
             vfov_deg=float(perc.get("vfov_deg", PerceptionConfig.vfov_deg)),
             enable_ai_guidance=bool(perc.get("enable_ai_guidance", False)),
@@ -566,11 +595,13 @@ def load_mission_config(
             object_model_path=str(perc.get("object_model_path", "")),
             object_model_sha256=tuple(str(h) for h in perc.get("object_model_sha256", ())),
             object_conf=float(perc.get("object_conf", 0.25)),
+            object_survivor_conf=float(perc["object_survivor_conf"]) if perc.get("object_survivor_conf") is not None else None,
             object_iou=float(perc.get("object_iou", 0.7)),
             object_threads=int(perc.get("object_threads", 2)),
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
             object_frame_stride=int(perc.get("object_frame_stride", 1)),
             verify_max_alt_m=float(perc["verify_max_alt_m"]) if perc.get("verify_max_alt_m") is not None else None,
+            verify_divert_alt_m=float(perc["verify_divert_alt_m"]) if perc.get("verify_divert_alt_m") is not None else None,
             low_alt_verification=perc.get("low_alt_verification", False) is True,
             verification_timeout_s=float(perc.get("verification_timeout_s", 60.0)),
             verification_association_m=float(perc.get("verification_association_m", 8.0)),

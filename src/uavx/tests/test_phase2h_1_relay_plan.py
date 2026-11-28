@@ -148,3 +148,75 @@ def test_relay_settings_are_validated(bad):
 
 def test_default_sweep_has_no_relays():
     assert SearchSweep.from_dict({}).relays == 0.0
+
+
+# ---------------------------------------------------------------- P1.7-FIX: GCS-specific cutoff for the first hop
+def test_chain_stations_holds_only_the_gcs_hop_to_the_tighter_gcs_cutoff():
+    """
+    Station 0 (GCS -> station 0) is gated by `gcs_safe_range_m`; every later hop (station k-1 -> station k) is a
+    UAV-UAV hop and stays on `safe_range_m` (R_COMM), even though that is far looser than the GCS cutoff.
+    GCS -> centroid is 175 m; with gcs_safe=20 and alt 10 (dz 8.5 m), station 0 lands exactly 20 m out (reach =
+    sqrt(20^2 - 8.5^2) = 18.1 m horizontal). With safe=100 and alt unchanged (dz 0), station 1 can then go a
+    further 100 m (it is not limited by the remaining 156.9 m to the centroid).
+    """
+    stations, problems = chain_stations(GCS, AREA, [10.0, 10.0], 100.0, gcs_safe_range_m=20.0)
+    assert problems == []
+    assert len(stations) == 2
+    assert stations[0].distance_to_previous_m == pytest.approx(20.0, abs=0.01)     # held to the GCS cutoff
+    assert stations[1].distance_to_previous_m == pytest.approx(100.0, abs=0.01)    # UAV-UAV hop: full R_COMM
+    assert math.dist(stations[0].position, stations[1].position) <= 100.0 + 1e-6
+
+
+def test_gcs_safe_range_none_keeps_the_old_single_cutoff_behaviour():
+    """Back-compat: a caller that does not pass `gcs_safe_range_m` gets exactly the pre-fix behaviour."""
+    with_default, p1 = chain_stations(GCS, AREA, [25.0], 90.0)
+    explicit, p2 = chain_stations(GCS, AREA, [25.0], 90.0, gcs_safe_range_m=None)
+    explicit_equal, p3 = chain_stations(GCS, AREA, [25.0], 90.0, gcs_safe_range_m=90.0)
+    assert p1 == p2 == p3 == []
+    assert with_default[0].position == explicit[0].position == explicit_equal[0].position
+
+
+def test_tightening_the_gcs_cutoff_alone_used_to_place_the_station_past_the_reporting_layers_radius():
+    """
+    The bug this closes: before, every caller placed the GCS-facing station using one shared comm_range_m for the
+    whole chain, so a station could land inside R_COMM but well outside the organizer-clarified 20 m direct-GCS
+    radius that reporting/link.py's ReportLink actually enforces on that hop - a planning/execution mismatch.
+    Reproduced here: the old call (single 90 m cutoff, no GCS-specific argument) places station 0 at 90 m, far past
+    the 20 m radius; threading the GCS cutoff through holds it to 20 m, which the reporting layer would accept.
+    """
+    from uavx.competition import CLARIFIED_DIRECT_GCS_RANGE_M
+
+    (old_station,), problems = chain_stations(GCS, AREA, [10.0], 90.0)       # pre-fix call shape
+    assert problems == []
+    assert old_station.distance_to_previous_m > CLARIFIED_DIRECT_GCS_RANGE_M   # would be rejected on the final hop
+
+    (new_station,), problems = chain_stations(GCS, AREA, [10.0], 90.0, gcs_safe_range_m=CLARIFIED_DIRECT_GCS_RANGE_M)
+    assert problems == []
+    assert new_station.distance_to_previous_m <= CLARIFIED_DIRECT_GCS_RANGE_M + 1e-6   # now within the real radius
+
+
+def test_plan_relays_threads_a_separate_gcs_comm_range_m():
+    """plan_relays computes `gcs_safe_range_m` from the mission's gcs.comm_range_m (margin-adjusted, like safe_range_m)
+    and uses it only for the GCS-facing station; R_COMM still governs plan.safe_range_m for every other hop."""
+    alts = {"ardupilot_iris_gimbal_0": 10.0, "ardupilot_iris_gimbal_1": 15.0}
+    plan = plan_relays(FLEET2, 1, GCS, AREA, alts, 100.0, 0.9, FENCE, 10.0, gcs_comm_range_m=20.0)
+    assert plan.problems == []
+    assert plan.safe_range_m == 90.0
+    assert plan.gcs_safe_range_m == 18.0                         # 20.0 * 0.9, same margin convention as R_COMM
+    assert plan.stations[0].distance_to_previous_m <= plan.gcs_safe_range_m + 1e-6
+
+
+def test_plan_relays_without_gcs_comm_range_m_keeps_the_old_behaviour():
+    """A caller that has not been updated to pass gcs_comm_range_m (None) gets gcs_safe_range_m == safe_range_m,
+    exactly the pre-fix single-cutoff plan."""
+    plan = plan_relays(FLEET2, 1, GCS, AREA, ALTS2, 100.0, 0.9, FENCE, 10.0)
+    assert plan.gcs_safe_range_m == plan.safe_range_m == 90.0
+
+
+def test_connected_gates_a_direct_gcs_hop_by_the_gcs_cutoff_not_r_comm():
+    """A searcher close enough for a UAV-UAV hop (R_COMM) but outside the tighter direct-GCS radius must not be
+    reported as directly connected - matching reporting/link.py's ReportLink, which this model mirrors."""
+    point = (GCS[0] + 50.0, GCS[1], GCS[2])     # 50 m from the GCS: inside R_COMM=90, outside a 20 m GCS radius
+    assert connected(point, GCS, [], 90.0)                              # single cutoff: still connected
+    assert connected(point, GCS, [], 90.0, gcs_safe_range_m=90.0)       # explicit but equal: unchanged
+    assert not connected(point, GCS, [], 90.0, gcs_safe_range_m=20.0)   # the tighter GCS cutoff applies

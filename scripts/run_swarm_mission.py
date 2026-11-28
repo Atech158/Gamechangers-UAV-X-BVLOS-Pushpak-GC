@@ -19,7 +19,7 @@ project_root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(project_root / "src"))
 
 from uavx.config import load_mission_config, MISSION_MAX_DURATION_S
-from uavx.swarm_orchestrator import SwarmOrchestrator
+from uavx.swarm_orchestrator import FleetRoutePlanningError, SwarmOrchestrator
 from uavx.telemetry.pdr import format_pdr
 from uavx.flight.recovery_outcome import needs_attention
 
@@ -231,23 +231,27 @@ def main():
         disturbances_input = args.disturbances
         logger.info("Loaded disturbances from CLI string: %s", disturbances_input)
 
-    orchestrator = SwarmOrchestrator(
-        config=config,
-        sim_mode=args.sim_mode,
-        num_uavs=args.num_uavs,
-        is_smoke_test=args.smoke_test,
-        custom_log_dir=args.log_dir,
-        world_sdf_path=world_sdf_path,
-        fault_scenario=args.fault_scenario,
-        enable_voice=args.voice,
-        disturbances=disturbances_input,
-        flight_backend=args.flight_backend,
-        uavsim_manifest=args.uavsim_manifest,
-        uavsim_vehicle=args.uavsim_vehicle,
-        deadline_epoch_s=args.deadline_epoch,
-        uavsim_vehicles=args.uavsim_vehicles,
-        flight_pins=args.flight_pins,
-    )
+    try:
+        orchestrator = SwarmOrchestrator(
+            config=config,
+            sim_mode=args.sim_mode,
+            num_uavs=args.num_uavs,
+            is_smoke_test=args.smoke_test,
+            custom_log_dir=args.log_dir,
+            world_sdf_path=world_sdf_path,
+            fault_scenario=args.fault_scenario,
+            enable_voice=args.voice,
+            disturbances=disturbances_input,
+            flight_backend=args.flight_backend,
+            uavsim_manifest=args.uavsim_manifest,
+            uavsim_vehicle=args.uavsim_vehicle,
+            deadline_epoch_s=args.deadline_epoch,
+            uavsim_vehicles=args.uavsim_vehicles,
+            flight_pins=args.flight_pins,
+        )
+    except FleetRoutePlanningError as exc:
+        logger.error("Exit 2: fleet route planning refused the mission before takeoff: %s", exc)
+        sys.exit(2)
     if args.sim_mode == "sitl" and getattr(getattr(orchestrator, "fleet_safety_cfg", None), "require_flight_pins", False):
         from uavx.safety.flight_pins import ground_truth_guard
         sys.addaudithook(ground_truth_guard)

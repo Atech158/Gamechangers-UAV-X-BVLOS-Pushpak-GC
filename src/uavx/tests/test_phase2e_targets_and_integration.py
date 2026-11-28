@@ -169,9 +169,13 @@ def test_bad_evaluation_file_is_refused(tmp_path, text):
 def test_evaluation_values_reach_the_mission_and_leave_speed_alone():
     mission = load_mission_config(VALIDATION_CONFIG)
     speed = mission.safety.max_flight_speed_mps
+    gcs_range_before = mission.gcs.comm_range_m
     assert apply_evaluation_params(EvaluationParams(25.0, 50.0, 600.0), mission) == []
     assert mission.safety.min_separation_m == 25.0
-    assert mission.comms.max_range_m == mission.comms.default_nominal_range_m == mission.gcs.comm_range_m == 50.0
+    assert mission.comms.max_range_m == mission.comms.default_nominal_range_m == 50.0
+    # The direct-GCS radius is a separate REPORTED rule from inter-UAV R_COMM: no evaluation-file field sets it,
+    # so applying R_COMM=50 must not change it.
+    assert mission.gcs.comm_range_m == gcs_range_before
     assert mission.safety.battery.uav_max_flight_time_s == 600.0
     assert mission.safety.max_flight_speed_mps == speed
 

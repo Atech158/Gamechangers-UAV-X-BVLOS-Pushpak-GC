@@ -8,6 +8,7 @@ import math
 from typing import Tuple
 
 from uavx.flight.fleet_safety import _segment_distance
+from uavx.flight.fleet_search_plan import _outside_segments
 
 
 @dataclass(frozen=True)
@@ -66,7 +67,20 @@ def validate_plan(plan, *, enforce_plan_budget=True):
     need = plan.min_separation_m + 2 * plan.position_error_m
     for i, a in enumerate(vs):
         for b in vs[i + 1:]:
-            if _segment_distance(a.pad, a.waypoint, b.pad, b.waypoint) < need:
+            # Grounded/pad-cluster stubs are exempt (organizer rule); airborne
+            # parts of the launch tracks, including near another pad, keep `need`.
+            a_segs = _outside_segments(a.pad, a.waypoint, a.pad, need)
+            b_segs = _outside_segments(b.pad, b.waypoint, b.pad, need)
+            conflict = any(
+                _segment_distance(p, q, b.pad, b.pad) < need - 1e-9 for p, q in a_segs
+            ) or any(
+                _segment_distance(r, s, a.pad, a.pad) < need - 1e-9 for r, s in b_segs
+            )
+            if a_segs and b_segs and any(
+                    _segment_distance(p, q, r, s) < need - 1e-9
+                    for p, q in a_segs for r, s in b_segs):
+                conflict = True
+            if conflict:
                 problems.append(f'{a.name}/{b.name}: tracks violate horizontal separation {need:g} m')
     if problems:
         return problems
@@ -75,7 +89,7 @@ def validate_plan(plan, *, enforce_plan_budget=True):
         for i, (a, p) in enumerate(active):
             for b, q in active[i + 1:]:
                 if math.dist(p[:2], q[:2]) < need - 1e-9:
-                    return problems + [f'{a}/{b}: stepped separation violation']
+                    return problems + [f'{a}/{b}: tracks violate horizontal separation {need:g} m']
     return problems
 
 

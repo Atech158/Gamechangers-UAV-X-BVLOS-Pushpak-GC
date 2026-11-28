@@ -1,0 +1,132 @@
+# P1.7 offline configuration; runtime NOT RUN. Geometry comes from the manifest ROI.
+mission:
+  name: Phase1_7_Multihop_Evidence
+  allotted_time_s: 1200.0
+  rth_deadline_s: 900.0
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "2"            # one searcher and one relay
+  connect_timeout_s: 30.0
+  local_frame: manifest_origin
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): in-flight enforcement remains on
+    # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
+    prearm_enforce_min_separation: false
+    # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
+    abort_on_pre_takeoff_telemetry_stale: false
+  search_sweep:
+    # Hop-reachable planted-target segment for the P1.7 first runtime (not a 1 km coverage claim).
+    # Official 1 km ROI west edge is x=-500, ~115 m from the GCS, already past one 20 m + 100 m
+    # relay hop. This box covers the eight planted markers (x -555..-525, y -40..40) and stays
+    # inside the 0.9 * 100 m UAV hop of a 15 m GCS-facing station.
+    extent: [-575.0, -525.0, -44.0, 44.0]
+    relays: 1
+    relay_comm_range_m: 0.0     # use effective comms.max_range_m
+    relay_safety_margin: 0.9
+    overlap: 0.2
+    cruise_mps: 5.0
+    max_search_sim_s: 600.0
+    hold_sim_s: 5.0
+    arrive_tolerance_m: 3.0
+    min_leg_timeout_wall_s: 60.0
+    leg_timeout_rtf_floor: 0.25
+    wait_timeout_wall_s: 300.0
+    geofence_margin_m: 10.0
+    deadline_wall_s: 1800.0
+    revisit: 0
+    min_revisit_interval_sim_s: 120.0
+    endurance_sim_s: 0.0          # 0 = safety.battery.uav_max_flight_time_s (1200 s)
+    endurance_reserve_fraction: 0.25
+    landing_reserve_sim_s: 60.0
+    takeoff_allowance_sim_s: 30.0
+    max_revisit_rounds: 20.0
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -615.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  # Direct GCS<->UAV radius: separate, generally tighter REPORTED rule from inter-UAV R_COMM (comms.max_range_m
+  # below, 100 m). Organizer meeting REPORTED 20 m (2026-11-22, see uavx.competition.CLARIFIED_DIRECT_GCS_RANGE_M /
+  # uavx.config.DIRECT_GCS_RANGE_M); written confirmation pending. ReportLink enforces that tighter radius on any
+  # hop touching the GCS (see src/uavx/reporting/link.py). flight/relay_plan.py's chain_stations/plan_relays now
+  # take this value separately and hold only the GCS-facing station (the one closest to the GCS, hop 0 of the
+  # chain) to it; every later, UAV-UAV hop still uses comm_range_m x safety_margin (R_COMM). So this can now be
+  # the clarified 20 m without the planner placing that station outside the radius the reporting layer enforces
+  # on the final hop. See P1_7_GCS_LINK_REPORT.md.
+  comm_range_m: 20.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:                        # 1 km campaign fence (same as config/first_autonomous_10uav.yaml on dev/world-1km)
+    min_x: -650.0
+    max_x: 520.0
+    min_y: -520.0
+    max_y: 520.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest: []
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+planner:
+  enforce_plan_budget: true
+perception:
+  camera_pipeline_enabled: true   # live RGB frames feed FrameCoverage (src/uavx/search/frame_coverage.py)
+  camera_frame_port: 15800
+  confirm_frames: 2
+  # no `coverage_extent:` key here on purpose: the frame-coverage grid extent is
+  # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
+
+  aruco_dict_name: DICT_4X4_50
+  verify_max_alt_m: 16.5
+  # MULTIHOP-04: the divert target was min(verify_max_alt_m, search_alt) = 16.5, exactly on the confirmation
+  # ceiling, so altitude-hold noise (measured 16.51-16.56 m) kept a confirmed sighting classified high-altitude
+  # for 57 wall-s and it never formalized. Divert to 15.0 m instead - the official 15-25 m lower bound, same as
+  # the P1.6 in-place confirmation altitude - for 1.5 m of real margin under the 16.5 m ceiling.
+  verify_divert_alt_m: 15.0
+  low_alt_verification: true
+  # Measured on P1.7-2UAV-MULTIHOP-03 (logs/p17_multihop_03/evidence_flight/mission/flight_summary.json):
+  # Real-Time Factor mean 5.81, max 6.96; MAVLink position stream is paced by telemetry_rate_hz (5, a WALL-clock
+  # rate), not by the sim clock. At RTF 6.96 a nominal 1/5 = 0.2 wall-s position-update gap is 0.2 * 6.96 = 1.39
+  # simulated seconds between fresh poses - already over the module default (camera_pipeline.POSE_MAX_AGE_S = 1.0
+  # simulated second), which is why that run saw 499 stale_pose rejections against only 396 legal-altitude-eligible
+  # sightings (reporting_summary.json camera block) even though every sighting had a pose less than 1 real
+  # position-update period old. 1.5 s covers the measured worst case (1.39 s) with a small margin and is still
+  # under 2 position-update periods (2.8 s): a pose this old is stale, not merely between two fresh ones.
+  detect_max_pose_age_s: 1.5
