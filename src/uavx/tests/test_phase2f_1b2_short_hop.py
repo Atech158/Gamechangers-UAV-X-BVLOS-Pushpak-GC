@@ -47,6 +47,10 @@ class HopFake(FleetFakeBackend):
     async def return_to_spawn(self):
         self.calls.append(("return_to_spawn",))
         HopFake.recovery_order.append(self.uav_id)
+        # This instant-return fake must land at the pad it claims to reach.
+        # Disarming at the last search waypoint races the integrity monitor and
+        # correctly looks like an unexpected off-pad landing.
+        self.state.local_x_m, self.state.local_y_m = self.vehicle.spawn_enu[:2]
         self.state.armed, self.state.in_air, self.state.relative_altitude_m = False, False, 0.0
         return True
 

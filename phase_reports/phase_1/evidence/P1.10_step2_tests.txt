@@ -1,0 +1,190 @@
+...F.................................................................... [ 30%]
+........................................................................ [ 60%]
+........................................................................ [ 90%]
+......................                                                   [100%]
+=================================== FAILURES ===================================
+__________________ test_fanout_search_smoke_kinematic[False] ___________________
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0')
+battery_interrupt = False
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x75aa2b4343e0>
+
+    @pytest.mark.parametrize('battery_interrupt', [False, True])
+    def test_fanout_search_smoke_kinematic(kin, tmp_path, battery_interrupt, monkeypatch):
+        cfg = load_mission_config('config/p1_10_smoke_minimal.yaml')
+        cfg.logging.output_dir = str(tmp_path / 'metrics')
+        cfg.perception.camera_pipeline_enabled = not battery_interrupt
+        cfg.mission.time_step_s = .05
+        cfg.flight_backend.search_sweep.update(hold_sim_s=1, safety_tick_wall_s=.05,
+                                               recovery_confirm_wall_s=.3, wait_timeout_wall_s=30,
+                                               min_leg_timeout_wall_s=60)
+        cfg.search.fleet_reservation_retry_wall_s = .05
+        manifest = official_manifest(3)
+        for v in manifest['vehicles']:
+            east, north = v['spawn']['enu'][:2]
+            lat = -35.389138 + north / 111318.84502145034
+            v['spawn']['geo'] = [lat, 149.219188 + east / (111318.84502145034 * math.cos(math.radians((lat - 35.389138) / 2)))]
+            v['capabilities'] = {'sensors': [{'id': 'camera', 'kind': 'camera.rgb',
+                                              'ros': {'topic': f"/{v['name']}/gimbal_cam/image_raw"}}]}
+        if not battery_interrupt:
+            # In-memory camera transport avoids sockets; images and detector are the
+            # same synthetic camera and real ArUco pipeline used by the e2e fake.
+            import uavx.swarm_orchestrator as orch_mod
+            from uavx.perception.camera_pipeline import RawCameraFrame
+            from uavx.tests.test_phase2e_camera_pipeline import pose_at, render
+            class MemoryFrames:
+                def __init__(self, port):
+                    self.frames_received = self.frames_dropped = self.seq = 0
+                def start(self):
+                    pass
+                def stop(self):
+                    pass
+                def drain(self):
+                    frames = []
+                    for drone in FleetFakeBackend.instances:
+                        state = drone.state
+                        if state.relative_altitude_m < 3:
+                            continue
+                        sim = drone.sim_time_s
+                        pose = pose_at(state.relative_altitude_m, state.local_x_m, state.local_y_m, state.yaw_deg, sim)
+                        image = render(pose, [(3, -540.5, 100.0)])
+                        self.seq += 1
+                        frames.append(RawCameraFrame(drone.uav_id, f'/{drone.uav_id}/gimbal_cam/image_raw', self.seq,
+                                                     sim - 7.3, 640, 480, 'rgb8', 640 * 3, image.tobytes()))
+                    self.frames_received += len(frames)
+                    return frames
+            monkeypatch.setattr(orch_mod, 'FrameReceiver', MemoryFrames)
+        orch = SwarmOrchestrator(cfg, sim_mode='sitl', is_smoke_test=True,
+                                 custom_log_dir=str(tmp_path / 'run'), uavsim_manifest=manifest)
+        if not battery_interrupt:
+            # Feed a synthetic report into the real in-memory radio model while the
+            # planned relay is on station. This exercises routing, not a camera.
+            from uavx.reporting.gcs_receiver import GcsReportReceiver
+            from uavx.reporting.link import ReportLink, ReportLinkConfig
+            from uavx.tests.test_phase2e_reporting import CLOCK, packet
+            from uavx.reporting_contract import ClockSource
+            receiver = GcsReportReceiver(ClockSource.WORLD_SIM)
+            link = ReportLink(orch.relay_manager, receiver, orch._reporting_positions,
+                              (-615., 0., 1.5), ReportLinkConfig(max_range_m=100, gcs_range_m=20), CLOCK)
+            start = time.monotonic()
+            sent = []
+            original_check = orch._deadline_check
+            def tick_report():
+                original_check()
+                now = 100 + 5 * (time.monotonic() - start)
+                if orch._mission_phase == 'SEARCH':
+                    positions = orch._reporting_positions()
+                    relay = 'ardupilot_iris_gimbal_2'
+                    source = 'ardupilot_iris_gimbal_1'
+                    station = orch.fleet_frame_routes['relay_plan'].stations[0].position
+                    if not sent and relay in positions and source in positions and math.dist(positions[relay], station) < 3:
+                        report, blob = packet(marker=19, t=now, uav=source)
+                        link.submit(report, blob, now)
+                        sent.append(report.packet_id)
+                    link.tick(now)
+            orch._deadline_check = tick_report
+        if battery_interrupt:
+            def flight_search_started():
+                return any(f.uav_id.endswith('_0') and sum(c[0] == 'goto_location' for c in f.calls) >= 3
+                           for f in FleetFakeBackend.instances)
+            def trigger(_):
+                next(f for f in FleetFakeBackend.instances if f.uav_id.endswith('_0')).state.battery_percentage = 19.0
+            fired = at_phase(orch, 'SEARCH', trigger, flight_search_started)
+        summary = asyncio.run(orch.run(max_duration_s=600))
+        if battery_interrupt:
+            assert fired
+            assert orch._termination_reason == 'SAFETY_RECOVERY_REQUIRED'
+            assert any(event['kind'].startswith('BATTERY_') for event in orch.safety_timeline['safety_events'])
+            events = orch.safety_timeline['fanout_recovery']['events']
+            assert events[0] == {'uav': 'ardupilot_iris_gimbal_0', 'event': 'HOLD_REACHED'}
+            assert next(i for i, e in enumerate(events) if e == {'uav': 'ardupilot_iris_gimbal_0', 'event': 'HOLD_REACHED'}) < next(
+                i for i, e in enumerate(events) if e == {'uav': 'ardupilot_iris_gimbal_0', 'event': 'LANDED_DISARMED'})
+            assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
+            assert orch.safety_timeline['recovery_status'] == 'DISARMED_ATTENTION_REQUIRED'
+            assert not orch.safety_timeline['airborne_after_recovery']
+            return
+        assert orch._termination_reason == 'SEARCH_COMPLETE', (orch._termination_reason, orch.safety_timeline, orch.search_result)
+        assert orch.safety_timeline['fanout_search_gate']['passed']
+        assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
+        assert orch.safety_timeline['recovery_status'] == 'CONFIRMED_LANDED_DISARMED'
+        assert all(leg['outcome'] == 'COMPLETE' for leg in orch.search_result['legs'].values())
+        assert all(leg['outcome'] == 'ON_STATION' for leg in orch.search_result['relay']['legs'].values())
+        assert sent and receiver.is_confirmed(sent[0])
+        assert any(h.from_node == 'ardupilot_iris_gimbal_2' and h.to_node == orch.relay_manager.gcs_id
+                   for h in link.hops)
+>       assert summary.detection_to_gcs['detection_to_gcs']['reports_created'] >= 1
+E       assert 0 >= 1
+
+src/uavx/tests/test_p1_10_fanout_execution.py:118: AssertionError
+----------------------------- Captured stdout call -----------------------------
+11:33:08 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: 3 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660'), ('ardupilot_iris_gimbal_2', 3, 'udp:127.0.0.1:14670')] first spawn_enu=(-606.0, -15.0, 0.20) gcs=(-615.0, 0.0) geofence x[-635, 520] y[-520, 520]
+11:33:08 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run
+11:33:08 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=3)...
+11:33:08 [INFO] (uavx.swarm_orchestrator) Fleet connection check passed: 3/3 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK', 'ardupilot_iris_gimbal_2': 'OK'})
+11:33:08 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': None, 'ardupilot_iris_gimbal_1': None, 'ardupilot_iris_gimbal_2': None}
+11:33:08 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+11:33:08 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log started (every 0.05s): ['/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv', '/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_2.csv']
+11:33:08 [INFO] (uavx.swarm_orchestrator) Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1'], ['ardupilot_iris_gimbal_2']], layers {'ardupilot_iris_gimbal_0': 15.0, 'ardupilot_iris_gimbal_1': 15.0, 'ardupilot_iris_gimbal_2': 15.0}
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] Relay connectivity on the planned path: 43% connected (without relays 0%), longest gap 198 m, worst carry unbounded sim-s
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] Relay connectivity on the planned path: 0% connected (without relays 0%), longest gap 273 m, worst carry unbounded sim-s
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] Search strip x[-540, -540] y[40, 160] at 15.0 m: 1 lanes, spacing 0.0 m, 384 m, about 77 sim-s
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] Search strip x[-500, -500] y[40, 160] at 15.0 m: 1 lanes, spacing 0.0 m, 273 m, about 55 sim-s
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] CAMERA_FIRST_FRAME at mission t=1.0 s 
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] CAMERA_FIRST_FRAME at mission t=1.0 s 
+11:33:42 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_2] CAMERA_FIRST_FRAME at mission t=1.0 s 
+11:33:45 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] connectivity LINK -> CONNECTED 
+11:33:45 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] connectivity LINK -> CONNECTED 
+11:33:45 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_2] connectivity LINK -> CONNECTED 
+11:33:45 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_2] connectivity RELAY -> ON_STATION 
+11:33:50 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] connectivity LINK -> DISCONNECTED 
+11:33:50 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] connectivity LINK -> DISCONNECTED 
+11:33:54 [INFO] (uavx.swarm_orchestrator) Search sweep finished: SEARCH_COMPLETE {'ardupilot_iris_gimbal_0': ('COMPLETE', 1.0), 'ardupilot_iris_gimbal_1': ('COMPLETE', 1.0)}
+11:33:54 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+11:34:14 [WARNING] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] CAMERA_STALE at mission t=159.8 s no frame for 3.0 sim-s (flight continues; lanes flown now count as NOT imaged)
+11:34:20 [WARNING] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] CAMERA_STALE at mission t=189.0 s no frame for 3.1 sim-s (flight continues; lanes flown now count as NOT imaged)
+11:34:23 [INFO] (uavx.swarm_orchestrator) Recovery confirmed: every vehicle landed and disarmed.
+11:34:23 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 1239, 'ardupilot_iris_gimbal_1': 1239, 'ardupilot_iris_gimbal_2': 1239}, invalid {'ardupilot_iris_gimbal_0': 0, 'ardupilot_iris_gimbal_1': 0, 'ardupilot_iris_gimbal_2': 0}
+11:34:24 [INFO] (uavx.swarm_orchestrator) Detection-to-GCS: 0 reports, {'WITHIN_DEADLINE': 0, 'LATE': 0, 'PENDING': 0, 'EVIDENCE_MISSING': 0, 'INVALID_TIMELINE': 0}, max None s against 10.0 s (hop model; bandwidth assumed)
+11:34:24 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/metrics/mission_metrics.json
+11:34:24 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/flight_summary.json
+11:34:24 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/scenario.json
+11:34:24 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/verified_metrics_report.json
+11:34:24 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+------------------------------ Captured log call -------------------------------
+INFO     uavx.flight.uavsim_binding:uavsim_binding.py:285 UAVSim binding: 3 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660'), ('ardupilot_iris_gimbal_2', 3, 'udp:127.0.0.1:14670')] first spawn_enu=(-606.0, -15.0, 0.20) gcs=(-615.0, 0.0) geofence x[-635, 520] y[-520, 520]
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:149 [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:655 Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=3)...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:791 Fleet connection check passed: 3/3 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK', 'ardupilot_iris_gimbal_2': 'OK'})
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:700 Initial surveyor assignments: {'ardupilot_iris_gimbal_0': None, 'ardupilot_iris_gimbal_1': None, 'ardupilot_iris_gimbal_2': None}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:703 Swarm Orchestrator successfully initialized.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:191 Fleet telemetry log started (every 0.05s): ['/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv', '/tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_2.csv']
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:1942 Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1'], ['ardupilot_iris_gimbal_2']], layers {'ardupilot_iris_gimbal_0': 15.0, 'ardupilot_iris_gimbal_1': 15.0, 'ardupilot_iris_gimbal_2': 15.0}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4538 [ardupilot_iris_gimbal_1] Relay connectivity on the planned path: 43% connected (without relays 0%), longest gap 198 m, worst carry unbounded sim-s
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4538 [ardupilot_iris_gimbal_0] Relay connectivity on the planned path: 0% connected (without relays 0%), longest gap 273 m, worst carry unbounded sim-s
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4550 [ardupilot_iris_gimbal_1] Search strip x[-540, -540] y[40, 160] at 15.0 m: 1 lanes, spacing 0.0 m, 384 m, about 77 sim-s
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4550 [ardupilot_iris_gimbal_0] Search strip x[-500, -500] y[40, 160] at 15.0 m: 1 lanes, spacing 0.0 m, 273 m, about 55 sim-s
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6046 [ardupilot_iris_gimbal_0] CAMERA_FIRST_FRAME at mission t=1.0 s 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6046 [ardupilot_iris_gimbal_1] CAMERA_FIRST_FRAME at mission t=1.0 s 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6046 [ardupilot_iris_gimbal_2] CAMERA_FIRST_FRAME at mission t=1.0 s 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4927 [ardupilot_iris_gimbal_0] connectivity LINK -> CONNECTED 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4927 [ardupilot_iris_gimbal_1] connectivity LINK -> CONNECTED 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4927 [ardupilot_iris_gimbal_2] connectivity LINK -> CONNECTED 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4927 [ardupilot_iris_gimbal_2] connectivity RELAY -> ON_STATION 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4927 [ardupilot_iris_gimbal_0] connectivity LINK -> DISCONNECTED 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4927 [ardupilot_iris_gimbal_1] connectivity LINK -> DISCONNECTED 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:5025 Search sweep finished: SEARCH_COMPLETE {'ardupilot_iris_gimbal_0': ('COMPLETE', 1.0), 'ardupilot_iris_gimbal_1': ('COMPLETE', 1.0)}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6447 Executing graceful swarm shutdown...
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:6046 [ardupilot_iris_gimbal_1] CAMERA_STALE at mission t=159.8 s no frame for 3.0 sim-s (flight continues; lanes flown now count as NOT imaged)
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:6046 [ardupilot_iris_gimbal_0] CAMERA_STALE at mission t=189.0 s no frame for 3.1 sim-s (flight continues; lanes flown now count as NOT imaged)
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:5275 Recovery confirmed: every vehicle landed and disarmed.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:204 Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 1239, 'ardupilot_iris_gimbal_1': 1239, 'ardupilot_iris_gimbal_2': 1239}, invalid {'ardupilot_iris_gimbal_0': 0, 'ardupilot_iris_gimbal_1': 0, 'ardupilot_iris_gimbal_2': 0}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6366 Detection-to-GCS: 0 reports, {'WITHIN_DEADLINE': 0, 'LATE': 0, 'PENDING': 0, 'EVIDENCE_MISSING': 0, 'INVALID_TIMELINE': 0}, max None s against 10.0 s (hop model; bandwidth assumed)
+INFO     uavx.telemetry.metrics_logger:metrics_logger.py:510 [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/metrics/mission_metrics.json
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:373 [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/flight_summary.json
+INFO     uavx.disturbance.scenario_manifest:scenario_manifest.py:73 [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/scenario.json
+INFO     uavx.telemetry.metrics_verifier:metrics_verifier.py:251 [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-114/test_fanout_search_smoke_kinem0/run/verified_metrics_report.json
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6574 === Mission Shutdown Complete ===
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_p1_10_fanout_execution.py::test_fanout_search_smoke_kinematic[False]
+1 failed, 237 passed in 166.87s (0:02:46)

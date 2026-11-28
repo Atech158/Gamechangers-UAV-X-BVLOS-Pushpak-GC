@@ -1,0 +1,143 @@
+"""Offline proof for a serial reverse-fan-out recovery queue.
+
+This proof assumes all active vehicles are confirmed at their holding points
+before the first release and that each release is followed by confirmed landing
+and disarm. The live executor must enforce those assumptions.
+"""
+from dataclasses import dataclass
+import math
+
+from uavx.flight.fanout_launch import TimedPoint, Trajectory, LANDING_S, recovery_queue_wait_s
+from uavx.flight.fleet_safety import _segment_distance
+
+
+@dataclass(frozen=True)
+class FaninPlan:
+    order: tuple
+    routes: dict
+    minimum_holder_clearance_m: float
+    required_m: float
+    queue_wait_s: dict
+    priority_order_safe: bool
+
+
+def plan_fanin(schedule, fleet, parked, fence, *, speed_mps, r_safe_m, position_error_m,
+               budget, telemetry_age_s, hold_drift_m, landing_s=LANDING_S):
+    """Reverse validated launch paths; check every move against every waiting holder and ground obstacle."""
+    if not schedule or set(schedule) != {v.name for v in fleet}:
+        raise ValueError('fan-in needs a complete fan-out schedule')
+    if not math.isfinite(speed_mps) or speed_mps <= 0:
+        raise ValueError('invalid fan-in speed')
+    required = r_safe_m + 2 * max(position_error_m, 1.0) + budget.distance(speed_mps, telemetry_age_s) + hold_drift_m
+    if not math.isfinite(required) or required <= 0:
+        raise ValueError('invalid fan-in clearance')
+    order = tuple(sorted(schedule, key=lambda n: schedule[n].order, reverse=True))
+    if len({e.order for e in schedule.values()}) != len(schedule):
+        raise ValueError('duplicate fan-out order')
+    pads = {v.name: tuple(v.pad) for v in [*fleet, *parked]}
+    routes = {}
+    for name in order:
+        old = schedule[name].trajectory
+        end = old.points[-1].time_s
+        points = tuple(TimedPoint(end - p.time_s, p.position) for p in reversed(old.points))
+        if math.dist(points[-1].position[:2], pads[name]) > 1e-6 or abs(points[-1].position[2]) > 1e-6:
+            raise ValueError(f'{name}: reversed route does not terminate at its pad')
+        if any(not (fence.min_x_m <= p.position[0] <= fence.max_x_m and
+                    fence.min_y_m <= p.position[1] <= fence.max_y_m and
+                    fence.min_alt_m <= p.position[2] <= fence.max_alt_m) for p in points):
+            raise ValueError(f'{name}: fan-in route outside fence')
+        routes[name] = Trajectory(name, old.role, 'reverse-' + old.kind, points)
+    minimum = math.inf
+    waits = recovery_queue_wait_s(order, landing_s)
+    transit_so_far = 0.0
+    transit_times = {}
+    for i, name in enumerate(order):
+        route = routes[name]
+        waits[name] += transit_so_far
+        # Each vehicle stays at its hold until release; paths are checked against
+        # the entire stationary aircraft, including the vertical descent segment.
+        for other in order[i + 1:]:
+            hold = routes[other].points[0].position
+            clearance = min(_segment_distance(a.position, b.position, hold, hold)
+                            for a, b in zip(route.points, route.points[1:]))
+            minimum = min(minimum, clearance)
+            if clearance < required - 1e-9:
+                raise ValueError(f'{name}/{other}: fan-in holder clearance {clearance:.2f} m < {required:.2f} m')
+        # Both previously landed and still-grounded pads are physical obstacles;
+        # check the low-altitude part of every segment continuously.
+        grounded = [*parked, *(v for v in fleet if v.name in order[:i])]
+        for obstacle in grounded:
+            for a, b in zip(route.points, route.points[1:]):
+                p, q = a.position, b.position
+                if min(p[2], q[2]) >= 3.0:
+                    continue
+                if p[2] >= 3.0:
+                    t = (3.0-p[2])/(q[2]-p[2]); p = tuple(p[j]+t*(q[j]-p[j]) for j in range(3))
+                if q[2] >= 3.0:
+                    t = (3.0-p[2])/(q[2]-p[2]); q = tuple(p[j]+t*(q[j]-p[j]) for j in range(3))
+                if _segment_distance(p[:2], q[:2], obstacle.pad, obstacle.pad) < 2.7:
+                    raise ValueError(f'{name}/{obstacle.name}: grounded obstacle obstructs fan-in')
+        transit_times[name] = sum(math.dist(a.position, b.position) / speed_mps
+                                  for a, b in zip(route.points, route.points[1:]) if a.position[2] == b.position[2])
+        transit_so_far += transit_times[name]
+    # A battery-priority release can overtake the ordinary reverse order only
+    # if its path was also proved against every other hold and every pad.
+    priority_safe = True
+    for name, route in routes.items():
+        for other in order:
+            if other == name:
+                continue
+            hold = routes[other].points[0].position
+            clearance = min(_segment_distance(a.position, b.position, hold, hold)
+                            for a, b in zip(route.points, route.points[1:]))
+            minimum = min(minimum, clearance)
+            if clearance < required - 1e-9:
+                priority_safe = False
+        for obstacle in fleet:
+            if obstacle.name == name:
+                continue
+            # All fan-out candidates climb vertically over their own pad;
+            # nevertheless reject unusual low-altitude horizontal tracks.
+            if any(min(a.position[2], b.position[2]) < 3.0 and
+                   _segment_distance(a.position[:2], b.position[:2], obstacle.pad, obstacle.pad) < 2.7
+                   for a, b in zip(route.points, route.points[1:])):
+                priority_safe = False
+    if priority_safe:
+        # A priority change may leave any aircraft last. Budget that case.
+        waits = {name: (len(order) - 1) * landing_s + sum(t for n, t in transit_times.items() if n != name)
+                 for name in order}
+    return FaninPlan(order, routes, minimum, required, waits, priority_safe)
+
+
+def validate_return_to_holds(routes, required_m):
+    """Check direct-return triangles, including the clearance disks at the holds."""
+    if not routes or not math.isfinite(required_m) or required_m <= 0:
+        raise ValueError('invalid holding-return inputs')
+
+    def cross(a, b, c):
+        return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+    def inside(p, tri):
+        if abs(cross(*tri)) < 1e-9:
+            return False
+        signs = [cross(tri[i], tri[(i + 1) % 3], p) for i in range(3)]
+        return all(v >= -1e-9 for v in signs) or all(v <= 1e-9 for v in signs)
+
+    def conflict(a, b):
+        return (any(inside(p, b) for p in a) or any(inside(p, a) for p in b)
+                or any(_segment_distance(a[i], a[(i + 1) % 3], b[j], b[(j + 1) % 3])
+                       < required_m - 1e-9 for i in range(3) for j in range(3)))
+
+    triangles = {}
+    for name, route in routes.items():
+        if len(route) < 2 or any(len(p) != 2 or not all(math.isfinite(x) for x in p) for p in route):
+            raise ValueError(f'{name}: invalid holding return route')
+        if math.dist(route[0], route[-1]) > 1e-6:
+            raise ValueError(f'{name}: route does not return to hold')
+        triangles[name] = [(route[0], a, b) for a, b in zip(route, route[1:])]
+    names = sorted(triangles)
+    for i, name in enumerate(names):
+        for other in names[i + 1:]:
+            if any(conflict(a, b) for a in triangles[name] for b in triangles[other]):
+                raise ValueError(f'{name}/{other}: full holding returns violate separation {required_m:g} m')
+    return True
