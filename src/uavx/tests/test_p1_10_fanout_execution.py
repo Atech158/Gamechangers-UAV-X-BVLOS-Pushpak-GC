@@ -52,7 +52,9 @@ def test_fanout_search_smoke_kinematic(kin, tmp_path, battery_interrupt, monkeyp
                         continue
                     sim = drone.sim_time_s
                     pose = pose_at(state.relative_altitude_m, state.local_x_m, state.local_y_m, state.yaw_deg, sim)
-                    image = render(pose, [(3, -540.5, 100.0)])
+                    # Marker 3 sits on ardupilot_iris_gimbal_0's first lane (config/p1_10_smoke_minimal.yaml
+                    # search_sweep.extent), a planted POI for this test only, never a production result.
+                    image = render(pose, [(3, -577.75, -10.0)])
                     self.seq += 1
                     frames.append(RawCameraFrame(drone.uav_id, f'/{drone.uav_id}/gimbal_cam/image_raw', self.seq,
                                                  sim - 7.3, 640, 480, 'rgb8', 640 * 3, image.tobytes()))
