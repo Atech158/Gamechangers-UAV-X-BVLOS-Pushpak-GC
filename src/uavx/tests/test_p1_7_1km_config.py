@@ -211,3 +211,27 @@ def test_explicit_fleet_routes_still_refuse_low_alt_verification(tmp_path):
     with pytest.raises(ValueError, match="fleet_frame_routes with perception.low_alt_verification"):
         orch._plan_fleet_frame_routes(cfg, cfg.flight_backend)
 
+def test_p1_7_frame_coverage_uses_search_extent_not_1km_manifest():
+    """Attempt 2 (c46c6c2) aborted in INIT: intersecting the hop-reachable box with the
+    official 1 km ROI (west edge x=-500) yielded an empty interval, so FrameCoverage
+    raised and the vehicles never took off.
+    """
+    from uavx.search.frame_coverage import FrameCoverage, sweep_coverage_extent
+
+    cfg = load_mission_config(str(CONFIG))
+    sweep = SearchSweep.from_dict(cfg.flight_backend.search_sweep)
+    roi = {"mission_extent_enu": [-500.0, 500.0, -500.0, 500.0]}
+    area = sweep.area(roi)
+    gf = cfg.safety.geofence
+    extent = sweep_coverage_extent(area, gf)
+    assert extent[0] < extent[1] and extent[2] < extent[3]
+    for mid, (x, y) in P17_PLANTED_MARKERS.items():
+        assert extent[0] <= x <= extent[1], (mid, x, extent)
+        assert extent[2] <= y <= extent[3], (mid, y, extent)
+    # Document the old intersection that made INIT fail.
+    manifest = roi["mission_extent_enu"]
+    old = (max(area[0], manifest[0], gf.min_x_m), min(area[1], manifest[1], gf.max_x_m),
+           max(area[2], manifest[2], gf.min_y_m), min(area[3], manifest[3], gf.max_y_m))
+    assert old[0] >= old[1]
+    FrameCoverage(extent, 2.0, {"u0": "cam/u0"}, 1.0, 0.5, 30.0, 0.0, 40.0, 0.0)
+

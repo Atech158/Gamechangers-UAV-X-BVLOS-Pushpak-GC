@@ -5401,9 +5401,8 @@ class SwarmOrchestrator:
         if self.search_sweep is not None:
             gf = self.config.safety.geofence
             area = self.search_sweep.area(roi)
-            manifest_area = roi.get("mission_extent_enu") or area
-            extent = (max(area[0], manifest_area[0], gf.min_x_m), min(area[1], manifest_area[1], gf.max_x_m),
-                      max(area[2], manifest_area[2], gf.min_y_m), min(area[3], manifest_area[3], gf.max_y_m))
+            from uavx.search.frame_coverage import sweep_coverage_extent
+            extent = sweep_coverage_extent(area, gf)
             # Official UAVSim manual: search at 15–25 m. Intersect with the campaign fence.
             min_alt = max(float(gf.min_alt_m), 0.0, float(self.perception_config.coverage_min_altitude_m))
             max_alt = min(float(gf.max_alt_m), float(self.config.flight_backend.max_altitude_m),
