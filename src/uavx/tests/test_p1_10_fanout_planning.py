@@ -89,3 +89,30 @@ def test_non_fanout_still_rejects_official_pad_routes(tmp_path):
     with pytest.raises(ValueError, match='routes violate separation 22 m'):
         SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=official_manifest(3),
                           uavsim_vehicles='1,2,3', custom_log_dir=str(tmp_path / 'run'))
+
+
+def test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real(tmp_path):
+    """The planned search path (hold -> lanes -> hold) for every searcher stays inside relay
+    reach the whole time: connected_fraction == 1.0, not the 0%/43% the pre-fix [-550,-490,40,160]
+    extent gave 115+ m from the GCS. Each searcher also gets >= 2 real, footprint-spaced lanes
+    (not the degenerate single lane that reports 0 m spacing)."""
+    from uavx.flight.relay_plan import connectivity_profile
+
+    orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
+    assert orch._run_fleet_preflight() == []
+    fr = orch.fleet_frame_routes
+    relay = fr['relay_plan']
+    assert relay is not None and len(relay.searchers) == 2
+    g = orch.config.gcs
+    gcs = (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m))
+    for name in relay.searchers:
+        route = fr['routes'][name]
+        pad, waypoints = route[0], route[1:-1]
+        lanes = fr['lanes'][name]
+        assert len(lanes) >= 2
+        spacing = {tuple(round(c, 2) for c in a) for a, _ in lanes}
+        assert len(spacing) == len(lanes)          # each lane at a distinct, non-degenerate position
+        profile = connectivity_profile(pad, waypoints, fr['altitude_m'], gcs, relay.stations,
+                                       relay.safe_range_m, 5.0, pad=pad, gcs_safe_range_m=relay.gcs_safe_range_m)
+        assert profile.connected_fraction == 1.0, (name, profile)
+        assert profile.longest_disconnected_m == 0.0

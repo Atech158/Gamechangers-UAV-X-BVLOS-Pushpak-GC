@@ -1,0 +1,254 @@
+........................................................................ [ 28%]
+........................................................................ [ 56%]
+........................................................................ [ 85%]
+...........................F.F.....FF.                                   [100%]
+=================================== FAILURES ===================================
+____________ test_full_short_hop_each_vehicle_only_its_own_commands ____________
+
+hop = <class 'uavx.tests.test_phase2f_1b2_short_hop.HopFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0')
+
+    def test_full_short_hop_each_vehicle_only_its_own_commands(hop, tmp_path):
+        orch = hop_orch(tmp_path)
+        summary = asyncio.run(orch.run(max_duration_s=600.0))
+        assert orch._termination_reason == "SHORT_HOP_COMPLETE"
+        fakes = {f.uav_id: f for f in hop.instances}
+        for i, (u_id, layer) in enumerate([("ardupilot_iris_gimbal_0", 20.0), ("ardupilot_iris_gimbal_1", 25.0)]):
+            f = fakes[u_id]
+            assert calls_of(f, "takeoff") == [("takeoff", layer)]
+>           (goto,) = calls_of(f, "goto_location")                      # exactly one movement command
+            ^^^^^^^
+E           ValueError: too many values to unpack (expected 1, got 2)
+
+src/uavx/tests/test_phase2f_1b2_short_hop.py:100: ValueError
+----------------------------- Captured stdout call -----------------------------
+12:21:10 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: 2 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+12:21:10 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run
+12:21:10 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=2)...
+12:21:10 [INFO] (uavx.swarm_orchestrator) Fleet connection check passed: 2/2 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK'})
+12:21:10 [INFO] (uavx.planner.mission_planner) [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+12:21:10 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION', 'ardupilot_iris_gimbal_1': None}
+12:21:10 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+12:21:10 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log started (every 0.50s): ['/tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv']
+12:21:10 [INFO] (uavx.swarm_orchestrator) Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1']], layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}
+12:21:10 [INFO] (uavx.swarm_orchestrator) Launch complete: 2 vehicle(s) at their layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}; horizontal movement released.
+12:21:13 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:13 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:14 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:14 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:15 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:15 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:16 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:16 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:17 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:17 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:18 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:18 [WARNING] (uavx.safety.safety_monitor) [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+12:21:19 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+12:21:19 [INFO] (uavx.swarm_orchestrator) Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'LANDED', 'layer_m': 20.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}, 'ardupilot_iris_gimbal_1': {'state': 'LANDED', 'layer_m': 25.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}}
+12:21:19 [INFO] (uavx.swarm_orchestrator) Recovery confirmed: every vehicle landed and disarmed.
+12:21:19 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 19, 'ardupilot_iris_gimbal_1': 19}, invalid {'ardupilot_iris_gimbal_0': 19, 'ardupilot_iris_gimbal_1': 19}
+12:21:20 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/metrics/mission_metrics.json
+12:21:20 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/flight_summary.json
+12:21:20 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/scenario.json
+12:21:20 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/verified_metrics_report.json
+12:21:20 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+------------------------------ Captured log call -------------------------------
+INFO     uavx.flight.uavsim_binding:uavsim_binding.py:285 UAVSim binding: 2 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:149 [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:655 Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=2)...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:791 Fleet connection check passed: 2/2 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK'})
+INFO     uavx.planner.mission_planner:mission_planner.py:95 [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:700 Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION', 'ardupilot_iris_gimbal_1': None}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:703 Swarm Orchestrator successfully initialized.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:191 Fleet telemetry log started (every 0.50s): ['/tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv']
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:1945 Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1']], layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2043 Launch complete: 2 vehicle(s) at their layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}; horizontal movement released.
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+WARNING  uavx.safety.safety_monitor:safety_monitor.py:294 [SAFETY VIOLATION] ardupilot_iris_gimbal_0 and ardupilot_iris_gimbal_1 separation breached: 7.81m < 20.0m
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6482 Executing graceful swarm shutdown...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2511 Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'LANDED', 'layer_m': 20.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}, 'ardupilot_iris_gimbal_1': {'state': 'LANDED', 'layer_m': 25.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:5310 Recovery confirmed: every vehicle landed and disarmed.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:204 Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 19, 'ardupilot_iris_gimbal_1': 19}, invalid {'ardupilot_iris_gimbal_0': 19, 'ardupilot_iris_gimbal_1': 19}
+INFO     uavx.telemetry.metrics_logger:metrics_logger.py:510 [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/metrics/mission_metrics.json
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:373 [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/flight_summary.json
+INFO     uavx.disturbance.scenario_manifest:scenario_manifest.py:73 [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/scenario.json
+INFO     uavx.telemetry.metrics_verifier:metrics_verifier.py:251 [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-255/test_full_short_hop_each_vehic0/run/verified_metrics_report.json
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6609 === Mission Shutdown Complete ===
+____________ test_leg_outside_geofence_rejected_before_any_movement ____________
+
+hop = <class 'uavx.tests.test_phase2f_1b2_short_hop.HopFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0')
+
+    def test_leg_outside_geofence_rejected_before_any_movement(hop, tmp_path):
+        orch = hop_orch(tmp_path, lambda c: c.flight_backend.short_hop.update(leg_east_m=-55.0))
+        asyncio.run(orch.run(max_duration_s=600.0))
+        assert orch._termination_reason == "SHORT_HOP_PLAN_REJECTED"
+>       assert all(not calls_of(f, "goto_location") for f in hop.instances)
+E       assert False
+E        +  where False = all(<generator object test_leg_outside_geofence_rejected_before_any_movement.<locals>.<genexpr> at 0x7c1daeb1fd80>)
+
+src/uavx/tests/test_phase2f_1b2_short_hop.py:132: AssertionError
+----------------------------- Captured stdout call -----------------------------
+12:21:30 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: 2 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+12:21:30 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run
+12:21:30 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=2)...
+12:21:30 [INFO] (uavx.swarm_orchestrator) Fleet connection check passed: 2/2 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK'})
+12:21:30 [INFO] (uavx.planner.mission_planner) [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+12:21:30 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION', 'ardupilot_iris_gimbal_1': None}
+12:21:30 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+12:21:30 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log started (every 0.50s): ['/tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv']
+12:21:30 [INFO] (uavx.swarm_orchestrator) Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1']], layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}
+12:21:30 [INFO] (uavx.swarm_orchestrator) Launch complete: 2 vehicle(s) at their layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}; horizontal movement released.
+12:21:30 [ERROR] (uavx.swarm_orchestrator) Short hop rejected before any movement: ['ardupilot_iris_gimbal_0: leg end (-411.0, -15.0) outside the geofence', 'ardupilot_iris_gimbal_1: leg end (-411.0, -9.0) outside the geofence']
+12:21:30 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+12:21:30 [INFO] (uavx.swarm_orchestrator) Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'LANDED', 'layer_m': 20.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}, 'ardupilot_iris_gimbal_1': {'state': 'LANDED', 'layer_m': 25.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}}
+12:21:30 [INFO] (uavx.swarm_orchestrator) Recovery confirmed: every vehicle landed and disarmed.
+12:21:30 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 2, 'ardupilot_iris_gimbal_1': 2}, invalid {'ardupilot_iris_gimbal_0': 2, 'ardupilot_iris_gimbal_1': 2}
+12:21:31 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/metrics/mission_metrics.json
+12:21:31 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/flight_summary.json
+12:21:31 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/scenario.json
+12:21:31 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/verified_metrics_report.json
+12:21:31 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+------------------------------ Captured log call -------------------------------
+INFO     uavx.flight.uavsim_binding:uavsim_binding.py:285 UAVSim binding: 2 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:149 [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:655 Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=2)...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:791 Fleet connection check passed: 2/2 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK'})
+INFO     uavx.planner.mission_planner:mission_planner.py:95 [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:700 Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION', 'ardupilot_iris_gimbal_1': None}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:703 Swarm Orchestrator successfully initialized.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:191 Fleet telemetry log started (every 0.50s): ['/tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv']
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:1945 Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1']], layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2043 Launch complete: 2 vehicle(s) at their layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}; horizontal movement released.
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4119 Short hop rejected before any movement: ['ardupilot_iris_gimbal_0: leg end (-411.0, -15.0) outside the geofence', 'ardupilot_iris_gimbal_1: leg end (-411.0, -9.0) outside the geofence']
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6482 Executing graceful swarm shutdown...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2511 Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'LANDED', 'layer_m': 20.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}, 'ardupilot_iris_gimbal_1': {'state': 'LANDED', 'layer_m': 25.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:5310 Recovery confirmed: every vehicle landed and disarmed.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:204 Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 2, 'ardupilot_iris_gimbal_1': 2}, invalid {'ardupilot_iris_gimbal_0': 2, 'ardupilot_iris_gimbal_1': 2}
+INFO     uavx.telemetry.metrics_logger:metrics_logger.py:510 [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/metrics/mission_metrics.json
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:373 [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/flight_summary.json
+INFO     uavx.disturbance.scenario_manifest:scenario_manifest.py:73 [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/scenario.json
+INFO     uavx.telemetry.metrics_verifier:metrics_verifier.py:251 [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-255/test_leg_outside_geofence_reje0/run/verified_metrics_report.json
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6609 === Mission Shutdown Complete ===
+________ test_launch_separation_not_confirmed_recovers_without_guidance ________
+
+hop = <class 'uavx.tests.test_phase2f_1b2_short_hop.HopFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0')
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7c1dc258cd70>
+
+    def test_launch_separation_not_confirmed_recovers_without_guidance(hop, tmp_path, monkeypatch):
+        async def low_takeoff(self, altitude_m=15.0):
+            self.calls.append(("takeoff", altitude_m))
+            self.state.armed, self.state.in_air, self.state.relative_altitude_m = True, True, altitude_m
+            if int(self.vehicle.sysid) == 2:
+                self.state.relative_altitude_m = 3.0
+            return True
+    
+        async def land_but_stay_armed(self):        # failed climber never disarms: release must stay blocked
+            self.calls.append(("land",))
+            return True
+        monkeypatch.setattr(HopFake, "takeoff", low_takeoff)
+        monkeypatch.setattr(HopFake, "land", land_but_stay_armed)
+        def cfg(c):
+            c.flight_backend.fleet_safety.update(climb_timeout_wall_s=0.2)
+            c.flight_backend.short_hop.update(recovery_confirm_wall_s=0.2)   # 2F-1c0: do not wait 120 s for the stuck one
+        orch = hop_orch(tmp_path, cfg)
+        asyncio.run(orch.run(max_duration_s=600.0))
+        # 2F-1c0: the failed climber is still armed at 3 m, so shutdown may not report anything resembling success.
+        assert orch._termination_reason == "RECOVERY_UNCONFIRMED"
+        assert orch.safety_timeline["termination_before_recovery"] == "LAUNCH_SEPARATION_NOT_CONFIRMED"
+        assert orch.safety_timeline["recovery_status"] == "BLOCKED"
+>       assert orch.safety_timeline["airborne_after_recovery"] == ["ardupilot_iris_gimbal_1"]
+E       AssertionError: assert ['ardupilot_i...ris_gimbal_1'] == ['ardupilot_iris_gimbal_1']
+E         
+E         At index 0 diff: 'ardupilot_iris_gimbal_0' != 'ardupilot_iris_gimbal_1'
+E         Left contains one more item: 'ardupilot_iris_gimbal_1'
+E         Use -v to get more diff
+
+src/uavx/tests/test_phase2f_1b2_short_hop.py:181: AssertionError
+----------------------------- Captured stdout call -----------------------------
+12:21:32 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: 2 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+12:21:32 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run
+12:21:32 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=2)...
+12:21:32 [INFO] (uavx.swarm_orchestrator) Fleet connection check passed: 2/2 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK'})
+12:21:32 [INFO] (uavx.planner.mission_planner) [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+12:21:32 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION', 'ardupilot_iris_gimbal_1': None}
+12:21:32 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+12:21:32 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log started (every 0.50s): ['/tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv']
+12:21:32 [INFO] (uavx.swarm_orchestrator) Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1']], layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}
+12:21:32 [ERROR] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] climb exceeded 0s (climb task NOT_RUNNING)
+12:21:32 [ERROR] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] CLIMB_TIMEOUT (None)
+12:21:32 [WARNING] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] Vehicle isolated from the mission: CLIMB_TIMEOUT
+12:21:33 [ERROR] (uavx.swarm_orchestrator) Horizontal movement NOT released: ['ardupilot_iris_gimbal_1'] still blocking. Vehicles hold at their layers.
+12:21:33 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+12:21:33 [CRITICAL] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] Recovery pad blocked; emergency landing on open ground.
+12:21:33 [INFO] (uavx.swarm_orchestrator) Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'EMERGENCY', 'layer_m': 20.0, 'reason': 'PAD_BLOCKED', 'operator_intervention': []}}
+12:21:33 [CRITICAL] (uavx.swarm_orchestrator) RECOVERY NOT CONFIRMED: ['ardupilot_iris_gimbal_0', 'ardupilot_iris_gimbal_1'] still armed or airborne. BLOCKED: do NOT stop the simulator; operator action per runbook. Mission outcome before recovery: None
+12:21:33 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 5, 'ardupilot_iris_gimbal_1': 5}, invalid {'ardupilot_iris_gimbal_0': 5, 'ardupilot_iris_gimbal_1': 5}
+12:21:34 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/metrics/mission_metrics.json
+12:21:34 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/flight_summary.json
+12:21:34 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/scenario.json
+12:21:34 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/verified_metrics_report.json
+12:21:34 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+------------------------------ Captured log call -------------------------------
+INFO     uavx.flight.uavsim_binding:uavsim_binding.py:285 UAVSim binding: 2 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650'), ('ardupilot_iris_gimbal_1', 2, 'udp:127.0.0.1:14660')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:149 [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:655 Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=2)...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:791 Fleet connection check passed: 2/2 vehicles ({'ardupilot_iris_gimbal_0': 'OK', 'ardupilot_iris_gimbal_1': 'OK'})
+INFO     uavx.planner.mission_planner:mission_planner.py:95 [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:700 Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION', 'ardupilot_iris_gimbal_1': None}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:703 Swarm Orchestrator successfully initialized.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:191 Fleet telemetry log started (every 0.50s): ['/tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv', '/tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_1.csv']
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:1945 Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0'], ['ardupilot_iris_gimbal_1']], layers {'ardupilot_iris_gimbal_0': 20.0, 'ardupilot_iris_gimbal_1': 25.0}
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:2386 [ardupilot_iris_gimbal_1] climb exceeded 0s (climb task NOT_RUNNING)
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:2010 [ardupilot_iris_gimbal_1] CLIMB_TIMEOUT (None)
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:802 [ardupilot_iris_gimbal_1] Vehicle isolated from the mission: CLIMB_TIMEOUT
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:2038 Horizontal movement NOT released: ['ardupilot_iris_gimbal_1'] still blocking. Vehicles hold at their layers.
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6482 Executing graceful swarm shutdown...
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:2479 [ardupilot_iris_gimbal_0] Recovery pad blocked; emergency landing on open ground.
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2511 Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'EMERGENCY', 'layer_m': 20.0, 'reason': 'PAD_BLOCKED', 'operator_intervention': []}}
+CRITICAL uavx.swarm_orchestrator:swarm_orchestrator.py:5291 RECOVERY NOT CONFIRMED: ['ardupilot_iris_gimbal_0', 'ardupilot_iris_gimbal_1'] still armed or airborne. BLOCKED: do NOT stop the simulator; operator action per runbook. Mission outcome before recovery: None
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:204 Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 5, 'ardupilot_iris_gimbal_1': 5}, invalid {'ardupilot_iris_gimbal_0': 5, 'ardupilot_iris_gimbal_1': 5}
+INFO     uavx.telemetry.metrics_logger:metrics_logger.py:510 [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/metrics/mission_metrics.json
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:373 [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/flight_summary.json
+INFO     uavx.disturbance.scenario_manifest:scenario_manifest.py:73 [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/scenario.json
+INFO     uavx.telemetry.metrics_verifier:metrics_verifier.py:251 [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-255/test_launch_separation_not_con0/run/verified_metrics_report.json
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:6609 === Mission Shutdown Complete ===
+_ test_diagnostics_record_foreign_and_own_traffic_without_changing_acceptance __
+
+monkeypatch = <_pytest.monkeypatch.MonkeyPatch object at 0x7c1dc258cd00>
+
+    def test_diagnostics_record_foreign_and_own_traffic_without_changing_acceptance(monkeypatch):
+        import uavx.flight.ardupilot_interface as mod
+        conn = _Conn(heartbeats=[_hb(1), _hb(2, 154), _hb(255, 190), _hb(2, 1)])
+        monkeypatch.setattr(mod.mavutil, "mavlink_connection", lambda *a, **k: conn)
+        iface = ArduPilotFlightInterface(uav_id="v2", sysid=2, mavlink_endpoint="udp:127.0.0.1:14660")
+>       assert iface.connect(timeout_s=1.0) is True
+E       assert False is True
+E        +  where False = connect(timeout_s=1.0)
+E        +    where connect = <uavx.flight.ardupilot_interface.ArduPilotFlightInterface object at 0x7c1dc2fbba10>.connect
+
+src/uavx/tests/test_phase2f_1b2_short_hop.py:204: AssertionError
+----------------------------- Captured stdout call -----------------------------
+12:21:34 [INFO] (uavx.flight.ardupilot_interface) [v2] Connecting to udpin:127.0.0.1:14660 (sysid 2)...
+12:21:34 [ERROR] (uavx.flight.ardupilot_interface) [v2] Failed to connect: '_Conn' object has no attribute 'mav'
+------------------------------ Captured log call -------------------------------
+INFO     uavx.flight.ardupilot_interface:ardupilot_interface.py:580 [v2] Connecting to udpin:127.0.0.1:14660 (sysid 2)...
+ERROR    uavx.flight.ardupilot_interface:ardupilot_interface.py:647 [v2] Failed to connect: '_Conn' object has no attribute 'mav'
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2f_1b2_short_hop.py::test_full_short_hop_each_vehicle_only_its_own_commands
+FAILED src/uavx/tests/test_phase2f_1b2_short_hop.py::test_leg_outside_geofence_rejected_before_any_movement
+FAILED src/uavx/tests/test_phase2f_1b2_short_hop.py::test_launch_separation_not_confirmed_recovers_without_guidance
+FAILED src/uavx/tests/test_phase2f_1b2_short_hop.py::test_diagnostics_record_foreign_and_own_traffic_without_changing_acceptance
+4 failed, 250 passed in 146.09s (0:02:26)
