@@ -1,8 +1,11 @@
 # P1.6 offline configuration; runtime NOT RUN. Geometry comes from the manifest ROI.
 mission:
   name: Phase1_6_Low_Altitude_ArUco_Confirmation
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  # allotted_time_s is OUR mission flight-clock cap (same rule as P1.4): raise it to
+  # T_MAX_BATTERY 1200 s so the clock is not below the reserve-adjusted endurance budget.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25).
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -10,18 +13,20 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "1"            # one searcher for the smallest offline configuration
   connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
   return_alt_m: 20.0
   max_altitude_m: 40.0
   speed_command_margin_mps: 0.2
   sim_stall_abort_wall_s: 120.0
   fleet_safety:
-    base_layer_alt_m: 20.0
+    base_layer_alt_m: 15.0    # at or below perception.verify_max_alt_m so confirmation search is already legal
     layer_spacing_m: 5.0
     max_layer_alt_m: 40.0
     climb_timeout_wall_s: 240.0
     recovery_timeout_wall_s: 900.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): in-flight enforcement remains on (for multi-UAV reuse)
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     prearm_enforce_min_separation: false
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
@@ -97,5 +102,5 @@ perception:
   # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
 
   aruco_dict_name: DICT_4X4_50
-  verify_max_alt_m: 15.0
+  verify_max_alt_m: 16.5  # allow altitude-hold noise above the 15 m search layer
   low_alt_verification: true
