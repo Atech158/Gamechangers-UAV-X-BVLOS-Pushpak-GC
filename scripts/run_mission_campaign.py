@@ -119,7 +119,7 @@ def main(argv=None) -> int:
                                  flight_backend="ardupilot", uavsim_manifest=a.uavsim_manifest,
                                  uavsim_vehicles=",".join(req.vehicles),
                                  known_reported_marker_ids=req.known_reported_marker_ids,
-                                 coverage_history=req.coverage_history)
+                                 coverage_history=req.coverage_history, launch_headings=req.launch_headings)
         summary = await orch.run(max_duration_s=a.wave_duration)
         return wave_result_from_summary(summary, req.vehicles)
 

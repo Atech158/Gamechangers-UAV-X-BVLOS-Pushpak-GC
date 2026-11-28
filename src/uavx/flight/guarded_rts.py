@@ -297,6 +297,46 @@ class GuardedReturnToSpawn:
             self.iface._sleep(self.p.tick_s)
         return None
 
+    def _align_land_heading(self) -> None:
+        """Best-effort pad alignment; never extend a critical or autopilot-owned landing."""
+        target = getattr(self.iface, "land_heading_deg", None)
+        if not isinstance(target, (int, float)) or not math.isfinite(target):
+            return
+        target %= 360.0
+        start = getattr(self.iface, "autopilot_time_s", None)
+        wall = self._wall()
+        achieved = None
+        error = None
+        try:
+            if start is not None and self.t.flight_mode == "GUIDED" and self._fresh() and not self._energy_short(*self.spawn[:2]) and self._battery_pct() > self.p.critical_battery_pct:
+                x, y, z = self._pos()
+                self.iface.send_position_target_enu(x, y, z, target)
+                while self._wall() - wall < 20.0 / self.p.rtf_floor:
+                    self._poll()
+                    now = getattr(self.iface, "autopilot_time_s", None)
+                    yaw = getattr(self.iface, "attitude_yaw_deg", None)
+                    age = self.iface.rx_age_s("attitude")
+                    if isinstance(yaw, (int, float)) and math.isfinite(yaw) and age is not None and 0 <= age <= self.p.telemetry_stale_s:
+                        achieved = yaw % 360.0
+                        error = abs((achieved - target + 180.0) % 360.0 - 180.0)
+                        if error <= 5.0:
+                            break
+                    if (now is None or now - start >= 20.0 or now < start or not self._fresh()
+                            or self.t.flight_mode != "GUIDED" or not self.t.armed
+                            or self._battery_pct() <= self.p.critical_battery_pct
+                            or self._energy_short(*self.spawn[:2])):
+                        break
+                    self.iface._sleep(self.p.tick_s)
+        except Exception as exc:
+            from uavx.flight.ardupilot_interface import FlightOperationAborted
+            if isinstance(exc, FlightOperationAborted):
+                raise
+            self._event("heading", f"alignment failed: {exc!r}", logging.WARNING)
+        finally:
+            now = getattr(self.iface, "autopilot_time_s", None)
+            elapsed = now - start if now is not None and start is not None else None
+            logger.info("[%s] LAND-HEADING target=%s achieved=%s err=%s sim_s=%s", getattr(self.iface, "uav_id", "?"), target, achieved, error, elapsed)
+
     def _land_and_confirm(self, at_pad: bool, emergency: bool = False) -> RtsResult:
         x, y, z = self._pos()
         self._event("land", f"commanding LAND at ({x:.1f}, {y:.1f}, {z:.1f})")
@@ -374,6 +414,9 @@ class GuardedReturnToSpawn:
                             + abs(alt - z) / self.p.climb_rate_floor_mps + self.p.leg_margin_s,
                             energy_goal=(sx, sy))
         if end == _LegEnd.ARRIVED:
+            self._align_land_heading()
+            if self.t.flight_mode != "GUIDED" or not self.t.armed:
+                return RtsResult(RtsOutcome.OPERATOR_OVERRIDE, "mode or arming changed during pad alignment")
             return self._land_and_confirm(at_pad=True)
         if end == _LegEnd.LOW_ENERGY:
             return self._energy_fallback()
