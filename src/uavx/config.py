@@ -272,6 +272,7 @@ class PerceptionConfig:
     object_model_path: str = ""               # a COPY of the weights, outside Git and outside the training workspace
     object_model_sha256: Tuple[str, ...] = ()
     object_conf: float = 0.25
+    object_survivor_conf: Optional[float] = None
     object_iou: float = 0.7
     object_threads: int = 2
     object_timeout_s: float = 1.0
@@ -285,6 +286,8 @@ class PerceptionConfig:
     verification_candidate_max_age_s: float = 120.0
     coverage_max_pose_age_s: float = 1.0
     coverage_max_tilt_deg: float = 30.0
+    coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
+    coverage_max_altitude_m: float = 25.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
 
 
@@ -554,6 +557,8 @@ def load_mission_config(
             max_marker_id=int(perc.get("max_marker_id", 9)),
             coverage_max_pose_age_s=float(perc.get("coverage_max_pose_age_s", PerceptionConfig.coverage_max_pose_age_s)),
             coverage_max_tilt_deg=float(perc.get("coverage_max_tilt_deg", PerceptionConfig.coverage_max_tilt_deg)),
+            coverage_min_altitude_m=float(perc.get("coverage_min_altitude_m", PerceptionConfig.coverage_min_altitude_m)),
+            coverage_max_altitude_m=float(perc.get("coverage_max_altitude_m", PerceptionConfig.coverage_max_altitude_m)),
             hfov_deg=float(perc.get("hfov_deg", PerceptionConfig.hfov_deg)),
             vfov_deg=float(perc.get("vfov_deg", PerceptionConfig.vfov_deg)),
             enable_ai_guidance=bool(perc.get("enable_ai_guidance", False)),
@@ -566,6 +571,7 @@ def load_mission_config(
             object_model_path=str(perc.get("object_model_path", "")),
             object_model_sha256=tuple(str(h) for h in perc.get("object_model_sha256", ())),
             object_conf=float(perc.get("object_conf", 0.25)),
+            object_survivor_conf=float(perc["object_survivor_conf"]) if perc.get("object_survivor_conf") is not None else None,
             object_iou=float(perc.get("object_iou", 0.7)),
             object_threads=int(perc.get("object_threads", 2)),
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
