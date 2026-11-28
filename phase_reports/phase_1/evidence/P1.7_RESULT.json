@@ -5,25 +5,44 @@
   "offline_tests": "PASS",
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
-  "ready_for_sim": false,
-  "source_commit": "2ec7c9d0d1034eea63ba309da76a87bf7a373cef",
+  "ready_for_sim": true,
+  "source_commit": "4d0a8f1a992753f991bccc7b0dd499145cf245d4",
   "branch": "dev/p1.7-1km",
-  "timestamp_utc": "2026-11-27T21:51:46Z",
+  "tree_dirty": true,
+  "timestamp_utc": "2026-11-28T02:15:43Z",
+  "blockers_closed": [
+    "Direct-GCS radius vs inter-UAV R_COMM: separate ReportLinkConfig.gcs_range_m cutoff implemented, defaulted and tested; apply_evaluation_params no longer sets gcs.comm_range_m from R_COMM",
+    "Actual GCS ACK: now a real hop-traced _Message(kind=ACK) via a point-to-point router, credited only on arrival; tracked in separate ack_* counters so it cannot inflate report/evidence hop evidence",
+    "Store-forward survives a missing relay without crediting delivery early (already implemented; now covered by a dedicated P1.7 test)",
+    "Legacy RelayManager packet path (550 m exceptions, synthetic ACKs) proven unused by the card's evidence path (DetectionReportingService/ReportLink/GcsReportReceiver)",
+    "Focused offline unit tests added: one hop, multiple hops, isolated/out-of-range FAIL, late-packet FAIL, store-and-forward, <10 sim-s latency when connected, direct-GCS-vs-R_COMM cutoff, ACK hop-tracing, isolated-ACK FAIL, legacy-path separation"
+  ],
   "tests": {
-    "targeted": "133 passed",
+    "targeted": "251 passed",
+    "command": "PYTHONPATH=/home/azureuser/uavx-wt-p1.7-1km/src:/home/azureuser/uavx-wt-p1.7-1km /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_7_1km_config.py src/uavx/tests/test_p1_7_multihop_gcs_link.py src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2h_1_relay_plan.py src/uavx/tests/test_phase1_3_fleet.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_phase2e_targets_and_integration.py src/uavx/tests/test_phase2d_fix_competition.py",
     "log": "phase_reports/phase_1/evidence/P1.7_offline_tests.txt",
+    "broader_sweep_note": "src/uavx/tests full sweep run for regression; only unrelated pre-existing failure observed: test_phase1_1_first_flight.py::test_climb_supervision_fault_interrupts_the_climb_then_recovers (climb/takeoff fault-recovery, not touched by this change)",
     "runtime": "NOT_RUN"
   },
   "sha256": {
-    "config/p1_7_multihop_1km.yaml": "d03178269fda90a9b4eaf2c80c2581ee61ef9418afaa546b339ef26bd8152283",
-    "src/uavx/tests/test_p1_7_1km_config.py": "e86abff21bb38b94cdc2c92535f9dac17fccbe9169bfeb73b34ea5b78d70e580",
-    "phase_reports/phase_1/evidence/P1.7_offline_tests.txt": "449cd528d555bbeda76d8247c1a99c05d938bef86bd341189639a4a80f548cc6"
+    "config/p1_7_multihop_1km.yaml": "778f458f01a736d698ad6f5537b65fad150a09b329f87eccb8440684661dca7c",
+    "src/uavx/competition.py": "df7fd9a395678a76620216f1a22d2eef78cc1adc23476088bf06ace3388ed6d2",
+    "src/uavx/config.py": "304c7e9f5092a433acb16a5518b4ffcd96282cf7ec72235043ca12cf96b723bf",
+    "src/uavx/reporting/link.py": "06b7e19f40f4af429e1c36dd0811ea52e5ba06412415d7ac542ce42b02a11636",
+    "src/uavx/swarm_orchestrator.py": "aaece6b6f26e7fb372513ea5b268043076b4e244cf4f04a45447dc6970a4a602",
+    "src/uavx/tests/test_p1_7_1km_config.py": "556ab15223dcf676652a66442a6a355a125f52a8a701eeb6e33abef4c5362c2d",
+    "src/uavx/tests/test_p1_7_multihop_gcs_link.py": "8d2141f00c241c82e1ede55386c294f8bfd4dbbc38848b1a0016dee8a59ed762",
+    "src/uavx/tests/test_phase1_3_fleet.py": "b612c5562df84fabb71bf56a213df5070aa14dccfd865e4db11f6b51333aead7",
+    "src/uavx/tests/test_phase2e_targets_and_integration.py": "76ce10f417701582791bbe8fa5f036435682cbb53c3f50ab51f999431f0fcae1",
+    "phase_reports/phase_1/evidence/P1.7_offline_tests.txt": "7af34a7a682aef3cf3ea3481fae7ec0723769eacd0238977832f16b68ebe9490"
   },
   "limitations": [
-    "Separate direct-GCS rule is unspecified in available sources; current report link uses the same range for all hops",
-    "Return ACK is modelled as immediate with a reverse route",
-    "Legacy RelayManager packet path has 550 m exceptions and synthetic acknowledgments",
-    "Required card policy, handoff and schema files are absent",
-    "Run-specific flight authorization, watchdog, pinned binary/config and runtime validation remain required"
-  ]
+    "config/p1_7_multihop_1km.yaml's gcs.comm_range_m is deliberately still 100.0 (equal to R_COMM), not the clarified 20.0: flight/relay_plan.py's chain_stations has no GCS-specific range cutoff yet, so tightening only the reporting-layer value in this flyable config would make the relay planner accept a station the reporting layer would then reject on its final hop - a planning/execution mismatch, not a fix",
+    "The ACK is a single attempt with no retry; a lost ACK is never recovered, though this does not affect the 10 s deadline measurement (independent of ACK)",
+    "The written organizer confirmation of the 20 m direct-GCS radius is still pending (meeting-REPORTED only)",
+    "The card's referenced policy/handoff/decision-authority/schema files (policies/AGENT_CONSTITUTION.md, context/RECENT_2026_11_25_HANDOFF.md, policies/DECISION_AUTHORITY.md, schemas/phase_result.schema.json) remain absent from this worktree; this RESULT.json is hand-shaped to the schema's documented fields, not validated against it",
+    "Run-specific flight authorization, watchdog, pinned binary/config and actual Webots/UAVSim runtime validation remain required before any flight claim"
+  ],
+  "timestamp_ist": "2026-11-28T07:45:43 IST",
+  "review": "Re-reviewed after Claude session EXIT=0 at 07:33:45 IST; targeted suite re-run 251 passed in 25.80s. source_commit will be pinned to this branch tip after the commit."
 }

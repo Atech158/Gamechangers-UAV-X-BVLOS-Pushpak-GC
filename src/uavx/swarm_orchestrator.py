@@ -5176,6 +5176,7 @@ class SwarmOrchestrator:
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
             Path(self.flight_logger.run_dir) / "reporting", extent,
             ReportLinkConfig(max_range_m=float(self.config.comms.max_range_m),
+                             gcs_range_m=float(gcs.comm_range_m),
                              bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
             deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
             confirm_frames=self.perception_config.confirm_frames,

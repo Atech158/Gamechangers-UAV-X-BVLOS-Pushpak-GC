@@ -20,7 +20,12 @@ MISSION_RTH_DEADLINE_S: float = 2520.0  # 42 minutes coordinated RTH trigger
 UAV_MAX_FLIGHT_TIME_S: float = OFFICIAL_LIMITS.max_endurance_s  # official 20 min ceiling; shorter is allowed
 BATTERY_RTH_THRESHOLD_PCT: float = 20.0  # Reserve threshold to trigger return-to-base
 
-MAX_COMM_RANGE_M: float = OFFICIAL_LIMITS.max_radio_range_m  # official maximum radio range
+MAX_COMM_RANGE_M: float = OFFICIAL_LIMITS.max_radio_range_m  # official maximum radio range (inter-UAV R_COMM)
+
+# Direct GCS<->UAV radius is a SEPARATE rule from inter-UAV R_COMM (see uavx.competition.CLARIFIED_DIRECT_GCS_RANGE_M
+# and reference_original_kit/context/COMPETITION_RULES.md). Only REPORTED by the organizers (meeting, 2026-11-22);
+# written confirmation is still pending. apply_evaluation_params() must not overwrite this from R_COMM.
+DIRECT_GCS_RANGE_M: float = 20.0
 
 MIN_SEPARATION_M: float = 20.0          # 20.0m mandatory inter-vehicle safety barrier (Rule 5)
 MAX_OPERATIONAL_HEIGHT_M: float = 100.0 # 100.0m maximum operational altitude ceiling (Rule 5)
@@ -57,7 +62,7 @@ class GCSConfig:
     local_x_m: float
     local_y_m: float
     local_z_m: float
-    comm_range_m: float = MAX_COMM_RANGE_M
+    comm_range_m: float = DIRECT_GCS_RANGE_M   # direct GCS<->UAV radius; distinct from comms.max_range_m (R_COMM)
 
 
 @dataclass
@@ -391,7 +396,7 @@ def load_mission_config(
         local_x_m=float(g["local_x_m"]),
         local_y_m=float(g["local_y_m"]),
         local_z_m=float(g["local_z_m"]),
-        comm_range_m=float(g.get("comm_range_m", MAX_COMM_RANGE_M)),
+        comm_range_m=float(g.get("comm_range_m", DIRECT_GCS_RANGE_M)),
     )
 
     # Safety
