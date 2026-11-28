@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from uavx.perception.camera_pipeline import NADIR_Q, PoseSample, project_pixel_to_ground
-from uavx.perception.candidates import CandidateTracker
+from uavx.perception.candidates import CandidateTracker, search_observation_allowed
 from uavx.perception.mission_reporting import MissionReportingService
 from uavx.perception.objects import ObjectBox, ObjectDetectionResult
 
@@ -88,3 +88,25 @@ def test_search_gate_applies_at_submission_and_projected_candidate():
     s._drain_objects()
     assert not s.candidates.items  # Projected box is outside the ROI.
     assert s.object_errors == 0
+
+
+def test_low_confidence_survivor_still_requires_search_pose_and_roi():
+    s = service(SQUARE_VFOV)
+    s.candidate_extent = (-100, 100, -100, 100)
+    phase = {'value': 'RETURN'}
+    s.observation_gate = lambda uid, pose, point: search_observation_allowed(
+        phase['value'], pose, point, s.candidate_extent)
+    raw = SimpleNamespace(uav_id='uav0', seq=7, stamp_s=12.5, width=640, height=480)
+    result = SimpleNamespace(frame_bgr=None, observation=SimpleNamespace(observation_id='obs'))
+    s._submit_objects(result, raw, POSE)
+    phase['value'] = 'SEARCH'
+    s._submit_objects(result, raw, PoseSample(10, 0, 0, 2, 0, NADIR_Q))
+    s._submit_objects(result, raw, PoseSample(10, 101, 0, 20, 0, NADIR_Q))
+    assert not s.object_worker.submitted
+    s._submit_objects(result, raw, POSE)
+    frame = s.object_worker.submitted[0]
+    s.object_worker.drain = lambda: [ObjectDetectionResult(frame, 'OK',
+        (ObjectBox(0, 'survivor', 0.014, (310, 230, 320, 240)),))]
+    s._drain_objects()
+    assert s.object_counts == {'survivor': 1}
+    assert s.candidates.items[0].classes['survivor'] == pytest.approx(0.014)
