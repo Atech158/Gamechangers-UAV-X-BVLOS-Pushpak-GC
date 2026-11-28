@@ -289,6 +289,10 @@ class PerceptionConfig:
     verification_timeout_s: float = 60.0
     verification_association_m: float = 8.0
     verification_candidate_max_age_s: float = 120.0
+    # Marker detection/confirmation pose-freshness gate (perception/camera_pipeline.py: CameraPipeline.pose_max_age_s,
+    # default camera_pipeline.POSE_MAX_AGE_S = 1.0). Separate from coverage_max_pose_age_s below (FrameCoverage's own
+    # looser, per-cell-once gate): this one applies to every individual marker sighting.
+    detect_max_pose_age_s: float = 1.0
     coverage_max_pose_age_s: float = 1.0
     coverage_max_tilt_deg: float = 30.0
     coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
@@ -560,6 +564,7 @@ def load_mission_config(
             aruco_dict_name=str(perc.get("aruco_dict_name", "DICT_4X4_50")),
             min_marker_id=int(perc.get("min_marker_id", 0)),
             max_marker_id=int(perc.get("max_marker_id", 9)),
+            detect_max_pose_age_s=float(perc.get("detect_max_pose_age_s", PerceptionConfig.detect_max_pose_age_s)),
             coverage_max_pose_age_s=float(perc.get("coverage_max_pose_age_s", PerceptionConfig.coverage_max_pose_age_s)),
             coverage_max_tilt_deg=float(perc.get("coverage_max_tilt_deg", PerceptionConfig.coverage_max_tilt_deg)),
             coverage_min_altitude_m=float(perc.get("coverage_min_altitude_m", PerceptionConfig.coverage_min_altitude_m)),
