@@ -1,8 +1,8 @@
 # P1.7 offline configuration; runtime NOT RUN. Geometry comes from the manifest ROI.
 mission:
   name: Phase1_7_Multihop_Evidence
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  allotted_time_s: 1200.0
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -10,6 +10,7 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "2"            # one searcher and one relay
   connect_timeout_s: 30.0
+  local_frame: manifest_origin
   return_alt_m: 20.0
   max_altitude_m: 40.0
   speed_command_margin_mps: 0.2
@@ -109,5 +110,5 @@ perception:
   # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
 
   aruco_dict_name: DICT_4X4_50
-  verify_max_alt_m: 15.0
+  verify_max_alt_m: 16.5
   low_alt_verification: true
