@@ -1,0 +1,6 @@
+BASELINE ONLY: unmerged HEAD 92e5a78; suite interrupted before completion, no integration result.
+........................................................................ [ 94%]
+....                                                                     [100%]
+76 passed in 61.16s (0:01:01)
+
+Focused baseline: test_p1_10_ready_config.py and test_p1_10_1km_config.py: 6 passed in 0.44s.
