@@ -10,6 +10,42 @@ from uavx.flight.staged_departure import StoppingBudget
 from uavx.swarm_orchestrator import SwarmOrchestrator
 
 
+def test_fanout_readiness_waits_for_all_clocks_and_positions():
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.drones = {'a': NS(sim_time_s=1.0), 'b': NS(sim_time_s=None)}
+    orch._progress_stopped = lambda: False
+    orch._tick_s = lambda: 0.001
+    orch._commandable = lambda name: (orch.drones[name].sim_time_s is not None, 'position unavailable')
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+
+    async def exercise():
+        async def telemetry_arrives():
+            await asyncio.sleep(0.01)
+            orch.drones['b'].sim_time_s = 2.0
+        update = asyncio.create_task(telemetry_arrives())
+        assert await orch._wait_fanout_readiness(['a', 'b'], 0.2)
+        await update
+        assert not stops
+        orch.drones['b'].sim_time_s = None
+        assert not await orch._wait_fanout_readiness(['a', 'b'], 0.01)
+        assert stops == [('FANOUT_CLOCK_UNAVAILABLE', 'b')]
+
+    asyncio.run(exercise())
+
+
+def test_fanout_readiness_rejects_stale_position_after_clock_arrives():
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    orch.drones = {'a': NS(sim_time_s=1.0)}
+    orch._progress_stopped = lambda: False
+    orch._tick_s = lambda: 0.001
+    orch._commandable = lambda name: (False, 'link not fresh (position age None)')
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+    assert not asyncio.run(orch._wait_fanout_readiness(['a'], 0.01))
+    assert stops[0][0] == 'TELEMETRY_STALE'
+
+
 def _planned_schedule(fleet, destinations, *, speed_mps=5.0, budget=None, r_safe_m=20.0,
                       position_error_m=1.5, telemetry_age_s=0.0194, hold_drift_m=1.0, **kwargs):
     fence = NS(min_x_m=-400.0, max_x_m=270.0, min_y_m=-270.0, max_y_m=270.0)
