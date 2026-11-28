@@ -256,9 +256,16 @@ class SwarmOrchestrator:
                 # Harness finding 2: layered 1-6 UAV search (5 m layer steps) cannot hold a 3-D R_SAFE when tracks
                 # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
                 # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
+                # Auto-enabling fleet-frame routes for any 2+ UAV search would also
+                # trip the unvalidated fleet_frame_routes + low_alt_verification gate.
+                # P1.7 is 1 searcher + 1 hover relay with low-alt verification: keep
+                # layered altitudes, serial waves, and in-flight separation instead.
+                # An explicit search.fleet_frame_routes: true still refuses as before.
+                low_alt_verification = bool(getattr(getattr(config, "perception", None), "low_alt_verification", False))
                 require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
                                          and not self.fleet_safety_cfg.staged_departure
-                                         and len(self.uavsim_vehicles) >= 2)
+                                         and len(self.uavsim_vehicles) >= 2
+                                         and not low_alt_verification)
                 fleet_route_search = ((fleet_routes_on or require_search_routes)
                                       and bool(getattr(fb_cfg, "search_sweep", None))
                                       and not getattr(fb_cfg, "short_hop", None))
@@ -325,6 +332,7 @@ class SwarmOrchestrator:
                     self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
                         self._altitude_ceiling(config), self.horizontal_transition_plan.altitude_m)
                 else:
+                    self._assign_gcs_facing_relay_layer(config)
                     self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
                                                       ceiling_m=self._altitude_ceiling(config))
                 companion = fb_cfg.companion_heartbeat_sysid
@@ -3337,7 +3345,7 @@ class SwarmOrchestrator:
             # Handle DATA_MULE_ISOLATED return flight
             if dtn_state == "DATA_MULE_ISOLATED":
                 climb_alt = self._get_data_mule_climb_altitude(uav_id)
-                gcs_cfg = self.config.gcs
+                gcs_cfg = config.gcs
                 gcs_lat, gcs_lon, _ = self.bridge.local_cartesian_to_gps(gcs_cfg.local_x_m, gcs_cfg.local_y_m, climb_alt)
                 self.flight_logger.record_action(
                     uav_id=uav_id,
@@ -3660,6 +3668,32 @@ class SwarmOrchestrator:
         out["plans"] = {u: {k: v for k, v in p.items() if k != "waypoints"} | {"n_waypoints": len(p["waypoints"])}
                         for u, p in self.search_result.get("plans", {}).items()}
         return out
+
+    def _assign_gcs_facing_relay_layer(self, config: Any) -> None:
+        """Hold only the GCS-facing relay at min_layer_alt_m so the 3-D direct-GCS hop can close.
+
+        The reporting layer measures 3-D range. At base_layer_alt_m (20 m) the vertical gap
+        to a 1.5 m GCS already exceeds the 20 m * 0.9 planning budget, so chain_stations
+        correctly refuses that layer. min_layer_alt_m (15 m, tree-clearance floor) leaves
+        enough budget without weakening the 20 m organizer radius. Searchers keep the
+        normal base layer. Explicit altitude_overrides win.
+        """
+        sweep_raw = getattr(config.flight_backend, "search_sweep", None)
+        if not sweep_raw or not self.fleet_identities:
+            return
+        n_relays = int(sweep_raw.get("relays", 0) or 0) if isinstance(sweep_raw, dict) else int(getattr(sweep_raw, "relays", 0) or 0)
+        if n_relays < 1:
+            return
+        from uavx.flight.relay_plan import assign_roles
+        g = config.gcs
+        relays, _searchers = assign_roles(self.fleet_identities, 1, (float(g.local_x_m), float(g.local_y_m)))
+        if not relays:
+            return
+        relay = relays[0]
+        overrides = self.fleet_safety_cfg.altitude_overrides
+        if relay.name in overrides or str(relay.sysid) in overrides:
+            return
+        overrides[relay.name] = float(self.fleet_safety_cfg.min_layer_alt_m)
 
     def _plan_fleet_frame_routes(self, config: Any, fb_cfg: Any) -> Dict[str, Any]:
         """Phase 1.4: validated 7-10 UAV search routes at the shared layer, from the configured R_SAFE
