@@ -56,7 +56,8 @@ def check(config_path: str, manifest_source) -> dict:
     g = cfg.gcs
     plans, relay, problems, conn = plan_search_with_relays(
         sweep, ids, alts, manifest.roi, gf, (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
-        sweep.relay_comm_range_m or float(cfg.comms.max_range_m), endurance, enforce_plan_budget=cfg.planner.enforce_plan_budget)
+        sweep.relay_comm_range_m or float(cfg.comms.max_range_m), endurance, enforce_plan_budget=cfg.planner.enforce_plan_budget,
+        gcs_comm_range_m=float(g.comm_range_m))
     out = {"geofence": [gf.min_x_m, gf.max_x_m, gf.min_y_m, gf.max_y_m, gf.max_alt_m], "ceiling_m": ceiling,
            "endurance_sim_s": endurance, "vehicles": {}}
     for v in ids:

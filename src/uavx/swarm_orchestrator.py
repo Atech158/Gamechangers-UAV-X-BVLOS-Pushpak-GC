@@ -3522,7 +3522,7 @@ class SwarmOrchestrator:
                     getattr(self.uavsim_manifest, "roi", None)),
                 {v.name: alt for v in self.fleet_identities},
                 sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
-                config.safety.geofence, sweep.geofence_margin_m)
+                config.safety.geofence, sweep.geofence_margin_m, gcs_comm_range_m=float(g.comm_range_m))
             if relay.problems:
                 raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
             search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
@@ -3774,7 +3774,8 @@ class SwarmOrchestrator:
                 for name, p in plans.items():
                     def profile(stations):
                         return _finite(connectivity_profile(p["pad"], p["waypoints"], p["altitude_m"], gcs,
-                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"]).__dict__)
+                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"],
+                            gcs_safe_range_m=relay_plan.gcs_safe_range_m).__dict__)
                     conn[name] = {"with_relays": profile(relay_plan.stations), "without_relays": profile([])}
             res["unflown_lanes"] = fleet_routes["unflown_lanes"]
             res["endurance_cost_s"] = fleet_routes["endurance_cost_s"]
@@ -3787,7 +3788,8 @@ class SwarmOrchestrator:
                 (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
                 sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
                 sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
-                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget)
+                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget,
+                gcs_comm_range_m=float(g.comm_range_m))
         problems = history_problems + problems
         # Phase 2H-6: report-network monitor (passive, always on) and optional relay recovery (default off).
         monitor: Optional[ConnectivityMonitor] = None
