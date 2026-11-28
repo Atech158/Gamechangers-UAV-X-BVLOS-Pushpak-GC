@@ -285,7 +285,21 @@ class PerceptionConfig:
     # None = a marker is confirmed and reported from any altitude (unchanged). A number: only from at or below it; higher
     # sightings are candidates, and the 10 s reporting clock starts at the low-altitude confirmation.
     verify_max_alt_m: Optional[float] = None
+    # Phase 1.7 fix (MULTIHOP-04): the divert-and-confirm altitude. None keeps the legacy
+    # min(verify_max_alt_m, search_alt) target, which sits EXACTLY on the confirmation ceiling - altitude-hold
+    # noise then puts sightings a few cm over the ceiling and they never formalize (measured: a searcher held
+    # 57 wall-s at 16.51-16.56 m against a 16.5 m ceiling and never confirmed). Set this comfortably below
+    # verify_max_alt_m (15.0 m, the official 15-25 m lower bound) for real margin; it is still clamped to
+    # verify_max_alt_m and search_alt so misconfiguration can never divert above the confirmation ceiling.
+    verify_divert_alt_m: Optional[float] = None
     low_alt_verification: bool = False
+    # Per-divert-attempt budget in MISSION/SIM seconds (SwarmOrchestrator._verification_at_waypoint_reserved reads
+    # self.reporting.clock.now(), the same sim clock VerifierQueue.expire() already uses - never time.monotonic()).
+    # Phase 1.7 fix (MULTIHOP-04): the old code bounded this in WALL seconds, so at the measured RTF 5.538 a 60 s
+    # wall timeout let one stuck divert burn ~60 * 5.538 = ~332 sim-s of battery; two stuck attempts plus the
+    # confirmed ID-6 hover put the searcher at 19.8% and triggered battery RTH with 5 candidates still pending.
+    # Bounding this value in sim seconds instead removes the RTF multiplier, so 60 sim-s (tens of seconds, not
+    # hundreds) is enough for a divert of a few tens of metres plus settle, regardless of how slow the sim runs.
     verification_timeout_s: float = 60.0
     verification_association_m: float = 8.0
     verification_candidate_max_age_s: float = 120.0
@@ -587,6 +601,7 @@ def load_mission_config(
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
             object_frame_stride=int(perc.get("object_frame_stride", 1)),
             verify_max_alt_m=float(perc["verify_max_alt_m"]) if perc.get("verify_max_alt_m") is not None else None,
+            verify_divert_alt_m=float(perc["verify_divert_alt_m"]) if perc.get("verify_divert_alt_m") is not None else None,
             low_alt_verification=perc.get("low_alt_verification", False) is True,
             verification_timeout_s=float(perc.get("verification_timeout_s", 60.0)),
             verification_association_m=float(perc.get("verification_association_m", 8.0)),
