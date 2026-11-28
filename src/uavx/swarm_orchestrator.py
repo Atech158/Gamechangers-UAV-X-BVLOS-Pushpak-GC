@@ -3989,6 +3989,8 @@ class SwarmOrchestrator:
             self._termination_reason = self._stop_request
             return
         res["phase"] = self._mission_phase = "SEARCH"
+        # Re-assert nadir after the hold so capture legs start with a commanded downward gimbal.
+        await self._point_cameras()
         if fleet_routes is not None:
             # Search segments are reserved against every airborne vehicle (not only verifiers).
             self._airspace_reservations = AirspaceReservations(
@@ -5302,12 +5304,15 @@ class SwarmOrchestrator:
             area = self.search_sweep.area(roi)
             extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
                       max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            # Official UAVSim manual: search at 15–25 m. Intersect with the campaign fence.
+            min_alt = max(float(gf.min_alt_m), 0.0, float(self.perception_config.coverage_min_altitude_m))
+            max_alt = min(float(gf.max_alt_m), float(self.config.flight_backend.max_altitude_m),
+                          float(self.perception_config.coverage_max_altitude_m))
             self.frame_coverage = FrameCoverage(
                 extent, self.search_config.subcell_size_m,
                 {v.name: v.camera_topic for v in self.fleet_identities},
                 math.radians(self.perception_config.hfov_deg), self.perception_config.coverage_max_pose_age_s,
-                self.perception_config.coverage_max_tilt_deg, max(gf.min_alt_m, 0.0),
-                min(gf.max_alt_m, self.config.flight_backend.max_altitude_m),
+                self.perception_config.coverage_max_tilt_deg, min_alt, max_alt,
                 self.search_sweep.min_revisit_interval_sim_s)
         gcs = self.config.gcs
         # Phase 1.5: mission adapter: configured hfov/vfov and the declared camera topic reach object detections.
@@ -5597,6 +5602,9 @@ class SwarmOrchestrator:
             self.telemetry_map.setdefault(uav_id, state)
             self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
                                                           state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
+            clock = getattr(self.reporting, "clock", None)
+            if clock is not None and hasattr(clock, "observe_autopilot"):
+                clock.observe_autopilot(uav_id, sim_s)
         frames = self.frame_receiver.drain()
         self._camera_health(frames)
         frames_before_routing = list(frames)

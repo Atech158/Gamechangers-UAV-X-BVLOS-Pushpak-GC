@@ -241,3 +241,65 @@ def test_official_budget_keeps_shortened_search_lane():
         altitude_m=20, takeoff_allowance_s=30, hold_s=5, landing_allowance_s=60)
     assert any(kept.values()) and max(costs.values()) <= 1200
     validate_interrupted_returns(paths, 20, 1)
+
+
+def test_official_1km_routes_put_both_uavs_on_in_roi_lanes():
+    """Pads at x=-606 sit west of the scored 1 km ROI (x=-500..500).
+
+    COVERAGE-07 flew UAV1 on a 1018 m empty tour along x=-606 (outside the
+    official FrameCoverage geofence/extent) and only UAV0 on an in-ROI lane.
+    After the transit fix, both vehicles must have in-extent lanes and the
+    long north/south transits must run on the ROI edge, not the pad meridian.
+    """
+    official = {'a': (-606.0, -15.0), 'b': (-606.0, -9.0)}
+    extent = (-500, 500, -500, 500)
+    lanes, routes = make_search_routes(extent, official, 20,
+                                       2.0, 1.5, 0.2, 20, 1)
+    assert all(lanes[n] for n in official)
+    for name, segments in lanes.items():
+        for a, b in segments:
+            for x, y in (a, b):
+                assert extent[0] - 1e-6 <= x <= extent[1] + 1e-6
+                assert extent[2] - 1e-6 <= y <= extent[3] + 1e-6
+    for name, route in routes.items():
+        long_ns = []
+        for p, q in zip(route, route[1:]):
+            if abs(p[1] - q[1]) >= 200 and abs(p[0] - q[0]) <= 1.0:
+                long_ns.append(p[0])
+        assert long_ns, name
+        assert all(x >= extent[0] - 1e-6 for x in long_ns), (name, long_ns)
+    from uavx.flight.fleet_search_plan import budget_search_routes, validate_interrupted_returns
+    kept, paths, _, costs = budget_search_routes(
+        lanes, routes, ['b', 'a'], min_separation_m=20, position_error_m=1,
+        endurance_s=1200, reserve_fraction=.25, cruise_mps=5, land_speed_mps=2,
+        altitude_m=20, takeoff_allowance_s=30, hold_s=5, landing_allowance_s=60)
+    assert all(kept[n] for n in official), kept
+    validate_interrupted_returns(paths, 20, 1)
+    assert max(costs.values()) <= 1200
+    for name, segments in kept.items():
+        for a, b in segments:
+            for x, y in (a, b):
+                assert extent[0] - 1e-6 <= x <= extent[1] + 1e-6
+
+
+def test_budget_collapses_empty_perimeter_tour_to_the_pad():
+    """If every in-ROI lane is trimmed, do not keep a 1 km empty gate/perimeter tour."""
+    from uavx.flight.fleet_search_plan import budget_search_routes
+    official = {'a': (-606.0, -15.0), 'b': (-606.0, -9.0)}
+    lanes, routes = make_search_routes((-500, 500, -500, 500), official, 20,
+                                       math.pi / 2, math.pi / 2, 0.2, 20, 1)
+    # Tight enough that a legal in-ROI stub cannot fit, but a pad-only stay can
+    # (launch + serial recovery is ~234 s; empty perimeter tours are far larger).
+    kept, paths, trimmed, _ = budget_search_routes(
+        lanes, routes, ['b', 'a'], min_separation_m=20, position_error_m=1,
+        endurance_s=400, reserve_fraction=.25, cruise_mps=5, land_speed_mps=2,
+        altitude_m=20, takeoff_allowance_s=30, hold_s=5, landing_allowance_s=60)
+    for name in official:
+        if not kept[name]:
+            assert paths[name][0] == official[name] and paths[name][-1] == official[name]
+            # No long leftover tour: only the pad (and possibly a duplicate pad end).
+            assert len(paths[name]) <= 2
+            assert all(math.hypot(p[0] - official[name][0], p[1] - official[name][1]) < 1.0
+                       for p in paths[name])
+    assert any(kept.values()) or any(trimmed[n] for n in official)
+

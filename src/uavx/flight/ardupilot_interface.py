@@ -617,11 +617,15 @@ class ArduPilotFlightInterface:
                 mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, 245, 1000000, 0, 0, 0, 0, 0)
             # Request actual gimbal telemetry; the mount command alone is not
             # evidence of its attitude and must never be used as a substitute.
-            self._conn.mav.command_long_send(
-                self._target_system, self._target_component,
-                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
-                getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285),
-                200000, 0, 0, 0, 0, 0)
+            # Official UAVSim §5.2 uses the MAVLink mount (DO_MOUNT_CONTROL), which
+            # reports MOUNT_ORIENTATION (158). Also request the gimbal-device status.
+            for msg_id in (
+                    getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_MOUNT_ORIENTATION', 158),
+                    getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285)):
+                self._conn.mav.command_long_send(
+                    self._target_system, self._target_component,
+                    mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                    msg_id, 200000, 0, 0, 0, 0, 0)
 
             # Update initial telemetry from incoming stream
             self.poll_telemetry(timeout_s=1.0)
@@ -759,8 +763,15 @@ class ArduPilotFlightInterface:
                 self.landed_state_raw = int(msg.landed_state)              # 2F-1c-A: 1 = ON_GROUND, 0 = UNDEFINED
                 self._rx_monotonic["extended_sys_state"] = time.monotonic()
 
+            elif mtype == "MOUNT_ORIENTATION":
+                # Official mount telemetry (manual §5.2). Pitch -90° is nadir.
+                from uavx.perception.camera_pipeline import mount_rpy_deg_to_gimbal_q
+                self.gimbal_q = mount_rpy_deg_to_gimbal_q(msg.roll, msg.pitch, msg.yaw)
+                self._rx_monotonic["gimbal"] = time.monotonic()
+
             elif mtype == "GIMBAL_DEVICE_ATTITUDE_STATUS":
                 self.gimbal_q = tuple(float(c) for c in msg.q)
+                self._rx_monotonic["gimbal"] = time.monotonic()
 
             elif mtype == "HOME_POSITION":
                 if self.world_frame_ok:
