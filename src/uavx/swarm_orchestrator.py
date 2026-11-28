@@ -5662,7 +5662,7 @@ class SwarmOrchestrator:
             frames = self.camera_router.route(frames)
         for frame in frames:
             self.reporting.process_frame(frame)
-        if self.demo1_evidence is not None:
+        if getattr(self, "demo1_evidence", None) is not None:
             for frame in frames:
                 try:
                     self.demo1_evidence.observe(frame)
@@ -5698,7 +5698,7 @@ class SwarmOrchestrator:
         report["reporting_tick_errors"] = self.reporting_tick_errors
         if self.camera_router is not None:
             report["camera"]["fleet_routing"] = self.camera_router.summary()
-        if self.demo1_evidence is not None:
+        if getattr(self, "demo1_evidence", None) is not None:
             report["demo1"] = self.demo1_evidence.summary()
             self.demo1_evidence.close()
         service.close()
