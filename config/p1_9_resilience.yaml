@@ -13,12 +13,15 @@ flight_backend:
   uavsim_vehicle: null
   uavsim_vehicles: "1"            # one searcher for the smallest offline configuration
   connect_timeout_s: 30.0
+  companion_heartbeat_sysid: 250  # must equal MAV_GCS_SYSID in config/uavsim_link_failsafe_overlay.parm
   local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
   return_alt_m: 20.0
   max_altitude_m: 40.0
   speed_command_margin_mps: 0.2
   sim_stall_abort_wall_s: 120.0
   fleet_safety:
+    require_link_failsafe: true
+    link_failsafe_drill: true
     base_layer_alt_m: 15.0    # at or below perception.verify_max_alt_m so confirmation search is already legal
     layer_spacing_m: 5.0
     max_layer_alt_m: 40.0
