@@ -10,19 +10,19 @@
     "ten_uav": false
   },
   "tests": {
-    "focused": "37 passed: official geometry, P1.10, fanout launch and executor",
-    "integration_suite": "INCOMPLETE: interrupted after 40 progress dots, no summary; pre-existing failures unverified",
-    "full_mission_dry_run": "NOT_RUN: planning rejects official pad routes and staged mode ends before search"
+    "focused": "49 passed: P1.10, P1.7, P1.6 and fanout tests",
+    "integration_suite": "INCOMPLETE: combined suite interrupted after 48 progress dots; separate P1.4 run failed on unexpected disarm during recovery; demo console timed out",
+    "full_mission_dry_run": "NOT RUN: fan-out search and holding-point recovery lifecycle are not implemented; a kinematic test fake exists"
   },
   "run_commands": {
     "smoke": null,
     "ten_uav": null
   },
   "limitations": [
-    "Official generator uses 6 m pads in rows of six; three- and ten-vehicle wider plans reject routes violating 22 m separation.",
-    "With staged_departure enabled, constructor takes the shared-altitude branch without calling fleet-route planning and mission execution exits STAGED_CYCLE_ONLY before search.",
-    "No smoke scene with planted ArUco targets, accepted full-mission configurations, validated launch scripts or end-to-end dry run have been produced.",
-    "No simulation, Spot, VM or arming actions performed. Pipeline scripts not created because work is restricted to the specified worktree.",
-    "P1.5, P1.7, P1.8 and P1.9 remain final-acceptance prerequisites."
+    "Fan-out search routes from holding points and an offline proof of the serial holding-to-pad recovery queue are not implemented.",
+    "Fan-out currently ends at STAGED_CYCLE_ONLY; interrupted recovery does not first return every vehicle to its holding point.",
+    "Requested configurations, launch scripts, and end-to-end dry runs remain incomplete; no stage is authorized for simulation.",
+    "The fan-out constructor now preserves the fleet-route plus low-altitude verification refusal.",
+    "No simulation, Spot, VM, or arming actions performed. P1.5, P1.7, P1.8 and P1.9 remain final-acceptance prerequisites."
   ]
 }

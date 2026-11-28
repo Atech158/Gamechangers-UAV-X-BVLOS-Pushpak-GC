@@ -268,6 +268,11 @@ class SwarmOrchestrator:
                 # layered altitudes, serial waves, and in-flight separation instead.
                 # An explicit search.fleet_frame_routes: true still refuses as before.
                 low_alt_verification = bool(getattr(getattr(config, "perception", None), "low_alt_verification", False))
+                # Staged departure bypasses _plan_fleet_frame_routes during construction.  Preserve its
+                # low-altitude verification refusal for an explicitly requested fan-out fleet route too.
+                if (self.fleet_safety_cfg.departure == "fanout" and fleet_routes_on
+                        and low_alt_verification):
+                    raise ValueError("search.fleet_frame_routes with perception.low_alt_verification is not validated yet")
                 require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
                                          and not self.fleet_safety_cfg.staged_departure
                                          and len(self.uavsim_vehicles) >= 2
