@@ -4328,7 +4328,7 @@ class SwarmOrchestrator:
             clock.update()
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
-        def verification_budget_ok() -> bool:
+        def verification_budget_ok(timeout_s=None) -> bool:
             clock.update()
             # Reserve a complete visit and climb, plus the configured landing
             # allowance for every airborne participant, including relays.
@@ -4336,7 +4336,7 @@ class SwarmOrchestrator:
                 clock.sim_elapsed_s - sweep_start_sim, sweep.max_search_sim_s,
                 [self.telemetry_map[v.name].battery_percentage for v in active],
                 self.battery_rth_threshold_pct, self.battery_burn_rate_pct_per_s,
-                self.perception_config.verification_timeout_s, sweep.landing_reserve_sim_s)
+                max(self.perception_config.verification_timeout_s, timeout_s or 0), sweep.landing_reserve_sim_s)
 
         self._verification_budget_ok = verification_budget_ok
         # Register carry-over at search start even if the reserve gate later closes.
@@ -4383,7 +4383,8 @@ class SwarmOrchestrator:
                 return "BUDGET_EXHAUSTED"
             if endurance_deadline_exceeded(u_id):
                 return "ENDURANCE_DEADLINE"
-            if self.verification is not None and u_id in plans and verification_budget_ok():
+            if (self.verification is not None and u_id in plans
+                    and abs(self.drones[u_id].state.relative_altitude_m - alt) <= 1.0):
                 searcher_ids = [v for v in plans if v not in reassign_to]      # relay-reassigned: not a searcher
                 outcome = await self._verification_at_waypoint(u_id, alt, searcher_ids)
                 if outcome:
@@ -5992,7 +5993,7 @@ class SwarmOrchestrator:
         def sim_now_s() -> float:
             value = self.reporting.clock.now()
             return stamp if value is None else value
-        deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
+        deadline_sim_s = task.assigned_s + (task.timeout_s or self.perception_config.verification_timeout_s)
         async def abort(reason):
             self._set_verification_active_path(u_id, None)
             if task.status != "COMPLETED":
@@ -6021,21 +6022,57 @@ class SwarmOrchestrator:
             return None
         start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
         target = (candidate.enu[0], candidate.enu[1], altitude)
+        path_length = math.dist(start, target)
+        cruise = getattr(getattr(self, "search_sweep", None), "cruise_mps", None)
+        base_timeout = self.perception_config.verification_timeout_s
+        # Preserve the existing short-visit budget; longer transits need their own allowance.
+        transit_s = path_length / cruise if cruise and math.isfinite(cruise) and cruise > 0 else 0.0
+        task.timeout_s = base_timeout if path_length < 50.0 else base_timeout + 1.3 * transit_s
+        deadline_sim_s = task.assigned_s + task.timeout_s
+        budget = getattr(self, '_verification_budget_ok', None)
+        if budget is not None:
+            try:
+                budget_ok = budget(task.timeout_s)
+            except TypeError:  # compatibility with no-argument test/embedding callbacks
+                budget_ok = budget()
+            if not budget_ok:
+                refuse("REFUSED_BUDGET", "reserve gate")
+                return None
         if not self._reserve_airspace(u_id, (start, target, (target[0], target[1], search_alt)), verification=True):
             refuse("REFUSED_RESERVATION", getattr(self, "_reservation_reason", "reservation denied"))
             return None
+        logger.info("[%s] Verification divert %s start eta_sim_s=%.1f path_length_m=%.1f task_timeout_s=%.1f",
+                    u_id, task.candidate_id, sim_now_s() + transit_s, path_length, task.timeout_s)
         self._set_verification_active_path(u_id, (candidate.enu, altitude, self.perception_config.verify_max_alt_m))
         lat, lon = local_xy_to_gps(*candidate.enu)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, altitude):
             return await abort("unsafe")
+        arrived = False
         while task.status == "ASSIGNED" and sim_now_s() < deadline_sim_s:
+            state = self.drones[u_id].state
+            remaining = math.dist((state.local_x_m, state.local_y_m, state.relative_altitude_m), target)
+            if not arrived and remaining <= 2.0:
+                arrived = True
+                logger.info("[%s] Verification divert %s arrival sim_s=%.1f remaining_m=%.1f",
+                            u_id, task.candidate_id, sim_now_s(), remaining)
             if self._progress_stopped():
                 return await abort("stopped")
-            if not getattr(self, '_verification_budget_ok', lambda: True)():
-                return await abort("budget")
+            if budget is not None:
+                try:
+                    budget_ok = budget(max(0.0, deadline_sim_s - sim_now_s()))
+                except TypeError:
+                    budget_ok = budget()
+                if not budget_ok:
+                    return await abort("budget")
             if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
+        if task.status == "ASSIGNED" and sim_now_s() >= deadline_sim_s:
+            state = self.drones[u_id].state
+            remaining = math.dist((state.local_x_m, state.local_y_m, state.relative_altitude_m), target)
+            task.status = "ABANDONED"
+            logger.info("Verification %s EXPIRED; ABANDONED reason=timeout elapsed=%.1f remaining_m=%.1f",
+                        task.candidate_id, sim_now_s() - task.assigned_s, remaining)
         if not await self._dispatch(u_id, "hold", Owner.MISSION):
             return await abort("unsafe")
         st = self.drones[u_id].state
