@@ -53,6 +53,7 @@ class ConnectivityProfile:
 @dataclass
 class RelayPlan:
     safe_range_m: float
+    gcs_safe_range_m: float = 0.0        # the (tighter) safe range for the GCS-facing hop; = safe_range_m if unset
     stations: List[RelayStation] = field(default_factory=list)
     relay_of: Dict[str, int] = field(default_factory=dict)        # vehicle name -> station index
     searchers: List[str] = field(default_factory=list)
@@ -71,10 +72,16 @@ def nearest_point_in_area(p: XY, area: Area) -> XY:
     return min(max(p[0], xmin), xmax), min(max(p[1], ymin), ymax)
 
 
-def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_range_m: float) -> Tuple[List[RelayStation], List[str]]:
+def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_range_m: float,
+                   gcs_safe_range_m: Optional[float] = None) -> Tuple[List[RelayStation], List[str]]:
     """
     One relay station per entry of `altitudes_m` (chain order; each relay keeps its own altitude layer), from the GCS
-    toward the area's centroid, each at most safe_range_m (3-D) from the previous node.
+    toward the area's centroid, each at most safe_range_m (3-D) from the previous node - except the first hop
+    (GCS -> station 0), which is held to `gcs_safe_range_m` instead: the reporting layer (reporting/link.py,
+    ReportLinkConfig.gcs_range_m) gates any hop that touches the GCS by the direct-GCS radius, not R_COMM, and a
+    station placed within R_COMM but outside that tighter radius would be a planning/execution mismatch, not a
+    connected relay. `gcs_safe_range_m=None` keeps the old single-cutoff behaviour (same as safe_range_m), for
+    callers that have not configured a separate GCS value.
     Normally the chain stops at the centroid. If the GCS is already there, extend toward the positive edge of the
     longer area axis instead; a central GCS alone need not cover a large search area.
     """
@@ -84,6 +91,9 @@ def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_rang
         return [], problems
     if safe_range_m <= 0:
         return [], ["relay safe range must be positive"]
+    gcs_safe = safe_range_m if gcs_safe_range_m is None else gcs_safe_range_m
+    if gcs_safe <= 0:
+        return [], ["relay GCS safe range must be positive"]
     xmin, xmax, ymin, ymax = area
     target = ((xmin + xmax) / 2.0, (ymin + ymax) / 2.0)
     dx, dy = target[0] - gcs[0], target[1] - gcs[1]
@@ -100,9 +110,10 @@ def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_rang
     travelled = 0.0
     for k, altitude_m in enumerate(altitudes_m):
         altitude_m = float(altitude_m)
-        reach = horizontal_reach_m(safe_range_m, altitude_m - prev[2])
+        limit = gcs_safe if k == 0 else safe_range_m        # hop 0 touches the GCS; later hops are UAV-UAV
+        reach = horizontal_reach_m(limit, altitude_m - prev[2])
         if reach <= 0:
-            problems.append(f"relay altitude {altitude_m:.1f} m cannot reach the previous node within {safe_range_m:.1f} m")
+            problems.append(f"relay altitude {altitude_m:.1f} m cannot reach the previous node within {limit:.1f} m")
             break
         step = min(reach, total - travelled)
         if step <= 1e-6:
@@ -111,8 +122,8 @@ def chain_stations(gcs: XYZ, area: Area, altitudes_m: Sequence[float], safe_rang
         travelled += step
         pos = (gcs[0] + ux * travelled, gcs[1] + uy * travelled, altitude_m)
         d = math.dist(prev, pos)
-        if d > safe_range_m + 1e-6:          # assert the invariant, do not assume it
-            problems.append(f"relay {k}: {d:.1f} m from previous node exceeds safe range {safe_range_m:.1f} m")
+        if d > limit + 1e-6:                 # assert the invariant, do not assume it
+            problems.append(f"relay {k}: {d:.1f} m from previous node exceeds safe range {limit:.1f} m")
             break
         stations.append(RelayStation(k, pos, round(d, 2)))
         prev = pos
@@ -127,16 +138,20 @@ def assign_roles(fleet: Sequence[Any], n_relays: int, gcs: XY) -> Tuple[List[Any
     return relays, [v for v in fleet if v.name not in names]
 
 
-def connected(point: XYZ, gcs: XYZ, stations: Sequence[RelayStation], safe_range_m: float) -> bool:
-    """True if `point` can reach the GCS directly or through the chain (the chain itself is connected by construction)."""
-    if math.dist(point, gcs) <= safe_range_m:
+def connected(point: XYZ, gcs: XYZ, stations: Sequence[RelayStation], safe_range_m: float,
+             gcs_safe_range_m: Optional[float] = None) -> bool:
+    """True if `point` can reach the GCS directly or through the chain (the chain itself is connected by construction).
+    A direct link to the GCS is gated by `gcs_safe_range_m` (None = same as safe_range_m); a hop to a relay station
+    is a UAV-UAV hop and always uses safe_range_m, matching reporting/link.py's ReportLink."""
+    if math.dist(point, gcs) <= (safe_range_m if gcs_safe_range_m is None else gcs_safe_range_m):
         return True
     return any(math.dist(point, s.position) <= safe_range_m for s in stations)
 
 
 def connectivity_profile(start: XY, waypoints: Sequence[XY], altitude_m: float, gcs: XYZ,
                          stations: Sequence[RelayStation], safe_range_m: float, cruise_mps: float,
-                         pad: Optional[XY] = None, step_m: float = 5.0) -> ConnectivityProfile:
+                         pad: Optional[XY] = None, step_m: float = 5.0,
+                         gcs_safe_range_m: Optional[float] = None) -> ConnectivityProfile:
     """Sample the path start -> waypoints (-> pad) every step_m and measure connectivity along it."""
     if cruise_mps <= 0 or step_m <= 0:
         raise ValueError("cruise_mps and step_m must be positive")
@@ -149,10 +164,10 @@ def connectivity_profile(start: XY, waypoints: Sequence[XY], altitude_m: float, 
         for i in range(n):
             t = i / n
             p = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, altitude_m)
-            samples.append((along + seg * t, connected(p, gcs, stations, safe_range_m)))
+            samples.append((along + seg * t, connected(p, gcs, stations, safe_range_m, gcs_safe_range_m)))
         along += seg
     end = (pts[-1][0], pts[-1][1], altitude_m)
-    samples.append((along, connected(end, gcs, stations, safe_range_m)))
+    samples.append((along, connected(end, gcs, stations, safe_range_m, gcs_safe_range_m)))
     if along <= 0:
         ok = samples[-1][1]
         return ConnectivityProfile(1.0 if ok else 0.0, 0.0, 0.0 if ok else math.inf, len(samples), 0 if ok else 1, not ok)
@@ -181,10 +196,15 @@ def connectivity_profile(start: XY, waypoints: Sequence[XY], altitude_m: float, 
 
 
 def plan_relays(fleet: Sequence[Any], n_relays: int, gcs: XYZ, area: Area, altitude_of: Dict[str, float],
-                comm_range_m: float, safety_margin: float, geofence: Any, geofence_margin_m: float) -> RelayPlan:
-    """Roles, stations and checks. Any entry in `problems` means the relay plan must not be flown."""
+                comm_range_m: float, safety_margin: float, geofence: Any, geofence_margin_m: float,
+                gcs_comm_range_m: Optional[float] = None) -> RelayPlan:
+    """Roles, stations and checks. Any entry in `problems` means the relay plan must not be flown.
+    `gcs_comm_range_m` (raw, like comm_range_m) is the direct-GCS radius (mission.gcs.comm_range_m) that the
+    reporting layer enforces on any hop touching the GCS; it gates only the first station (nearest the GCS).
+    None keeps the old single-cutoff behaviour, for callers that have not configured it separately."""
     safe = comm_range_m * safety_margin
-    plan = RelayPlan(safe_range_m=round(safe, 2))
+    gcs_safe = safe if gcs_comm_range_m is None else gcs_comm_range_m * safety_margin
+    plan = RelayPlan(safe_range_m=round(safe, 2), gcs_safe_range_m=round(gcs_safe, 2))
     if n_relays <= 0:
         plan.searchers = [v.name for v in fleet]
         return plan
@@ -196,7 +216,7 @@ def plan_relays(fleet: Sequence[Any], n_relays: int, gcs: XYZ, area: Area, altit
         return plan
     relays, searchers = assign_roles(fleet, n_relays, (gcs[0], gcs[1]))
     plan.searchers = [v.name for v in searchers]
-    stations, problems = chain_stations(gcs, area, [float(altitude_of[v.name]) for v in relays], safe)
+    stations, problems = chain_stations(gcs, area, [float(altitude_of[v.name]) for v in relays], safe, gcs_safe)
     plan.problems += problems
     m = geofence_margin_m
     for v, st in zip(relays, stations):
@@ -216,11 +236,16 @@ def _finite(d: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def plan_search_with_relays(sweep: Any, fleet: Sequence[Any], altitude_of: Dict[str, float], roi: Any, geofence: Any,
-                            gcs: XYZ, comm_range_m: float, endurance_sim_s: float, lane_last_seen: Any = None, *, enforce_plan_budget: bool = True
+                            gcs: XYZ, comm_range_m: float, endurance_sim_s: float, lane_last_seen: Any = None, *,
+                            enforce_plan_budget: bool = True, gcs_comm_range_m: Optional[float] = None
                             ) -> Tuple[Dict[str, Dict[str, Any]], Optional[RelayPlan], List[str], Dict[str, Any]]:
     """
     The whole CHECK-phase plan of a search sweep, with or without relays. Shared by SwarmOrchestrator._run_search_sweep
     and scripts/search_plan_check.py so the pre-flight check plans exactly what the mission flies.
+
+    `gcs_comm_range_m` is the mission's direct-GCS radius (mission.gcs.comm_range_m); callers must pass it rather
+    than leave it None (which falls back to comm_range_m, the old single-cutoff behaviour) so the relay nearest the
+    GCS is placed within the radius the reporting layer actually enforces on that hop.
 
     Returns (searcher plans, relay plan or None, problems, connectivity per searcher). Any problem = do not fly.
     With sweep.relays == 0 this is exactly sweep.plan(fleet, ...) and an empty connectivity dict.
@@ -233,7 +258,7 @@ def plan_search_with_relays(sweep: Any, fleet: Sequence[Any], altitude_of: Dict[
     except ValueError as exc:
         return {}, None, [str(exc)], {}
     relay = plan_relays(fleet, int(sweep.relays), gcs, area, altitude_of, comm_range_m, sweep.relay_safety_margin,
-                        geofence, sweep.geofence_margin_m)
+                        geofence, sweep.geofence_margin_m, gcs_comm_range_m)
     problems = list(relay.problems)
     searchers = [v for v in fleet if v.name in relay.searchers]
     # A relay hovers for the whole search: its flight must fit the endurance like a searcher's revisits do.
@@ -254,16 +279,18 @@ def plan_search_with_relays(sweep: Any, fleet: Sequence[Any], altitude_of: Dict[
     if not problems:
         for name, p in plans.items():
             with_r = connectivity_profile(p["pad"], p["waypoints"], p["altitude_m"], gcs, relay.stations,
-                                          relay.safe_range_m, sweep.cruise_mps, pad=p["pad"])
+                                          relay.safe_range_m, sweep.cruise_mps, pad=p["pad"],
+                                          gcs_safe_range_m=relay.gcs_safe_range_m)
             without = connectivity_profile(p["pad"], p["waypoints"], p["altitude_m"], gcs, [],
-                                           relay.safe_range_m, sweep.cruise_mps, pad=p["pad"])
+                                           relay.safe_range_m, sweep.cruise_mps, pad=p["pad"],
+                                           gcs_safe_range_m=relay.gcs_safe_range_m)
             connectivity[name] = {"with_relays": _finite(with_r.__dict__), "without_relays": _finite(without.__dict__)}
     return plans, relay, problems, connectivity
 
 
 def relay_summary(relay: RelayPlan, connectivity: Dict[str, Any]) -> Dict[str, Any]:
     """The `search.relay` block of the mission summary (JSON-safe)."""
-    return {"safe_range_m": relay.safe_range_m, "searchers": list(relay.searchers),
+    return {"safe_range_m": relay.safe_range_m, "gcs_safe_range_m": relay.gcs_safe_range_m, "searchers": list(relay.searchers),
             "stations": {u: {"index": i, "position": [round(c, 1) for c in relay.stations[i].position],
                              "distance_to_previous_m": relay.stations[i].distance_to_previous_m}
                          for u, i in relay.relay_of.items() if i < len(relay.stations)},

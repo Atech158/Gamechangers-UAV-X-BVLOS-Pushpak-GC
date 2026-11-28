@@ -1,0 +1,45 @@
+{
+  "phase_id": "P1.7",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "offline_tests": "PASS",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": true,
+  "source_commit": "78fa396379162059ce8776dfcf2def012dd4fe4e",
+  "branch": "dev/p1.7-1km",
+  "world_commit": "cf44d3ca65f4ce01d4282601730f2cbceace2a20",
+  "world_branch": "dev/world-1km-webots",
+  "tree_dirty": false,
+  "timestamp_ist": "2026-11-28 13:20 IST",
+  "confirmation_defect_fix_attempt": 3,
+  "fixed_against_runtime_evidence": "P1.7-2UAV-MULTIHOP-05 (grokbot_runs/pipeline/logs/p17_multihop_05), not reflown; IDs 0-4 residual also seen on MULTIHOP-03/04",
+  "software_fixes": [
+    "IDs 0-4 never became candidates on MULTIHOP-03/04/05. Not a lane, footprint, or 20 m detection-range gap: all eight 3 m plates sit inside a 20 m lane swath (min_dx 2.5-12.5 m vs half-short footprint 23.36 m). IDs 0-4 had casualty/prop models stacked on the plate centre, occluding the ArUco from nadir; IDs 5-7 are bare plates and were decoded. World pin cf44d3c moves each site prop back along its heading by the official uavsim.world.marker_offset_m; plates stay at the planted scoring coordinates in the 40-95 m hop band.",
+    "MULTIHOP-05 formalized IDs 5 and 6 from ID 7's divert pose (UAV at (-551.51, -5.41, 15.94), off-nadir 4.3, not steady, plant errors 32.6 m and 13.8 m). assigned_or_in_place_confirmation now refuses in-place formalization while a UAV is on a verification divert (outbound, hold, or climb-back); those sightings stay QUEUED for their own 15 m visit. Formal confirm also requires a nadir, steady pose within CONFIRM_MAX_HORIZONTAL_M (20 m) of the estimate, so off-nadir slant confirmations are rejected even when assigned.",
+    "Unchanged: verify_max_alt_m=16.5, verify_divert_alt_m=15.0, searcher cruise 20 m, detect_max_pose_age_s=1.5, verification_timeout_s is 60 sim-s, critical_rth_percent=20."
+  ],
+  "tests": {
+    "targeted": "45 passed (test_p1_7_per_candidate_divert, test_p1_7_1km_config including critical_rth_percent==20, test_p1_7_multihop_relay_gcs_cutoff, test_p1_7_multihop_gcs_link, test_phase1_6_verification, test_phase1_6_mission_verification, test_phase1_6_socket_verification). Attempt-2 divert/timeout regressions: 3 passed. World offset + P1.7 hop tests: 11 passed. test_mission_repo_does_not_reference_scoring_scene failed because another session's dirty uavx-wt-p1.5-1km/config/p1_5_detector_diag.yaml is rglob'd; P1.5 was not touched.",
+    "pre_existing_failures_not_retuned": "test_phase2f_1c_b_climb.py; test_two_vehicle_search_each_flies_only_its_own_strip_at_its_own_layer; test_phase2g_1/2/3; test_phase2h_1b_relay_mission.py"
+  },
+  "limits": {
+    "gcs_m": 20.0,
+    "inter_uav_m": 100.0,
+    "gcs_facing_relay_alt_m": 15.0,
+    "searcher_alt_m": 20.0,
+    "verify_max_alt_m": 16.5,
+    "verify_divert_alt_m": 15.0,
+    "confirm_max_horizontal_m": 20.0,
+    "detect_max_pose_age_s": 1.5,
+    "verification_timeout_s": "60 sim-s",
+    "critical_rth_percent": 20.0
+  },
+  "residuals": [
+    "A relay left at the 20 m search layer still cannot close the 3-D 20 m GCS hop; only the GCS-facing relay is assigned min_layer 15 m.",
+    "Formal confirmation from the 20 m search layer uses an assigned low-altitude divert to 15.0 m (verify_max_alt_m stays 16.5, unchanged).",
+    "Written organizer confirmation of the 20 m direct-GCS radius is still pending (meeting-REPORTED).",
+    "Explicit fleet_frame_routes + low_alt_verification remains refused (not bypassed).",
+    "Runtime evidence for attempt 3 is NOT_RUN until P1.7-2UAV-MULTIHOP-06. 0/0 POIs is never PASS. Do not merge this tip into demo1 until a passing flight."
+  ]
+}
