@@ -47,7 +47,23 @@ class FleetSafetyConfig:
     min_takeoff_battery_pct: float = 60.0
     max_concurrent_descents: int = 1
     # Phase 1.1 first-flight gates. Off by default (earlier profiles unchanged); ON in config/first_flight_*.yaml.
+    staged_departure: bool = False        # PROVISIONAL — pending organizer written confirmation
+    holding_points: Dict[str, Tuple[float, float]] = field(default_factory=dict)
+    # PROVISIONAL — pending organizer written confirmation. Values must be measured.
+    a_min_mps2: Optional[float] = None
+    processing_delay_s: Optional[float] = None
+    command_response_latency_s: Optional[float] = None
+    position_uncertainty_m: Optional[float] = None
+    tracking_error_m: Optional[float] = None
+    telemetry_age_max_s: Optional[float] = None  # measured stopping-budget age
+    telemetry_freshness_max_s: float = 1.0  # PROVISIONAL live sample window
+    hold_drift_m: Optional[float] = None
+    hold_speed_max_mps: float = 0.5
+    descent_land_handover_alt_m: float = 3.0  # PROVISIONAL — pending organizer written confirmation
+    sourced_from: str = ""
     strict_prearm: bool = False            # fresh link, position at own pad, GPS fix, known battery, manifest ready
+    prearm_enforce_min_separation: bool = True  # independently gate the pre-arm route check
+    abort_on_pre_takeoff_telemetry_stale: bool = True  # fail after the initial telemetry wait
     enforce_min_separation: bool = False   # safety.min_separation_m: pads and legs before takeoff, then every tick
     require_link_failsafe: bool = False    # autopilot must LAND on loss of THIS process's heartbeat (overlay loaded)
     link_failsafe_drill: bool = True       # with require_link_failsafe: disarmed drill on every vehicle before arming
@@ -62,7 +78,18 @@ class FleetSafetyConfig:
         for key, value in (raw or {}).items():
             if not hasattr(cfg, key):
                 raise ValueError(f"Unknown fleet_safety setting {key!r}")
-            if key == "altitude_overrides":
+            if key == "sourced_from":
+                if not isinstance(value, str):
+                    raise ValueError("fleet_safety.sourced_from must be a path")
+            elif key in ("a_min_mps2", "processing_delay_s", "command_response_latency_s", "position_uncertainty_m", "tracking_error_m", "telemetry_age_max_s", "hold_drift_m"):
+                value = None if value is None else float(value)
+                if value is not None and (not math.isfinite(value) or value < 0 or (key == "a_min_mps2" and value == 0)):
+                    raise ValueError(f"fleet_safety.{key} is not usable")
+            elif key == "holding_points":
+                value = {str(k): tuple(map(float, v)) for k, v in (value or {}).items()}
+                if any(len(v) != 2 or not all(math.isfinite(x) for x in v) for v in value.values()):
+                    raise ValueError("fleet_safety.holding_points must contain finite XY pairs")
+            elif key == "altitude_overrides":
                 value = {str(k): float(v) for k, v in (value or {}).items()}
             elif key == "max_concurrent_descents":
                 value = int(value)
@@ -72,10 +99,14 @@ class FleetSafetyConfig:
             else:
                 value = float(value)
             setattr(cfg, key, value)
-        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m"):
+        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m", "telemetry_freshness_max_s"):
             v = getattr(cfg, key)
             if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
+        if not math.isfinite(cfg.hold_speed_max_mps) or cfg.hold_speed_max_mps <= 0:
+            raise ValueError('fleet_safety.hold_speed_max_mps must be positive and finite')
+        if not math.isfinite(cfg.descent_land_handover_alt_m) or cfg.descent_land_handover_alt_m <= 0:
+            raise ValueError('fleet_safety.descent_land_handover_alt_m must be positive and finite')
         return cfg
 
     @property
@@ -314,15 +345,18 @@ class LaunchPlan:
 
 
 def plan_launch(fleet: Sequence[VehicleIdentity], plan: AltitudePlan, cfg: FleetSafetyConfig,
-                parked: Sequence[VehicleIdentity] = ()) -> LaunchPlan:
+                parked: Sequence[VehicleIdentity] = (), *, min_separation_m: float = 20.0) -> LaunchPlan:
     """
     Deterministic waves (ordered by sysid). A vehicle joins the earliest wave in which its pad is at least the full
-    horizontal budget from every pad already there, so climbs over closer pads never overlap in time (the next wave
-    starts only after the previous one is at its layers). Any two pads, including deselected (parked) vehicles',
+    airborne separation budget from every pad already there. The executor must also clear earlier aircraft
+    away from the next wave before starting it. Any two pads, including deselected (parked) vehicles',
     closer than the hard floor min_pad_distance_m block takeoff instead of being sequenced around.
     """
     problems: List[str] = []
-    h, floor = cfg.required_horizontal_separation_m, cfg.min_pad_distance_m
+    if not math.isfinite(min_separation_m) or min_separation_m <= 0:
+        raise ValueError("invalid airborne separation")
+    h = max(cfg.required_horizontal_separation_m, min_separation_m + 2 * cfg.position_error_m)
+    floor = cfg.min_pad_distance_m
     everyone = list(fleet) + list(parked)
     for i, a in enumerate(fleet):
         for b in everyone[i + 1:]:
@@ -604,7 +638,11 @@ class LandingScheduler:
 
     def column_clear(self, name: str, positions: Mapping[str, Tuple[float, float, float]]) -> Tuple[bool, str]:
         rec = self.recs[name]
-        h = self.cfg.required_horizontal_separation_m
+        # Airborne traffic near the pad must keep the full mission R_SAFE + both
+        # position errors (22 m at the official defaults). Grounded/disarmed
+        # vehicles stay exempt (LANDED is skipped below). Never lower R_SAFE.
+        h = max(self.cfg.required_horizontal_separation_m,
+                20.0 + 2.0 * self.cfg.position_error_m)
         for z in self._zones(name):
             if _dist(z, rec.identity.pad) < h:
                 return False, f"pad inside protected zone at ({z[0]:.1f}, {z[1]:.1f})"

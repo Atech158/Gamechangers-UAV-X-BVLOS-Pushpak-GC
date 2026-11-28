@@ -89,6 +89,8 @@ class CampaignConfig:
         if min(c.endurance_s, c.min_sortie_usable_s, c.coverage_cell_m) <= 0 or min(
                 c.landing_reserve_s, c.recharge_full_s, c.turnaround_s, c.max_wait_sim_s, c.clock_tolerance_s) < 0:
             problems.append("endurance and minimum sortie must be positive; times non-negative")
+        if not math.isfinite(c.wait_poll_wall_s) or c.wait_poll_wall_s <= 0:
+            problems.append("wait_poll_wall_s must be finite and positive")
         if c.usable_per_charge_s < c.min_sortie_usable_s:
             problems.append("a full charge does not even give one minimum sortie")
         if problems:
@@ -134,6 +136,10 @@ class WaveResult:
     vehicle_outcomes: Dict[str, str] = field(default_factory=dict)   # non-ACTIVE outcomes (isolated, etc.)
     observed_lanes: List[Dict[str, Any]] = field(default_factory=list)   # lanes that passed the imaging rule (2H-5)
     unresolved: List[Dict[str, Any]] = field(default_factory=list)       # detected, NOT delivered: id, position, time
+    # Phase 1.9 campaign fix: requested (in WaveRequest.vehicles) but dropped before flight because no search lane
+    # survived the endurance budget without them (see SwarmOrchestrator._plan_fleet_frame_routes). Never armed or
+    # launched this wave: apply_wave must not charge them a sortie, flown time, or a turnaround/recharge wait.
+    not_launched: List[str] = field(default_factory=list)
 
 
 @dataclass
@@ -225,6 +231,8 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
     # (it includes ground time before take-off), so it is the conservative estimate. Without a span: a full charge.
     span = (float(res.sim_end_s) - float(req.sim_now_s)) if res.sim_end_s is not None else None
     for name in req.vehicles:
+        if name in res.not_launched:
+            continue   # dropped pre-flight (no search lane survived the budget): untouched, eligible next wave
         v = state.vehicles[name]
         v.sorties += 1
         if name in res.flown_s:
@@ -255,8 +263,13 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
                 continue
             hw = min(footprint_m(float(lane["alt"]))) / 2.0
             # credit with the lane's START time: the conservative (older) end of the observation
-            if state.coverage.credit_lane(float(lane["x"]), float(lane["y0"]), float(lane["y1"]), hw, t0):
-                merged += 1
+            try:
+                x0 = float(lane["x"])
+                if state.coverage.credit_segment((x0, float(lane["y0"])),
+                                                 (float(lane.get("x1", x0)), float(lane["y1"])), hw, t0):
+                    merged += 1
+            except (KeyError, TypeError, ValueError, CoverageHistoryError):
+                rejected += 1
     for u in res.unresolved:
         try:
             m = int(u["marker_id"])
@@ -275,7 +288,8 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
                         "coverage_lanes_merged": merged, "coverage_lanes_rejected": rejected,
                         "termination": res.termination_reason, "recovery": res.recovery_status,
                         "delivered": list(res.delivered_marker_ids), "detected": list(res.detected_marker_ids),
-                        "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s)})
+                        "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s),
+                        "not_launched": list(res.not_launched)})
     if res.recovery_status != SAFE_RECOVERY:
         return f"wave {req.index} recovery {res.recovery_status!r}: no further launch (operator per runbook)"
     if clock_problem is not None:
@@ -308,12 +322,13 @@ def wave_result_from_summary(summary: Any, vehicles: Sequence[str]) -> WaveResul
     unresolved = [{"marker_id": int(t["marker_id"]), "position": t.get("estimated_enu"),
                    "detected_at_s": t.get("detected_at_s")}
                   for t in targets if t.get("reporting_state") not in DELIVERED_STATES]
+    not_launched = [str(u) for u in (fd.get("not_launched") or [])]
     return WaveResult(termination_reason=str(d.get("termination_reason") or "UNKNOWN"),
                       recovery_status=tl.get("recovery_status"), delivered_marker_ids=delivered,
                       detected_marker_ids=detected, sim_end_s=sim_end,
                       flown_s={},          # not recorded per vehicle: apply_wave uses the wave's sim span instead
                       vehicle_outcomes={u: o for u, o in outcomes.items() if o != "ACTIVE"},
-                      observed_lanes=observed, unresolved=unresolved)
+                      observed_lanes=observed, unresolved=unresolved, not_launched=not_launched)
 
 
 # ----------------------------------------------------------------------------------------------- runner
@@ -367,20 +382,27 @@ class MissionCampaign:
         """Wait for sim time to reach t_s (recharge). False if no sim clock is available or it stops advancing."""
         if self.sim_now is None:
             return False
-        waited_polls, last = 0, None
+        if not math.isfinite(self.cfg.wait_poll_wall_s) or self.cfg.wait_poll_wall_s <= 0:
+            return False
+        waited_polls = 0
         while True:
             now = await self.sim_now()
             if now is not None:
-                self.state.sim_now_s = max(self.state.sim_now_s, float(now))
-            if self.state.sim_now_s >= t_s:
-                return True
-            if now is not None and last is not None and now <= last:
+                try:
+                    now = float(now)
+                except (TypeError, ValueError, OverflowError):
+                    return False
+                if not math.isfinite(now):
+                    return False
+            if now is not None and now > self.state.sim_now_s:
+                self.state.sim_now_s = now
+                waited_polls = 0
+            else:
                 waited_polls += 1
                 if waited_polls * self.cfg.wait_poll_wall_s > 120.0:     # sim clock frozen for 2 min of wall time
                     return False
-            else:
-                waited_polls = 0
-            last = now
+            if self.state.sim_now_s >= t_s:
+                return True
             await self.sleep(self.cfg.wait_poll_wall_s)
 
     async def run(self) -> Dict[str, Any]:
@@ -392,7 +414,8 @@ class MissionCampaign:
                 t = next_ready_time(cfg, s)
                 logger.info("Campaign waiting for recharge: %s", why)
                 if t is None or not await self._wait_until(t):
-                    s.verdict, s.detail = "FLEET_EXHAUSTED", f"could not wait for recharge ({why})"
+                    reason = "no simulation clock supplied" if self.sim_now is None else "simulation clock unavailable or stalled"
+                    s.verdict, s.detail = "FLEET_EXHAUSTED", f"could not wait for readiness: {reason} ({why})"
                     break
                 continue
             if verdict != "CONTINUE":

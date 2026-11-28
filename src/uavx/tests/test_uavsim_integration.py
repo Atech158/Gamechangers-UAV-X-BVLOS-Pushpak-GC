@@ -268,6 +268,12 @@ def test_missing_and_invalid_manifest_handling(tmp_path=None):
 
 def test_heartbeat_timeout_behavior():
     """Verify bounded timeout on an inactive / non-responding port."""
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    except PermissionError:
+        import pytest
+        pytest.skip("UDP sockets are unavailable in this environment")
+    probe.close()
     adapter = UAVSimEnvironmentAdapter()
     test_vehicle = UAVSimVehicle(
         name="test_timeout_uav",
@@ -459,3 +465,23 @@ if __name__ == "__main__":
     test_verification_table_formatting()
     print("  [PASS] test_verification_table_formatting", flush=True)
     print("All 9 test cases passed successfully!", flush=True)
+
+
+def test_first_autonomous_1km_geometry():
+    import yaml
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[3] / "config" / "first_autonomous_10uav.yaml"
+    cfg = yaml.safe_load(path.read_text())
+    assert cfg["gcs"]["local_x_m"] == -615.0
+    gf = cfg["safety"]["geofence"]
+    assert gf["min_x"] <= -630 and gf["max_x"] >= 500
+    assert gf["min_y"] <= -500 and gf["max_y"] >= 500
+    for i in range(24):
+        x, y = -606 - (i // 6) * 6, -15 + (i % 6) * 6
+        assert gf["min_x"] <= x <= gf["max_x"] and gf["min_y"] <= y <= gf["max_y"]
+    safety = cfg["flight_backend"]["fleet_safety"]
+    margin = safety["hold_drift_m"]
+    for x, y in safety["holding_points"].values():
+        assert gf["min_x"] + margin <= x <= gf["max_x"] - margin
+        assert gf["min_y"] + margin <= y <= gf["max_y"] - margin

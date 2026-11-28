@@ -90,6 +90,13 @@ class SafetyConfig:
     speed_noise_tolerance_mps: float = 0.0  # telemetry noise allowance above the limit; 0 = legacy behaviour
     geofence: GeofenceConfig = field(default_factory=GeofenceConfig)
     battery: BatteryConfig = field(default_factory=BatteryConfig)
+    separation_guard: str = "none"
+
+    def __post_init__(self) -> None:
+        if self.separation_guard not in ("none", "brake_backoff"):
+            raise ValueError(f"unknown separation_guard: {self.separation_guard!r}")
+        if self.separation_guard == "brake_backoff" and self.max_flight_speed_mps > 5.0:
+            raise ValueError("brake_backoff requires max_flight_speed_mps <= 5.0")
 
 
 @dataclass
@@ -278,6 +285,8 @@ class PerceptionConfig:
     verification_candidate_max_age_s: float = 120.0
     coverage_max_pose_age_s: float = 1.0
     coverage_max_tilt_deg: float = 30.0
+    coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
+    coverage_max_altitude_m: float = 25.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
 
 
@@ -332,6 +341,11 @@ class FlightBackendConfig:
 
 
 @dataclass
+class PlannerConfig:
+    enforce_plan_budget: bool = True
+
+
+@dataclass
 class MissionConfig:
     mission: MissionInfo
     gcs: GCSConfig
@@ -340,6 +354,7 @@ class MissionConfig:
     points_of_interest: List[PointOfInterest]
     fleet: List[UAVConfig]
     logging: LoggingConfig
+    planner: PlannerConfig = field(default_factory=PlannerConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     perception: PerceptionConfig = field(default_factory=PerceptionConfig)
     mesh: MeshConfig = field(default_factory=MeshConfig)
@@ -388,6 +403,7 @@ def load_mission_config(
     safety = SafetyConfig(
         min_separation_m=float(s.get("min_separation_m", MIN_SEPARATION_M)),
         max_flight_speed_mps=float(s.get("max_flight_speed_mps", MAX_FLIGHT_SPEED_MPS)),
+        separation_guard=str(s.get("separation_guard", "none")),
         max_poi_reporting_latency_s=float(s.get("max_poi_reporting_latency_s", MAX_POI_REPORTING_LATENCY_S)),
         speed_noise_tolerance_mps=float(s.get("speed_noise_tolerance_mps", 0.0)),
         geofence=GeofenceConfig(
@@ -540,6 +556,8 @@ def load_mission_config(
             max_marker_id=int(perc.get("max_marker_id", 9)),
             coverage_max_pose_age_s=float(perc.get("coverage_max_pose_age_s", PerceptionConfig.coverage_max_pose_age_s)),
             coverage_max_tilt_deg=float(perc.get("coverage_max_tilt_deg", PerceptionConfig.coverage_max_tilt_deg)),
+            coverage_min_altitude_m=float(perc.get("coverage_min_altitude_m", PerceptionConfig.coverage_min_altitude_m)),
+            coverage_max_altitude_m=float(perc.get("coverage_max_altitude_m", PerceptionConfig.coverage_max_altitude_m)),
             hfov_deg=float(perc.get("hfov_deg", PerceptionConfig.hfov_deg)),
             vfov_deg=float(perc.get("vfov_deg", PerceptionConfig.vfov_deg)),
             enable_ai_guidance=bool(perc.get("enable_ai_guidance", False)),
@@ -614,6 +632,7 @@ def load_mission_config(
         points_of_interest=pois,
         fleet=fleet,
         logging=logging_cfg,
+        planner=PlannerConfig(enforce_plan_budget=raw.get("planner", {}).get("enforce_plan_budget", True)),
         search=search_cfg,
         perception=perception_cfg,
         mesh=mesh_cfg,

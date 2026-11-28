@@ -214,6 +214,21 @@ def _quat_to_matrix(q: Tuple[float, float, float, float]) -> np.ndarray:
 NADIR_Q = (math.sqrt(0.5), 0.0, -math.sqrt(0.5), 0.0)       # pitch -90 degrees, FRD
 
 
+def mount_rpy_deg_to_gimbal_q(roll_deg: float, pitch_deg: float, yaw_deg: float) -> Tuple[float, float, float, float]:
+    """Convert MAVLink MOUNT_ORIENTATION Euler angles (deg) to the gimbal quaternion FrameCoverage uses.
+
+    Official UAVSim manual §5.2: DO_MOUNT_CONTROL pitch -90° is nadir. That attitude is NADIR_Q.
+    """
+    r, p, y = (math.radians(float(roll_deg)), math.radians(float(pitch_deg)), math.radians(float(yaw_deg)))
+    cr, sr = math.cos(r / 2.0), math.sin(r / 2.0)
+    cp, sp = math.cos(p / 2.0), math.sin(p / 2.0)
+    cy, sy = math.cos(y / 2.0), math.sin(y / 2.0)
+    return (cr * cp * cy + sr * sp * sy,
+            sr * cp * cy - cr * sp * sy,
+            cr * sp * cy + sr * cp * sy,
+            cr * cp * sy - sr * sp * cy)
+
+
 def camera_off_nadir_deg(gimbal_q: Optional[Tuple[float, float, float, float]]) -> Optional[float]:
     """Angle between the optical axis and straight down. None if the gimbal has not reported an attitude."""
     if gimbal_q is None or any(not math.isfinite(c) for c in gimbal_q):

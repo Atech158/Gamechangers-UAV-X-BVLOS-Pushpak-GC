@@ -1,0 +1,13 @@
+# HEAD e47756a51e628be9c3edaecd32236250d6a827d7 + working-tree serial endurance budgeting; 2026-11-27T00:00:00Z
+# command: timeout 300 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_fleet_search_executor.py
+...............
+15 passed in 6.70s
+
+# command: timeout 500 ~/uavx-env/bin/python -m pytest -q -p no:cacheprovider src/uavx/tests/test_p1_4_fleet_search_plan.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_p1_4_nav_stall_new_leg.py src/uavx/tests/test_fleet_transition_plan.py src/uavx/tests/test_phase2f_1b_fleet_safety.py src/uavx/tests/test_phase2f_1c0_safety.py src/uavx/tests/test_phase2f_multi_uav.py src/uavx/tests/test_phase2g_1_search_sweep.py src/uavx/tests/test_phase2d_fix_failsafe.py src/uavx/tests/test_p1_3_horizontal_executor.py src/uavx/tests/test_phase1_1_first_flight.py
+........................................................................ [ 17%]
+........................................................................ [ 35%]
+........................................................................ [ 53%]
+........................................................................ [ 70%]
+........................................................................ [ 88%]
+...............................................                          [100%]
+407 passed in 188.79s (0:03:08)

@@ -79,7 +79,7 @@ class ArduPilotFlightInterface:
         uav_id: str,
         sysid: int = 1,
         mavlink_endpoint: str = "udpin:127.0.0.1:14650",
-        spawn_enu: Tuple[float, float, float] = (-356.0, 0.0, 0.2),
+        spawn_enu: Tuple[float, float, float] = (-356.0, 0.0, 0.2),  # unused after manifest bind; do not treat as world geometry
         camera_topic: Optional[str] = None,
         max_speed_mps: float = 5.0,
     ):
@@ -118,6 +118,7 @@ class ArduPilotFlightInterface:
         self._abort_event = threading.Event()
         # Autopilot boot time (s) from time_boot_ms; follows the lock-stepped simulation clock.
         self.autopilot_time_s: Optional[float] = None
+        self.position_time_s: Optional[float] = None
         # UAVTelemetryState stamps last_position_update_s at construction; this records a real position.
         self.position_received = False
         # Phase 2D: monotonic receive times for link health, independent of the simulation clock.
@@ -166,6 +167,8 @@ class ArduPilotFlightInterface:
         self.gimbal_q: Optional[tuple] = None   # GIMBAL_DEVICE_ATTITUDE_STATUS.q (w, x, y, z), None until reported
         # Phase 2F-1c-A evidence only (no control logic reads these): raw values exactly as reported.
         self.battery_remaining_raw: Optional[int] = None   # SYS_STATUS.battery_remaining; -1 = autopilot unknown
+        self.ekf_flags: Optional[int] = None
+        self.ekf_pos_horiz_variance: Optional[float] = None
         self.landed_state_raw: Optional[int] = None        # EXTENDED_SYS_STATE.landed_state; None = never received
 
     @property
@@ -613,6 +616,22 @@ class ArduPilotFlightInterface:
             self._telemetry.flight_mode = self._conn.flightmode
             self._telemetry.armed = bool(self._conn.motors_armed())
 
+            # Request EXTENDED_SYS_STATE at 1 Hz from the bound autopilot.
+            self._conn.mav.command_long_send(
+                self._target_system, self._target_component,
+                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, 245, 1000000, 0, 0, 0, 0, 0)
+            # Request actual gimbal telemetry; the mount command alone is not
+            # evidence of its attitude and must never be used as a substitute.
+            # Official UAVSim §5.2 uses the MAVLink mount (DO_MOUNT_CONTROL), which
+            # reports MOUNT_ORIENTATION (158). Also request the gimbal-device status.
+            for msg_id in (
+                    getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_MOUNT_ORIENTATION', 158),
+                    getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285)):
+                self._conn.mav.command_long_send(
+                    self._target_system, self._target_component,
+                    mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
+                    msg_id, 200000, 0, 0, 0, 0, 0)
+
             # Update initial telemetry from incoming stream
             self.poll_telemetry(timeout_s=1.0)
 
@@ -691,6 +710,7 @@ class ArduPilotFlightInterface:
                 # ArduPilot NED: x=North, y=East, z=Down
                 # UAV-X ENU: East = y, North = x, Up = -z
                 self._telemetry.local_x_m = float(msg.y) + off_e   # East
+                self.position_time_s = boot_ms / 1000.0 if boot_ms is not None else None
                 self._telemetry.local_y_m = float(msg.x) + off_n   # North
                 self._telemetry.local_z_m = float(-msg.z)  # Up
                 self._telemetry.relative_altitude_m = float(-msg.z)
@@ -702,6 +722,7 @@ class ArduPilotFlightInterface:
                 self._telemetry.last_update_s = now
                 rx = time.monotonic()
                 self._rx_monotonic["position"] = rx
+                self._rx_monotonic["velocity"] = rx
                 self._telemetry.pos_rx_monotonic = rx
                 self._telemetry.vel_rx_monotonic = rx
                 self._telemetry.pos_boot_time_s = (float(boot_ms) / 1000.0
@@ -764,13 +785,22 @@ class ArduPilotFlightInterface:
                 self._telemetry.ekf_flags = int(msg.flags)
                 self._telemetry.ekf_pos_horiz_variance = float(msg.pos_horiz_variance)
                 self._telemetry.ekf_rx_monotonic = self._rx_monotonic["ekf"] = time.monotonic()
+                self.ekf_flags = int(msg.flags)
+                self.ekf_pos_horiz_variance = float(msg.pos_horiz_variance)
 
             elif mtype == "EXTENDED_SYS_STATE":
                 self.landed_state_raw = int(msg.landed_state)              # 2F-1c-A: 1 = ON_GROUND, 0 = UNDEFINED
                 self._rx_monotonic["extended_sys_state"] = time.monotonic()
 
+            elif mtype == "MOUNT_ORIENTATION":
+                # Official mount telemetry (manual §5.2). Pitch -90° is nadir.
+                from uavx.perception.camera_pipeline import mount_rpy_deg_to_gimbal_q
+                self.gimbal_q = mount_rpy_deg_to_gimbal_q(msg.roll, msg.pitch, msg.yaw)
+                self._rx_monotonic["gimbal"] = time.monotonic()
+
             elif mtype == "GIMBAL_DEVICE_ATTITUDE_STATUS":
                 self.gimbal_q = tuple(float(c) for c in msg.q)
+                self._rx_monotonic["gimbal"] = time.monotonic()
 
             elif mtype == "HOME_POSITION":
                 if self.world_frame_ok:
@@ -1164,7 +1194,7 @@ class ArduPilotFlightInterface:
         Explicit return-to-spawn navigation.
         CRITICAL SAFETY RULE: Never use ArduPilot native RTL because UAVSim sets
         ArduPilot home at (0, 0, 0) in the forest center. We navigate explicitly
-        to the manifest spawn coordinates on the western apron (-356m, y, alt),
+        to the manifest spawn coordinates on the vehicle's own pad,
         then command LAND.
         """
         target_spawn = spawn_enu or self.spawn_enu

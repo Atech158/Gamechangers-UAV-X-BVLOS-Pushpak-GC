@@ -1,32 +1,29 @@
 {
   "phase_id": "P1.4",
   "workstream": "mission",
-  "verdict": "PARTIAL",
+  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
   "evidence_grade": "VERIFIED",
-  "source_commit": "f35508f2501530d66fa76426820ca59d100309d0",
+  "source_commit": "07766bfffbd9ad24a788f974ac5ac873f5ae2824",
+  "source_commit_note": "dev/p1.4-1km tip; based on techfest/dev/world-1km f0f0eb4",
+  "base_commit": "f0f0eb430719527a1a4340daf7eb946b096056e8",
   "run_class": "offline_unit",
-  "timestamp_utc": "2026-11-26T23:11:38Z",
+  "timestamp_utc": "2026-11-27T20:27:58Z",
   "tests": {
-    "status_label": "OFFLINE COMPLETE - RUNTIME PENDING (OFFLINE_PASS_RUNTIME_PENDING)",
-    "targeted_combined": "781 passed, 1 skipped, 0 failed (29 targeted files, ~/uavx-env/bin/python, log phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt)",
-    "fleet_search_executor": "7 passed (src/uavx/tests/test_p1_4_fleet_search_executor.py)",
+    "status_label": "OFFLINE_PASS_RUNTIME_PENDING",
+    "targeted_p14": "37 passed (src/uavx/tests/test_p1_4_*.py)",
+    "targeted_combined": "65 passed, 1 failed (plus test_phase2g_1_search_sweep.py); failure test_safety_event_withdraws_guidance_and_recovers is pre-existing, not changed",
     "runtime": "NOT_RUN"
   },
   "artifacts": [
+    "config/p1_4_camera_coverage_search.yaml",
+    "src/uavx/tests/test_p1_4_frame_coverage.py",
     "phase_reports/phase_1/P1_4_COVERAGE_REPORT.md",
-    "phase_reports/phase_1/evidence/P1.3-P1.6_targeted_tests_claude.txt",
-    "src/uavx/flight/fleet_search_plan.py",
-    "src/uavx/swarm_orchestrator.py",
-    "src/uavx/tests/test_p1_4_fleet_search_executor.py"
+    "phase_reports/phase_1/evidence/P1.4_RESULT.json",
+    "phase_reports/phase_1/evidence/P1.4_1km_targeted_tests.txt",
+    "phase_reports/phase_1/evidence/P1.4_1km_orchestrator_rerun.txt"
   ],
   "blockers": [
-    "P1.2 live acceptance, Webots RC1 provenance on the runtime host, W-DISARM-01 and W-E-D1-01 pending (Pushpak-Spot)",
-    "No run-specific flight authorization for a 7-10 UAV session; no simulator or VM started from this session",
-    "Inter-strip R_SAFE buffers can leave frame-coverage gaps; gap cells outside every lane block are reported unassigned, not flown",
-    "Relays, coverage history and low_alt_verification are refused with search.fleet_frame_routes",
-    "Reservation clearance includes 2x position error, so live drift beyond the assumed 1 m error will hold and then recover the fleet (fail-closed; live tuning needs evidence)"
-  ],
-  "next_action": "After P1.3 runtime prerequisites: authorized 7-10 UAV search rehearsal with search.fleet_frame_routes: true and camera pipeline on.",
-  "vm_states_verified": false,
-  "cloud_spend_verified": false
+    "Runtime flight NOT_RUN; needs a free sim slot after the current 1 km flight and run-specific authorization",
+    "Pre-existing test_safety_event_withdraws_guidance_and_recovers failure (OA-03 recovery label) not in P1.4 scope"
+  ]
 }

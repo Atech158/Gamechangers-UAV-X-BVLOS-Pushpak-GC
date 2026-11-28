@@ -50,6 +50,13 @@ comms:
   failure_consecutive_ticks: 5   # N ticks of lost packets to declare link/node failure
   recovery_timeout_s: 15.0
 
+# Search profile: any search_sweep mission (no short_hop) flies the validated fleet-frame routes at one shared,
+# airspace-reserved layer instead of per-vehicle altitude layering. Layering alone (5 m steps) cannot hold the
+# safety.min_separation_m barrier once two vehicles' tracks cross; validated routes enforce it by construction
+# (src/uavx/swarm_orchestrator.py, src/uavx/flight/fleet_search_plan.py). Needed for any fleet size, not only 7-10.
+search:
+  fleet_frame_routes: true
+
 # Points of Interest (10 Dynamic POIs well-distributed within 1000m x 1000m operational arena)
 points_of_interest:
   # --- Initial Spawns (Available at T=0s) ---

@@ -1,0 +1,8 @@
+# Orchestrator re-run 2026-11-28 01:57 IST (Asia/Calcutta)
+# Worktree: /home/azureuser/uavx-wt-p1.4-1km  branch dev/p1.4-1km  base f0f0eb4 (techfest/dev/world-1km)
+# Cherry-picked unique P1.4 files from 6a46ea4; kept world-1km swarm_orchestrator coverage fallback (f0f0eb4).
+# Config GCS/geofence retargeted to 1 km campaign numbers from first_autonomous_10uav.yaml (GCS x=-615, fence -650..520 / -520..520). Search/coverage extents still omitted (manifest-derived).
+# test_p1_4_*.py: 37 passed in 15.64s
+# test_p1_4_*.py + test_phase2g_1_search_sweep.py: 65 passed, 1 failed
+# Failure test_safety_event_withdraws_guidance_and_recovers is pre-existing (same assertion on 566fee0 and f0f0eb4 lineage). Not changed.
+# Runtime: NOT_RUN. No simulator started.
