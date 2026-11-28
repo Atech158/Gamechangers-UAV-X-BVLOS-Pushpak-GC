@@ -64,4 +64,13 @@ def test_v2_only_changes_documented_detector_settings():
     expected['mission']['name'] = 'Phase1_5_OneUAV_Detector_Search_V2'
     expected['perception']['object_survivor_conf'] = 0.25
     expected['perception']['object_imgsz'] = 960
+    # P1.5-1UAV-DETECTOR-05 fix: object classes verify/report independent of any ArUco marker. Opt-in, so only v2
+    # turns it on; code defaults stay off (config.py PerceptionConfig.object_report_enabled = False).
+    expected['perception']['object_report'] = {
+        'enabled': True, 'min_observations': 3, 'min_class_share': 0.6, 'min_mean_confidence': 0.3,
+    }
+    # DETECTOR-05 TASK 2: 600.0 was a tighter cap than the existing endurance/landing-reserve math already
+    # allowed (~840 s); 800.0 uses more of that already-safe margin without touching any reserve or battery
+    # parameter. See the comment beside it in the v2 file.
+    expected['flight_backend']['search_sweep']['max_search_sim_s'] = 800.0
     assert v2 == expected
