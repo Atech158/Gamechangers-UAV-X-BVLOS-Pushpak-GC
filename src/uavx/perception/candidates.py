@@ -94,7 +94,7 @@ class CandidateTracker:
 def search_observation_allowed(phase, pose, point, extent, *, recovering=False, min_altitude_m=5.0):
     """Require a search-time pose and projected target inside the permitted search rectangle.
 
-    Missing gimbal_q is allowed: the camera pipeline already treats that as nadir.
+    The caller must provide a point projected using a known camera attitude.
     """
     if phase != "SEARCH" or recovering or pose is None:
         return False
