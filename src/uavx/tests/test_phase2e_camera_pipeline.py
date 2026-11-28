@@ -65,11 +65,11 @@ def frame_of(image, seq, stamp, uav=UAV, encoding="rgb8"):
                           image.shape[1] * (image.shape[2] if image.ndim == 3 else 1), image.tobytes())
 
 
-def make_pipeline(confirm=2):
+def make_pipeline(confirm=2, pose_max_age_s=cp.POSE_MAX_AGE_S):
     poses, clock = PoseHistory(), SimClockTracker()
     detector = ArUcoDetector(hfov_deg=math.degrees(CAMERA_HFOV_RAD), tuned_for_small_markers=True,
                              candidate_verification_enabled=False)
-    return CameraPipeline(detector, poses, clock, confirm_frames=confirm), poses, clock
+    return CameraPipeline(detector, poses, clock, confirm_frames=confirm, pose_max_age_s=pose_max_age_s), poses, clock
 
 
 def pose_at(z=20.0, x=-300.0, y=10.0, yaw=0.0, t=100.0, q=NADIR_Q):
@@ -217,9 +217,10 @@ def test_tilted_gimbal_changes_the_estimate_and_is_measured():
     assert y == pytest.approx(20.0 * math.tan(math.radians(20.0)), abs=1e-6) and x == pytest.approx(0.0, abs=1e-6)
 
 
-def test_pose_with_no_gimbal_report_is_taken_as_commanded():
+def test_pose_with_no_gimbal_report_cannot_be_projected():
     pose = PoseSample(1.0, 5.0, 6.0, 20.0, 0.0, None)
-    assert project_pixel_to_ground(W / 2.0, H / 2.0, W, H, pose) == pytest.approx((5.0, 6.0))
+    with pytest.raises(ValueError, match="camera attitude"):
+        project_pixel_to_ground(W / 2.0, H / 2.0, W, H, pose)
 
 
 def test_ray_above_the_horizon_cannot_be_projected():
@@ -315,6 +316,39 @@ def test_stale_pose_is_not_used_to_place_a_target():
     image = render(pose_at(), [(6, -295.0, 12.0)])
     results = [pipeline.process(frame_of(image, 10 + i, 105.0 + i * 0.1)) for i in range(3)]   # pose is 5 s old
     assert all(r.detections == [] for r in results) and pipeline.unlocated_sightings == 3
+
+
+def test_pose_max_age_s_is_configurable_and_still_rejects_genuinely_old_poses():
+    """Phase 1.7 fix: missions with a wall-paced telemetry stream and RTF > 1 (measured on
+    P1.7-2UAV-MULTIHOP-03: RTF up to 6.96, a 5 Hz wall stream -> up to 1.39 simulated seconds between fresh poses)
+    need a wider, still-justified gate (config PerceptionConfig.detect_max_pose_age_s). The default (module
+    POSE_MAX_AGE_S) is unchanged for every other mission."""
+    pipeline, poses, clock = make_pipeline(pose_max_age_s=1.5)
+    assert pipeline.pose_max_age_s == 1.5
+    feed_pose(poses, clock, pose_at(t=100.0))
+    pipeline.process(frame_of(np.zeros((H, W, 3), np.uint8), 1, 100.0))    # establishes the clock offset
+    image = render(pose_at(), [(6, -295.0, 12.0)])
+    # 1.2 s old: within the configured 1.5 s gate, so it must still be located (unlike the default 1.0 s above).
+    results = [pipeline.process(frame_of(image, 10 + i, 101.2 + i * 0.1)) for i in range(2)]
+    assert all(r.detections == [] for r in results[:-1])
+    assert len(results[-1].detections) == 1
+    assert pipeline.unlocated_sightings == 0
+    # Still a tight gate: a genuinely old (5 s) pose keeps being rejected, not accepted just because it is wider.
+    pipeline2, poses2, clock2 = make_pipeline(pose_max_age_s=1.5)
+    feed_pose(poses2, clock2, pose_at(t=200.0))
+    pipeline2.process(frame_of(np.zeros((H, W, 3), np.uint8), 1, 200.0))
+    image2 = render(pose_at(), [(6, -295.0, 12.0)])
+    stale = [pipeline2.process(frame_of(image2, 10 + i, 205.0 + i * 0.1)) for i in range(3)]
+    assert all(r.detections == [] for r in stale) and pipeline2.unlocated_sightings == 3
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("nan"), float("inf")])
+def test_pose_max_age_s_must_be_a_usable_positive_number(bad):
+    poses, clock = PoseHistory(), SimClockTracker()
+    detector = ArUcoDetector(hfov_deg=math.degrees(CAMERA_HFOV_RAD), tuned_for_small_markers=True,
+                             candidate_verification_enabled=False)
+    with pytest.raises(ValueError, match="pose_max_age_s"):
+        CameraPipeline(detector, poses, clock, pose_max_age_s=bad)
 
 
 def test_vehicle_on_the_pad_cannot_place_a_target():

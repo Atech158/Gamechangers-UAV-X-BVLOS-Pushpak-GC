@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uavx.perception.camera_pipeline import PoseSample, project_pixel_to_ground
+from uavx.perception.camera_pipeline import NADIR_Q, PoseSample, project_pixel_to_ground
 from uavx.perception.candidates import CandidateTracker
 from uavx.perception.mission_reporting import MissionReportingService
 from uavx.perception.objects import ObjectBox, ObjectDetectionResult
@@ -42,7 +42,7 @@ def service(vfov):
     return s
 
 
-POSE = PoseSample(10.0, 5.0, -3.0, 20.0, 30.0)
+POSE = PoseSample(10.0, 5.0, -3.0, 20.0, 30.0, NADIR_Q)
 
 
 def run(s):
@@ -71,3 +71,20 @@ def test_configured_vfov_changes_the_projection():
     expect = project_pixel_to_ground(610, 30, 640, 480, POSE, HFOV, vfov_rad=math.radians(60.0))
     assert narrow == pytest.approx([round(expect[0], 2), round(expect[1], 2)], abs=0.011)
     assert math.dist(narrow, square) > 1.0
+
+
+def test_search_gate_applies_at_submission_and_projected_candidate():
+    s = service(SQUARE_VFOV)
+    s.candidate_extent = (-10, 10, -10, 10)
+    allowed = {'value': False}
+    s.observation_gate = lambda uid, pose, point: allowed['value']
+    raw = SimpleNamespace(uav_id='uav0', seq=7, stamp_s=12.5, width=640, height=480)
+    result = SimpleNamespace(frame_bgr=None, observation=SimpleNamespace(observation_id='obs'))
+    s._submit_objects(result, raw, POSE)
+    assert not s.object_worker.submitted
+    allowed['value'] = True
+    s._submit_objects(result, raw, POSE)
+    allowed['value'] = False  # Result arrives after leaving search.
+    s._drain_objects()
+    assert not s.candidates.items  # Projected box is outside the ROI.
+    assert s.object_errors == 0

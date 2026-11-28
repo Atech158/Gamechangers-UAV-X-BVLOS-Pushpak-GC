@@ -46,7 +46,7 @@ from uavx.flight.uavsim_binding import (
     world_origin_from_manifest,
 )
 from uavx.search.frame_coverage import FrameCoverage
-from uavx.perception.camera_pipeline import PoseSample
+from uavx.perception.camera_pipeline import PoseSample, mount_rpy_deg_to_gimbal_q
 from uavx.perception.verification import VerificationCoordinator, TrafficPosition, plan_approach
 from uavx.flight.airspace_reservation import AirspaceReservations
 from uavx.perception.camera_router import FleetCameraRouter
@@ -116,6 +116,10 @@ from uavx.mesh import (
 
 
 logger = logging.getLogger(__name__)
+
+
+class FleetRoutePlanningError(ValueError):
+    """A fleet search could not be planned safely before flight."""
 
 
 @dataclass
@@ -252,7 +256,18 @@ class SwarmOrchestrator:
                 # Harness finding 2: layered 1-6 UAV search (5 m layer steps) cannot hold a 3-D R_SAFE when tracks
                 # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
                 # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
-                fleet_route_search = (fleet_routes_on and bool(getattr(fb_cfg, "search_sweep", None))
+                # Auto-enabling fleet-frame routes for any 2+ UAV search would also
+                # trip the unvalidated fleet_frame_routes + low_alt_verification gate.
+                # P1.7 is 1 searcher + 1 hover relay with low-alt verification: keep
+                # layered altitudes, serial waves, and in-flight separation instead.
+                # An explicit search.fleet_frame_routes: true still refuses as before.
+                low_alt_verification = bool(getattr(getattr(config, "perception", None), "low_alt_verification", False))
+                require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
+                                         and not self.fleet_safety_cfg.staged_departure
+                                         and len(self.uavsim_vehicles) >= 2
+                                         and not low_alt_verification)
+                fleet_route_search = ((fleet_routes_on or require_search_routes)
+                                      and bool(getattr(fb_cfg, "search_sweep", None))
                                       and not getattr(fb_cfg, "short_hop", None))
                 if fleet_route_search and len(self.uavsim_vehicles) < 2:
                     raise ValueError("search.fleet_frame_routes needs a fleet of at least two vehicles")
@@ -271,7 +286,10 @@ class SwarmOrchestrator:
                                  for v in self.uavsim_vehicles}
                     elif fleet_route_search:
                         # Phase 1.4: the validated fleet frame routes; the launch track is pad -> first lane point.
-                        self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
+                        try:
+                            self.fleet_frame_routes = self._plan_fleet_frame_routes(config, fb_cfg)
+                        except ValueError as exc:
+                            raise FleetRoutePlanningError(str(exc)) from exc
                         dropped = self.fleet_frame_routes.get("dropped_searchers") or []
                         if dropped:
                             # Phase 1.9 campaign fix: these searchers kept zero search lane once the endurance
@@ -314,6 +332,7 @@ class SwarmOrchestrator:
                     self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
                         self._altitude_ceiling(config), self.horizontal_transition_plan.altitude_m)
                 else:
+                    self._assign_gcs_facing_relay_layer(config)
                     self.altitude_plan = AltitudePlan(self.fleet_safety_cfg, self.fleet_identities,
                                                       ceiling_m=self._altitude_ceiling(config))
                 companion = fb_cfg.companion_heartbeat_sysid
@@ -769,7 +788,8 @@ class SwarmOrchestrator:
     # ------------------------------------------------------------------ Phase 2F-1b: multi-UAV launch and recovery
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
-        launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities)
+        launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities,
+                             min_separation_m=self.config.safety.min_separation_m)
         horizontal = getattr(self, "horizontal_transition_plan", None)
         if horizontal is not None:
             active_names = {v.name for v in active}
@@ -863,7 +883,7 @@ class SwarmOrchestrator:
                 except (KeyError, ValueError) as exc:
                     out.append(f"enforce_min_separation: fleet frame routes: {exc}")
             elif self.short_hop is None:
-                out.append("enforce_min_separation: only the short_hop profile can be checked before takeoff")
+                out.append("enforce_min_separation: no validated fleet frame routes or short_hop profile")
             else:
                 targets = self.short_hop.targets(active, self.altitude_plan)
                 out += min_separation_problems({v.name: (v.pad, targets[v.name][:2]) for v in active},
@@ -1399,7 +1419,140 @@ class SwarmOrchestrator:
         finally:
             self._staged_executor_active = False
 
+    def _pad_clearance_m(self) -> float:
+        return float(self.config.safety.min_separation_m) + 2.0 * self.fleet_safety_cfg.position_error_m
+
+    def _clearance_target(self, name: str, avoid_pads, need: float):
+        """A standoff at least `need` from every avoid pad and the vehicle's own pad.
+
+        A single step of length `need` away from the pad-cluster centroid is not
+        enough on the official 6 m row: two vehicles 24 m apart can share a wave,
+        and moving `need` along the row can land inside the next pad's 22 m bubble.
+        """
+        identities = {v.name: v for v in self.fleet_identities}
+        own = identities[name].pad
+        pads = list(avoid_pads) + [own]
+
+        def ok(pt):
+            return all(math.hypot(pt[0] - pad[0], pt[1] - pad[1]) >= need - 1e-9 for pad in pads)
+
+        routes = (self.fleet_frame_routes or {}).get("routes") or {}
+        for pt in routes.get(name) or ():
+            cand = (float(pt[0]), float(pt[1]))
+            if ok(cand):
+                return cand
+        cx = sum(p[0] for p in pads) / len(pads)
+        cy = sum(p[1] for p in pads) / len(pads)
+        dx, dy = own[0] - cx, own[1] - cy
+        nrm = math.hypot(dx, dy)
+        directions = ([(dx / nrm, dy / nrm)] if nrm else []) + [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)]
+        span = math.hypot(max(p[0] for p in pads) - min(p[0] for p in pads),
+                          max(p[1] for p in pads) - min(p[1] for p in pads))
+        max_d = need + span + need + 3.0
+        seen = set()
+        for ux, uy in directions:
+            key = (round(ux, 6), round(uy, 6))
+            if key in seen:
+                continue
+            seen.add(key)
+            d = need
+            while d <= max_d + 1e-9:
+                cand = (own[0] + d * ux, own[1] + d * uy)
+                if ok(cand):
+                    return cand
+                d += 1.0
+        # Last resort: due east beyond the cluster span (toward a typical west-apron search area).
+        return (own[0] + max_d, own[1])
+
+    def _airborne_near_pads(self, name: str, pads, need: float) -> bool:
+        st = self.drones[name].state
+        if not self._commandable(name)[0] or not all(math.isfinite(v) for v in
+                (st.local_x_m, st.local_y_m, st.relative_altitude_m)):
+            return True
+        if not (st.armed and st.relative_altitude_m > 0.5):
+            return True
+        return any(math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) <= need for pad in pads)
+
+    async def _clear_previous_wave(self, previous, next_wave, timeout_s: float) -> None:
+        """Move climbed vehicles out of the next wave's 22 m pad cluster before the next takeoff."""
+        if not previous or not next_wave:
+            return
+        cfg = self.fleet_safety_cfg
+        identities = {v.name: v for v in self.fleet_identities}
+        need = self._pad_clearance_m()
+        next_pads = [identities[n].pad for n in next_wave if n in identities]
+        movers = [u for u in previous if u in self._active_vehicle_ids()
+                  and self.climb_status.get(u) in ("CLIMBED", "CLIMBING")]
+        for u in movers:
+            if not self._airborne_near_pads(u, next_pads, need):
+                continue
+            target = self._clearance_target(u, next_pads, need + 3.0)
+            lat, lon = local_xy_to_gps(*target)
+            alt = self.altitude_plan.altitude(u)
+            sent = await self._dispatch(u, "goto_location", Owner.CLIMB, lat, lon, alt)
+            if not sent:
+                logger.warning("[%s] clearance transit NOT SENT; fail-closed wait still applies", u)
+        deadline = time.monotonic() + timeout_s
+        while True:
+            await self._takeoff_safety_tick({})
+            if self._progress_stopped():
+                return
+            blocking = [u for u in movers if self._airborne_near_pads(u, next_pads, need)]
+            if not blocking:
+                return
+            if time.monotonic() >= deadline:
+                self._request_stop("LAUNCH_CLEARANCE_NOT_CONFIRMED",
+                                   f"{blocking} still inside {need:g} m of the next pads")
+                return
+            await asyncio.sleep(self._tick_s())
+
+    async def _wait_wave_on_pad(self, wave: List[str], timeout_s: float) -> bool:
+        """Confirm fresh, disarmed positions on the manifest pads before launching."""
+        identities = {v.name: v for v in self.fleet_identities}
+        deadline = time.monotonic() + timeout_s
+        while True:
+            await self._takeoff_safety_tick({})
+            if self._progress_stopped():
+                return False
+            unconfirmed = []
+            for u in wave:
+                st = self.drones[u].state
+                ok, why = self._commandable(u)
+                if (not ok) and why.startswith("identity"):
+                    self._request_stop('LAUNCH_PAD_NOT_CONFIRMED',
+                                       f'{u}: position or disarmed state unconfirmed: {why}')
+                    return False
+                pad = identities[u].pad
+                reasons = []
+                if not ok:
+                    reasons.append(why or "not commandable")
+                if st.armed:
+                    reasons.append("armed")
+                finite = all(math.isfinite(v) for v in
+                             (st.local_x_m, st.local_y_m, st.relative_altitude_m))
+                if not finite:
+                    reasons.append("non-finite position")
+                elif st.relative_altitude_m > 0.5:
+                    reasons.append(f"altitude {st.relative_altitude_m:.2f} m")
+                if finite:
+                    offset = math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1])
+                    if offset > self.fleet_safety_cfg.max_pad_offset_m:
+                        reasons.append(
+                            f"live position ({st.local_x_m:.1f}, {st.local_y_m:.1f}) is "
+                            f"{offset:.1f} m from manifest pad {pad}")
+                if reasons:
+                    unconfirmed.append((u, "; ".join(reasons)))
+            if not unconfirmed:
+                return True
+            if time.monotonic() >= deadline:
+                u, why = unconfirmed[0]
+                self._request_stop('LAUNCH_PAD_NOT_CONFIRMED',
+                                   f'{u}: position or disarmed state unconfirmed: {why}')
+                return False
+            await asyncio.sleep(min(self._tick_s(), max(0.0, deadline - time.monotonic())))
+
     async def _takeoff_fleet_multi(self) -> None:
+
         """
         Deterministic launch (plan_launch): waves by sysid, each vehicle climbing vertically over its own pad to its
         own locked layer, each climb bounded by climb_timeout_wall_s. A vehicle that fails to arm, climb or reach its
@@ -1460,7 +1613,13 @@ class SwarmOrchestrator:
                     await asyncio.sleep(min(self._tick_s(), max(0.01, horizontal.step_s)))
             if not wave:
                 break  # Final vehicle must pass the same telemetry gate as earlier waves.
+            previous = [n for done in self.launch_waves[:self.launch_waves.index(wave)] for n in done]
+            await self._clear_previous_wave(previous, wave, cfg.climb_timeout_wall_s)
+            if self._progress_stopped():
+                return
             wave = [u for u in wave if u in self._active_vehicle_ids()]
+            if not await self._wait_wave_on_pad(wave, cfg.climb_timeout_wall_s):
+                return
             alts = {u: self.altitude_plan.lock(u) for u in wave}
             # 2F-1c-B: each climb is a task watched every tick (deadline, signals, safety); no 240 s blind wait.
             results = await self._climb_wave_monitored(wave, alts, cfg.climb_timeout_wall_s)
@@ -1803,10 +1962,14 @@ class SwarmOrchestrator:
         wait_start = time.monotonic()
         wait_limit = min(timeout_s, 5.0) if cfg.abort_on_pre_takeoff_telemetry_stale else timeout_s
         while True:
-            await self._takeoff_safety_tick({})  # supervise already armed or airborne vehicles
+            await self._takeoff_safety_tick({})  # keep already armed or airborne vehicles supervised
             if self._progress_stopped():
                 return {u: self.climb_status.setdefault(u, "TAKEOFF_FAILED") for u in wave}
-            unavailable = {u: why for u in wave for ok, why in [self._commandable(u)] if not ok}
+            unavailable = {}
+            for u in wave:
+                ok, why = self._commandable(u)
+                if not ok:
+                    unavailable[u] = why
             if not unavailable:
                 break
             if time.monotonic() - wait_start >= wait_limit:
@@ -1829,7 +1992,13 @@ class SwarmOrchestrator:
             for u, task in tasks.items():
                 if self.climb_status.get(u) == "CLIMBING" and task.done():
                     ok = (not task.cancelled()) and task.exception() is None and task.result() is True
-                    self.climb_status[u] = "CLIMBED" if ok else "TAKEOFF_FAILED"
+                    if not ok:
+                        self.climb_status[u] = "TAKEOFF_FAILED"
+                    else:
+                        st = self.drones[u].state
+                        if (self._commandable(u)[0] and st.armed and math.isfinite(st.relative_altitude_m)
+                                and abs(st.relative_altitude_m - alts[u]) <= cfg.layer_tolerance_m):
+                            self.climb_status[u] = "CLIMBED"
             climbing = [u for u in wave if self.climb_status.get(u) == "CLIMBING"]
             if not climbing:
                 break
@@ -1844,9 +2013,10 @@ class SwarmOrchestrator:
                     self.climb_status[u] = "CLIMB_TIMEOUT"
                     logger.error("[%s] climb exceeded %.0fs (climb task %s)", u, timeout_s, stop)
                 continue
-            pending = [tasks[u] for u in wave if self.climb_status.get(u) == "CLIMBING"]
+            pending = [tasks[u] for u in wave if self.climb_status.get(u) == "CLIMBING" and not tasks[u].done()]
             if not pending:
-                continue        # 2F-1c-D: every climb was interrupted in this tick (asyncio.wait rejects an empty set)
+                await asyncio.sleep(self._tick_s())
+                continue
             await asyncio.wait(pending, timeout=self._tick_s(), return_when=asyncio.FIRST_COMPLETED)
         return {u: self.climb_status[u] for u in wave}
 
@@ -3175,7 +3345,7 @@ class SwarmOrchestrator:
             # Handle DATA_MULE_ISOLATED return flight
             if dtn_state == "DATA_MULE_ISOLATED":
                 climb_alt = self._get_data_mule_climb_altitude(uav_id)
-                gcs_cfg = self.config.gcs
+                gcs_cfg = config.gcs
                 gcs_lat, gcs_lon, _ = self.bridge.local_cartesian_to_gps(gcs_cfg.local_x_m, gcs_cfg.local_y_m, climb_alt)
                 self.flight_logger.record_action(
                     uav_id=uav_id,
@@ -3499,6 +3669,32 @@ class SwarmOrchestrator:
                         for u, p in self.search_result.get("plans", {}).items()}
         return out
 
+    def _assign_gcs_facing_relay_layer(self, config: Any) -> None:
+        """Hold only the GCS-facing relay at min_layer_alt_m so the 3-D direct-GCS hop can close.
+
+        The reporting layer measures 3-D range. At base_layer_alt_m (20 m) the vertical gap
+        to a 1.5 m GCS already exceeds the 20 m * 0.9 planning budget, so chain_stations
+        correctly refuses that layer. min_layer_alt_m (15 m, tree-clearance floor) leaves
+        enough budget without weakening the 20 m organizer radius. Searchers keep the
+        normal base layer. Explicit altitude_overrides win.
+        """
+        sweep_raw = getattr(config.flight_backend, "search_sweep", None)
+        if not sweep_raw or not self.fleet_identities:
+            return
+        n_relays = int(sweep_raw.get("relays", 0) or 0) if isinstance(sweep_raw, dict) else int(getattr(sweep_raw, "relays", 0) or 0)
+        if n_relays < 1:
+            return
+        from uavx.flight.relay_plan import assign_roles
+        g = config.gcs
+        relays, _searchers = assign_roles(self.fleet_identities, 1, (float(g.local_x_m), float(g.local_y_m)))
+        if not relays:
+            return
+        relay = relays[0]
+        overrides = self.fleet_safety_cfg.altitude_overrides
+        if relay.name in overrides or str(relay.sysid) in overrides:
+            return
+        overrides[relay.name] = float(self.fleet_safety_cfg.min_layer_alt_m)
+
     def _plan_fleet_frame_routes(self, config: Any, fb_cfg: Any) -> Dict[str, Any]:
         """Phase 1.4: validated 7-10 UAV search routes at the shared layer, from the configured R_SAFE
         (safety.min_separation_m), camera FOV, manifest ROI and geofence. Raises if any pair of complete routes or
@@ -3522,7 +3718,7 @@ class SwarmOrchestrator:
                     getattr(self.uavsim_manifest, "roi", None)),
                 {v.name: alt for v in self.fleet_identities},
                 sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
-                config.safety.geofence, sweep.geofence_margin_m)
+                config.safety.geofence, sweep.geofence_margin_m, gcs_comm_range_m=float(g.comm_range_m))
             if relay.problems:
                 raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
             search_fleet = [v for v in self.fleet_identities if v.name in relay.searchers]
@@ -3657,6 +3853,14 @@ class SwarmOrchestrator:
                 from uavx.flight.fleet_search_plan import endurance_costs
                 trimmed = {name: [] for name in lanes}
                 costs = endurance_costs(routes, recovery_order, **budget)
+            if not any(lanes.values()):
+                raise ValueError('coverage plan has no search lanes')
+            coverage_extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
+                               max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            if any(not (coverage_extent[0] <= x <= coverage_extent[1] and
+                        coverage_extent[2] <= y <= coverage_extent[3])
+                   for segments in lanes.values() for segment in segments for x, y in segment):
+                raise ValueError('search lane outside frame coverage extent')
             # Only drop a searcher the endurance budget trimmed to nothing. A searcher whose pad never had a lane
             # to begin with (e.g. a column pad outside the ROI, Harness finding 2) is unrelated to this budget and
             # keeps flying its empty (pad-to-pad) route, same as before this fix.
@@ -3671,6 +3875,17 @@ class SwarmOrchestrator:
         return {"altitude_m": alt, "lanes": lanes, "routes": routes, "min_separation_m": sep, "position_error_m": err,
                 "unflown_lanes": trimmed, "endurance_cost_s": costs, "endurance_budget": budget,
                 "recovery_order": recovery_order, "relay_plan": relay, "dropped_searchers": sorted(dropped_searchers)}
+
+    @staticmethod
+    def _matching_lane_index(tracker, a, b, tol: float = 1e-6):
+        """Index of the search lane that is exactly the segment a→b (either direction), else None."""
+        for k, lane in enumerate(getattr(tracker, "lanes", ())):
+            if ((math.hypot(a[0] - lane.a[0], a[1] - lane.a[1]) <= tol
+                 and math.hypot(b[0] - lane.b[0], b[1] - lane.b[1]) <= tol)
+                    or (math.hypot(a[0] - lane.b[0], a[1] - lane.b[1]) <= tol
+                        and math.hypot(b[0] - lane.a[0], b[1] - lane.a[1]) <= tol)):
+                return k
+        return None
 
     @staticmethod
     def _fleet_route_plans(fr: Dict[str, Any], active: Sequence[Any], alts: Dict[str, float],
@@ -3691,7 +3906,12 @@ class SwarmOrchestrator:
                            "strip_index": k, "pad": tuple(route[0]), "altitude_m": alts[name],
                            "lane_spacing_m": round(us[1] - us[0], 2) if len(us) > 1 else 0.0,
                            "path_m": round(path, 1), "est_sim_s": round(path / sweep.cruise_mps, 1),
-                           "waypoints": [tuple(p) for p in route[1:-1]], "route": "FLEET_FRAME_ROUTE"}
+                           # Fly the full gated path (prefix + lanes + suffix). CoverageTracker and
+                           # imaging credit use only the real search lanes: a close-pad prefix/suffix
+                           # can leave an odd number of mid-path points (COVERAGE-08 ValueError).
+                           "waypoints": [tuple(p) for p in route[1:-1]],
+                           "lane_waypoints": [tuple(p) for p in pts] if lanes else [],
+                           "route": "FLEET_FRAME_ROUTE"}
         return plans
 
     async def _fleet_gap_revisits(self, fr, plans, ids, sweep, fly_to, withdrawn, res) -> None:
@@ -3774,7 +3994,8 @@ class SwarmOrchestrator:
                 for name, p in plans.items():
                     def profile(stations):
                         return _finite(connectivity_profile(p["pad"], p["waypoints"], p["altitude_m"], gcs,
-                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"]).__dict__)
+                            stations, relay_plan.safe_range_m, sweep.cruise_mps, pad=p["pad"],
+                            gcs_safe_range_m=relay_plan.gcs_safe_range_m).__dict__)
                     conn[name] = {"with_relays": profile(relay_plan.stations), "without_relays": profile([])}
             res["unflown_lanes"] = fleet_routes["unflown_lanes"]
             res["endurance_cost_s"] = fleet_routes["endurance_cost_s"]
@@ -3787,7 +4008,8 @@ class SwarmOrchestrator:
                 (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)),
                 sweep.relay_comm_range_m or float(self.config.comms.max_range_m),
                 sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s),
-                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget)
+                lane_last_seen=lane_seen, enforce_plan_budget=self.config.planner.enforce_plan_budget,
+                gcs_comm_range_m=float(g.comm_range_m))
         problems = history_problems + problems
         # Phase 2H-6: report-network monitor (passive, always on) and optional relay recovery (default off).
         monitor: Optional[ConnectivityMonitor] = None
@@ -3849,6 +4071,8 @@ class SwarmOrchestrator:
             self._termination_reason = self._stop_request
             return
         res["phase"] = self._mission_phase = "SEARCH"
+        # Re-assert nadir after the hold so capture legs start with a commanded downward gimbal.
+        await self._point_cameras()
         if fleet_routes is not None:
             # Search segments are reserved against every airborne vehicle (not only verifiers).
             self._airspace_reservations = AirspaceReservations(
@@ -3895,7 +4119,8 @@ class SwarmOrchestrator:
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
         endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
-        trackers = {u: CoverageTracker(p["waypoints"], p["strip_index"]) for u, p in plans.items()}
+        trackers = {u: CoverageTracker(p.get("lane_waypoints", p["waypoints"]), p["strip_index"])
+                    for u, p in plans.items()}
         res["coverage"] = {}
 
         # Runtime endurance deadline (searchers AND relays): `launch` and `queue_s` (recovery-queue position,
@@ -4014,8 +4239,22 @@ class SwarmOrchestrator:
                 if out:
                     return out
                 leg["reached"] += 1
-                prev = (x, y)
-                if i % 2 == 0:
+                arrived = (x, y)
+                if fleet_routes is not None:
+                    # Prefix/suffix transits are not lanes. Credit only a real search-lane segment.
+                    k = self._matching_lane_index(tracker, prev, arrived)
+                    if k is not None:
+                        t_end = now_s()
+                        if self._camera_ok_between(u_id, lane_start, t_end):
+                            tracker.mark(k, t_end)
+                            credit(u_id, prev, arrived, alt, lane_start, t_end)
+                        else:
+                            leg["lanes_not_imaged"].append(tracker.lanes[k].lane_id)
+                    if i + 1 < len(plan["waypoints"]):
+                        nxt = plan["waypoints"][i + 1]
+                        if self._matching_lane_index(tracker, arrived, nxt) is not None:
+                            lane_start = now_s()
+                elif i % 2 == 0:
                     lane_start = now_s()              # the lane's near end: imaging of this lane starts here
                 else:
                     t_end = now_s()
@@ -4024,6 +4263,7 @@ class SwarmOrchestrator:
                         credit(u_id, plan["waypoints"][i - 1], (x, y), alt, lane_start, t_end)
                     else:                             # 2G-3: flown inside a camera gap: NOT searched
                         leg["lanes_not_imaged"].append(tracker.lanes[i // 2].lane_id)
+                prev = arrived
             if not sweep.revisit or fleet_routes is not None:
                 return "COMPLETE"     # Phase 1.4: fleet revisits are frame-gap routes, validated after the lane pass
             # Phase 2G-2: revisit rounds for targets that appear after first coverage (budget- and endurance-bounded)
@@ -4226,7 +4466,8 @@ class SwarmOrchestrator:
             leg["outcome"] = out if isinstance(out, str) else repr(out)
             if fleet_routes is not None:
                 original = len(fleet_routes["lanes"][u_id]) + len(fleet_routes["unflown_lanes"][u_id])
-                leg["coverage_fraction"] = round(min(len(fleet_routes["lanes"][u_id]), leg["reached"] // 2) / original, 3) if original else 0.0
+                imaged = sum(1 for l in trackers[u_id].lanes if l.visits)
+                leg["coverage_fraction"] = round(min(len(fleet_routes["lanes"][u_id]), imaged) / original, 3) if original else 0.0
                 leg["unflown_lane_count"] = len(fleet_routes["unflown_lanes"][u_id])
             else:
                 leg["coverage_fraction"] = round(SearchSweep.coverage_fraction(plans[u_id]["waypoints"], leg["reached"]), 3)
@@ -4235,6 +4476,9 @@ class SwarmOrchestrator:
             if leg["outcome"] in ("COMPLETE", "ISOLATED", "SUSPENDED") or withdrawn(u_id):
                 continue
             await self._dispatch(u_id, "hold", Owner.MISSION)   # this vehicle only; recovered with the others
+        if self.verification is not None:
+            drain_ids = [u for u in ids if res["legs"].get(u, {}).get("outcome") == "COMPLETE" and not withdrawn(u)]
+            res["verification_drain_rounds"] = await self._drain_pending_verifications(drain_ids, alts)
         clock.update()
         res["sweep_sim_s"] = round(clock.sim_elapsed_s - sweep_start_sim, 1)
         if self._progress_stopped():
@@ -5143,7 +5387,7 @@ class SwarmOrchestrator:
         try:
             return ObjectDetectionWorker(SidecarObjectDetector(
                 p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
-                p.object_timeout_s), frame_stride=p.object_frame_stride)
+                p.object_timeout_s, survivor_conf=p.object_survivor_conf), frame_stride=p.object_frame_stride)
         except Exception:  # noqa: BLE001
             logger.exception("Object detection could not start; marker reporting continues without it")
             return None
@@ -5160,29 +5404,48 @@ class SwarmOrchestrator:
         if self.search_sweep is not None:
             gf = self.config.safety.geofence
             area = self.search_sweep.area(roi)
-            extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
-                      max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            from uavx.search.frame_coverage import sweep_coverage_extent
+            extent = sweep_coverage_extent(area, gf)
+            # Official UAVSim manual: search at 15–25 m. Intersect with the campaign fence.
+            min_alt = max(float(gf.min_alt_m), 0.0, float(self.perception_config.coverage_min_altitude_m))
+            max_alt = min(float(gf.max_alt_m), float(self.config.flight_backend.max_altitude_m),
+                          float(self.perception_config.coverage_max_altitude_m))
             self.frame_coverage = FrameCoverage(
                 extent, self.search_config.subcell_size_m,
                 {v.name: v.camera_topic for v in self.fleet_identities},
                 math.radians(self.perception_config.hfov_deg), self.perception_config.coverage_max_pose_age_s,
-                self.perception_config.coverage_max_tilt_deg, max(gf.min_alt_m, 0.0),
-                min(gf.max_alt_m, self.config.flight_backend.max_altitude_m),
+                self.perception_config.coverage_max_tilt_deg, min_alt, max_alt,
                 self.search_sweep.min_revisit_interval_sim_s)
         gcs = self.config.gcs
         # Phase 1.5: mission adapter: configured hfov/vfov and the declared camera topic reach object detections.
+        from uavx.perception.candidates import search_observation_allowed
+
+        def observation_gate(uav_id, pose, point):
+            drone = self.drones.get(uav_id)
+            if self._mission_phase != "SEARCH" or drone is None or uav_id in self.vehicle_outcomes:
+                return False
+            if str(getattr(drone.state, "flight_mode", "")).upper() in ("LAND", "RTL"):
+                return False
+            rec = self.landing_scheduler.recs.get(uav_id) if self.landing_scheduler else None
+            if rec is not None and rec.state.value != "QUEUED":
+                return False
+            return search_observation_allowed(self._mission_phase, pose, point, extent)
+
         self.reporting = MissionReportingService(
             self.relay_manager, self._reporting_positions,
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
             Path(self.flight_logger.run_dir) / "reporting", extent,
             ReportLinkConfig(max_range_m=float(self.config.comms.max_range_m),
+                             gcs_range_m=float(gcs.comm_range_m),
                              bandwidth_bytes_per_s=self.perception_config.report_bandwidth_bytes_per_s),
             deadline_s=float(self.config.safety.max_poi_reporting_latency_s),
             confirm_frames=self.perception_config.confirm_frames,
             known_reported_marker_ids=self.known_reported_marker_ids,
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
+            pose_max_age_s=self.perception_config.detect_max_pose_age_s,
             hfov_rad=math.radians(self.perception_config.hfov_deg),
             vfov_rad=math.radians(self.perception_config.vfov_deg),
+            observation_gate=observation_gate if self.search_sweep is not None else None,
             camera_topics={v.name: v.camera_topic for v in
                            (self.fleet_identities or identities_from_vehicles(self.uavsim_vehicles or []))})
         if self.perception_config.low_alt_verification:
@@ -5192,18 +5455,7 @@ class SwarmOrchestrator:
                 distance_m=self.perception_config.verification_association_m,
                 max_age_s=self.perception_config.verification_candidate_max_age_s,
                 timeout_s=self.perception_config.verification_timeout_s)
-            coordinator = self.verification
-            def assigned_confirmation(detection, observation, pose):
-                eligible = [c for c in coordinator.tracker.items if c.state != "VERIFIED"
-                            and 0 <= detection.details["frame_stamp_s"] - c.last_s <= coordinator.gate.max_age_s
-                            and math.dist(c.enu, detection.estimated_enu) <= coordinator.gate.distance_m]
-                assigned = len(eligible) == 1 and any(
-                    t.status == "ASSIGNED" and t.uav_id == detection.uav_id
-                    and t.candidate_id == eligible[0].candidate_id for t in coordinator.queue.tasks.values())
-                if len(eligible) > 1:
-                    coordinator.gate(detection, observation, pose)  # record ambiguity
-                return assigned and coordinator.confirmation(detection, observation, pose)
-            pipeline.confirmation_gate = assigned_confirmation
+            pipeline.confirmation_gate = self.verification.assigned_or_in_place_confirmation
         self.frame_receiver = FrameReceiver(port=self.perception_config.camera_frame_port)
         try:
             self.frame_receiver.start()
@@ -5334,6 +5586,33 @@ class SwarmOrchestrator:
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
 
+    async def _drain_pending_verifications(self, drain_ids: Sequence[str], alts: Mapping[str, float]) -> int:
+        """Phase 1.7 fix: a candidate that is QUEUED or still ASSIGNED when the last search lane is flown must get
+        its low-altitude divert BEFORE recovery starts (honest confirm-or-timeout), not be silently abandoned to
+        RTH. ``drain_ids`` are idle (COMPLETE, hovering) searchers; each gets repeated chances until every task
+        resolves to COMPLETED or ABANDONED - terminal states, since VerifierQueue.assign() never re-queues an
+        ABANDONED task - and _verification_at_waypoint's own verification_timeout_s bounds each attempt, so this
+        is bounded even when no safe or free searcher exists for a candidate. Returns the number of rounds run."""
+        if self.verification is None or not drain_ids or self._progress_stopped():
+            return 0
+        queue = self.verification.queue
+
+        def pending_tasks():
+            return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
+
+        rounds = 0
+        while drain_ids and pending_tasks() and not self._progress_stopped() and rounds < len(queue.tasks) + 10:
+            rounds += 1
+            before = {tid: t.status for tid, t in queue.tasks.items()}
+            for u_id in drain_ids:
+                if self._progress_stopped():
+                    break
+                await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
+            if len(queue.tasks) == len(before) and all(
+                    queue.tasks[tid].status == st for tid, st in before.items()):
+                break    # a full round with no status change: nothing further is assignable right now
+        return rounds
+
     def _free_verification_searchers(self, ids: Sequence[str]) -> Dict[str, Tuple[float, float, float]]:
         """Fresh, airborne, non-withdrawn positions of candidate searchers: the pool ``VerifierQueue.assign``
         picks the nearest (and safe) free one from, instead of always the vehicle at its own decision point."""
@@ -5360,7 +5639,9 @@ class SwarmOrchestrator:
         free = self._free_verification_searchers(ids)
         if u_id not in free:
             return None
-        altitude = min(self.perception_config.verify_max_alt_m, search_alt)
+        divert_alt_m = self.perception_config.verify_divert_alt_m
+        altitude = (min(self.perception_config.verify_max_alt_m, search_alt) if divert_alt_m is None
+                    else min(divert_alt_m, self.perception_config.verify_max_alt_m, search_alt))
         def is_safe(uid, c):
             return self._verification_path(uid, c.enu, altitude, self.perception_config.verify_max_alt_m) is not None
         coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
@@ -5370,7 +5651,14 @@ class SwarmOrchestrator:
             return None
         candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
         st = self.drones[u_id].state
-        deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        # Phase 1.7 fix (MULTIHOP-04): bound each divert attempt in SIM seconds (same clock VerifierQueue.expire()
+        # already uses via `stamp`), not wall seconds - at RTF 5.538 a wall-bounded 60 s attempt burned ~332 sim-s
+        # of battery per miss. sim_now_s() never regresses (SimClockTracker.now()), so a stalled frame feed holds
+        # the deadline rather than racing it.
+        def sim_now_s() -> float:
+            value = self.reporting.clock.now()
+            return stamp if value is None else value
+        deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
         async def abort(reason):
             self._verification_active_paths.pop(u_id, None)
             if task.status != "COMPLETED":
@@ -5394,7 +5682,7 @@ class SwarmOrchestrator:
         lat, lon = local_xy_to_gps(*candidate.enu)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, altitude):
             return await abort("unsafe")
-        while task.status == "ASSIGNED" and time.monotonic() < deadline:
+        while task.status == "ASSIGNED" and sim_now_s() < deadline_sim_s:
             if self._progress_stopped():
                 return await abort("stopped")
             if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
@@ -5411,11 +5699,11 @@ class SwarmOrchestrator:
         lat, lon = local_xy_to_gps(*xy)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, search_alt):
             return await abort("unsafe")
-        return_deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        return_deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
         while abs(self.drones[u_id].state.relative_altitude_m - search_alt) > 1.0:
             if self._progress_stopped():
                 return await abort("stopped")
-            if not safe(xy, search_alt, ceiling) or time.monotonic() >= return_deadline:
+            if not safe(xy, search_alt, ceiling) or sim_now_s() >= return_deadline_sim_s:
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
         self._verification_active_paths.pop(u_id, None)
@@ -5448,15 +5736,40 @@ class SwarmOrchestrator:
                     logger.exception("Detection reporting tick failed; flight is unaffected")
             await asyncio.sleep(0.05)
 
+    def _camera_attitude(self, uav_id: str, drone: Any):
+        """A static camera follows its manifest mount, not the autopilot gimbal."""
+        for vehicle in getattr(self, "uavsim_vehicles", ()):
+            if vehicle.name != uav_id:
+                continue
+            caps = vehicle.capabilities if isinstance(vehicle.capabilities, dict) else {}
+            sensors = caps.get("sensors", [])
+            cameras = [s for s in sensors if isinstance(s, dict) and s.get("id") == "camera"] if isinstance(sensors, list) else []
+            if not cameras and isinstance(caps.get("camera"), dict):
+                cameras = [caps["camera"]]
+            for camera in cameras:
+                if camera.get("mount") == "gimbal_static":
+                    try:
+                        pitch = float(camera["pitch_down_deg"])
+                        if not math.isfinite(pitch):
+                            return None
+                        return mount_rpy_deg_to_gimbal_q(0.0, -pitch, 0.0)
+                    except (KeyError, TypeError, ValueError):
+                        return None
+            break
+        return getattr(drone.iface, "gimbal_q", None)
+
     def _reporting_tick(self) -> None:
         for uav_id, drone in self.drones.items():
-            sim_s = getattr(drone, "sim_time_s", None)
+            sim_s = getattr(drone.iface, "position_time_s", getattr(drone, "sim_time_s", None))
             if sim_s is None:
                 continue
             state = drone.state
             self.telemetry_map.setdefault(uav_id, state)
             self.reporting.update_pose(uav_id, PoseSample(sim_s, state.local_x_m, state.local_y_m, state.relative_altitude_m,
-                                                          state.yaw_deg, getattr(drone.iface, "gimbal_q", None)))
+                                                          state.yaw_deg, SwarmOrchestrator._camera_attitude(self, uav_id, drone)))
+            clock = getattr(self.reporting, "clock", None)
+            if clock is not None and hasattr(clock, "observe_autopilot"):
+                clock.observe_autopilot(uav_id, sim_s)
         frames = self.frame_receiver.drain()
         self._camera_health(frames)
         frames_before_routing = list(frames)
