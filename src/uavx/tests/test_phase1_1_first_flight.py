@@ -400,7 +400,15 @@ def test_fault_inside_recovery_is_raised_and_starts_no_second_recovery(pad, tmp_
 def test_climb_supervision_fault_interrupts_the_climb_then_recovers(cf, tmp_path):  # noqa: F811
     orch = make(tmp_path, safety={"strict_prearm": False, "min_prearm_rtf": 0.0, "require_link_failsafe": False,
                                   "require_flight_pins": False})
-    orch._takeoff_safety_tick = boom
+    # _takeoff_safety_tick also runs during the pre-takeoff pad wait (empty tasks).
+    # The fixture's intent is a climb-supervision fault, so only raise once a climb
+    # task is being supervised.
+    orig = orch._takeoff_safety_tick
+    async def boom_once_climbing(tasks, *a, **k):
+        if tasks:
+            raise RuntimeError("injected mission bug")
+        return await orig(tasks, *a, **k)
+    orch._takeoff_safety_tick = boom_once_climbing
     run(orch)
     (f,) = cf.instances
     assert orch._termination_reason == "MISSION_FAULT"
