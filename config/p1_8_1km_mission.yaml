@@ -6,6 +6,7 @@ mission:
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
+  companion_heartbeat_sysid: 250
   uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
   uavsim_vehicle: null
   uavsim_vehicles: "2"          # two vehicles per campaign wave; manifest must match
