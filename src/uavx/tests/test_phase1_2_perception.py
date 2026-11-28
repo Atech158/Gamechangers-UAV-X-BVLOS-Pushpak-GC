@@ -213,6 +213,14 @@ def test_sidecar_round_trip_and_orphan_free_exit(sidecar):
     wait(lambda: not os.path.exists(f"/proc/{pid}"))
 
 
+def test_survivor_confidence_floor_preserves_scores_and_other_class_thresholds():
+    from scripts.object_detector_sidecar import retain_boxes
+    boxes = [[0, 0.014, [1, 1, 5, 5]], [0, 0.009, [1, 1, 5, 5]],
+             [2, 0.2, [1, 1, 5, 5]], [2, 0.3, [1, 1, 5, 5]]]
+    assert retain_boxes(boxes, 0.25, 0.01) == [boxes[0], boxes[3]]
+    assert retain_boxes(boxes, 0.25, 0.25) == [boxes[3]]
+
+
 @pytest.mark.parametrize("mode,code", [("names", "CLASS_MAP_MISMATCH"), ("silent", "BACKEND_UNAVAILABLE"), ("dead", "BACKEND_UNAVAILABLE")])
 def test_sidecar_start_failures(sidecar, mode, code):
     d = sidecar(mode)
@@ -323,6 +331,18 @@ def marker_frames(tmp_path, worker=None, ceiling=16.0):
 
 def submitted(s):
     return [p for p in s.link.all_packets]
+
+
+@pytest.mark.parametrize("altitude,confirmed", [(15.0, True), (15.06, True), (20.0, False)])
+def test_p1_6_verification_altitude_allows_search_noise(tmp_path, altitude, confirmed):
+    cfg = load_mission_config("config/p1_6_aruco_confirm.yaml")
+    s, feed, _ = marker_frames(tmp_path, ceiling=cfg.perception.verify_max_alt_m)
+    try:
+        feed(altitude, 3)
+        assert bool(submitted(s)) is confirmed
+        assert (s.pipeline.high_altitude_sightings > 0) is not confirmed
+    finally:
+        s.close()
 
 
 def test_high_altitude_sightings_never_report_or_start_the_clock(tmp_path):

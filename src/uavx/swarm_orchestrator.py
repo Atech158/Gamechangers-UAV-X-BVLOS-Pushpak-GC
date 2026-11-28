@@ -5322,7 +5322,7 @@ class SwarmOrchestrator:
         try:
             return ObjectDetectionWorker(SidecarObjectDetector(
                 p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
-                p.object_timeout_s), frame_stride=p.object_frame_stride)
+                p.object_timeout_s, survivor_conf=p.object_survivor_conf), frame_stride=p.object_frame_stride)
         except Exception:  # noqa: BLE001
             logger.exception("Object detection could not start; marker reporting continues without it")
             return None

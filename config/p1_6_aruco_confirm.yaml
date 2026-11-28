@@ -102,5 +102,5 @@ perception:
   # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
 
   aruco_dict_name: DICT_4X4_50
-  verify_max_alt_m: 15.0
+  verify_max_alt_m: 16.5  # allow altitude-hold noise above the 15 m search layer
   low_alt_verification: true
