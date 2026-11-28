@@ -1,12 +1,13 @@
 # EXPERIMENTAL_ASSUMPTION / PROVISIONAL: staged planning is unvalidated; not ready for flight.
 # Runtime must load safety_overlay.parm, webots_iris_documented.parm, uavsim_link_failsafe_overlay.parm.
 # brake_backoff measures 3D distance; official R_SAFE metric pending; report horizontal minimum in flight logs.
+evaluation_params_path: /home/azureuser/meity_grand_challenge/test/params.yaml
 planner:
-  enforce_plan_budget: false
+  enforce_plan_budget: true
 mission:
   name: EXPERIMENTAL_Autonomous_10UAV
   allotted_time_s: 2400.0 # EXPERIMENTAL_ASSUMPTION: wall/planning clock for serial 10-UAV cycle; battery 1200s + RTL unchanged
-  rth_deadline_s: 2100.0 # EXPERIMENTAL_ASSUMPTION: after allotted planning bypass; live battery RTL still on
+  rth_deadline_s: 2100.0 # EXPERIMENTAL_ASSUMPTION; live battery RTL still on
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -23,8 +24,9 @@ flight_backend:
   fleet_safety:                   # shared 20 m layer; physical and armed-pair checks are separate
     # PROVISIONAL — pending organizer written confirmation. Disarmed parked aircraft
     # are excluded from armed-pair separation but remain physical pad obstacles.
-    # Planner budget bypass is experimental; measurement and live safety gates still apply.
+    # The staged budget gate remains enforced until a real budget is implemented.
     staged_departure: true
+    departure: fanout        # concurrent candidate-route launch (flight/fanout_launch.py); see departure field
     # PROVISIONAL — pending organizer written confirmation; populate from measured evidence.
     a_min_mps2: 2.916  # OA-MEAS-BRAKE-03; PROVISIONAL
     processing_delay_s: 0.000773  # OA-MEAS-BRAKE-03
@@ -39,20 +41,8 @@ flight_backend:
     # command floor; live handover is 5.0 m and LAND is issued from there.
     descent_land_handover_alt_m: 3.0
     sourced_from: phase_reports/staged/measurements/OA-MEAS-BRAKE-03/stop_budget.json
-    # EXPERIMENTAL_ASSUMPTION: passes measured 38.4 m horizontal hold spacing
-    # against webots_v1_n10 manifest; official R_SAFE metric pending.
+    # Holding points are derived from the bound manifest forest west edge and pads.
     # The staged executor returns after hold/return and does not yet run search_sweep.
-    holding_points:
-      "1": [-390.0, -210.0]
-      "2": [-390.0, -90.0]
-      "3": [-390.0, 30.0]
-      "4": [-390.0, 90.0]
-      "5": [-390.0, 210.0]
-      "6": [-410.0, 250.0]
-      "7": [-410.0, -250.0]
-      "8": [-390.0, -150.0]
-      "9": [-390.0, -30.0]
-      "10": [-390.0, 150.0]
     base_layer_alt_m: 20.0
     layer_spacing_m: 5.0
     max_layer_alt_m: 40.0
@@ -68,7 +58,8 @@ flight_backend:
     require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
     link_failsafe_drill: true       # proven by a disarmed drill on every vehicle. Scenario must load the overlay parm
   search_sweep:                   # PROVISIONAL: search is configured but staged cycle currently returns before search
-    extent: [-500.0, -380.0, -100.0, 100.0]
+    # extent left unset: SearchSweep.area() falls back to the bound manifest's roi.mission_extent_enu,
+    # which works for both the 500x500 F10 world and the 1000x1000 shifted world without editing this file.
     overlap: 0.2
     cruise_mps: 5.0
     max_search_sim_s: 720.0
@@ -116,11 +107,11 @@ comms:
   recovery_timeout_s: 15.0
 search:
   fleet_frame_routes: true
+# Runtime binding places this test POI midway from the manifest GCS to the forest west edge.
 points_of_interest:
 - id: HOVER_STATION
   name: Test_Hover_Station
-  local_x_m: -550.0
-  local_y_m: 0.0
+  manifest_west_edge_midpoint: true
   latitude_deg: 47.397742
   longitude_deg: 8.541619952057593
   altitude_m: 508.0
@@ -139,8 +130,6 @@ perception:
   camera_pipeline_enabled: false   # same camera requirement as the two-vehicle profile
   camera_frame_port: 15800
   confirm_frames: 2
-  coverage_extent:
-  - -650.0
-  - -450.0
-  - -100.0
-  - 100.0
+  # coverage_extent left unset: config.PerceptionConfig defaults it to None, and
+  # SwarmOrchestrator falls back to the bound manifest's roi.mission_extent_enu
+  # (same fallback P1.3 gave the coverage-fallback path; works for either world size).
