@@ -7,7 +7,7 @@
   "world_fidelity_note": "Pin resolved on Main; branch may advance. Stage this exact clean generator revision on Spot before launch.",
   "tests": {
     "focused": {
-      "passed": 100,
+      "passed": 101,
       "skipped": 1,
       "failed": 0,
       "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p15_sidecar_background.py src/uavx/tests/test_p1_5_detector_search_v2.py src/uavx/tests/test_p15_prop_diag.py src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
@@ -45,7 +45,7 @@
       "command": "/home/azureuser/uavx-env/bin/python -m pytest -xq src/uavx/tests/test_phase1_1_first_flight.py"
     },
     "wrapper": {
-      "bash_n": "passed",
+      "bash_n": "passed (2026-11-28)",
       "scored_official_look_dry_run": "passed",
       "diag_rejection": "passed"
     }
@@ -104,8 +104,8 @@
     }
   ],
   "outstanding": [
-    "P3 live harness remains incomplete: integrate a supervised flight adapter with mission camera/sidecar, in-flight geofence, battery and link monitoring, and guarded return/landing; validate with fake-backend tests before wiring MODE=diag.",
+    "P3 live harness remains incomplete: integrate and test the supervised flight adapter and mission perception; verify pass-speed command acceptance and endurance reserve before wiring MODE=diag.",
     "Spot checkout layout and full launch are not verified in this offline environment; stage and verify exact mission and generator pins on Spot."
   ],
-  "note": "Scored readiness follows the orchestrator acceptance of P1 and successful P2 dry run and focused tests. No simulator run; root cause unestablished. Diagnostic flight is not ready."
+  "note": "Scored readiness follows earlier orchestrator acceptance of P1 and P2. P3 remains incomplete; no simulator was run and diagnostic flight is not ready."
 }
