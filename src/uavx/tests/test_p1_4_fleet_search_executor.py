@@ -149,6 +149,27 @@ def test_ten_uav_search_without_the_switch_stays_refused(safe, tmp_path):
         make(tmp_path, cfg_for(tmp_path, routes=False))
 
 
+def test_two_uav_enforced_search_plans_and_rechecks_routes(safe, tmp_path):
+    cfg = cfg_for(tmp_path, n=2, routes=False, r_safe=20.0, extent=[-250.0, 250.0, -250.0, 250.0])
+    cfg.flight_backend.fleet_safety["enforce_min_separation"] = True
+    orch = SwarmOrchestrator(config=cfg, sim_mode="sitl", is_smoke_test=True, custom_log_dir=str(tmp_path / "run"),
+                             uavsim_manifest=fleet_manifest(n=2, overrides=COLUMN))
+    assert orch.short_hop is None and len(orch.fleet_frame_routes["routes"]) == 2
+    orch.drones = {v.name: object() for v in orch.fleet_identities}
+    assert not [e for e in asyncio.run(orch._strict_prearm_failures()) if "enforce_min_separation" in e]
+
+    routes = orch.fleet_frame_routes["routes"]
+    first, second = list(routes)
+    routes[second] = list(routes[first])
+    assert any("enforce_min_separation: fleet frame routes" in e
+               for e in asyncio.run(orch._strict_prearm_failures()))
+    orch.fleet_frame_routes = None
+    assert any("no validated fleet frame routes" in e for e in asyncio.run(orch._strict_prearm_failures()))
+    orch.fleet_safety_cfg.prearm_enforce_min_separation = False
+    assert not any("enforce_min_separation" in e for e in asyncio.run(orch._strict_prearm_failures()))
+    assert orch.fleet_safety_cfg.enforce_min_separation is True
+
+
 COLUMN = {i: {"spawn": {"enu": [0.0, 30.0 * i, 0.195, 0, 0, 0.04]}} for i in range(10)}   # pads at the GCS
 
 
