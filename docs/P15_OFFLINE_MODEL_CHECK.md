@@ -1257,4 +1257,25 @@ On the 39-image validation split, at 640 pixels and confidence 0.25, wreckage re
 
 A preliminary validation-only calibration among the tested 960-pixel thresholds chooses 0.25 for all five classes: survivor 5/5 with 4 false positives (precision 0.556), wreckage 14/14 with 3 (0.824), tent 11/11 with 2 (0.846), crate 8/8 with 0 (1.000), and fire 9/9 with 0 (1.000). At this resolution lowering these thresholds did not improve recall on this small validation sample. This is not an authorization to change a flight configuration; real-world precision and latency remain unmeasured.
 
-Archived Webots marker evidence JPEGs exist in runs 02–04. Their proximity to tent and wreckage has not been established, and no model inference has been run on them in this continuation. The requested downscale experiment is also outstanding.
+### Nadir crop size and background comparison (2026-11-28)
+
+Six annotated validation instances (three wreckage and three tent) from four nadir images were used. For each object the annotated crop was scaled by source altitude / target altitude and the ratio of source and P1.5 focal lengths. The P1.5 default is 640×480 and 2.0 rad horizontal FOV; source altitude and FOV come from the image manifests. Target altitudes are 15, 20 and 25 m; this ground-plane approximation ignores prop height, perspective changes and occlusion. GrabCut supplies an approximate foreground mask (not a ground-truth segmentation); the original rectangle is inpainted, and the masked crop is pasted at image centre either onto that original image or onto uniform RGB (88, 111, 85). Thus compositing, missing shadows, masking errors, position, and residual scene context can affect the result. Maxima below are across three instances per class, using same-class detections with IoU ≥ 0.3 against the pasted bounding rectangle and a prediction floor of 0.001; zero means none met both criteria. Inference is at 640 or 960 on the resulting 640×480 frame. This is 72 evaluations, not 72 independent images. Raw per-instance results: `/home/azureuser/grokbot_runs/pipeline/p15_downscale_results.json`; reproduce with `/home/azureuser/uavx-dataset-generator/.venv-yolo/bin/python scripts/p15_downscale_check.py`.
+
+| Class | Altitude | Approx. crop dimensions (px) | imgsz | Original background max | Uniform green max |
+|---|---:|---|---:|---:|---:|
+| wreckage | 15 m | 68–84 × 70–83 | 640 | 0.9634 | 0 |
+| wreckage | 15 m | 68–84 × 70–83 | 960 | 0.9461 | 0 |
+| wreckage | 20 m | 51–63 × 52–62 | 640 | 0.9290 | 0.0052 |
+| wreckage | 20 m | 51–63 × 52–62 | 960 | 0.9674 | 0 |
+| wreckage | 25 m | 41–50 × 42–50 | 640 | 0.9306 | 0.0022 |
+| wreckage | 25 m | 41–50 × 42–50 | 960 | 0.9393 | 0 |
+| tent | 15 m | 40–58 × 52–54 | 640 | 0.9638 | 0.0047 |
+| tent | 15 m | 40–58 × 52–54 | 960 | 0.9579 | 0 |
+| tent | 20 m | 30–43 × 39–40 | 640 | 0.9486 | 0.0114 |
+| tent | 20 m | 30–43 × 39–40 | 960 | 0.9681 | 0 |
+| tent | 25 m | 24–35 × 31–32 | 640 | 0.8964 | 0.1020 |
+| tent | 25 m | 24–35 × 31–32 | 960 | 0.9721 | 0.0017 |
+
+At these approximate sizes M001 can score both classes highly on the composited textured images, while its scores on uniform green are much lower. This is evidence that background or compositing matters, rather than proof that background contrast alone explains the flight misses: GrabCut and missing shadows can remove or alter recognition cues, and the samples are few. The world-fidelity finding that prop primitives and colours match the dataset makes the different ground appearance a plausible factor to investigate, not a demonstrated root cause. No flight-frame visibility, sampling, gate or filter diagnosis follows from these synthetic composites.
+
+The `p15_detector_02`, `_03` and `_04` archives each contain eight UAV marker evidence JPEGs (and duplicated GCS copies), not a continuous raw-frame archive. Offline 640-pixel inference at 0.001 on these 24 UAV images produced maximum wreckage/tent scores of 0.0866/0.0056, 0.0771/0.0441 and 0.0786/0.0278 respectively; these are image-wide maxima, not matches to a verified prop. Their camera positions and prop visibility have not been established, so they cannot prove missed visible targets. Per-frame scores: `/home/azureuser/grokbot_runs/pipeline/p15_marker_frames_results.json`.
