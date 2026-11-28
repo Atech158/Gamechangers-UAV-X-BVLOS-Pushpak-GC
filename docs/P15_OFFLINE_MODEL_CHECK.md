@@ -805,3 +805,456 @@ Matched ground-truth score distributions (best same-class IoU ≥ 0.3, 0 if none
 Downscale/crop experiment, saved Webots frame analysis and validation-only threshold selection are not included in this report. These results alone do not establish the cause of the Webots miss or authorize a flight configuration.
 
 At 960 full-frame and confidence 0.25, validation wreckage is 14/14 with 3 false positives; tent is 11/11 with 2 false positives. This small validation set supports further testing, not a claim of flight effectiveness. Recall by the individual pitch, altitude and box-size groups remains to be calculated; the grouped tables above are score distributions only.
+
+## Subgroup recall (matched-score estimate)
+
+Recall is the fraction of ground-truth boxes whose best same-class prediction has IoU ≥ 0.3 and confidence at least the threshold. Unlike the tables above, this subgroup estimate does not enforce one-to-one matching. Altitude bands are half-open, in metres; box size is the longest side in source pixels.
+
+| Size / mode | Split | Class | Subgroup | n | Recall 0.25 | Recall 0.10 | Recall 0.05 | Recall 0.01 |
+|---|---|---|---|---:|---:|---:|---:|---:|
+| 640 / full | train | survivor | 20–25 m | 1 | 0.000 | 0.000 | 0.000 | 1.000 |
+| 640 / full | train | survivor | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | survivor | <20 px | 16 | 0.562 | 0.938 | 0.938 | 1.000 |
+| 640 / full | train | survivor | altitude other/unknown | 6 | 0.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | survivor | nadir | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | survivor | oblique | 9 | 0.222 | 0.889 | 0.889 | 1.000 |
+| 640 / full | train | wreckage | 15–20 m | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | wreckage | 20–25 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | wreckage | 20–50 px | 22 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | wreckage | 25–35 m | 31 | 0.871 | 0.935 | 0.968 | 1.000 |
+| 640 / full | train | wreckage | <20 px | 24 | 0.792 | 0.875 | 0.917 | 0.958 |
+| 640 / full | train | wreckage | altitude other/unknown | 22 | 0.955 | 0.955 | 0.955 | 0.955 |
+| 640 / full | train | wreckage | nadir | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | wreckage | oblique | 48 | 0.896 | 0.938 | 0.958 | 0.979 |
+| 640 / full | train | wreckage | ≥50 px | 19 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | 15–20 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | 20–25 m | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | 20–50 px | 23 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | 25–35 m | 17 | 0.882 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | <20 px | 7 | 0.714 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | altitude other/unknown | 15 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | nadir | 18 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | oblique | 27 | 0.926 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | tent | ≥50 px | 15 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | supply_crate | 15–20 m | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 640 / full | train | supply_crate | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | supply_crate | 25–35 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | supply_crate | <20 px | 6 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 640 / full | train | supply_crate | altitude other/unknown | 3 | 0.333 | 0.333 | 0.333 | 0.333 |
+| 640 / full | train | supply_crate | oblique | 9 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 640 / full | train | supply_crate | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 640 / full | train | signal_fire | 20–25 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | signal_fire | 25–35 m | 12 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | signal_fire | <20 px | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | train | signal_fire | oblique | 16 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | survivor | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | survivor | <20 px | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | survivor | nadir | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | survivor | oblique | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | 20–25 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | 25–35 m | 10 | 0.700 | 0.900 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | <20 px | 4 | 0.250 | 0.750 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | oblique | 11 | 0.727 | 0.909 | 1.000 | 1.000 |
+| 640 / full | val | wreckage | ≥50 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | 20–50 px | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | <20 px | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | tent | oblique | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | supply_crate | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | supply_crate | 20–25 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | supply_crate | 25–35 m | 4 | 0.750 | 0.750 | 0.750 | 0.750 |
+| 640 / full | val | supply_crate | <20 px | 6 | 0.833 | 0.833 | 0.833 | 0.833 |
+| 640 / full | val | supply_crate | nadir | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | supply_crate | oblique | 7 | 0.857 | 0.857 | 0.857 | 0.857 |
+| 640 / full | val | signal_fire | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | 25–35 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | <20 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | altitude other/unknown | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | oblique | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / full | val | signal_fire | ≥50 px | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | survivor | 25–35 m | 9 | 0.889 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | survivor | <20 px | 16 | 0.938 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | survivor | altitude other/unknown | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | survivor | nadir | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | survivor | oblique | 9 | 0.889 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | wreckage | 15–20 m | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | wreckage | 20–25 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | wreckage | 20–50 px | 22 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | wreckage | 25–35 m | 31 | 0.968 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | wreckage | <20 px | 24 | 0.917 | 0.958 | 0.958 | 0.958 |
+| 640 / tiles | train | wreckage | altitude other/unknown | 22 | 0.818 | 0.818 | 0.818 | 0.818 |
+| 640 / tiles | train | wreckage | nadir | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | wreckage | oblique | 48 | 0.896 | 0.917 | 0.917 | 0.917 |
+| 640 / tiles | train | wreckage | ≥50 px | 19 | 0.842 | 0.842 | 0.842 | 0.842 |
+| 640 / tiles | train | tent | 15–20 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | tent | 20–25 m | 10 | 0.700 | 0.700 | 0.700 | 0.700 |
+| 640 / tiles | train | tent | 20–50 px | 23 | 0.870 | 0.870 | 0.870 | 0.870 |
+| 640 / tiles | train | tent | 25–35 m | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | tent | <20 px | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | tent | altitude other/unknown | 15 | 0.800 | 0.800 | 0.800 | 0.800 |
+| 640 / tiles | train | tent | nadir | 18 | 0.833 | 0.833 | 0.833 | 0.833 |
+| 640 / tiles | train | tent | oblique | 27 | 0.889 | 0.889 | 0.889 | 0.889 |
+| 640 / tiles | train | tent | ≥50 px | 15 | 0.800 | 0.800 | 0.800 | 0.800 |
+| 640 / tiles | train | supply_crate | 15–20 m | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 640 / tiles | train | supply_crate | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | supply_crate | 25–35 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | supply_crate | <20 px | 6 | 0.833 | 0.833 | 0.833 | 0.833 |
+| 640 / tiles | train | supply_crate | altitude other/unknown | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 640 / tiles | train | supply_crate | oblique | 9 | 0.778 | 0.778 | 0.778 | 0.778 |
+| 640 / tiles | train | supply_crate | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 640 / tiles | train | signal_fire | 20–25 m | 4 | 0.250 | 0.250 | 0.250 | 0.250 |
+| 640 / tiles | train | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | signal_fire | 25–35 m | 12 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | train | signal_fire | <20 px | 10 | 0.700 | 0.700 | 0.700 | 0.700 |
+| 640 / tiles | train | signal_fire | oblique | 16 | 0.812 | 0.812 | 0.812 | 0.812 |
+| 640 / tiles | val | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | survivor | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | survivor | <20 px | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | survivor | nadir | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | survivor | oblique | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | 20–25 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | 25–35 m | 10 | 0.900 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | <20 px | 4 | 0.750 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | oblique | 11 | 0.909 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | wreckage | ≥50 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | 20–50 px | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | 25–35 m | 9 | 0.889 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | <20 px | 3 | 0.667 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | tent | oblique | 8 | 0.875 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | 20–25 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | <20 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | nadir | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | supply_crate | oblique | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | 25–35 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | <20 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | altitude other/unknown | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | oblique | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 640 / tiles | val | signal_fire | ≥50 px | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | survivor | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | survivor | <20 px | 16 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | survivor | altitude other/unknown | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | survivor | nadir | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | survivor | oblique | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | wreckage | 15–20 m | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | wreckage | 20–25 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | wreckage | 20–50 px | 22 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | wreckage | 25–35 m | 31 | 0.968 | 0.968 | 0.968 | 1.000 |
+| 960 / full | train | wreckage | <20 px | 24 | 0.917 | 0.917 | 0.917 | 0.958 |
+| 960 / full | train | wreckage | altitude other/unknown | 22 | 0.955 | 0.955 | 0.955 | 0.955 |
+| 960 / full | train | wreckage | nadir | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | wreckage | oblique | 48 | 0.958 | 0.958 | 0.958 | 0.979 |
+| 960 / full | train | wreckage | ≥50 px | 19 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | 15–20 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | 20–25 m | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | 20–50 px | 23 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | 25–35 m | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | <20 px | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | altitude other/unknown | 15 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | nadir | 18 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | oblique | 27 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | tent | ≥50 px | 15 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | supply_crate | 15–20 m | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 960 / full | train | supply_crate | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | supply_crate | 25–35 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | supply_crate | <20 px | 6 | 0.833 | 0.833 | 0.833 | 1.000 |
+| 960 / full | train | supply_crate | altitude other/unknown | 3 | 0.667 | 0.667 | 0.667 | 1.000 |
+| 960 / full | train | supply_crate | oblique | 9 | 0.778 | 0.778 | 0.778 | 0.889 |
+| 960 / full | train | supply_crate | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 960 / full | train | signal_fire | 20–25 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | signal_fire | 25–35 m | 12 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | signal_fire | <20 px | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | train | signal_fire | oblique | 16 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | survivor | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | survivor | <20 px | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | survivor | nadir | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | survivor | oblique | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | 20–25 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | 25–35 m | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | <20 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | oblique | 11 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | wreckage | ≥50 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | 20–50 px | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | <20 px | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | tent | oblique | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | 20–25 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | <20 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | nadir | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | supply_crate | oblique | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | 25–35 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | <20 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | altitude other/unknown | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | oblique | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / full | val | signal_fire | ≥50 px | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | survivor | 20–25 m | 1 | 0.000 | 0.000 | 1.000 | 1.000 |
+| 960 / tiles | train | survivor | 25–35 m | 9 | 0.889 | 0.889 | 0.889 | 0.889 |
+| 960 / tiles | train | survivor | <20 px | 16 | 0.875 | 0.875 | 0.938 | 0.938 |
+| 960 / tiles | train | survivor | altitude other/unknown | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | survivor | nadir | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | survivor | oblique | 9 | 0.778 | 0.778 | 0.889 | 0.889 |
+| 960 / tiles | train | wreckage | 15–20 m | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | wreckage | 20–25 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | wreckage | 20–50 px | 22 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | wreckage | 25–35 m | 31 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | wreckage | <20 px | 24 | 0.958 | 0.958 | 0.958 | 0.958 |
+| 960 / tiles | train | wreckage | altitude other/unknown | 22 | 0.545 | 0.545 | 0.545 | 0.545 |
+| 960 / tiles | train | wreckage | nadir | 17 | 0.824 | 0.824 | 0.824 | 0.824 |
+| 960 / tiles | train | wreckage | oblique | 48 | 0.854 | 0.854 | 0.854 | 0.854 |
+| 960 / tiles | train | wreckage | ≥50 px | 19 | 0.526 | 0.526 | 0.526 | 0.526 |
+| 960 / tiles | train | tent | 15–20 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | tent | 20–25 m | 10 | 0.700 | 0.700 | 0.700 | 0.700 |
+| 960 / tiles | train | tent | 20–50 px | 23 | 0.870 | 0.870 | 0.870 | 0.870 |
+| 960 / tiles | train | tent | 25–35 m | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | tent | <20 px | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | tent | altitude other/unknown | 15 | 0.600 | 0.600 | 0.600 | 0.600 |
+| 960 / tiles | train | tent | nadir | 18 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 960 / tiles | train | tent | oblique | 27 | 0.889 | 0.889 | 0.889 | 0.889 |
+| 960 / tiles | train | tent | ≥50 px | 15 | 0.600 | 0.600 | 0.600 | 0.600 |
+| 960 / tiles | train | supply_crate | 15–20 m | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 960 / tiles | train | supply_crate | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | supply_crate | 25–35 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | supply_crate | <20 px | 6 | 0.833 | 0.833 | 0.833 | 0.833 |
+| 960 / tiles | train | supply_crate | altitude other/unknown | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 960 / tiles | train | supply_crate | oblique | 9 | 0.778 | 0.778 | 0.778 | 0.778 |
+| 960 / tiles | train | supply_crate | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 960 / tiles | train | signal_fire | 20–25 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | signal_fire | 25–35 m | 12 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | signal_fire | <20 px | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | train | signal_fire | oblique | 16 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | survivor | 25–35 m | 4 | 0.750 | 0.750 | 0.750 | 1.000 |
+| 960 / tiles | val | survivor | <20 px | 5 | 0.800 | 0.800 | 0.800 | 1.000 |
+| 960 / tiles | val | survivor | nadir | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | survivor | oblique | 3 | 0.667 | 0.667 | 0.667 | 1.000 |
+| 960 / tiles | val | wreckage | 15–20 m | 2 | 0.500 | 0.500 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | 20–25 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | 25–35 m | 10 | 0.900 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | <20 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | oblique | 11 | 0.818 | 0.909 | 1.000 | 1.000 |
+| 960 / tiles | val | wreckage | ≥50 px | 4 | 0.500 | 0.750 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | 20–50 px | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | <20 px | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | tent | oblique | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | supply_crate | 15–20 m | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 960 / tiles | val | supply_crate | 20–25 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | supply_crate | 20–50 px | 2 | 0.500 | 0.500 | 0.500 | 0.500 |
+| 960 / tiles | val | supply_crate | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | supply_crate | <20 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | supply_crate | nadir | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | supply_crate | oblique | 7 | 0.857 | 0.857 | 0.857 | 0.857 |
+| 960 / tiles | val | signal_fire | 15–20 m | 2 | 0.500 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | 25–35 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | <20 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | altitude other/unknown | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | oblique | 6 | 0.833 | 1.000 | 1.000 | 1.000 |
+| 960 / tiles | val | signal_fire | ≥50 px | 1 | 0.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | survivor | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | survivor | <20 px | 16 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | survivor | altitude other/unknown | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | survivor | nadir | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | survivor | oblique | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | wreckage | 15–20 m | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | wreckage | 20–25 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | wreckage | 20–50 px | 22 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | wreckage | 25–35 m | 31 | 0.968 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | wreckage | <20 px | 24 | 0.917 | 0.958 | 0.958 | 0.958 |
+| 1280 / full | train | wreckage | altitude other/unknown | 22 | 0.545 | 0.955 | 0.955 | 0.955 |
+| 1280 / full | train | wreckage | nadir | 17 | 0.824 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | wreckage | oblique | 48 | 0.833 | 0.979 | 0.979 | 0.979 |
+| 1280 / full | train | wreckage | ≥50 px | 19 | 0.526 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | 15–20 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | 20–25 m | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | 20–50 px | 23 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | 25–35 m | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | <20 px | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | altitude other/unknown | 15 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | nadir | 18 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | oblique | 27 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | tent | ≥50 px | 15 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | supply_crate | 15–20 m | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 1280 / full | train | supply_crate | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | supply_crate | 25–35 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | supply_crate | <20 px | 6 | 0.833 | 0.833 | 0.833 | 0.833 |
+| 1280 / full | train | supply_crate | altitude other/unknown | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 1280 / full | train | supply_crate | oblique | 9 | 0.778 | 0.778 | 0.778 | 0.778 |
+| 1280 / full | train | supply_crate | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 1280 / full | train | signal_fire | 20–25 m | 4 | 0.250 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | signal_fire | 25–35 m | 12 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | signal_fire | <20 px | 10 | 0.700 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | train | signal_fire | oblique | 16 | 0.812 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | survivor | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | survivor | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | survivor | <20 px | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | survivor | nadir | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | survivor | oblique | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | 20–25 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | 25–35 m | 10 | 0.900 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | <20 px | 4 | 0.750 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | oblique | 11 | 0.909 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | wreckage | ≥50 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | 20–50 px | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | 25–35 m | 9 | 0.889 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | <20 px | 3 | 0.667 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | tent | oblique | 8 | 0.875 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | 20–25 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | 20–50 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | <20 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | nadir | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | supply_crate | oblique | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | 15–20 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | 25–35 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | <20 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | altitude other/unknown | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | oblique | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / full | val | signal_fire | ≥50 px | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | survivor | 20–25 m | 1 | 0.000 | 0.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | survivor | 25–35 m | 9 | 0.889 | 0.889 | 0.889 | 0.889 |
+| 1280 / tiles | train | survivor | <20 px | 16 | 0.688 | 0.875 | 0.938 | 0.938 |
+| 1280 / tiles | train | survivor | altitude other/unknown | 6 | 0.500 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | survivor | nadir | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | survivor | oblique | 9 | 0.444 | 0.778 | 0.889 | 0.889 |
+| 1280 / tiles | train | wreckage | 15–20 m | 7 | 0.429 | 0.571 | 0.571 | 1.000 |
+| 1280 / tiles | train | wreckage | 20–25 m | 5 | 0.400 | 0.400 | 0.400 | 1.000 |
+| 1280 / tiles | train | wreckage | 20–50 px | 22 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | wreckage | 25–35 m | 31 | 0.903 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | wreckage | <20 px | 24 | 0.958 | 0.958 | 0.958 | 0.958 |
+| 1280 / tiles | train | wreckage | altitude other/unknown | 22 | 0.545 | 0.545 | 0.545 | 0.545 |
+| 1280 / tiles | train | wreckage | nadir | 17 | 0.588 | 0.647 | 0.647 | 0.824 |
+| 1280 / tiles | train | wreckage | oblique | 48 | 0.729 | 0.792 | 0.792 | 0.854 |
+| 1280 / tiles | train | wreckage | ≥50 px | 19 | 0.000 | 0.211 | 0.211 | 0.526 |
+| 1280 / tiles | train | tent | 15–20 m | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | tent | 20–25 m | 10 | 0.700 | 0.700 | 0.700 | 0.700 |
+| 1280 / tiles | train | tent | 20–50 px | 23 | 0.870 | 0.870 | 0.870 | 0.870 |
+| 1280 / tiles | train | tent | 25–35 m | 17 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | tent | <20 px | 7 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | tent | altitude other/unknown | 15 | 0.400 | 0.400 | 0.400 | 0.400 |
+| 1280 / tiles | train | tent | nadir | 18 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 1280 / tiles | train | tent | oblique | 27 | 0.778 | 0.778 | 0.778 | 0.778 |
+| 1280 / tiles | train | tent | ≥50 px | 15 | 0.400 | 0.400 | 0.400 | 0.400 |
+| 1280 / tiles | train | supply_crate | 15–20 m | 3 | 0.000 | 0.000 | 0.000 | 0.667 |
+| 1280 / tiles | train | supply_crate | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | supply_crate | 20–50 px | 2 | 0.000 | 0.000 | 0.000 | 1.000 |
+| 1280 / tiles | train | supply_crate | 25–35 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | supply_crate | <20 px | 6 | 0.833 | 0.833 | 0.833 | 0.833 |
+| 1280 / tiles | train | supply_crate | altitude other/unknown | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 1280 / tiles | train | supply_crate | oblique | 9 | 0.556 | 0.556 | 0.556 | 0.778 |
+| 1280 / tiles | train | supply_crate | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 1280 / tiles | train | signal_fire | 20–25 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | signal_fire | 20–50 px | 6 | 0.500 | 0.500 | 1.000 | 1.000 |
+| 1280 / tiles | train | signal_fire | 25–35 m | 12 | 0.750 | 0.750 | 1.000 | 1.000 |
+| 1280 / tiles | train | signal_fire | <20 px | 10 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | train | signal_fire | oblique | 16 | 0.812 | 0.812 | 1.000 | 1.000 |
+| 1280 / tiles | val | survivor | 20–25 m | 1 | 0.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | survivor | 25–35 m | 4 | 0.500 | 0.500 | 0.750 | 1.000 |
+| 1280 / tiles | val | survivor | <20 px | 5 | 0.400 | 0.600 | 0.800 | 1.000 |
+| 1280 / tiles | val | survivor | nadir | 2 | 0.500 | 0.500 | 0.500 | 1.000 |
+| 1280 / tiles | val | survivor | oblique | 3 | 0.333 | 0.667 | 1.000 | 1.000 |
+| 1280 / tiles | val | wreckage | 15–20 m | 2 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 1280 / tiles | val | wreckage | 20–25 m | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | wreckage | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | wreckage | 25–35 m | 10 | 0.800 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | wreckage | <20 px | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | wreckage | nadir | 3 | 0.667 | 0.667 | 0.667 | 0.667 |
+| 1280 / tiles | val | wreckage | oblique | 11 | 0.727 | 0.909 | 0.909 | 0.909 |
+| 1280 / tiles | val | wreckage | ≥50 px | 4 | 0.000 | 0.500 | 0.500 | 0.500 |
+| 1280 / tiles | val | tent | 15–20 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | tent | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | tent | 20–50 px | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | tent | 25–35 m | 9 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | tent | <20 px | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | tent | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | tent | oblique | 8 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | supply_crate | 15–20 m | 1 | 0.000 | 0.000 | 0.000 | 0.000 |
+| 1280 / tiles | val | supply_crate | 20–25 m | 3 | 0.667 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | supply_crate | 20–50 px | 2 | 0.000 | 0.500 | 0.500 | 0.500 |
+| 1280 / tiles | val | supply_crate | 25–35 m | 4 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | supply_crate | <20 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | supply_crate | nadir | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | supply_crate | oblique | 7 | 0.714 | 0.857 | 0.857 | 0.857 |
+| 1280 / tiles | val | signal_fire | 15–20 m | 2 | 0.500 | 0.500 | 0.500 | 1.000 |
+| 1280 / tiles | val | signal_fire | 20–25 m | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | signal_fire | 20–50 px | 6 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | signal_fire | 25–35 m | 5 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | signal_fire | <20 px | 2 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | signal_fire | altitude other/unknown | 1 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | signal_fire | nadir | 3 | 1.000 | 1.000 | 1.000 | 1.000 |
+| 1280 / tiles | val | signal_fire | oblique | 6 | 0.833 | 0.833 | 0.833 | 1.000 |
+| 1280 / tiles | val | signal_fire | ≥50 px | 1 | 0.000 | 0.000 | 0.000 | 1.000 |
+
+## Conclusion: model vs rendering
+
+On the 39-image validation split, at 640 pixels and confidence 0.25, wreckage recall was 11/14 (1 false positive) and tent recall was 11/11 (1 false positive). At 960 pixels these were 14/14 (3 false positives) and 11/11 (2 false positives), respectively. This supports evaluating higher resolution, but the dataset results cannot establish whether Webots rendering, camera sampling, or filtering caused the missed detections.
+
+A preliminary validation-only calibration among the tested 960-pixel thresholds chooses 0.25 for all five classes: survivor 5/5 with 4 false positives (precision 0.556), wreckage 14/14 with 3 (0.824), tent 11/11 with 2 (0.846), crate 8/8 with 0 (1.000), and fire 9/9 with 0 (1.000). At this resolution lowering these thresholds did not improve recall on this small validation sample. This is not an authorization to change a flight configuration; real-world precision and latency remain unmeasured.
+
+Archived Webots marker evidence JPEGs exist in runs 02–04. Their proximity to tent and wreckage has not been established, and no model inference has been run on them in this continuation. The requested downscale experiment is also outstanding.
