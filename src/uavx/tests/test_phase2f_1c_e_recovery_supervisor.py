@@ -42,9 +42,22 @@ def init(tmp_path, n=2):
 
 
 def fly_all(orch, cf):
-    for u, f in fleet(cf).items():
+    """Put every vehicle airborne at a legal standoff.
+
+    Official pads are 6 m apart. A fixture that leaves 4 or 6 vehicles hovering
+    over their pads is inside the 22 m clearance / 20 m R_SAFE bubble, so recovery
+    correctly refuses a normal return-to-spawn and uses land_if_open_ground
+    instead. Launch clearance would already have moved them; the fixture must too.
+    """
+    pads = [v.pad for v in orch.fleet_identities]
+    need = orch._pad_clearance_m()
+    origin_x = max(p[0] for p in pads) if pads else 0.0
+    origin_y = pads[0][1] if pads else 0.0
+    for i, (u, f) in enumerate(fleet(cf).items()):
         f.state.armed, f.state.in_air = True, True
         f.state.relative_altitude_m = orch.altitude_plan.altitude(u)
+        f.state.local_x_m = origin_x + need + i * need
+        f.state.local_y_m = origin_y
 
 
 # =============================================================================== 1. final state: evidence only
@@ -284,8 +297,15 @@ def test_repeated_stop_signals_give_one_recovery_per_vehicle(cf, tmp_path, n):
     asyncio.run(takeoff_then_shutdown(orch))
     effects = [s["effect"] for s in orch.safety_timeline["signals"]]
     assert effects[0] == "STOP_PROGRESSION_THEN_STAGGERED_RECOVERY" and len(effects) == 4
-    for f in fleet(cf).values():
+    # Official 6 m pads launch in serial waves (22 m clearance). SIGTERM during the
+    # first climb must not invent recoveries for vehicles that never left the pad.
+    launched = [f for f in fleet(cf).values() if any(c[0] == "takeoff" for c in f.calls)]
+    assert launched
+    for f in launched:
         assert len(calls_of(f, "return_to_spawn")) == 1
+    for f in fleet(cf).values():
+        if f not in launched:
+            assert len(calls_of(f, "return_to_spawn")) == 0
     assert cf.max_concurrent_recoveries == 1
 
 
