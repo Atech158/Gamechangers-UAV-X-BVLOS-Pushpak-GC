@@ -46,3 +46,13 @@ def test_fleet_verification_is_rejected_before_planning():
     orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
     with pytest.raises(ValueError, match='fleet_frame_routes with perception.low_alt_verification is not validated'):
         orch._plan_fleet_frame_routes(cfg, SimpleNamespace(search_sweep=cfg.flight_backend.search_sweep))
+
+
+def test_fanout_constructor_cannot_bypass_low_altitude_gate():
+    from uavx.tests.test_fanout_launch import shifted_world_manifest
+
+    cfg = load_mission_config(str(CONFIG))
+    cfg.flight_backend.fleet_safety['departure'] = 'fanout'
+    with pytest.raises(ValueError, match='fleet_frame_routes with perception.low_alt_verification is not validated'):
+        SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=shifted_world_manifest(),
+                          uavsim_vehicles='1,2,3,4,5,6,7,8,9,10')
