@@ -6,23 +6,22 @@
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
   "ready_for_sim": true,
-  "source_commit": "bb10d19fc43b6f54215d8466246a4af8561fcab0",
+  "source_commit": "4e3f1fe743c592b1955efd7e8e24666eced146d8",
   "branch": "dev/p1.7-1km",
   "world_commit": "3a4197f27774a1078324b94f41f58c513349790d",
   "world_branch": "dev/world-1km-webots",
   "tree_dirty": false,
-  "timestamp_ist": "2026-11-28 12:10 IST",
-  "confirmation_defect_fix_attempt": 1,
-  "fixed_against_runtime_evidence": "P1.7-2UAV-MULTIHOP-03 (grokbot_runs/pipeline/logs/p17_multihop_03), not reflown",
+  "timestamp_ist": "2026-11-28 12:52 IST",
+  "confirmation_defect_fix_attempt": 2,
+  "fixed_against_runtime_evidence": "P1.7-2UAV-MULTIHOP-04 (grokbot_runs/pipeline/logs/p17_multihop_04), not reflown",
   "software_fixes": [
-    "SEARCH_COMPLETE no longer starts recovery while VerifierQueue candidates are QUEUED/ASSIGNED: SwarmOrchestrator._drain_pending_verifications() gives every idle searcher repeated, bounded chances to divert and formally confirm (<=16.5 m, verify_max_alt_m unchanged) before the termination reason is computed.",
-    "camera_pipeline.CameraPipeline.pose_max_age_s is now configurable (PerceptionConfig.detect_max_pose_age_s, default unchanged at 1.0 s); P1.7 sets 1.5 s, justified against MULTIHOP-03's measured RTF 5.08-6.96 and 5 Hz wall-paced telemetry_rate_hz (up to ~1.39 simulated seconds between fresh poses - the measured cause of that run's 499 stale_pose rejections).",
-    "Verified (not changed): the current extent [-575,-525,-44,44] / overlap 0.2 already images all eight P17_PLANTED_MARKERS at the 20 m searcher layer, via a new test against the real footprint/lane-spacing math."
+    "The divert target was min(verify_max_alt_m, search_alt) = 16.5 m, exactly on the confirmation ceiling (pose.z <= verify_max_alt_m is strict); altitude-hold noise (measured 16.51-16.56 m) kept a genuine sighting high_altitude_sightings for 57 wall-s and it never formalized against planted ID 6. Added PerceptionConfig.verify_divert_alt_m (clamped below both verify_max_alt_m and search_alt); P1.7 sets it to 15.0 m, the official 15-25 m lower bound and the same altitude as P1.6's in-place confirmation, giving 1.5 m of real margin under the unchanged 16.5 m ceiling.",
+    "verification_timeout_s was applied with time.monotonic() (wall clock): at RTF 5.538 a 60 s wall bound let one stuck divert burn ~60*5.538 = ~332 sim-s of battery; two stuck attempts (the ID-6 hover plus two spurious ID-6 clusters) put the searcher at 19.8% and triggered battery RTH with 5 candidates still pending. SwarmOrchestrator._verification_at_waypoint_reserved now bounds each divert attempt against self.reporting.clock.now() - the same sim/mission clock VerifierQueue.expire() already uses - removing the RTF multiplier entirely; verification_timeout_s=60 is now 60 sim-seconds, not wall seconds.",
+    "Not changed (no measured cause found): IDs 0-4 still never became candidates on MULTIHOP-04, same residual as MULTIHOP-03, no longer explained by stale_pose. Not touched without runtime evidence of the cause."
   ],
   "tests": {
-    "targeted": "16 passed (test_p1_7_1km_config, relay GCS cutoff, gcs link) -> now 18 (new lane-coverage + detect_max_pose_age_s assertions)",
-    "related": "220 passed (P1.6 config/verification incl. 2 new _drain_pending_verifications tests, camera_pipeline incl. 2 new pose_max_age_s tests, relay_plan, coverage, p1_4 preflight/fleet-search)",
-    "pre_existing_failures_confirmed_unchanged": "7 (test_phase2g_1/2/3.py, test_phase2h_1b_relay_mission.py) - reproduced identically against f611ed2 via a tagged git stash before these edits; not touched by this fix"
+    "targeted": "111 passed (test_phase1_6_socket_verification, test_phase1_6_mission_verification incl. 3 new tests for the strict ceiling / divert altitude / sim-bounded timeout, test_p1_7_multihop_relay_gcs_cutoff, test_p1_7_1km_config incl. new verify_divert_alt_m assertion, test_p1_7_multihop_gcs_link, test_p1_6_ten_uav_search_verification, test_phase1_6_verification, test_phase2e_camera_pipeline)",
+    "pre_existing_failures_confirmed_unchanged": "test_phase2g_3_camera_e2e.py::test_full_mission_frames_to_gcs_with_real_perception_and_transport and ::test_corrupt_frame_and_reconnect_are_survived_and_detection_continues (reports_created 0 != 2) - pre-existing per task instructions, not touched by this fix; test_phase2g_1/2, test_phase2h_1b, test_phase2f_1c_b_climb excluded per instructions, not re-run"
   },
   "limits": {
     "gcs_m": 20.0,
@@ -30,15 +29,18 @@
     "gcs_facing_relay_alt_m": 15.0,
     "searcher_alt_m": 20.0,
     "verify_max_alt_m": 16.5,
-    "detect_max_pose_age_s": 1.5
+    "verify_divert_alt_m": 15.0,
+    "detect_max_pose_age_s": 1.5,
+    "verification_timeout_s": "60 sim-s (was 60 wall-s)"
   },
   "residuals": [
     "A relay left at the 20 m search layer still cannot close the 3-D 20 m GCS hop; only the GCS-facing relay is assigned min_layer 15 m.",
-    "Formal confirmation from the 20 m search layer uses an assigned low-altitude divert (verify_max_alt_m=16.5, unchanged).",
+    "Formal confirmation from the 20 m search layer uses an assigned low-altitude divert to 15.0 m (verify_max_alt_m stays 16.5, unchanged).",
     "Written organizer confirmation of the 20 m direct-GCS radius is still pending (meeting-REPORTED).",
     "Explicit fleet_frame_routes + low_alt_verification remains refused (not bypassed).",
-    "The divert-before-RTH drain and the 1.5 s pose gate are offline-tested only; whether they actually raise confirmed-ID count above 1/8 at runtime is NOT_RUN and NOT_DEMONSTRATED.",
-    "detect_max_pose_age_s=1.5 s is sized from one evidence run's measured RTF/telemetry rate, not a closed-form bound; a future run at a higher RTF could still show some stale_pose."
+    "The divert-altitude margin and the sim-bounded timeout are offline-tested only; whether they actually raise confirmed-ID count above 1/8 at runtime, and whether battery RTH is avoided, is NOT_RUN and NOT_DEMONSTRATED until the next flight.",
+    "IDs 0-4 never becoming candidates (MULTIHOP-03 and MULTIHOP-04) remains unexplained; not fixed without a measured cause.",
+    "Spurious extra ID-6 clusters (CAND_0003/0004) were not merged/associated - doing so without evidence of a false split risked hiding a real second marker."
   ],
   "scoring": "Hop-traced delivery and ACK; connected <10 sim-s; isolated or late FAIL; no early store-and-carry credit; both clean land; no runtime ground truth; 0/0 never PASS.",
   "harness": "env_p17.sh / flight_nf_p17.sh / make_pins_p17.sh, holder grokbot-p17, N=2, WAITN=600, scene pushpak_test_scene_p1_7.json"
