@@ -68,3 +68,13 @@ def test_p1_6_one_uav_yaml_constructs_with_enforce_min_separation(tmp_path):
     assert len(orch.uavsim_vehicles) == 1
     assert orch.fleet_safety_cfg.enforce_min_separation is True
     assert getattr(orch, "fleet_frame_routes", None) in (None, {})
+
+
+def test_fleet_routes_refuse_low_alt_verification(tmp_path):
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    from uavx.tests.test_p1_4_fleet_search_executor import cfg_for
+    cfg = cfg_for(tmp_path)
+    cfg.perception.low_alt_verification = True
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    with pytest.raises(ValueError, match='fleet_frame_routes with perception.low_alt_verification'):
+        orch._plan_fleet_frame_routes(cfg, cfg.flight_backend)
