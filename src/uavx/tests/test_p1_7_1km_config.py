@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from uavx.competition import EvaluationParams, apply_evaluation_params, gcs_direct_range_findings
 from uavx.config import load_mission_config
 from uavx.flight.search_sweep import SearchSweep
 
@@ -38,3 +39,23 @@ def test_p1_7_config_uses_manifest_geometry_and_preserves_safety():
     assert sweep.relays == 1
     assert sweep.relay_comm_range_m == 0.0
     assert sweep.relay_safety_margin == 0.9
+
+
+def test_direct_gcs_radius_is_a_distinct_explicit_field_not_conflated_with_r_comm():
+    """
+    uavx.config.GCSConfig.comm_range_m and uavx.competition.CLARIFIED_DIRECT_GCS_RANGE_M (the organizer-REPORTED
+    20 m direct-GCS radius) are a rule separate from inter-UAV R_COMM (comms.max_range_m). This phase's config
+    still sets gcs.comm_range_m equal to R_COMM (100 m), deliberately: flight/relay_plan.py's chain_stations has
+    no GCS-specific cutoff yet, so tightening this value alone would make the relay planner accept a station the
+    reporting layer (uavx.reporting.link.ReportLink, which does enforce the separate cutoff - see
+    test_p1_7_multihop_gcs_link.py) would then reject on the final hop. See P1_7_GCS_LINK_REPORT.md.
+    """
+    cfg = load_mission_config(str(CONFIG))
+    assert cfg.gcs.comm_range_m == 100.0 == cfg.comms.max_range_m
+    findings = gcs_direct_range_findings(cfg.gcs.comm_range_m)
+    assert findings and "20.0" in findings[0]
+
+    gcs_range_before = cfg.gcs.comm_range_m
+    apply_evaluation_params(EvaluationParams(r_safe_m=20.0, r_comm_m=50.0, t_max_battery_s=1200.0), cfg)
+    assert cfg.comms.max_range_m == 50.0
+    assert cfg.gcs.comm_range_m == gcs_range_before      # R_COMM must never flow into the direct-GCS radius

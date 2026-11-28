@@ -57,6 +57,16 @@ gcs:
   local_x_m: -615.0
   local_y_m: 0.0
   local_z_m: 1.5
+  # Direct GCS<->UAV radius: separate, generally tighter REPORTED rule from inter-UAV R_COMM (comms.max_range_m
+  # below, 100 m). Organizer meeting REPORTED 20 m (2026-11-22, see uavx.competition.CLARIFIED_DIRECT_GCS_RANGE_M /
+  # uavx.config.DIRECT_GCS_RANGE_M); written confirmation pending. ReportLink now enforces that tighter radius on
+  # any hop touching the GCS whenever this value differs from comms.max_range_m (see src/uavx/reporting/link.py).
+  # Deliberately left equal to R_COMM here, NOT silently defaulted to 20 m: flight/relay_plan.py's chain_stations
+  # still places every relay station, including the one closest to the GCS, using a single comm_range_m for the
+  # whole chain. Tightening this value here, alone, would make the relay planner accept stations the reporting
+  # layer would then reject on the final hop - a planning/execution mismatch, not a fix. See
+  # P1_7_GCS_LINK_REPORT.md for this open blocker; relay_plan.py needs a GCS-specific range before this can safely
+  # change in a flyable config.
   comm_range_m: 100.0
 safety:
   min_separation_m: 20.0
