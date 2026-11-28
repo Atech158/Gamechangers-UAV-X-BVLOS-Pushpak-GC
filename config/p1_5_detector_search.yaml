@@ -10,8 +10,11 @@
 # Revisit the two disabled preflight gates after Phase 1; live safety protections remain enabled.
 mission:
   name: Phase1_5_OneUAV_Detector_Search
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  # allotted_time_s is OUR mission flight-clock cap (same rule as P1.4): raise it to
+  # T_MAX_BATTERY 1200 s so the clock is not below the reserve-adjusted endurance budget.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25).
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
