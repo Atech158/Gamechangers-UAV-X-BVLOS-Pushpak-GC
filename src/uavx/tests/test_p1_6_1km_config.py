@@ -31,5 +31,6 @@ def test_p1_6_config_uses_manifest_geometry_and_preserves_safety():
     assert cfg.perception.confirm_frames == 2
     assert not cfg.search.fleet_frame_routes
     assert cfg.flight_backend.fleet_safety['enforce_min_separation'] is True
+    assert cfg.flight_backend.local_frame == 'manifest_origin'
     assert cfg.flight_backend.fleet_safety['prearm_enforce_min_separation'] is False
     assert cfg.flight_backend.fleet_safety['abort_on_pre_takeoff_telemetry_stale'] is False
