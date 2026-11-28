@@ -5639,7 +5639,9 @@ class SwarmOrchestrator:
         free = self._free_verification_searchers(ids)
         if u_id not in free:
             return None
-        altitude = min(self.perception_config.verify_max_alt_m, search_alt)
+        divert_alt_m = self.perception_config.verify_divert_alt_m
+        altitude = (min(self.perception_config.verify_max_alt_m, search_alt) if divert_alt_m is None
+                    else min(divert_alt_m, self.perception_config.verify_max_alt_m, search_alt))
         def is_safe(uid, c):
             return self._verification_path(uid, c.enu, altitude, self.perception_config.verify_max_alt_m) is not None
         coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
@@ -5649,7 +5651,14 @@ class SwarmOrchestrator:
             return None
         candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
         st = self.drones[u_id].state
-        deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        # Phase 1.7 fix (MULTIHOP-04): bound each divert attempt in SIM seconds (same clock VerifierQueue.expire()
+        # already uses via `stamp`), not wall seconds - at RTF 5.538 a wall-bounded 60 s attempt burned ~332 sim-s
+        # of battery per miss. sim_now_s() never regresses (SimClockTracker.now()), so a stalled frame feed holds
+        # the deadline rather than racing it.
+        def sim_now_s() -> float:
+            value = self.reporting.clock.now()
+            return stamp if value is None else value
+        deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
         async def abort(reason):
             self._verification_active_paths.pop(u_id, None)
             if task.status != "COMPLETED":
@@ -5673,7 +5682,7 @@ class SwarmOrchestrator:
         lat, lon = local_xy_to_gps(*candidate.enu)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, altitude):
             return await abort("unsafe")
-        while task.status == "ASSIGNED" and time.monotonic() < deadline:
+        while task.status == "ASSIGNED" and sim_now_s() < deadline_sim_s:
             if self._progress_stopped():
                 return await abort("stopped")
             if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
@@ -5690,11 +5699,11 @@ class SwarmOrchestrator:
         lat, lon = local_xy_to_gps(*xy)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, search_alt):
             return await abort("unsafe")
-        return_deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        return_deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
         while abs(self.drones[u_id].state.relative_altitude_m - search_alt) > 1.0:
             if self._progress_stopped():
                 return await abort("stopped")
-            if not safe(xy, search_alt, ceiling) or time.monotonic() >= return_deadline:
+            if not safe(xy, search_alt, ceiling) or sim_now_s() >= return_deadline_sim_s:
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
         self._verification_active_paths.pop(u_id, None)
