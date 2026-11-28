@@ -42,6 +42,7 @@ class CandidateTracker:
         self.radius, self.min_obs = float(merge_radius_m), max(1, int(min_observations))
         self.items: List[Candidate] = []
         self.refused = 0
+        self._next_id = 1
 
     def _near(self, p: XY) -> List[Candidate]:
         return sorted((c for c in self.items if math.dist(c.enu, p) <= self.radius), key=lambda c: math.dist(c.enu, p))
@@ -58,7 +59,8 @@ class CandidateTracker:
             self.refused += 1
             return None
         else:
-            c = Candidate(f"CAND_{len(self.items) + 1:04d}", (float(enu[0]), float(enu[1])), stamp_s, stamp_s)
+            c = Candidate(f"CAND_{self._next_id:04d}", (float(enu[0]), float(enu[1])), stamp_s, stamp_s)
+            self._next_id += 1
             self.items.append(c)
         c.observations += 1
         n = min(c.observations, 20)
