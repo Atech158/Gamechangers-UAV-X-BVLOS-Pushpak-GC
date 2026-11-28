@@ -1744,6 +1744,44 @@ class SwarmOrchestrator:
             logger.info("[%s] pre-arm refused sim_s=%s: %s", u_id, now, reason)
             return False, reason
 
+    async def _prearm_param_check(self, u_id: str) -> bool:
+        expected = getattr(self.config.flight_backend, "expected_params", None)
+        if expected is None:
+            return True
+        allowed = {"MOT_HOVER_LEARN", "MOT_THST_HOVER"}
+        if set(expected) != allowed or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in expected.values()):
+            raise ValueError("invalid pre-arm expected parameters")
+        drone = self.drones[u_id]
+        iface = drone.iface
+
+        async def read(name):
+            iface.param_values.pop(name, None)
+            iface._conn.mav.param_request_read_send(iface._target_system, iface._target_component, name.encode(), -1)
+            start = drone.sim_time_s
+            wall = time.monotonic()
+            while time.monotonic() - wall < 5.0:
+                now = drone.sim_time_s
+                if now is None or start is None or now < start or now - start >= 2.0:
+                    break
+                if name in iface.param_values:
+                    return iface.param_values[name]
+                await asyncio.sleep(min(self._tick_s(), .2))
+            return None
+
+        values = {}
+        for name, target in expected.items():
+            value = await read(name)
+            if value is not None and not math.isclose(value, target, rel_tol=0, abs_tol=1e-5):
+                # Only a confirmed mismatch is rewritten; the set echo is not readback.
+                from pymavlink import mavutil
+                iface._conn.mav.param_set_send(iface._target_system, iface._target_component, name.encode(), float(target), mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+                logger.info("PARAM-CHECK uav=%s %s mismatch=%s reset=%s", u_id, name, value, target)
+                value = await read(name)
+            values[name] = value
+        ok = all(values[n] is not None and math.isfinite(values[n]) and math.isclose(values[n], expected[n], rel_tol=0, abs_tol=1e-5) for n in expected)
+        logger.info("PARAM-CHECK uav=%s MOT_HOVER_LEARN=%s MOT_THST_HOVER=%s ok=%s", u_id, values["MOT_HOVER_LEARN"], values["MOT_THST_HOVER"], ok)
+        return ok
+
     async def _prearm_pad_guard_check(self, u_id: str) -> Tuple[bool, str]:
         """Require a level, stationary vehicle on its own pad before every launch.
 
@@ -1768,6 +1806,7 @@ class SwarmOrchestrator:
         lease_since = None
         lease_first_count = None
         last_reason = None
+        params_confirmed = False
         while time.monotonic() - wall_start < 60.0:
             now = getattr(drone, "sim_time_s", None)
             if start is None and now is not None:
@@ -1820,7 +1859,10 @@ class SwarmOrchestrator:
             else:
                 if stable_since is None:
                     stable_since = now
-                if now - stable_since >= 3.0:
+                if now - stable_since >= 3.0 and not params_confirmed and getattr(self.config.flight_backend, "expected_params", None) is not None:
+                    params_confirmed = await self._prearm_param_check(u_id)
+                    reason = "parameter confirmation pending"
+                elif now - stable_since >= 3.0:
                     reason = "ready"
                     logger.info("[%s] pre-arm sim_s=%s state=ready", u_id, now)
                     logger.info("[%s] heartbeat wait sim_s=%s lease_start=%s heartbeats=%s heartbeats_since_start=%s gcs_failsafe=%s result=ready", u_id, now, lease_since, getattr(iface, "companion_heartbeats_sent", 0), (iface.companion_heartbeats_sent - lease_first_count if lease_first_count is not None else 0), getattr(iface, "gcs_failsafe_active", None))
@@ -1845,8 +1887,9 @@ class SwarmOrchestrator:
             if reason != last_reason:
                 logger.info("[%s] pre-arm sim_s=%s state=%s", u_id, now, reason)
                 last_reason = reason
-            if reason != "settling":
+            if reason not in ("settling", "parameter confirmation pending"):
                 stable_since = None
+                params_confirmed = False
             if now is not None and start is not None and now - start >= 30.0:
                 break
             await asyncio.sleep(min(self._tick_s(), .2))

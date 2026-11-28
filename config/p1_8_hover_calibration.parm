@@ -1,0 +1,3 @@
+# P1.8-ISO-01: calibration workaround, not a root fix; root cause = Webots Iris T/W ~3.3 vs ArduPilot hover-throttle-dependent control tuning
+MOT_HOVER_LEARN 0
+MOT_THST_HOVER 0.35

@@ -339,6 +339,7 @@ class FlightBackendConfig:
     min_connected_vehicles: Optional[int] = None
     # Phase 2F-1b multi-UAV safety settings (altitude layers, separation budget, timeouts); see flight/fleet_safety.py
     fleet_safety: Optional[Dict[str, Any]] = None
+    expected_params: Optional[Dict[str, float]] = None
     # Phase 2F-1b2: optional minimal multi-UAV test profile instead of the search mission (see fleet_safety.ShortHop)
     short_hop: Optional[Dict[str, Any]] = None
     # Phase 2G-1: autonomous ROI search sweep on the hardened fleet path (see flight/search_sweep.SearchSweep)
@@ -634,6 +635,7 @@ def load_mission_config(
             min_connected_vehicles=(int(fb["min_connected_vehicles"])
                                     if fb.get("min_connected_vehicles") is not None else None),
             fleet_safety=(dict(fb["fleet_safety"]) if fb.get("fleet_safety") else None),
+            expected_params=(dict(fb["expected_params"]) if fb.get("expected_params") is not None else None),
             short_hop=(dict(fb["short_hop"]) if fb.get("short_hop") else None),
             search_sweep=(dict(fb["search_sweep"]) if fb.get("search_sweep") else None),
             rotation=(dict(fb["rotation"]) if fb.get("rotation") is not None else None),
