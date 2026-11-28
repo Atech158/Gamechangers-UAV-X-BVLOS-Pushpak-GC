@@ -6,9 +6,9 @@
   "runtime": "NOT_RUN",
   "acceptance": "NOT_DEMONSTRATED",
   "ready_for_sim": true,
-  "source_commit": "4d0a8f1a992753f991bccc7b0dd499145cf245d4",
+  "source_commit": "acc7a80ad751b20715618b40d0bbc1d904427157",
   "branch": "dev/p1.7-1km",
-  "tree_dirty": true,
+  "tree_dirty": false,
   "timestamp_utc": "2026-11-28T02:15:43Z",
   "blockers_closed": [
     "Direct-GCS radius vs inter-UAV R_COMM: separate ReportLinkConfig.gcs_range_m cutoff implemented, defaulted and tested; apply_evaluation_params no longer sets gcs.comm_range_m from R_COMM",
@@ -44,5 +44,5 @@
     "Run-specific flight authorization, watchdog, pinned binary/config and actual Webots/UAVSim runtime validation remain required before any flight claim"
   ],
   "timestamp_ist": "2026-11-28T07:45:43 IST",
-  "review": "Re-reviewed after Claude session EXIT=0 at 07:33:45 IST; targeted suite re-run 251 passed in 25.80s. source_commit will be pinned to this branch tip after the commit."
+  "review": "Re-reviewed after Claude session EXIT=0 at 07:33:45 IST; targeted suite re-run 251 passed in 25.80s. source_commit pinned to acc7a80 (this branch tip before the pin commit)."
 }
