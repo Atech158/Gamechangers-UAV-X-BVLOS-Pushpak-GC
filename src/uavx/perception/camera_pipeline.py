@@ -317,9 +317,12 @@ class CameraPipeline:
                  on_candidate: Optional[Callable[[int, str, Tuple[float, float], float], None]] = None,
                  confirmation_gate: Optional[Callable[[TargetDetection, CameraObservation, PoseSample], bool]] = None,
                  observation_gate: Optional[Callable[[str, PoseSample, Tuple[float, float]], bool]] = None,
-                 min_marker_side_px: float = 0.0):
+                 min_marker_side_px: float = 0.0, pose_max_age_s: float = POSE_MAX_AGE_S):
         if verify_max_alt_m is not None and not (math.isfinite(verify_max_alt_m) and verify_max_alt_m > MIN_LOCATE_HEIGHT_M):
             raise ValueError(f"verification altitude is not usable: {verify_max_alt_m}")
+        if not (math.isfinite(pose_max_age_s) and pose_max_age_s > 0.0):
+            raise ValueError(f"pose_max_age_s is not usable: {pose_max_age_s}")
+        self.pose_max_age_s = pose_max_age_s
         # None = every altitude confirms (unchanged). Otherwise a marker seen from higher is a candidate only: it neither
         # counts towards confirmation nor starts the reporting clock.
         self.verify_max_alt_m, self.on_candidate, self.high_altitude_sightings = verify_max_alt_m, on_candidate, 0
@@ -381,7 +384,7 @@ class CameraPipeline:
         if found:
             pose, pose_age = found
         result = PipelineResult(observation=observation, frame_bgr=image,
-                                footprint_pose=pose if pose_age <= POSE_MAX_AGE_S else None)
+                                footprint_pose=pose if pose_age <= self.pose_max_age_s else None)
 
         gray = image if image.ndim == 2 else cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
         corners, ids = self.detector.detect_markers(gray)
@@ -400,7 +403,7 @@ class CameraPipeline:
 
     def _on_marker(self, marker_id: int, corners: np.ndarray, raw: RawCameraFrame, observation: CameraObservation,
                    pose: Optional[PoseSample], pose_age: float) -> Optional[TargetDetection]:
-        reason = ("missing_pose" if pose is None else "stale_pose" if pose_age > POSE_MAX_AGE_S
+        reason = ("missing_pose" if pose is None else "stale_pose" if pose_age > self.pose_max_age_s
                   else "too_low_altitude" if pose.z < MIN_LOCATE_HEIGHT_M else None)
         if reason is not None:
             self._unlocated(reason)
@@ -483,6 +486,7 @@ class CameraPipeline:
         return {"frames_in": self.frames_in, "observations": self.observations,
                 "frames_rejected": dict(self.frames_rejected), "detections": len(self._detected),
                 "rejected_marker_ids": self.rejected_marker_ids, "unlocated_sightings": self.unlocated_sightings, "unlocated_reasons": dict(self.unlocated_reasons),
+                "pose_max_age_s": self.pose_max_age_s,
                 **({} if self.verify_max_alt_m is None else {"verify_max_alt_m": self.verify_max_alt_m,
                                                              "high_altitude_sightings": self.high_altitude_sightings}),
                 "known_reported_marker_ids": sorted(self.known_reported),

@@ -105,6 +105,10 @@ def apply_evaluation_params(params: EvaluationParams, mission: Any) -> List[str]
     """
     Set a mission's separation, radio range and endurance from an evaluation file, and return anything worth reporting.
     Called only if a run names such a file. Flight speed is not among the official parameters and stays as configured.
+
+    R_COMM is inter-UAV radio range only. The direct GCS<->UAV radius (`mission.gcs.comm_range_m`) is a separate,
+    REPORTED rule (see CLARIFIED_DIRECT_GCS_RANGE_M) that no known evaluation file field sets; it is left at whatever
+    the mission configured, so it must never be silently conflated with R_COMM here.
     """
     findings: List[str] = []
     limits = OFFICIAL_LIMITS
@@ -116,7 +120,6 @@ def apply_evaluation_params(params: EvaluationParams, mission: Any) -> List[str]
     mission.safety.min_separation_m = params.r_safe_m
     mission.comms.max_range_m = params.r_comm_m
     mission.comms.default_nominal_range_m = params.r_comm_m
-    mission.gcs.comm_range_m = params.r_comm_m
     mission.safety.battery.uav_max_flight_time_s = params.t_max_battery_s
     return findings
 
@@ -127,6 +130,12 @@ CLARIFIED_RADIO_RANGE_M = 100.0
 CLARIFIED_LAST_POI_SPAWN_S = 1800.0     # dynamic POI spawning ends at 30 min; the mission does NOT end then
 CLARIFIED_RECHARGE_PERMITTED = True     # never instant (see mission_campaign / rotation_plan recharge settings)
 
+# Direct GCS<->UAV Euclidean radius, REPORTED from the same 2026-11-22 organizer meeting. This is distinct from
+# CLARIFIED_RADIO_RANGE_M (inter-UAV R_COMM): no known evaluation-file field configures it, so it is not enforced by
+# apply_evaluation_params; it only governs the mission's own `gcs.comm_range_m` (see uavx.config.DIRECT_GCS_RANGE_M).
+# Written organizer confirmation is still pending.
+CLARIFIED_DIRECT_GCS_RANGE_M = 20.0
+
 
 def clarification_findings(params: EvaluationParams) -> List[str]:
     """Differences between an evaluation file and the 2026-11-22 organizer clarifications (reported, not overridden)."""
@@ -135,6 +144,18 @@ def clarification_findings(params: EvaluationParams) -> List[str]:
         out.append(f"R_COMM {params.r_comm_m} m differs from the clarified {CLARIFIED_RADIO_RANGE_M} m radio range "
                    "(user-reported organizer clarification 2026-11-22); this run uses the evaluation file's value. "
                    "If this is the shipped test/params.yaml (50 m), it is stale")
+    return out
+
+
+def gcs_direct_range_findings(gcs_comm_range_m: float) -> List[str]:
+    """
+    Differences between a mission's configured direct-GCS radius and the 2026-11-22 organizer clarification.
+    Informational only: no evaluation-file field defines this value, so nothing here is enforced or overridden.
+    """
+    out: List[str] = []
+    if gcs_comm_range_m != CLARIFIED_DIRECT_GCS_RANGE_M:
+        out.append(f"gcs.comm_range_m {gcs_comm_range_m} m differs from the clarified {CLARIFIED_DIRECT_GCS_RANGE_M} m "
+                   "direct-GCS radius (user-reported organizer clarification 2026-11-22; written confirmation pending)")
     return out
 
 

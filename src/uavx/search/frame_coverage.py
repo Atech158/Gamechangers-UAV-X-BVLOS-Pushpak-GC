@@ -9,6 +9,18 @@ from collections import Counter
 from uavx.perception.camera_pipeline import decode_frame, FrameRejected, camera_off_nadir_deg, project_pixel_to_ground
 
 
+def sweep_coverage_extent(area, geofence):
+    """Frame-coverage grid = the area the sweep flies, clipped only by the campaign fence.
+
+    Do not also intersect the official manifest ROI. An explicit hop-reachable
+    search_sweep.extent (P1.7) can sit entirely west of the 1 km west edge; that
+    extra intersection is an empty interval and FrameCoverage would refuse to start.
+    """
+    xmin, xmax, ymin, ymax = (float(v) for v in area)
+    return (max(xmin, float(geofence.min_x_m)), min(xmax, float(geofence.max_x_m)),
+            max(ymin, float(geofence.min_y_m)), min(ymax, float(geofence.max_y_m)))
+
+
 class FrameCoverage:
     def __init__(self, extent, cell_m, topics, hfov_rad, max_pose_age_s, max_tilt_deg, min_altitude_m, max_altitude_m, min_revisit_interval_s=0):
         self.extent = tuple(map(float, extent))

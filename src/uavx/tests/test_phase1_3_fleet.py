@@ -50,11 +50,15 @@ def test_evaluation_parameters_change_track_refusal_and_ranges(tmp_path):
     params_file.write_text('R_SAFE: 20\nR_COMM: 50\nT_MAX_BATTERY: 20\n')
     apply_evaluation_params(load_evaluation_params(params_file), mission)
     assert not min_separation_problems(legs, mission.safety.min_separation_m, FleetSafetyConfig())
-    assert mission.comms.max_range_m == mission.gcs.comm_range_m == 50
+    assert mission.comms.max_range_m == 50
+    # The direct-GCS radius is a separate REPORTED rule from inter-UAV R_COMM: no evaluation-file field sets it,
+    # so it must stay at whatever the mission configured, not follow R_COMM.
+    assert mission.gcs.comm_range_m == 0
     params_file.write_text('R_SAFE: 30\nR_COMM: 100\nT_MAX_BATTERY: 15\n')
     apply_evaluation_params(load_evaluation_params(params_file), mission)
     assert min_separation_problems(legs, mission.safety.min_separation_m, FleetSafetyConfig())
-    assert mission.comms.max_range_m == mission.gcs.comm_range_m == 100
+    assert mission.comms.max_range_m == 100
+    assert mission.gcs.comm_range_m == 0
     assert mission.safety.battery.uav_max_flight_time_s == 900
 
 
