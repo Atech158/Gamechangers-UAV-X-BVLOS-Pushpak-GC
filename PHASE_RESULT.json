@@ -1,24 +1,47 @@
 {
   "phase": "P1.5",
   "ready_for_sim": false,
-  "commit": "0ef868117b93018df8e795c9a01bab7cacdfb4b7",
-  "commit_note": "Base HEAD; changes are uncommitted for the orchestrator.",
-  "world_fidelity_tip": "3a4197f27774a1078324b94f41f58c513349790d",
+  "commit": "738480896f04c9583f770019d97bb6b33c4eb1ee",
+  "commit_note": "Current base HEAD; step 3 changes uncommitted, launcher to commit.",
+  "world_fidelity_tip": "b8e29182369b335b3960ddf9904d60a2441a73e8",
+  "world_fidelity_note": "Branch may advance; re-resolve before any future flight.",
   "tests": {
-    "perception_focused": {
-      "passed": 69,
+    "focused": {
+      "passed": 97,
       "skipped": 1,
-      "failed": 0
+      "failed": 0,
+      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_5_detector_search_v2.py src/uavx/tests/test_p15_prop_diag.py src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
     },
-    "matching_checks": {
-      "passed": 2
-    },
-    "full_requested_suite": "not run",
-    "requested_subset": {
+    "baseline_focused_existing": {
       "passed": 88,
       "skipped": 1,
       "failed": 0,
-      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p15_diag.py src/uavx/tests/test_p1_5_search_perception.py src/uavx/tests/test_phase1_5_detector.py src/uavx/tests/test_phase1_2_perception.py src/uavx/tests/test_p1_5_1km_config.py src/uavx/tests/test_p1_5_preflight_wait.py src/uavx/tests/test_p1_5_mission_reporting.py src/uavx/tests/test_staged_configured_holds.py"
+      "commit": "483ffd6"
+    },
+    "orchestrator_and_coverage": {
+      "passed": 34,
+      "failed": 0,
+      "baseline_passed": 34,
+      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_phase1_swarm_autonomy.py src/uavx/tests/test_p1_4_frame_coverage.py"
+    },
+    "link_failsafe_sandbox": {
+      "passed": 75,
+      "failed": 21,
+      "baseline_passed": 75,
+      "baseline_failed": 21,
+      "same_failure_names": true,
+      "reason": "Sandbox denies UDP socket creation (PermissionError).",
+      "command": "/home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_phase1_1_ed1_link_failsafe.py"
+    },
+    "broad_import_based_run": "Interrupted in both trees; not a completed suite and further failures were not fully compared.",
+    "first_flight_until_first_failure": {
+      "passed": 52,
+      "failed": 1,
+      "baseline_passed": 52,
+      "baseline_failed": 1,
+      "same_failure": "test_climb_supervision_fault_interrupts_the_climb_then_recovers",
+      "reason": "Both trees assert recovery command absent; camera socket also denied. Cause not established.",
+      "command": "/home/azureuser/uavx-env/bin/python -m pytest -xq src/uavx/tests/test_phase1_1_first_flight.py"
     }
   },
   "offline_findings": {
@@ -30,11 +53,6 @@
       "n": 14,
       "fp": 1
     },
-    "640_full_wreckage_005": {
-      "tp": 14,
-      "n": 14,
-      "fp": 8
-    },
     "640_full_tent_025": {
       "tp": 11,
       "n": 11,
@@ -44,28 +62,54 @@
       "tp": 14,
       "n": 14,
       "fp": 3
-    }
+    },
+    "960_full_tent_025": {
+      "tp": 11,
+      "n": 11,
+      "fp": 2
+    },
+    "960_full_calibration_025": {
+      "survivor": {
+        "tp": 5,
+        "n": 5,
+        "fp": 4
+      },
+      "supply_crate": {
+        "tp": 8,
+        "n": 8,
+        "fp": 0
+      },
+      "signal_fire": {
+        "tp": 9,
+        "n": 9,
+        "fp": 0
+      }
+    },
+    "downscale_evaluations": 72,
+    "caveat": "Small validation set; real flight latency and root cause unestablished."
   },
   "runs": [
     {
       "id": "P1.5-1UAV-DIAG-01",
       "mode": "diag",
-      "command": null,
-      "pass_criteria": "Not ready: harness and wrapper not implemented."
+      "command": "NF_MISSION_COMMIT=$(git -C /home/azureuser/uavx-project rev-parse dev/p1.5-1km) NF_GEN=b8e29182369b335b3960ddf9904d60a2441a73e8 OFFICIAL_LOOK=1 N_SPAWN=1 MODE=diag FLIGHT_ID=P1.5-1UAV-DIAG-01 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh",
+      "command_status": "Proposed only, NOT runnable: wrapper and live harness are absent; wrapper env contract unverified.",
+      "pass_criteria": "Complete all safe tent, wreckage, crate and survivor hovers and passes; capture bounded frame, pose and complete raw-proposal diagnostics; return and land cleanly with safety gates intact."
     },
     {
       "id": "P1.5-1UAV-DETECTOR-05",
       "mode": "scored",
-      "command": null,
+      "command": "NF_MISSION_COMMIT=$(git -C /home/azureuser/uavx-project rev-parse dev/p1.5-1km) NF_GEN=b8e29182369b335b3960ddf9904d60a2441a73e8 OFFICIAL_LOOK=1 N_SPAWN=1 MODE=scored CFG=config/p1_5_detector_search_v2.yaml FLIGHT_ID=P1.5-1UAV-DETECTOR-05 bash /home/azureuser/grokbot_runs/pipeline/flight_nf_p15_diag.sh",
+      "command_status": "Proposed only, NOT runnable: wrapper absent; wrapper env contract unverified.",
       "pass_criteria": "5/5 classes reported within the scorer's radius, ArUco 8/8, clean landing, no gate disabled beyond the owner-approved preflight flag"
     }
   ],
   "outstanding": [
-    "downscale and assess archived Webots frames",
-    "finish off-hot-path instrumentation and equivalence tests",
-    "implement and test harness and wrapper",
-    "create and test scored configuration",
-    "run complete requested tests"
+    "Complete off-hot-path instrumentation, full pre-NMS scores, telemetry, equivalence tests and latency assessment.",
+    "Implement and test live diagnostic harness and wrapper.",
+    "Resolve search altitude parameter source: available official params.yaml has no altitude field.",
+    "Complete broad test comparison and pass blocked socket tests in an appropriate environment.",
+    "Verify scored configuration and preflight gate authorization before any run."
   ],
-  "note": "The world-fidelity branch may still be receiving commits; recheck its tip before preparing commands. No simulator was run."
+  "note": "No simulator run; no root cause established."
 }

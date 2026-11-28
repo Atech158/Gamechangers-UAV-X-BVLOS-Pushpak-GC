@@ -147,11 +147,14 @@ class SidecarObjectDetector:
 
     def __init__(self, python: str, weights: str, sha256_allowlist: Sequence[str], conf: float = 0.25, iou: float = 0.7,
                  threads: int = 2, timeout_s: float = 1.0, start_timeout_s: float = 90.0, script: str = str(SIDECAR),
-                 survivor_conf: Optional[float] = None, diag_low_conf: Optional[float] = None):
+                 survivor_conf: Optional[float] = None, diag_low_conf: Optional[float] = None, imgsz: int = 640):
         if not 0 < conf <= 1 or (survivor_conf is not None and not 0 < survivor_conf <= conf):
             raise ValueError("invalid object confidence threshold")
         if diag_low_conf is not None and not 0 < diag_low_conf <= conf:
             raise ValueError("invalid diagnostic confidence floor")
+        if isinstance(imgsz, bool) or not isinstance(imgsz, int) or imgsz < 32 or imgsz % 32:
+            raise ValueError("object image size must be a positive multiple of 32")
+        self.imgsz = imgsz
         self.python, self.weights, self.allow = python, weights, tuple(sha256_allowlist)
         self.conf, self.iou, self.threads, self.timeout_s = conf, iou, threads, timeout_s
         self.survivor_conf = survivor_conf
@@ -172,6 +175,8 @@ class SidecarObjectDetector:
             args = [self.python, "-I", self.script, "--weights", self.weights, "--sha256", h, "--conf", str(self.conf),
                     "--iou", str(self.iou), "--threads", str(self.threads), "--survivor-conf",
                     str(self.survivor_conf if self.survivor_conf is not None else self.conf)]
+            if self.imgsz != 640:
+                args += ["--imgsz", str(self.imgsz)]
             if self.diag_low_conf is not None:
                 args += ["--diag-low-conf", str(self.diag_low_conf)]
             self._proc = subprocess.Popen(
