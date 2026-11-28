@@ -242,8 +242,7 @@ def project_pixel_to_ground(u: float, v: float, width: int, height: int, pose: P
                             vfov_rad: Optional[float] = None) -> Tuple[float, float]:
     """
     Ground position of a pixel in world ENU, by a pinhole ray from the camera. Image top is the camera's up axis, which
-    is the vehicle's forward direction when pitched straight down; with no gimbal report the camera is taken as
-    commanded, at nadir.
+    is the vehicle's forward direction when pitched straight down. A known camera attitude is required.
     """
     fx = (width / 2.0) / math.tan(hfov_rad / 2.0)
     fy = fx if vfov_rad is None else (height / 2.0) / math.tan(vfov_rad / 2.0)
@@ -251,7 +250,9 @@ def project_pixel_to_ground(u: float, v: float, width: int, height: int, pose: P
     earth_from_vehicle_yaw = np.array([[math.cos(yaw), -math.sin(yaw), 0.0],
                                        [math.sin(yaw), math.cos(yaw), 0.0],
                                        [0.0, 0.0, 1.0]])
-    q = pose.gimbal_q if pose.gimbal_q is not None and all(math.isfinite(c) for c in pose.gimbal_q) else NADIR_Q
+    q = pose.gimbal_q
+    if q is None or len(q) != 4 or not all(math.isfinite(c) for c in q) or sum(c * c for c in q) < 1e-12:
+        raise ValueError("camera attitude is missing or invalid")
     # NED from camera axes: x along the optical axis, y to image right, z to image bottom.
     rot = earth_from_vehicle_yaw @ _quat_to_matrix(q)
     ray = rot @ np.array([1.0, (u - width / 2.0) / fx, (v - height / 2.0) / fy])
