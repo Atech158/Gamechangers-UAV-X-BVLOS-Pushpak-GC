@@ -98,14 +98,18 @@ def test_fanout_search_smoke_kinematic(kin, tmp_path, battery_interrupt, monkeyp
             next(f for f in FleetFakeBackend.instances if f.uav_id.endswith('_0')).state.battery_percentage = 19.0
         fired = at_phase(orch, 'SEARCH', trigger, flight_search_started)
     summary = asyncio.run(orch.run(max_duration_s=600))
+    recovery_events = orch.safety_timeline['fanout_recovery']['events']
+    first_leg = next(i for i, event in enumerate(recovery_events) if event['event'] == 'LEG_STARTED')
+    held = {event['uav'] for event in recovery_events[:first_leg]
+            if event['event'] in ('HOLD_SENT', 'HOLD_REACHED')}
+    assert held == {vehicle.name for vehicle in orch.fleet_identities}
     if battery_interrupt:
         assert fired
         assert orch._termination_reason == 'SAFETY_RECOVERY_REQUIRED'
         assert any(event['kind'].startswith('BATTERY_') for event in orch.safety_timeline['safety_events'])
         events = orch.safety_timeline['fanout_recovery']['events']
-        assert events[0] == {'uav': 'ardupilot_iris_gimbal_0', 'event': 'HOLD_REACHED'}
-        assert next(i for i, e in enumerate(events) if e == {'uav': 'ardupilot_iris_gimbal_0', 'event': 'HOLD_REACHED'}) < next(
-            i for i, e in enumerate(events) if e == {'uav': 'ardupilot_iris_gimbal_0', 'event': 'LANDED_DISARMED'})
+        landed = [e['uav'] for e in events if e['event'] == 'LANDED_DISARMED']
+        assert len(landed) == 3 and len(set(landed)) == 3
         assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
         assert orch.safety_timeline['recovery_status'] == 'DISARMED_ATTENTION_REQUIRED'
         assert not orch.safety_timeline['airborne_after_recovery']

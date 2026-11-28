@@ -1,15 +1,11 @@
-# P1.10 offline planning smoke; mission execution still stops after fan-out.
-#
-# Geometry derivation: the GCS is at (-615, 0, 1.5); R_COMM is 100 m and
-# the direct-GCS radius is 20 m. The default 0.9 planning margin gives a
-# 90 m UAV hop and an 18 m GCS-facing hop. At 15 m altitude, the relay
-# station is approximately (-603.22, -1.76, 15).
-# Extent [-588, -508, -20, 0] shifts the previous 80 m by 20 m area 3 m
-# toward the GCS. Each searcher has two lanes at 14.5 m spacing. The complete
-# hold-to-hold routes have connected_fraction 1.0 at the 0.9 margin, as
-# checked by test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real.
-# The existing holds pass the fan-out launch-separation, route-separation,
-# interrupted-return, relay-plan and plan-budget preflight checks.
+# P1.10 smoke geometry: 18 m 3-D GCS hop places the relay near
+# (-603.182, -1.443, 15). Extent [-580, -519, -18, 2] and 0.63
+# overlap yield lane x coordinates -575.125, -565.375, -533.625,
+# -523.875 (two per searcher). The 5 s predicted station-lane minimum
+# less 3 m relay arrival tolerance is 25.06 m, above the required 22 m.
+# The complete planned search routes remain inside the 90 m relay hop;
+# their minimum pairwise path clearance is 28.06 m. The three fixed
+# markers are inside the extent and the nadir camera footprints.
 mission:
   name: Phase1_10_Three_UAV_Smoke
   allotted_time_s: 300.0
@@ -58,11 +54,11 @@ flight_backend:
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     abort_on_pre_takeoff_telemetry_stale: false
   search_sweep:
-    extent: [-588.0, -508.0, -20.0, 0.0]
+    extent: [-580.0, -519.0, -18.0, 2.0]
     relays: 1
     relay_comm_range_m: 0.0     # 0 = the mission's comms.max_range_m (R_COMM, 100 m, unrelaxed)
     relay_safety_margin: 0.9    # default planning derate; R_COMM and GCS radius unchanged
-    overlap: 0.2
+    overlap: 0.63
     cruise_mps: 5.0
     max_search_sim_s: 600.0
     hold_sim_s: 5.0
