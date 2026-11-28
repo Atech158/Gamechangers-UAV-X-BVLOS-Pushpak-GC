@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from uavx.perception.camera_pipeline import PoseSample, project_pixel_to_ground
+from uavx.perception.camera_pipeline import NADIR_Q, PoseSample, project_pixel_to_ground
 from uavx.perception.candidates import CandidateTracker
 from uavx.perception.mission_reporting import MissionReportingService
 from uavx.perception.objects import ObjectBox, ObjectDetectionResult
@@ -42,7 +42,7 @@ def service(vfov):
     return s
 
 
-POSE = PoseSample(10.0, 5.0, -3.0, 20.0, 30.0)
+POSE = PoseSample(10.0, 5.0, -3.0, 20.0, 30.0, NADIR_Q)
 
 
 def run(s):

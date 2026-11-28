@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from uavx.perception.objects import FrameRef, MockObjectDetector, ObjectDetectionWorker, SidecarObjectDetector
-from uavx.perception.camera_pipeline import PoseSample, project_pixel_to_ground
+from uavx.perception.camera_pipeline import NADIR_Q, PoseSample, project_pixel_to_ground
 
 
 def wait_for(predicate):
@@ -56,7 +56,7 @@ def test_exception_produces_no_boxes():
 
 
 def test_vertical_fov_controls_projection():
-    pose = PoseSample(1, 0, 0, 20, 0)
+    pose = PoseSample(1, 0, 0, 20, 0, NADIR_Q)
     x, y = project_pixel_to_ground(50, 0, 100, 100, pose, math.radians(60), vfov_rad=math.radians(40))
     assert math.hypot(x, y) == pytest.approx(20 * math.tan(math.radians(20)))
 
