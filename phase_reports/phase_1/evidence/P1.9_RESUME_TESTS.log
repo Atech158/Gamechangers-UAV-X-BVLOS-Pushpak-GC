@@ -1,0 +1,107 @@
+Orchestrator-provided verified logs; tests were not rerun in this continuation. pre_bcd is superseded by post_bcd.
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/post_bcd.log
+......                                                                   [100%]
+6 passed in 3.77s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/post_test_phase2e_reporting.log
+.................................................                        [100%]
+49 passed in 1.73s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/post_test_phase2e_watchdog.log
+..............................                                           [100%]
+30 passed in 13.68s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/post_test_phase2f_1c_d_resilience.log
+src/uavx/tests/test_phase2f_1c_d_resilience.py:745: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4628 [ardupilot_iris_gimbal_0] SAFETY CLIMB_UNEXPECTED_DISARM in phase TAKEOFF: disarmed at 60.0 m
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4485 === STOP REQUESTED: SAFETY_RECOVERY_REQUIRED in phase TAKEOFF. No further mission progression; staggered recovery follows. ardupilot_iris_gimbal_0: CLIMB_UNEXPECTED_DISARM ===
+ERROR    uavx.swarm_orchestrator:swarm_orchestrator.py:4628 [ardupilot_iris_gimbal_1] SAFETY CLIMB_UNEXPECTED_DISARM in phase TAKEOFF: disarmed at 10.0 m
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1879 [ardupilot_iris_gimbal_0] CLIMB INTERRUPTED (UNEXPECTED_DISARM: disarmed at 60.0 m): climb task NOT_RUNNING, INTERRUPTED_NO_COMMAND
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:1879 [ardupilot_iris_gimbal_1] CLIMB INTERRUPTED (UNEXPECTED_DISARM: disarmed at 10.0 m): climb task NOT_RUNNING, INTERRUPTED_NO_COMMAND
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_concurrent_interruption_takes_one_grace_period_not_n[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_concurrent_interruption_takes_one_grace_period_not_n[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_concurrent_interruption_takes_one_grace_period_not_n[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_failures_on_every_vehicle[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_failures_on_every_vehicle[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_failures_on_every_vehicle[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_gps_loss_on_every_vehicle_never_starts_a_transit[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_gps_loss_on_every_vehicle_never_starts_a_transit[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_simultaneous_gps_loss_on_every_vehicle_never_starts_a_transit[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_scheduled_descent_pauses_when_its_path_crosses_an_emergency_descent[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_scheduled_descent_pauses_when_its_path_crosses_an_emergency_descent[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_scheduled_descent_pauses_when_its_path_crosses_an_emergency_descent[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_paused_vehicle_resumes_once_the_emergency_is_on_the_ground[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_paused_vehicle_resumes_once_the_emergency_is_on_the_ground[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_paused_vehicle_resumes_once_the_emergency_is_on_the_ground[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_unresolved_emergency_conflict_times_out_into_operator_never_into_release[2]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_unresolved_emergency_conflict_times_out_into_operator_never_into_release[4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_unresolved_emergency_conflict_times_out_into_operator_never_into_release[6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_emergency_that_lands_lets_the_paused_vehicle_recover
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_climb_checks_on_a_middle_vehicle_of_a_larger_fleet[<lambda>-ALTITUDE_OVERSHOOT-INTERRUPTED_HELD-True-4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_climb_checks_on_a_middle_vehicle_of_a_larger_fleet[<lambda>-ALTITUDE_OVERSHOOT-INTERRUPTED_HELD-True-6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_climb_checks_on_a_middle_vehicle_of_a_larger_fleet[<lambda>-OPERATOR_TAKEOVER-INTERRUPTED_OPERATOR-False-4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_climb_checks_on_a_middle_vehicle_of_a_larger_fleet[<lambda>-OPERATOR_TAKEOVER-INTERRUPTED_OPERATOR-False-6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_climb_checks_on_a_middle_vehicle_of_a_larger_fleet[<lambda>-UNEXPECTED_DISARM-INTERRUPTED_NO_COMMAND-False-4]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_climb_checks_on_a_middle_vehicle_of_a_larger_fleet[<lambda>-UNEXPECTED_DISARM-INTERRUPTED_NO_COMMAND-False-6]
+FAILED src/uavx/tests/test_phase2f_1c_d_resilience.py::test_release_wait_supervision_catches_an_overshoot_after_the_climb
+26 failed, 59 passed in 107.21s (0:01:47)
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/post_test_phase2h_4_campaign.log
+.................................                                        [100%]
+33 passed in 31.79s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/pre_test_p1_9_1km_config.log
+..                                                                       [100%]
+2 passed in 0.38s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/pre_test_p1_9_bcd.log
+        usual instant teleport) so the independent hop-safety and connectivity ticks get real wall-clock turns before
+        anything "arrives" - the same technique test_phase2h_6_connectivity.py uses for its own relay-reassignment test."""
+        from uavx.tests.test_phase2f_1b2_short_hop import calls_of
+        from uavx.tests.test_phase2h_1b_relay_mission import fast as relay_fast, relay_orch, run as relay_run
+        from uavx.tests.test_phase2h_6_connectivity import fly_until
+    
+        V0, V1, V2 = ("ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_1", "ardupilot_iris_gimbal_2")
+    
+        def conf(c):
+            relay_fast()(c)
+            c.flight_backend.connectivity = {"relay_replacement": "nearest_searcher"}
+        orch = relay_orch(tmp_path, conf, manifest_n=3, vehicles="3")
+        fly_until(safe, monkeypatch, lambda: bool(orch._hop_recovery_required))
+    
+        def act(o):
+            safe.ages.__setitem__(3, {"position": 20.0})      # V2 (relay, sysid 3) link lost: a reassignment is pending
+            set_battery(1, 5.0)(o)                            # V0 (sysid 1) battery critical: needs recovery
+        fired = at_phase(orch, "SEARCH", act)
+        recover = orch._recover_fleet_staggered
+    
+        async def link_restored_then_recover(*a, **kw):
+            safe.ages.pop(3, None)
+            return await recover(*a, **kw)
+        orch._recover_fleet_staggered = link_restored_then_recover
+        relay_run(orch)
+>       assert fired
+E       assert []
+
+src/uavx/tests/test_p1_9_bcd.py:146: AssertionError
+------------------------------ Captured log call -------------------------------
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:4485 === STOP REQUESTED: LAUNCH_CLEARANCE_NOT_CONFIRMED in phase TAKEOFF. No further mission progression; staggered recovery follows. ['ardupilot_iris_gimbal_0'] still inside 22 m of the next pads ===
+WARNING  uavx.swarm_orchestrator:swarm_orchestrator.py:5016 Mission progression stopped after launch (LAUNCH_CLEARANCE_NOT_CONFIRMED); staggered recovery follows.
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_p1_9_bcd.py::test_recovery_preempts_pending_relay_reassignment_and_search_dispatch
+1 failed, 5 passed in 243.42s (0:04:03)
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/pre_test_p1_9_campaign_followup.log
+...                                                                      [100%]
+3 passed in 0.65s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/pre_test_p1_9_evaluation_params.log
+...                                                                      [100%]
+3 passed in 0.66s
+
+### /home/azureuser/grokbot_runs/pipeline/logs/p19_codex/pre_test_p1_9_resilience_offline.log
+.............x.....                                                      [100%]
+18 passed, 1 xfailed in 3.66s
