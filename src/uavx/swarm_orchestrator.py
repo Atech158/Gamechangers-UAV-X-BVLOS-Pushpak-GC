@@ -4206,6 +4206,32 @@ class SwarmOrchestrator:
                     return "BUDGET_EXHAUSTED"
                 if endurance_deadline_exceeded(u_id):
                     return "ENDURANCE_DEADLINE"
+                # Long survey legs can last longer than the candidate's useful
+                # lifetime. Service the queue while travelling, then resume the
+                # same waypoint; all normal divert and reserve gates still apply.
+                if (fleet_routes is None and self.verification is not None
+                        and any(t.status == "QUEUED" for t in self.verification.queue.tasks.values())
+                        and verification_budget_ok()):
+                    searcher_ids = [v for v in plans if v not in reassign_to]
+                    outcome, attempted = await self._verification_during_leg(u_id, alt, searcher_ids)
+                    if outcome:
+                        return outcome
+                    if attempted:
+                        if withdrawn(u_id):
+                            return withdrawn(u_id)
+                        if self._progress_stopped():
+                            return "STOPPED"
+                        if budget_used():
+                            budget_hit.add(u_id)
+                            return "BUDGET_EXHAUSTED"
+                        if endurance_deadline_exceeded(u_id):
+                            return "ENDURANCE_DEADLINE"
+                        st = drone.state
+                        if not self._reserve_airspace(u_id, ((st.local_x_m, st.local_y_m, st.relative_altitude_m), (x, y, alt))):
+                            return "AIRSPACE_RESERVED"
+                        if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
+                            return "NOT_SENT"
+                        deadline = time.monotonic() + sweep.leg_timeout_wall_s(math.hypot(st.local_x_m - x, st.local_y_m - y))
                 st = drone.state
                 if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
                     if fleet_routes is not None:
@@ -5621,6 +5647,13 @@ class SwarmOrchestrator:
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
 
+    async def _verification_during_leg(self, u_id, search_alt, searcher_ids):
+        """Service queued work and report whether the interrupted leg needs resending."""
+        before = {k: t.status for k, t in self.verification.queue.tasks.items()}
+        outcome = await self._verification_at_waypoint(u_id, search_alt, searcher_ids)
+        changed = any(t.status != before.get(k) for k, t in self.verification.queue.tasks.items())
+        return outcome, changed
+
     async def _drain_pending_verifications(self, drain_ids: Sequence[str], alts: Mapping[str, float]) -> int:
         """Phase 1.7 fix: a candidate that is QUEUED or still ASSIGNED when the last search lane is flown must get
         its low-altitude divert BEFORE recovery starts (honest confirm-or-timeout), not be silently abandoned to
@@ -5687,6 +5720,8 @@ class SwarmOrchestrator:
         if task is None:
             return None
         candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
+        logger.info("[%s] Verification divert %s to (%.1f, %.1f) at %.1f m",
+                    u_id, task.candidate_id, *candidate.enu, altitude)
         st = self.drones[u_id].state
         # Phase 1.7 fix (MULTIHOP-04): bound each divert attempt in SIM seconds (same clock VerifierQueue.expire()
         # already uses via `stamp`), not wall seconds - at RTF 5.538 a wall-bounded 60 s attempt burned ~332 sim-s
@@ -5748,6 +5783,8 @@ class SwarmOrchestrator:
         self._set_verification_active_path(u_id, None)
         if task.status == "ASSIGNED":
             task.status = "ABANDONED"
+        logger.info("[%s] Verification divert %s finished: %s; restored %.1f m layer",
+                    u_id, task.candidate_id, task.status, search_alt)
         return None
 
     def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:
