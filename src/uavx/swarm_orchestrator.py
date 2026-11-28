@@ -257,7 +257,8 @@ class SwarmOrchestrator:
                 # cross. With the switch, a 2-10 UAV search_sweep flies the validated horizontal routes at one shared
                 # layer under the 7-10 UAV executor (serial launch, enforced separation, plan-ordered landing).
                 require_search_routes = (self.fleet_safety_cfg.enforce_min_separation
-                                         and not self.fleet_safety_cfg.staged_departure)
+                                         and not self.fleet_safety_cfg.staged_departure
+                                         and len(self.uavsim_vehicles) >= 2)
                 fleet_route_search = ((fleet_routes_on or require_search_routes)
                                       and bool(getattr(fb_cfg, "search_sweep", None))
                                       and not getattr(fb_cfg, "short_hop", None))

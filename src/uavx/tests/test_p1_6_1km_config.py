@@ -43,3 +43,27 @@ def test_p1_6_config_uses_manifest_geometry_and_preserves_safety():
     # sightings are not confirmable and the vehicle can stay on the 20 m layer for the
     # whole sortie (P1.6-1UAV-ARUCO-01).
     assert cfg.flight_backend.fleet_safety['base_layer_alt_m'] <= cfg.perception.verify_max_alt_m
+
+
+def test_p1_6_one_uav_yaml_constructs_with_enforce_min_separation(tmp_path):
+    """P1.6 is a one-UAV ArUco card. enforce_min_separation stays on for
+    multi-UAV reuse, but must not force fleet_frame_routes (which rejects N=1)."""
+    from uavx.config import load_mission_config
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    from uavx.tests.test_phase2f_multi_uav import fleet_manifest
+    from pathlib import Path as P
+    cfg_path = P(__file__).resolve().parents[3] / "config/p1_6_aruco_confirm.yaml"
+    cfg = load_mission_config(str(cfg_path))
+    cfg.logging.output_dir = str(tmp_path / "metrics")
+    # camera stays on: low_alt_verification requires it
+    if hasattr(cfg.perception, "object_detection_enabled"):
+        cfg.perception.object_detection_enabled = False
+    pads = {0: {"spawn": {"enu": [-606.0, -15.0, 0.195, 0, 0, 0.04]}}}
+    orch = SwarmOrchestrator(
+        config=cfg, sim_mode="sitl", is_smoke_test=True,
+        custom_log_dir=str(tmp_path / "run"),
+        uavsim_manifest=fleet_manifest(n=1, overrides=pads),
+    )
+    assert len(orch.uavsim_vehicles) == 1
+    assert orch.fleet_safety_cfg.enforce_min_separation is True
+    assert getattr(orch, "fleet_frame_routes", None) in (None, {})
