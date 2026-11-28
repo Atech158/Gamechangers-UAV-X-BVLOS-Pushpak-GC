@@ -5339,8 +5339,9 @@ class SwarmOrchestrator:
         if self.search_sweep is not None:
             gf = self.config.safety.geofence
             area = self.search_sweep.area(roi)
-            extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
-                      max(area[2], gf.min_y_m), min(area[3], gf.max_y_m))
+            manifest_area = roi.get("mission_extent_enu") or area
+            extent = (max(area[0], manifest_area[0], gf.min_x_m), min(area[1], manifest_area[1], gf.max_x_m),
+                      max(area[2], manifest_area[2], gf.min_y_m), min(area[3], manifest_area[3], gf.max_y_m))
             # Official UAVSim manual: search at 15–25 m. Intersect with the campaign fence.
             min_alt = max(float(gf.min_alt_m), 0.0, float(self.perception_config.coverage_min_altitude_m))
             max_alt = min(float(gf.max_alt_m), float(self.config.flight_backend.max_altitude_m),
@@ -5353,6 +5354,19 @@ class SwarmOrchestrator:
                 self.search_sweep.min_revisit_interval_sim_s)
         gcs = self.config.gcs
         # Phase 1.5: mission adapter: configured hfov/vfov and the declared camera topic reach object detections.
+        from uavx.perception.candidates import search_observation_allowed
+
+        def observation_gate(uav_id, pose, point):
+            drone = self.drones.get(uav_id)
+            if self._mission_phase != "SEARCH" or drone is None or uav_id in self.vehicle_outcomes:
+                return False
+            if str(getattr(drone.state, "flight_mode", "")).upper() in ("LAND", "RTL"):
+                return False
+            rec = self.landing_scheduler.recs.get(uav_id) if self.landing_scheduler else None
+            if rec is not None and rec.state.value != "QUEUED":
+                return False
+            return search_observation_allowed(self._mission_phase, pose, point, extent)
+
         self.reporting = MissionReportingService(
             self.relay_manager, self._reporting_positions,
             (float(gcs.local_x_m), float(gcs.local_y_m), float(gcs.local_z_m)),
@@ -5365,6 +5379,7 @@ class SwarmOrchestrator:
             object_worker=self._object_worker(), verify_max_alt_m=self.perception_config.verify_max_alt_m,
             hfov_rad=math.radians(self.perception_config.hfov_deg),
             vfov_rad=math.radians(self.perception_config.vfov_deg),
+            observation_gate=observation_gate if self.search_sweep is not None else None,
             camera_topics={v.name: v.camera_topic for v in
                            (self.fleet_identities or identities_from_vehicles(self.uavsim_vehicles or []))})
         if self.perception_config.low_alt_verification:
