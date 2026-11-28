@@ -125,6 +125,7 @@ class WaveRequest:
     sim_now_s: float
     coverage_history: Optional[Dict[str, Any]] = None    # Phase 2H-5: CoverageHistory.to_dict() for lane ordering
     launch_headings: Dict[str, float] = field(default_factory=dict)
+    unverified_candidates: List[Dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -138,6 +139,7 @@ class WaveResult:
     vehicle_outcomes: Dict[str, str] = field(default_factory=dict)   # non-ACTIVE outcomes (isolated, etc.)
     observed_lanes: List[Dict[str, Any]] = field(default_factory=list)   # lanes that passed the imaging rule (2H-5)
     unresolved: List[Dict[str, Any]] = field(default_factory=list)       # detected, NOT delivered: id, position, time
+    unverified_candidates: List[Dict[str, Any]] = field(default_factory=list)
     # Phase 1.9 campaign fix: requested (in WaveRequest.vehicles) but dropped before flight because no search lane
     # survived the endurance budget without them (see SwarmOrchestrator._plan_fleet_frame_routes). Never armed or
     # launched this wave: apply_wave must not charge them a sortie, flown time, or a turnaround/recharge wait.
@@ -155,6 +157,7 @@ class CampaignState:
     detail: str = ""
     coverage: Optional[CoverageHistory] = None
     unresolved: Dict[int, Dict[str, Any]] = field(default_factory=dict)  # marker id -> last estimate, never forgotten
+    unverified_candidates: Dict[int, Dict[str, Any]] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------------------------------------------- pure decisions
@@ -287,6 +290,15 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
                                "detected_at_s": u.get("detected_at_s")}
         if state.coverage is not None and u.get("position") is not None and clock_problem is None:
             state.coverage.mark_unresolved(tuple(u["position"]), state.sim_now_s)
+    for c in res.unverified_candidates:
+        try:
+            marker, xy = int(c["marker_id"]), c["enu"]
+            if marker in cfg.marker_ids and len(xy) == 2 and all(math.isfinite(float(v)) for v in xy):
+                state.unverified_candidates[marker] = {"marker_id": marker, "enu": [float(v) for v in xy]}
+        except (KeyError, TypeError, ValueError):
+            continue
+    for m in state.delivered:
+        state.unverified_candidates.pop(m, None)
     for m in list(state.unresolved):
         if m in state.delivered:
             del state.unresolved[m]               # delivered later: resolved
@@ -295,7 +307,8 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
                         "termination": res.termination_reason, "recovery": res.recovery_status,
                         "delivered": list(res.delivered_marker_ids), "detected": list(res.detected_marker_ids),
                         "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s),
-                        "not_launched": list(res.not_launched)})
+                        "not_launched": list(res.not_launched),
+                        "unverified_candidates": list(state.unverified_candidates.values())})
     if res.recovery_status != SAFE_RECOVERY:
         return f"wave {req.index} recovery {res.recovery_status!r}: no further launch (operator per runbook)"
     if clock_problem is not None:
@@ -328,6 +341,9 @@ def wave_result_from_summary(summary: Any, vehicles: Sequence[str]) -> WaveResul
     unresolved = [{"marker_id": int(t["marker_id"]), "position": t.get("estimated_enu"),
                    "detected_at_s": t.get("detected_at_s")}
                   for t in targets if t.get("reporting_state") not in DELIVERED_STATES]
+    unverified = [{"marker_id": m, "enu": c.get("enu")}
+                  for c in ((det.get("candidates") or {}).get("items") or [])
+                  if c.get("state") != "VERIFIED" for m in c.get("marker_ids", [])]
     not_launched = [str(u) for u in (fd.get("not_launched") or [])]
     return WaveResult(termination_reason=str(d.get("termination_reason") or "UNKNOWN"),
                       recovery_status=tl.get("recovery_status"), delivered_marker_ids=delivered,
@@ -335,7 +351,7 @@ def wave_result_from_summary(summary: Any, vehicles: Sequence[str]) -> WaveResul
                       flown_s={},          # not recorded per vehicle: apply_wave uses the wave's sim span instead
                       vehicle_outcomes={u: o for u, o in outcomes.items() if o != "ACTIVE"},
                       observed_lanes=observed, unresolved=unresolved, not_launched=not_launched,
-                      launch_headings=dict(fd.get("launch_headings") or {}))
+                      launch_headings=dict(fd.get("launch_headings") or {}), unverified_candidates=unverified)
 
 
 # ----------------------------------------------------------------------------------------------- runner
@@ -372,6 +388,7 @@ class MissionCampaign:
                 "coverage": s.coverage.to_dict() if s.coverage is not None else None,
                 "coverage_stats": s.coverage.stats(s.sim_now_s) if s.coverage is not None else None,
                 "unresolved": {str(k): v for k, v in sorted(s.unresolved.items())},
+                "unverified_candidates": list(s.unverified_candidates.values()),
                 "config": {**asdict(self.cfg), "marker_ids": list(self.cfg.marker_ids)},
                 "delivered_marker_ids": list(s.delivered),
                 "missing_marker_ids": sorted(set(self.cfg.marker_ids) - set(s.delivered)),
@@ -431,7 +448,8 @@ class MissionCampaign:
             vehicles = choose_wave(cfg, s)
             req = WaveRequest(index, vehicles, list(s.delivered), s.sim_now_s,
                               s.coverage.to_dict() if s.coverage is not None else None,
-                              {n: v.launch_heading_deg for n, v in s.vehicles.items() if v.launch_heading_deg is not None})
+                              {n: v.launch_heading_deg for n, v in s.vehicles.items() if v.launch_heading_deg is not None},
+                              list(s.unverified_candidates.values()))
             logger.info("Campaign wave %d: %s (known delivered %s, sim >= %.0f s; %s)", index, vehicles, s.delivered,
                         s.sim_now_s, why)
             try:
@@ -506,6 +524,7 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
     if coverage is not None:
         s.coverage = coverage
     s.unresolved = {int(k): v for k, v in (rec.get("unresolved") or {}).items()}
+    s.unverified_candidates = {int(c["marker_id"]): c for c in rec.get("unverified_candidates", [])}
     for n, v in (rec.get("vehicles") or {}).items():
         cv = s.vehicles[n]
         cv.flown_since_charge_s = float(v.get("flown_since_charge_s", cfg.usable_per_charge_s))
