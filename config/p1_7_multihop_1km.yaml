@@ -115,6 +115,11 @@ perception:
 
   aruco_dict_name: DICT_4X4_50
   verify_max_alt_m: 16.5
+  # MULTIHOP-04: the divert target was min(verify_max_alt_m, search_alt) = 16.5, exactly on the confirmation
+  # ceiling, so altitude-hold noise (measured 16.51-16.56 m) kept a confirmed sighting classified high-altitude
+  # for 57 wall-s and it never formalized. Divert to 15.0 m instead - the official 15-25 m lower bound, same as
+  # the P1.6 in-place confirmation altitude - for 1.5 m of real margin under the 16.5 m ceiling.
+  verify_divert_alt_m: 15.0
   low_alt_verification: true
   # Measured on P1.7-2UAV-MULTIHOP-03 (logs/p17_multihop_03/evidence_flight/mission/flight_summary.json):
   # Real-Time Factor mean 5.81, max 6.96; MAVLink position stream is paced by telemetry_rate_hz (5, a WALL-clock

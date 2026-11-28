@@ -118,6 +118,13 @@ from uavx.mesh import (
 logger = logging.getLogger(__name__)
 
 
+def _verification_reserve_ok(elapsed, budget, batteries, critical, burn_rate, timeout, landing_reserve):
+    visit = 2 * timeout
+    reserve = critical + burn_rate * (visit + landing_reserve)
+    return (elapsed + visit <= budget and bool(batteries)
+            and all(math.isfinite(pct) and pct > reserve for pct in batteries))
+
+
 class FleetRoutePlanningError(ValueError):
     """A fleet search could not be planned safely before flight."""
 
@@ -4124,6 +4131,18 @@ class SwarmOrchestrator:
             clock.update()
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
+        def verification_budget_ok() -> bool:
+            clock.update()
+            # Reserve a complete visit and climb, plus the configured landing
+            # allowance for every airborne participant, including relays.
+            return _verification_reserve_ok(
+                clock.sim_elapsed_s - sweep_start_sim, sweep.max_search_sim_s,
+                [self.telemetry_map[v.name].battery_percentage for v in active],
+                self.battery_rth_threshold_pct, self.battery_burn_rate_pct_per_s,
+                self.perception_config.verification_timeout_s, sweep.landing_reserve_sim_s)
+
+        self._verification_budget_ok = verification_budget_ok
+
         endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
         trackers = {u: CoverageTracker(p.get("lane_waypoints", p["waypoints"]), p["strip_index"])
                     for u, p in plans.items()}
@@ -4164,7 +4183,7 @@ class SwarmOrchestrator:
                 return "BUDGET_EXHAUSTED"
             if endurance_deadline_exceeded(u_id):
                 return "ENDURANCE_DEADLINE"
-            if self.verification is not None and u_id in plans:
+            if self.verification is not None and u_id in plans and verification_budget_ok():
                 searcher_ids = [v for v in plans if v not in reassign_to]      # relay-reassigned: not a searcher
                 outcome = await self._verification_at_waypoint(u_id, alt, searcher_ids)
                 if outcome:
@@ -4637,7 +4656,7 @@ class SwarmOrchestrator:
         await self._separation_guard_tick(sim)
         for u_id, (xy, alt, ceiling) in list(self._verification_active_paths.items()):
             if not self._verification_path(u_id, xy, alt, ceiling):
-                self._verification_active_paths.pop(u_id, None)
+                self._set_verification_active_path(u_id, None)
                 await self._dispatch(u_id, "hold", Owner.MISSION)
                 self._request_stop("VERIFICATION_UNSAFE", u_id)
         sched = self.landing_scheduler if recovering else None
@@ -5592,11 +5611,27 @@ class SwarmOrchestrator:
         except (ValueError, TypeError, AttributeError):
             return False
 
+    def _set_verification_active_path(self, u_id, path=None):
+        """Record a live divert (outbound, hold, or climb-back) and tell the
+        confirmation gate not to in-place-formalize other markers from this pose."""
+        paths = getattr(self, "_verification_active_paths", None)
+        if paths is None:
+            self._verification_active_paths = paths = {}
+        if path is None:
+            paths.pop(u_id, None)
+            active = False
+        else:
+            paths[u_id] = path
+            active = True
+        verification = getattr(self, "verification", None)
+        if verification is not None and hasattr(verification, "set_uav_diverting"):
+            verification.set_uav_diverting(u_id, active)
+
     async def _verification_at_waypoint(self, u_id, search_alt, searcher_ids=None):
         try:
             return await self._verification_at_waypoint_reserved(u_id, search_alt, searcher_ids)
         finally:
-            getattr(self, '_verification_active_paths', {}).pop(u_id, None)
+            self._set_verification_active_path(u_id, None)
             manager = getattr(self, '_airspace_reservations', None)
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
@@ -5616,11 +5651,13 @@ class SwarmOrchestrator:
             return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
 
         rounds = 0
-        while drain_ids and pending_tasks() and not self._progress_stopped() and rounds < len(queue.tasks) + 10:
+        while (drain_ids and pending_tasks() and not self._progress_stopped()
+               and getattr(self, '_verification_budget_ok', lambda: True)()
+               and rounds < len(queue.tasks) + 10):
             rounds += 1
             before = {tid: t.status for tid, t in queue.tasks.items()}
             for u_id in drain_ids:
-                if self._progress_stopped():
+                if self._progress_stopped() or not getattr(self, '_verification_budget_ok', lambda: True)():
                     break
                 await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
             if len(queue.tasks) == len(before) and all(
@@ -5654,7 +5691,9 @@ class SwarmOrchestrator:
         free = self._free_verification_searchers(ids)
         if u_id not in free:
             return None
-        altitude = min(self.perception_config.verify_max_alt_m, search_alt)
+        divert_alt_m = self.perception_config.verify_divert_alt_m
+        altitude = (min(self.perception_config.verify_max_alt_m, search_alt) if divert_alt_m is None
+                    else min(divert_alt_m, self.perception_config.verify_max_alt_m, search_alt))
         def is_safe(uid, c):
             return self._verification_path(uid, c.enu, altitude, self.perception_config.verify_max_alt_m) is not None
         coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
@@ -5664,9 +5703,16 @@ class SwarmOrchestrator:
             return None
         candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
         st = self.drones[u_id].state
-        deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        # Phase 1.7 fix (MULTIHOP-04): bound each divert attempt in SIM seconds (same clock VerifierQueue.expire()
+        # already uses via `stamp`), not wall seconds - at RTF 5.538 a wall-bounded 60 s attempt burned ~332 sim-s
+        # of battery per miss. sim_now_s() never regresses (SimClockTracker.now()), so a stalled frame feed holds
+        # the deadline rather than racing it.
+        def sim_now_s() -> float:
+            value = self.reporting.clock.now()
+            return stamp if value is None else value
+        deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
         async def abort(reason):
-            self._verification_active_paths.pop(u_id, None)
+            self._set_verification_active_path(u_id, None)
             if task.status != "COMPLETED":
                 task.status = "ABANDONED"
             await self._dispatch(u_id, "hold", Owner.MISSION)
@@ -5684,13 +5730,15 @@ class SwarmOrchestrator:
         if not self._reserve_airspace(u_id, (start, target, (target[0], target[1], search_alt)), verification=True):
             task.status = "ABANDONED"
             return None
-        self._verification_active_paths[u_id] = (candidate.enu, altitude, self.perception_config.verify_max_alt_m)
+        self._set_verification_active_path(u_id, (candidate.enu, altitude, self.perception_config.verify_max_alt_m))
         lat, lon = local_xy_to_gps(*candidate.enu)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, altitude):
             return await abort("unsafe")
-        while task.status == "ASSIGNED" and time.monotonic() < deadline:
+        while task.status == "ASSIGNED" and sim_now_s() < deadline_sim_s:
             if self._progress_stopped():
                 return await abort("stopped")
+            if not getattr(self, '_verification_budget_ok', lambda: True)():
+                return await abort("budget")
             if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
@@ -5701,18 +5749,18 @@ class SwarmOrchestrator:
         ceiling = max(self.perception_config.verify_max_alt_m, search_alt)
         if not safe(xy, search_alt, ceiling):
             return await abort("unsafe")
-        self._verification_active_paths[u_id] = (xy, search_alt, ceiling)
+        self._set_verification_active_path(u_id, (xy, search_alt, ceiling))
         lat, lon = local_xy_to_gps(*xy)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, search_alt):
             return await abort("unsafe")
-        return_deadline = time.monotonic() + self.perception_config.verification_timeout_s
+        return_deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
         while abs(self.drones[u_id].state.relative_altitude_m - search_alt) > 1.0:
             if self._progress_stopped():
                 return await abort("stopped")
-            if not safe(xy, search_alt, ceiling) or time.monotonic() >= return_deadline:
+            if not safe(xy, search_alt, ceiling) or sim_now_s() >= return_deadline_sim_s:
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
-        self._verification_active_paths.pop(u_id, None)
+        self._set_verification_active_path(u_id, None)
         if task.status == "ASSIGNED":
             task.status = "ABANDONED"
         return None
