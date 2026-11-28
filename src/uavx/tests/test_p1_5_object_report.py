@@ -270,3 +270,40 @@ def test_object_marker_id_is_negative_deterministic_and_disjoint_from_aruco_ids(
     assert object_marker_id("CAND_0005") == -5
     assert object_marker_id("CAND_0005") == object_marker_id("CAND_0005")
     assert object_marker_id("CAND_0042") < 0 < 50                       # ArUco 4x4_50 ids are always 0-49
+
+
+def test_detector_06_replay_reports_each_class_once(tmp_path):
+    svc = make_service(tmp_path, object_report_enabled=True)
+    replay(svc, FIXTURE.with_name('p15_detector_06_reporting_events.jsonl'))
+    packets = object_packets(svc)
+    assert sorted(p.detection.details['object_class'] for p in packets) == sorted(OBJECT_CLASSES)
+    assert len({p.detection.details['candidate_id'] for p in packets}) == 5
+    fire = next(c for c in svc.candidates.items if c.classes and max(c.classes, key=c.classes.get) == 'signal_fire')
+    assert 4 in fire.marker_ids
+    assert fire.verified_by.startswith('DET_M4_')
+
+
+def test_candidate_ids_never_reused_after_merge():
+    tracker = CandidateTracker()
+    a = tracker.add((0, 0), 1, 'u1', 'tent', 0.8)
+    b = tracker.add((10, 0), 2, 'u1', 'tent', 0.8)
+    assert tracker.merge_same_class() == 1
+    c = tracker.add((100, 0), 3, 'u1', 'wreckage', 0.8)
+    assert len({a.candidate_id, b.candidate_id, c.candidate_id}) == 3
+    assert tracker.items[0] is a
+
+
+def test_marker_first_preserves_object_threshold_and_deduplicates(tmp_path):
+    svc = make_service(tmp_path, object_report_enabled=True)
+    c = svc.candidates.add((0, 0), 1, 'u1', 'tent', 0.8)
+    detection = TargetDetection('DET_M4_u1_0000002', 'marker', 'u1', 4,
+                                SimStamp(2, ClockSource.WORLD_SIM, 'u1'), (0, 0), 0.9)
+    svc._handle_detection(detection, IMG, SimpleNamespace(seq=2, stamp_s=2, topic='/cam'))
+    assert c.state == 'VERIFIED' and not object_packets(svc)
+    for i in range(2, 5):
+        svc.candidates.add((0, 0), i, 'u1', 'tent', 0.8)
+        svc._cache_object_frame(f'obs{i}', IMG)
+        svc._consider_object_report(c, 'u1', i, i, '/cam', f'obs{i}')
+        assert len(object_packets(svc)) == (0 if i == 2 else 1)
+    assert c.verified_by == detection.detection_id
+    assert len(marker_packets(svc)) == 1

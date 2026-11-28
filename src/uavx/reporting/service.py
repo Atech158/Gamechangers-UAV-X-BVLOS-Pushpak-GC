@@ -54,6 +54,7 @@ class DetectionReportingService:
         self.object_report_min_observations = max(1, int(object_report_min_observations))
         self.object_report_min_class_share = float(object_report_min_class_share)
         self.object_report_min_mean_confidence = float(object_report_min_mean_confidence)
+        self._object_reported_candidates: set[str] = set()
         self._object_frame_cache: Dict[str, Any] = {}
         self._object_frame_order: Deque[str] = deque()
         self.reference = ClockSource.WORLD_SIM
@@ -154,7 +155,7 @@ class DetectionReportingService:
     def _consider_object_report(self, candidate: Any, uav_id: str, frame_seq: int, stamp_s: float,
                                 topic: Optional[str], observation_id: str) -> None:
         """Object-class verification and reporting, independent of any ArUco marker (P1.5-1UAV-DETECTOR-05)."""
-        if not getattr(self, "object_report_enabled", False) or candidate.state == "VERIFIED":
+        if not getattr(self, "object_report_enabled", False) or candidate.candidate_id in self._object_reported_candidates:
             return
         ready = self.candidates.object_verification_ready(
             candidate, getattr(self, "object_report_min_observations", 3),
@@ -175,12 +176,15 @@ class DetectionReportingService:
             details={"object_class": class_name, "candidate_id": candidate.candidate_id, "topic": topic,
                      "frame_seq": frame_seq, "source": "OBJECT_DETECTOR",
                      "observations": candidate.class_obs.get(class_name, 0)})
-        self.candidates.verify_object(candidate, detection_id)
-        self._log_event("CandidateVerified", candidate.as_dict())
+        if candidate.state != "VERIFIED":
+            self.candidates.verify_object(candidate, detection_id)
+            self._log_event("CandidateVerified", candidate.as_dict())
+        self._object_reported_candidates.add(candidate.candidate_id)
         self._handle_object_detection(detection, image)
 
     def _handle_detection(self, detection: TargetDetection, image: Any, frame: RawCameraFrame) -> None:
         self._log_event("TargetDetection", detection)
+        c = None
         if self.candidates is not None:
             c = self.candidates.verify(detection.estimated_enu, detection.detection_id, marker_id=detection.marker_id)
             if c is not None:
@@ -206,6 +210,10 @@ class DetectionReportingService:
                                       SimStamp(now, self.reference, detection.uav_id), detection.uav_id)
         self.link.submit(ReportPacket(created, detection, reference), blob, now)
         self.registry.update_reporting_state(detection.marker_id, ReportingState.REPORT_SENT)
+        if c is not None and self.object_report_enabled:
+            self._cache_object_frame(detection.observation_id, image)
+            self._consider_object_report(c, detection.uav_id, frame.seq, detection.detected_at.seconds,
+                                         frame.topic, detection.observation_id)
 
     def _handle_object_detection(self, detection: TargetDetection, image: Any) -> None:
         """Object-only verification path (P1.5-1UAV-DETECTOR-05): the SAME report pipeline as `_handle_detection`,
