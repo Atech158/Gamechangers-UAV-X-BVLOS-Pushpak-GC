@@ -39,7 +39,7 @@ def test_defaults_are_the_official_camera_everywhere():
 def test_default_projection_agrees_with_the_camera_pipeline(u, v, yaw):
     """Vehicle facing north, camera straight down: both projections must give the same ground point."""
     pose = PoseSample(0.0, -300.0, 10.0, 20.0, yaw, NADIR_Q)
-    a = ArUcoDetector()._project_pixel_to_ground(u, v, W, H, (-300.0, 10.0, 20.0), yaw, 0.0, 0.0)
+    a = ArUcoDetector()._project_pixel_to_ground(u, v, W, H, (-300.0, 10.0, 20.0), yaw, -90.0, 0.0)
     b = project_pixel_to_ground(u, v, W, H, pose)
     assert math.dist(a[:2], b) < 1e-6
 
