@@ -178,8 +178,14 @@ class SwarmOrchestrator:
         known_reported_marker_ids: Optional[List[int]] = None,
         coverage_history: Optional[Dict[str, Any]] = None,
         flight_pins: Optional[str] = None,
+        m001_weights: Optional[str] = None,
+        m001_python: Optional[str] = None,
     ):
         self.flight_pins_path = flight_pins
+        # DEMO1 CHUNK1: off unless a weights path is given (env PUSHPAK_M001_WEIGHTS or --m001-weights).
+        self.m001_weights = m001_weights or os.environ.get("PUSHPAK_M001_WEIGHTS") or None
+        self.m001_python = m001_python or os.environ.get("PUSHPAK_M001_PYTHON") or sys.executable
+        self.demo1_evidence: Optional[Any] = None
         # Phase 2H-5: persisted search coverage from earlier waves (coverage_history.CoverageHistory.to_dict()).
         # Validated at CHECK against this mission's search area; invalid state rejects the plan before any movement.
         self.coverage_history_input: Optional[Dict[str, Any]] = dict(coverage_history) if coverage_history is not None else None
@@ -5473,6 +5479,15 @@ class SwarmOrchestrator:
             # Phase 1.2 (short_hop.require_camera) routes the one vehicle too, so its camera identity is evidenced.
             # 2G-1 fix: identities carry the manifest topic (UAVSimVehicle has camera_ros_topic, not camera_topic).
             self.camera_router = FleetCameraRouter({v.name: v.camera_topic for v in self.fleet_identities})
+        if self.m001_weights:
+            # DEMO1 CHUNK1: a separate, additive consumer of the same accepted frames. Never touches
+            # self.reporting's own ArUco/object state; a failure here cannot affect flight or reporting.
+            from uavx.perception.demo1_evidence import Demo1Evidence
+            try:
+                self.demo1_evidence = Demo1Evidence(self.flight_logger.run_dir, self.m001_weights, self.m001_python)
+            except Exception as exc:  # noqa: BLE001
+                logger.error("DEMO1 M001 evidence could not start (%r); continuing without it", exc)
+                self.demo1_evidence = None
         self._reporting_task = asyncio.create_task(self._reporting_loop())
 
     CAMERA_STALE_SIM_S = 3.0      # 10 Hz camera: 3 simulated seconds without a frame is a gap
@@ -5779,6 +5794,16 @@ class SwarmOrchestrator:
             frames = self.camera_router.route(frames)
         for frame in frames:
             self.reporting.process_frame(frame)
+        if getattr(self, "demo1_evidence", None) is not None:
+            for frame in frames:
+                try:
+                    self.demo1_evidence.observe(frame)
+                except Exception:  # noqa: BLE001  evidence recording must never affect flight
+                    logger.exception("DEMO1 evidence observe() failed")
+            try:
+                self.demo1_evidence.drain()
+            except Exception:  # noqa: BLE001
+                logger.exception("DEMO1 evidence drain() failed")
         if self.frame_coverage is not None:
             accepted_ids = {id(frame) for frame in frames}
             for frame in frames_before_routing:
@@ -5805,6 +5830,9 @@ class SwarmOrchestrator:
         report["reporting_tick_errors"] = self.reporting_tick_errors
         if self.camera_router is not None:
             report["camera"]["fleet_routing"] = self.camera_router.summary()
+        if getattr(self, "demo1_evidence", None) is not None:
+            report["demo1"] = self.demo1_evidence.summary()
+            self.demo1_evidence.close()
         service.close()
         summary.frame_coverage = self.frame_coverage.stats() if self.frame_coverage is not None else None
         summary.detection_to_gcs = report

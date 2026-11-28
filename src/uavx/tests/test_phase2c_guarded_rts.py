@@ -461,6 +461,29 @@ def test_real_adapter_parses_autopilot_time_from_time_boot_ms():
     assert iface.telemetry.gps_fix_type == "FIX_6"
 
 
+def test_real_adapter_exposes_braking_health_samples_without_a_socket():
+    iface = ArduPilotFlightInterface(uav_id="t", sysid=1)
+    state = iface.telemetry
+    assert state.pos_rx_monotonic is None and state.vel_rx_monotonic is None
+    assert state.ekf_flags is None and state.gps_satellites is None
+    msgs = [SimpleNamespace(get_type=lambda: "LOCAL_POSITION_NED", time_boot_ms=1000,
+                            x=1, y=2, z=-20, vx=3, vy=4, vz=0),
+            SimpleNamespace(get_type=lambda: "GPS_RAW_INT", fix_type=3, satellites_visible=12),
+            SimpleNamespace(get_type=lambda: "EKF_STATUS_REPORT", flags=31, pos_horiz_variance=0.25)]
+    iface._conn = SimpleNamespace(recv_match=lambda blocking=False: msgs.pop(0) if msgs else None)
+    iface.poll_telemetry()
+    assert state.pos_rx_monotonic == state.vel_rx_monotonic
+    assert state.pos_boot_time_s == 1.0
+    sample = iface.position_samples[-1]
+    assert (sample['boot_s'], sample['x'], sample['y'], sample['up_m']) == (1.0, 2.0, 1.0, 20.0)
+    assert (sample['vx'], sample['vy'], sample['up_velocity_mps']) == (4.0, 3.0, 0.0)
+    assert sample['rx_monotonic'] == state.pos_rx_monotonic
+    assert state.pos_rx_monotonic is not None and state.gps_rx_monotonic is not None
+    assert state.ekf_rx_monotonic is not None
+    assert (state.gps_fix_type, state.gps_satellites) == ("FIX_3", 12)
+    assert (state.ekf_flags, state.ekf_pos_horiz_variance) == (31, 0.25)
+
+
 def test_real_adapter_guarded_rts_never_sends_rtl_and_policy_is_bounded():
     p = RtsPolicy()
     assert p.rtf_floor > 0 and p.telemetry_recover_s < float("inf") and p.operator_hold_s < float("inf")

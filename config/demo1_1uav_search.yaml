@@ -1,0 +1,112 @@
+# DEMO1 CHUNK1 Milestone 3: one-UAV vertical-slice demo. Modelled on config/first_flight_2uav.yaml
+# (the accepted P1.2/P1.3 pre-arm/failsafe gates) and config/uavsim_1uav_search_sweep.yaml (the
+# accepted single-UAV search profile): only the vehicle count, search extent/duration and the
+# M001/ArUco-needed camera pipeline differ. Pre-arm checks, failsafes, separation and E-STOP are
+# UNCHANGED from those accepted profiles. NOT YET FLOWN.
+mission:
+  name: Demo1_1UAV_Search
+  allotted_time_s: 420.0
+  rth_deadline_s: 360.0
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "1"            # exactly one vehicle, the lowest manifest sysid
+  connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
+  companion_heartbeat_sysid: 250  # must equal MAV_GCS_SYSID in config/uavsim_link_failsafe_overlay.parm
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:                   # same values as the accepted first_flight_2uav.yaml / 2F-1b defaults
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+    strict_prearm: true             # fresh link, position at own pad, GPS, known battery, manifest ready
+    min_prearm_rtf: 0.50            # established pre-arm rule; measured again in-process on the vehicle's own clock
+    prearm_rtf_window_s: 15.0
+    # CHUNK2 fix (live refusal DEMO1-1UAV-SEARCH-01): the before-takeoff separation check only
+    # understands the short_hop and search.fleet_frame_routes profiles (swarm_orchestrator.py
+    # ~line 776); a bare search_sweep profile has no pair to check anyway with one vehicle, so
+    # this follows the accepted config/uavsim_1uav_search_sweep.yaml, which also leaves it unset
+    # (default false). Multi-vehicle fleets must still set this; never weaken it there.
+    enforce_min_separation: false
+    require_link_failsafe: true     # the autopilot must LAND when our heartbeat stops (E-D1)
+    require_flight_pins: true       # --flight-pins: authorized commit, files, running binaries, SITL's last overlay
+    link_failsafe_drill: true       # proven by a disarmed drill. Scenario must load the overlay parm
+  search_sweep:                    # short automated search: about 3 minutes simulated time, then RTL
+    extent: [-250.0, -150.0, -50.0, 50.0]   # 100 m x 100 m box, west edge of the official ROI, nearest the pad
+    overlap: 0.2
+    cruise_mps: 5.0                # planning only; the autopilot speed limit (max_flight_speed_mps) is set at takeoff
+    max_search_sim_s: 180.0        # ~3 minutes simulated search before recovery
+    hold_sim_s: 5.0
+    arrive_tolerance_m: 3.0
+    min_leg_timeout_wall_s: 60.0
+    leg_timeout_rtf_floor: 0.25
+    wait_timeout_wall_s: 300.0
+    geofence_margin_m: 10.0
+    deadline_wall_s: 1800.0
+    revisit: 0
+    min_revisit_interval_sim_s: 120.0
+    endurance_sim_s: 0.0           # 0 = safety.battery.uav_max_flight_time_s (1200 s)
+    endurance_reserve_fraction: 0.25
+    landing_reserve_sim_s: 60.0
+    takeoff_allowance_sim_s: 30.0
+    max_revisit_rounds: 20.0
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -365.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  comm_range_m: 100.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:
+    min_x: -400.0
+    max_x: 270.0
+    min_y: -270.0
+    max_y: 270.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest: []
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+perception:
+  camera_pipeline_enabled: true    # ArUco detection and GCS reporting during the sweep; feeds demo1 M001 evidence too
+  camera_frame_port: 15800
+  confirm_frames: 2
+  coverage_extent:
+  - -250.0
+  - -150.0
+  - -50.0
+  - 50.0

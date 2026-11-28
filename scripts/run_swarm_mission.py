@@ -118,6 +118,16 @@ def main():
     parser.add_argument("--flight-pins", type=str, default=None,
                         help="Authorized commit, file, binary and overlay hashes (uavx/safety/flight_pins.py). Required when "
                              "fleet_safety.require_flight_pins is on; also turns on the ground-truth guard")
+    parser.add_argument("--m001-weights", type=str, default=None,
+                        help="DEMO1: path to the M001 five-class detector's best.pt. Refused (clear error, no "
+                             "fallback) unless its sha256 matches the required value. Off by default; also settable "
+                             "via PUSHPAK_M001_WEIGHTS. Evidence under <log-dir>/demo1/")
+    parser.add_argument("--m001-python", type=str, default=None,
+                        help="Interpreter with ultralytics+torch for the M001 sidecar (default: PUSHPAK_M001_PYTHON "
+                             "env, else this interpreter)")
+    parser.add_argument("--demo-console-port", type=int, default=None,
+                        help="DEMO1: start the minimal disturbance console on 127.0.0.1 at this port (e.g. 8765). "
+                             "Off by default. Token written to <log-dir>/demo1/console_token")
     parser.add_argument("--voice", action="store_true", default=False, help="Enable real-time GCS voice annunciator via web bridge")
     parser.add_argument("--record-video", action="store_true", default=False, help="Record 1080p headless Gazebo video via Xvfb and Camera Director")
     parser.add_argument("--video-output", type=str, default=None, help="Custom output MP4 path (default: docs/videos/...)")
@@ -248,6 +258,8 @@ def main():
             deadline_epoch_s=args.deadline_epoch,
             uavsim_vehicles=args.uavsim_vehicles,
             flight_pins=args.flight_pins,
+            m001_weights=args.m001_weights,
+            m001_python=args.m001_python,
         )
     except FleetRoutePlanningError as exc:
         logger.error("Exit 2: fleet route planning refused the mission before takeoff: %s", exc)
@@ -283,6 +295,16 @@ def main():
             logger.info("==========================================================")
 
     async def execute_mission():
+        console_server, console_task = None, None
+        if args.demo_console_port:
+            from uavx.disturbance.console_app import start_console
+            # Started (and confirmed listening) before the mission task below, so the operator can
+            # open it as soon as the sim starts; it is only stopped after the mission (including
+            # RTL/landing/recovery) is fully done, in the finally block below.
+            _, console_server, console_task = await start_console(
+                orchestrator, orchestrator.flight_logger.run_dir, port=args.demo_console_port)
+            logger.info("DEMO1 disturbance console: http://127.0.0.1:%d/ (token in <log-dir>/demo1/console_token)",
+                       args.demo_console_port)
         mission = asyncio.create_task(orchestrator.run(max_duration_s=args.duration, wall_clock_timeout_s=args.wall_clock_timeout))
         reader = None
 
@@ -313,6 +335,9 @@ def main():
         finally:
             if reader is not None:
                 reader.cancel()
+            if console_task is not None:
+                from uavx.disturbance.console_app import stop_console
+                await stop_console(console_server, console_task)
         if res is not None:
             return res
         logger.critical("The mission returned no summary; recovery status %s.",
