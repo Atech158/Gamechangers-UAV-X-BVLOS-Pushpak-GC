@@ -282,6 +282,12 @@ class PerceptionConfig:
     # sightings are candidates, and the 10 s reporting clock starts at the low-altitude confirmation.
     verify_max_alt_m: Optional[float] = None
     low_alt_verification: bool = False
+    # P1.5-1UAV-DETECTOR-05 fix: an object candidate verifies and reports on class-confidence + multi-frame
+    # consistency alone, independent of any ArUco marker. Off by default: existing missions are unaffected.
+    object_report_enabled: bool = False
+    object_report_min_observations: int = 3           # distinct frames of the majority class required
+    object_report_min_class_share: float = 0.6        # majority class's share of confidence-weighted votes
+    object_report_min_mean_confidence: float = 0.3    # majority class's own mean confidence
     verification_timeout_s: float = 60.0
     verification_association_m: float = 8.0
     verification_candidate_max_age_s: float = 120.0
@@ -308,6 +314,17 @@ def _diag_frame_log_kwargs(raw: Dict[str, Any]) -> Dict[str, Any]:
         "diag_frame_log_max_frames": int(raw.get("max_frames", d.diag_frame_log_max_frames)),
         "diag_frame_log_max_bytes": int(raw.get("max_bytes", d.diag_frame_log_max_bytes)),
         "diag_frame_log_low_conf": float(raw.get("low_conf", d.diag_frame_log_low_conf)),
+    }
+
+
+def _object_report_kwargs(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """perception.object_report.* -> PerceptionConfig.object_report_* kwargs. Absent -> off, defaults unchanged."""
+    d = PerceptionConfig
+    return {
+        "object_report_enabled": raw.get("enabled", d.object_report_enabled) is True,
+        "object_report_min_observations": int(raw.get("min_observations", d.object_report_min_observations)),
+        "object_report_min_class_share": float(raw.get("min_class_share", d.object_report_min_class_share)),
+        "object_report_min_mean_confidence": float(raw.get("min_mean_confidence", d.object_report_min_mean_confidence)),
     }
 
 
@@ -604,6 +621,7 @@ def load_mission_config(
             verification_candidate_max_age_s=float(perc.get("verification_candidate_max_age_s", 120.0)),
             coverage_extent=tuple(float(v) for v in perc["coverage_extent"]) if perc.get("coverage_extent") else None,
             **_diag_frame_log_kwargs(perc.get("diag_frame_log") or {}),
+            **_object_report_kwargs(perc.get("object_report") or {}),
         )
 
     # Logical Mesh (Optional Phase 1)
