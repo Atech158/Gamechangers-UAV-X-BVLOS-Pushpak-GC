@@ -314,13 +314,17 @@ class CameraPipeline:
                  on_sighting: Optional[Callable[[int, str, Tuple[float, float], float, bool], None]] = None,
                  known_reported_marker_ids: Iterable[int] = (), verify_max_alt_m: Optional[float] = None,
                  on_candidate: Optional[Callable[[int, str, Tuple[float, float], float], None]] = None,
-                 confirmation_gate: Optional[Callable[[TargetDetection, CameraObservation, PoseSample], bool]] = None):
+                 confirmation_gate: Optional[Callable[[TargetDetection, CameraObservation, PoseSample], bool]] = None,
+                 observation_gate: Optional[Callable[[str, PoseSample, Tuple[float, float]], bool]] = None,
+                 min_marker_side_px: float = 0.0):
         if verify_max_alt_m is not None and not (math.isfinite(verify_max_alt_m) and verify_max_alt_m > MIN_LOCATE_HEIGHT_M):
             raise ValueError(f"verification altitude is not usable: {verify_max_alt_m}")
         # None = every altitude confirms (unchanged). Otherwise a marker seen from higher is a candidate only: it neither
         # counts towards confirmation nor starts the reporting clock.
         self.verify_max_alt_m, self.on_candidate, self.high_altitude_sightings = verify_max_alt_m, on_candidate, 0
         self.confirmation_gate = confirmation_gate
+        self.observation_gate = observation_gate
+        self.min_marker_side_px = min_marker_side_px
         self.confirm_position_tolerance_m = None
         self.detector = detector
         self.poses = poses
@@ -396,11 +400,16 @@ class CameraPipeline:
         if pose is None or pose_age > POSE_MAX_AGE_S or pose.z < MIN_LOCATE_HEIGHT_M:
             self.unlocated_sightings += 1      # an id with no usable position cannot be reported as a located target
             return None
+        if marker_side_px(corners) < self.min_marker_side_px:
+            return None
         center = corners.mean(axis=0)
         try:
             x, y = project_pixel_to_ground(float(center[0]), float(center[1]), raw.width, raw.height, pose, self.hfov_rad)
         except ValueError:
             self.unlocated_sightings += 1
+            return None
+        if self.observation_gate is not None and not self.observation_gate(raw.uav_id, pose, (x, y)):
+            self._sightings.pop((raw.uav_id, marker_id), None)
             return None
         steady = is_steady(self.poses, raw.uav_id, pose)
         if self.on_sighting is not None and self.confirmation_gate is None:
