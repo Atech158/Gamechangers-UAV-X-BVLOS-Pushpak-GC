@@ -43,9 +43,11 @@ LOCATION_SCALING_M = 0.011131884502145034     # metres per 1e-7 degree (ArduPilo
 MAX_EKF_ORIGIN_M = 5000.0                     # an origin farther from the world origin is a different world
 SECONDARY_FAILSAFE_TEXTS = ("Radio Failsafe", "Radio + Battery Failsafe", "Battery Failsafe", "EKF Failsafe",
                             "Dead Reckoning started", "Crash:")
-COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
+COMPANION_HEARTBEAT_WALL_S = 1.0
+COMPANION_HEARTBEAT_ASSUMED_RTF = 6.0
+COMPANION_HEARTBEAT_WARNING_FRACTION = 0.6
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
-AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT")
+AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT", "SYSTEM_TIME")
 # 2F-1c-D / D4: health and command evidence must originate at the autopilot component.
 SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
 TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
@@ -143,6 +145,11 @@ class ArduPilotFlightInterface:
         # Phase 2D-FIX: inert until enable_companion_heartbeat() is called (legacy callers never do).
         self._companion_sysid: Optional[int] = None
         self._companion_hb_last = -math.inf
+        self._companion_hb_last_sim = None
+        self._companion_clock_sample = None
+        self._companion_rtf = COMPANION_HEARTBEAT_ASSUMED_RTF
+        self.companion_hb_max_wall_gap = 0.0
+        self.companion_hb_max_sim_gap = 0.0
         self.companion_heartbeats_sent = 0
         # E-D1: None = not gated (legacy). Otherwise heartbeats are sent only until this monotonic time.
         self._companion_lease_until: Optional[float] = None
@@ -334,11 +341,35 @@ class ArduPilotFlightInterface:
                                 "link failsafe will act.", self.uav_id)
             return
         now = time.monotonic()
-        if now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
-            self._companion_hb_last = now
-            self.companion_heartbeats_sent += 1
+        sim = self.autopilot_time_s
+        sample = self._companion_clock_sample
+        if sim is not None and math.isfinite(sim):
+            if sample and sim >= sample[1] and now - sample[0] >= 0.1:
+                rate = (sim - sample[1]) / (now - sample[0])
+                self._companion_rtf = min(20.0, max(self._companion_rtf, rate))
+                self._companion_clock_sample = (now, sim)
+            elif sample is None or sim < sample[1]:
+                self._companion_clock_sample = (now, sim)
+        wall_gap = now - self._companion_hb_last
+        # Extrapolation is deliberately conservative even if clock updates arrive in bursts.
+        estimated_gap = wall_gap * self._companion_rtf
+        if sim is not None and self._companion_hb_last_sim is not None:
+            estimated_gap = max(estimated_gap, sim - self._companion_hb_last_sim)
+        if wall_gap >= min(COMPANION_HEARTBEAT_WALL_S, 1.0 / self._companion_rtf) or estimated_gap >= 1.0:
             self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
                                           mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+            if math.isfinite(wall_gap):
+                self.companion_hb_max_wall_gap = max(self.companion_hb_max_wall_gap, wall_gap)
+                self.companion_hb_max_sim_gap = max(self.companion_hb_max_sim_gap, estimated_gap)
+                timeout = self.param_values.get("FS_GCS_TIMEOUT", 5.0)
+                if not math.isfinite(timeout) or timeout <= 0:
+                    timeout = 5.0
+                log = logger.warning if estimated_gap >= COMPANION_HEARTBEAT_WARNING_FRACTION * timeout else logger.debug
+                log("[%s] Companion heartbeat gap: wall %.3f s, estimated sim %.3f s (timeout %.2f s)",
+                    self.uav_id, wall_gap, estimated_gap, timeout)
+            self._companion_hb_last = now
+            self._companion_hb_last_sim = sim
+            self.companion_heartbeats_sent += 1
 
     def point_camera_nadir(self) -> None:
         """Point the gimbal camera straight down (UAVSim manual section 5.2). It stays until commanded otherwise."""
@@ -564,6 +595,8 @@ class ArduPilotFlightInterface:
     def isolation_diagnostics(self) -> Dict[str, Any]:
         """Per-vehicle MAVLink isolation evidence for the mission summary (JSON-safe)."""
         return {
+            "companion_heartbeat_max_wall_gap_s": self.companion_hb_max_wall_gap,
+            "companion_heartbeat_max_sim_gap_s": self.companion_hb_max_sim_gap,
             "bound_sysid": self.sysid, "target_system": self._target_system, "target_component": self._target_component,
             "connect_error": self.connect_error,
             "foreign_heartbeats_at_connect": len(self.foreign_heartbeats),
@@ -682,7 +715,7 @@ class ArduPilotFlightInterface:
                     continue
             now = time.time()
             boot_ms = getattr(msg, "time_boot_ms", None)
-            if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE"):
+            if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE", "SYSTEM_TIME"):
                 self.autopilot_time_s = boot_ms / 1000.0
 
             if mtype == "HEARTBEAT":
@@ -941,7 +974,10 @@ class ArduPilotFlightInterface:
             21196 if force else 0,  # force disarm magic
             0, 0, 0, 0, 0,
         )
-        time.sleep(0.5)
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            self.poll_telemetry()
+            time.sleep(0.05)
         self.poll_telemetry()
         return not self._telemetry.armed
 

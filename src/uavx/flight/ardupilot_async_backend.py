@@ -346,7 +346,7 @@ class AsyncArduPilotBackend:
                 raise
             except Exception as e:  # noqa: BLE001
                 logger.debug("[%s] telemetry poll error: %s", self.uav_id, e)
-            await asyncio.sleep(self.telemetry_period_s)
+            await asyncio.sleep(min(self.telemetry_period_s, 0.05))
 
     async def disconnect(self) -> None:
         if self._rts_task and not self._rts_task.done():
