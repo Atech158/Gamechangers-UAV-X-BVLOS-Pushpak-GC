@@ -885,7 +885,7 @@ class ArduPilotFlightInterface:
             if text.startswith(SECONDARY_FAILSAFE_TEXTS) and "Cleared" not in text:
                 self.failsafe_announcements += 1
 
-    def set_mode(self, mode: str, timeout_s: float = 15.0) -> bool:
+    def set_mode(self, mode: str, timeout_s: float = 15.0, *, mission_land: bool = False) -> bool:
         """
         Switch ArduPilot flight mode (e.g. 'GUIDED', 'STABILIZE', 'LAND', 'LOITER').
         """
@@ -902,6 +902,7 @@ class ArduPilotFlightInterface:
         logger.info("[%s] Setting flight mode to %s (id %d)...", self.uav_id, mode, mode_id)
         self._last_guided_target = None
         self._conn.set_mode(mode_id)
+        self._mission_land_mode_requested = mission_land and mode == "LAND"
 
         deadline = time.time() + timeout_s
         while time.time() < deadline:
@@ -912,6 +913,8 @@ class ArduPilotFlightInterface:
             self._sleep(0.1)
 
         logger.warning("[%s] Timed out waiting for mode %s; current is %s", self.uav_id, mode, self._telemetry.flight_mode)
+        if mission_land:
+            self._mission_land_mode_requested = False
         return False
 
     def arm(self, wait_timeout_s: float = 45.0, force: bool = False) -> bool:
@@ -1191,7 +1194,8 @@ class ArduPilotFlightInterface:
         `disarm_on_timeout=False` (async backend) never sends a disarm while possibly still airborne.
         """
         logger.info("[%s] Initiating landing...", self.uav_id)
-        if not self.set_mode("LAND", timeout_s=8.0):
+        self._mission_land_mode_requested = False
+        if not self.set_mode("LAND", timeout_s=8.0, mission_land=True):
             # Fallback to MAV_CMD_NAV_LAND
             self._conn.mav.command_long_send(
                 self._target_system, self._target_component,
