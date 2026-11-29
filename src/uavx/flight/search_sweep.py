@@ -140,7 +140,7 @@ class SearchSweep:
         return min(footprint_m(altitude_m)) * (1.0 - self.overlap)
 
     def fleet_frame_plan(self, fleet, altitude_m, manifest_roi, geofence, hfov_rad, vfov_rad,
-                         min_separation_m, position_error_m, uncovered=()):
+                         min_separation_m, position_error_m, uncovered=(), *, allow_predictive_fallback=False):
         """Build a conservative shared-altitude lane/route candidate.
 
         The caller must arrange an executor and recovery consistent with the
@@ -152,7 +152,7 @@ class SearchSweep:
             raise ValueError('duplicate vehicle name')
         lanes, routes = make_search_routes(self.area(manifest_roi), pads, altitude_m, hfov_rad,
                                            vfov_rad, self.overlap, min_separation_m,
-                                           position_error_m, uncovered)
+                                           position_error_m, uncovered, allow_predictive_fallback=allow_predictive_fallback)
         m = self.geofence_margin_m
         for name, route in routes.items():
             if len(lanes[name]) > self.max_lanes:

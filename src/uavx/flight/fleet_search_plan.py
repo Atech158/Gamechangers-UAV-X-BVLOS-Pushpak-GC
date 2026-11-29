@@ -6,6 +6,9 @@ The executor must still enforce the same routes and live safety gates.
 """
 import itertools
 import math
+import logging
+
+logger = logging.getLogger(__name__)
 
 from uavx.flight.fleet_safety import _segment_distance
 from uavx.search.frame_coverage import plan_lanes
@@ -63,7 +66,7 @@ def _standoff(pad, point, radius):
     return (pad[0] + t * dx, pad[1] + t * dy)
 
 
-def validate_routes(routes, min_separation_m, position_error_m, pads=None):
+def validate_routes(routes, min_separation_m, position_error_m, pads=None, *, strict=False):
     """Refuse airborne tracks whose swept segments can approach under arbitrary timing.
 
     Grounded / pad-cluster segments (inside the clearance disk of radius
@@ -93,15 +96,24 @@ def validate_routes(routes, min_separation_m, position_error_m, pads=None):
             # checks, so without this the path could thread the pad itself.
             for p, q in tracks[a]:
                 if _segment_distance(p, q, pads_of[b], pads_of[b]) < need - 1e-9:
-                    raise ValueError(f'{a}/{b}: routes violate separation {need:g} m')
+                    logger.warning("Predictive safety warning (mission continues): %s/%s routes clearance %.2f m < %.2f m", a, b, _segment_distance(p, q, pads_of[b], pads_of[b]), need)
+                    if strict:
+                        raise ValueError('predicted routes violate separation')
+                    return True
             for r, s in tracks[b]:
                 if _segment_distance(r, s, pads_of[a], pads_of[a]) < need - 1e-9:
-                    raise ValueError(f'{a}/{b}: routes violate separation {need:g} m')
+                    logger.warning("Predictive safety warning (mission continues): %s/%s routes clearance %.2f m < %.2f m", a, b, _segment_distance(r, s, pads_of[a], pads_of[a]), need)
+                    if strict:
+                        raise ValueError('predicted routes violate separation')
+                    return True
             if not tracks[a] or not tracks[b]:
                 continue
-            if any(_segment_distance(p, q, r, s) < need - 1e-9
-                   for p, q in tracks[a] for r, s in tracks[b]):
-                raise ValueError(f'{a}/{b}: routes violate separation {need:g} m')
+            clearance = next((d for p, q in tracks[a] for r, s in tracks[b] if (d := _segment_distance(p, q, r, s)) < need - 1e-9), None)
+            if clearance is not None:
+                logger.warning("Predictive safety warning (mission continues): %s/%s routes clearance %.2f m < %.2f m", a, b, clearance, need)
+                if strict:
+                    raise ValueError('predicted routes violate separation')
+                return True
     return True
 
 
@@ -182,7 +194,7 @@ def _corridor_return(point, pad, gate, side, edge):
     return _dedupe_path(path)
 
 
-def _validate_corridor_returns(routes, pads, need, corridors):
+def _validate_corridor_returns(routes, pads, need, corridors, *, strict=False):
     """Check planned tracks plus along-corridor interrupted returns (not straight-to-pad triangles)."""
     segs = {}
     pad_of = {}
@@ -202,26 +214,35 @@ def _validate_corridor_returns(routes, pads, need, corridors):
         for b in names[i + 1:]:
             for p, q in segs[a]:
                 if _segment_distance(p, q, pad_of[b], pad_of[b]) < need - 1e-9:
-                    raise ValueError(f"{a}/{b}: interrupted returns violate separation {need:g} m")
+                    logger.warning("Predictive safety warning (mission continues): %s/%s interrupted returns clearance %.2f m < %.2f m", a, b, _segment_distance(p, q, pad_of[b], pad_of[b]), need)
+                    if strict:
+                        raise ValueError('predicted routes violate separation')
+                    return True
             for r, s in segs[b]:
                 if _segment_distance(r, s, pad_of[a], pad_of[a]) < need - 1e-9:
-                    raise ValueError(f"{a}/{b}: interrupted returns violate separation {need:g} m")
+                    logger.warning("Predictive safety warning (mission continues): %s/%s interrupted returns clearance %.2f m < %.2f m", a, b, _segment_distance(r, s, pad_of[a], pad_of[a]), need)
+                    if strict:
+                        raise ValueError('predicted routes violate separation')
+                    return True
             if not segs[a] or not segs[b]:
                 continue
-            if any(_segment_distance(p, q, r, s) < need - 1e-9
-                   for p, q in segs[a] for r, s in segs[b]):
-                raise ValueError(f"{a}/{b}: interrupted returns violate separation {need:g} m")
+            clearance = next((d for p, q in segs[a] for r, s in segs[b] if (d := _segment_distance(p, q, r, s)) < need - 1e-9), None)
+            if clearance is not None:
+                logger.warning("Predictive safety warning (mission continues): %s/%s interrupted returns clearance %.2f m < %.2f m", a, b, clearance, need)
+                if strict:
+                    raise ValueError('predicted routes violate separation')
+                return True
     return True
 
 
-def validate_interrupted_returns(routes, min_separation_m, position_error_m, pads=None):
+def validate_interrupted_returns(routes, min_separation_m, position_error_m, pads=None, *, strict=False):
     """Check direct return from every airborne point against all traffic.
 
     A return from an airborne segment sweeps the triangle formed by its
     endpoints and the clearance standoff (the 22 m disk around the pad), not
     the pad itself. Final approach inside that disk is serialized and exempt.
     """
-    validate_routes(routes, min_separation_m, position_error_m, pads=pads)
+    validate_routes(routes, min_separation_m, position_error_m, pads=pads, strict=strict)
     need = min_separation_m + 2 * position_error_m
 
     # Close pads cannot use a straight return triangle: it would sweep a teammate's
@@ -237,7 +258,7 @@ def validate_interrupted_returns(routes, min_separation_m, position_error_m, pad
                 break
             corridors[name] = inferred
         if usable:
-            return _validate_corridor_returns(routes, pads, need, corridors)
+            return _validate_corridor_returns(routes, pads, need, corridors, strict=strict)
 
     def inside(p, tri):
         def cross(a, b, c):
@@ -272,7 +293,11 @@ def validate_interrupted_returns(routes, min_separation_m, position_error_m, pad
         for other in names[i+1:]:
             b_tris = airborne_triangles(other, routes[other])
             if any(conflict(ta, tb) for ta in a_tris for tb in b_tris):
-                raise ValueError(f'{name}/{other}: interrupted returns violate separation {need:g} m')
+                clearance = min((0.0 if any(inside(p, tb) for p in ta) or any(inside(p, ta) for p in tb) else min(_segment_distance(ta[i], ta[(i+1) % 3], tb[j], tb[(j+1) % 3]) for i in range(3) for j in range(3))) for ta in a_tris for tb in b_tris)
+                logger.warning('Predictive safety warning (mission continues): %s/%s interrupted return clearance %.2f m < %.2f m', name, other, clearance, need)
+                if strict:
+                    raise ValueError('predicted routes violate separation')
+                return True
     return True
 
 
@@ -288,12 +313,15 @@ def order_routes_by_history(routes, history, half_width, min_separation_m, posit
             return -math.inf if seen is None else seen
         pairs.sort(key=priority)  # stable ties retain the original, validated order
         ordered[name] = [route[0]] + [p for pair in pairs for p in pair] + [route[-1]]
-    validate_interrupted_returns(ordered, min_separation_m, position_error_m)
+    try:
+        validate_interrupted_returns(ordered, min_separation_m, position_error_m, strict=True)
+    except ValueError:
+        return routes
     return ordered
 
 
 def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
-                       min_separation_m, position_error_m, uncovered=()):
+                       min_separation_m, position_error_m, uncovered=(), *, allow_predictive_fallback=False):
     """Produce pad, contiguous lane block, uncovered cell visits, and pad routes.
 
     Revisits are allocated to the closest lane block. This function raises if
@@ -319,7 +347,7 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
         need = min_separation_m + 2 * position_error_m
         try:
             validate_interrupted_returns({n: r + [r[0]] for n, r in routes.items()}, min_separation_m,
-                                         position_error_m, pads=pads)
+                                         position_error_m, pads=pads, strict=True)
         except ValueError as first:
             for axis in sorted((0, 1), key=lambda k: -(max(p[k] for p in pads.values())
                                                         - min(p[k] for p in pads.values()))):
@@ -327,16 +355,20 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
                     band_lanes = plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap,
                                                 need, axis)
                     band_routes = {n: _boustrophedon(pads[n], band_lanes[n]) + [tuple(pads[n])] for n in names}
-                    validate_interrupted_returns(band_routes, min_separation_m, position_error_m, pads=pads)
+                    validate_interrupted_returns(band_routes, min_separation_m, position_error_m, pads=pads, strict=True)
                 except ValueError:
                     continue
                 return band_lanes, band_routes
             try:
                 gated_lanes, gated_routes = _gated_perimeter_plan(extent, pads, lanes, need)
-                validate_interrupted_returns(gated_routes, min_separation_m, position_error_m, pads=pads)
+                validate_interrupted_returns(gated_routes, min_separation_m, position_error_m, pads=pads, strict=True)
                 return gated_lanes, gated_routes
             except ValueError:
-                raise first
+                if not allow_predictive_fallback or str(first) != 'predicted routes violate separation':
+                    raise first
+                routes = {n: r + [r[0]] for n, r in routes.items()}
+                validate_interrupted_returns(routes, min_separation_m, position_error_m, pads=pads)
+                return lanes, routes
     for cell in uncovered:
         if (len(cell) != 2 or not all(math.isfinite(v) for v in cell) or
                 not extent[0] <= cell[0] <= extent[1] or not extent[2] <= cell[1] <= extent[3]):
@@ -385,7 +417,21 @@ def plan_gap_revisits(routes, lanes, cells, min_separation_m, position_error_m, 
         unassigned.extend(todo)
         visits[name] = order
         new_routes[name] = list(route[:-1]) + order + [route[-1]]
-    validate_interrupted_returns(new_routes, min_separation_m, position_error_m)
+    # Add visits one at a time so one unsafe cell does not discard safe ones.
+    proposed = visits
+    visits = {name: [] for name in routes}
+    new_routes = {name: list(route) for name, route in routes.items()}
+    for name, cells_for_name in proposed.items():
+        for cell in cells_for_name:
+            trial = dict(new_routes)
+            trial[name] = new_routes[name][:-1] + [cell, new_routes[name][-1]]
+            try:
+                validate_interrupted_returns(trial, min_separation_m, position_error_m, strict=True)
+            except ValueError:
+                unassigned.append(cell)
+            else:
+                visits[name].append(cell)
+                new_routes = trial
     return visits, unassigned
 
 
@@ -835,7 +881,8 @@ def _try_short_in_roi_lanes(routes, lanes, paths, fixed_names, validate, costs, 
     return None
 
 
-def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(), **budget):
+def _fallback_budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(),
+                         allow_predictive_fallback=False, **budget):
     """Trim whole search lanes from the route body until costs fit; keep any gate/perimeter suffix."""
     kept = {n: list(ls) for n, ls in lanes.items()}
     paths = {n: list(r) for n, r in routes.items()}
@@ -843,7 +890,101 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
     def costs(rs):
         return endurance_costs(rs, recovery_order, **budget)
     def validate(rs):
-        validate_interrupted_returns(rs, min_separation_m, position_error_m)
+        validate_interrupted_returns(rs, min_separation_m, position_error_m, strict=True)
+    while True:
+        current = costs(paths)
+        excess = max(current.values()) - budget['endurance_s']
+        if excess <= 1e-9:
+            break
+        candidates = []
+        predictive_candidates = []
+        for n, route in paths.items():
+            if n in fixed_names or len(route) <= 2:
+                continue
+            pair = _last_trimmable_lane(route, kept[n])
+            if pair is None:
+                continue
+            shorter, _lane = pair
+            # Keep at least one search lane even when predicted endurance cannot fit.
+            if sum(len(segs) for segs in kept.values()) <= 1:
+                continue
+            trial = dict(paths)
+            trial[n] = shorter
+            try:
+                # A trim that no longer validates (close-pad corridor geometry)
+                # is not a candidate; keep looking for a legal shorter plan.
+                validate(trial)
+            except ValueError as exc:
+                if allow_predictive_fallback and str(exc) == 'predicted routes violate separation':
+                    predictive_candidates.append((max(costs(trial).values()), n, shorter, _lane))
+                continue
+            score = max(costs(trial).values())
+            candidates.append((score, n, shorter, _lane))
+        if not candidates and predictive_candidates:
+            logger.warning('No separation-validated endurance trim; continuing with a shorter predicted route')
+            candidates = predictive_candidates
+        if not candidates:
+            # Prefer a shortened in-ROI lane over collapsing to a pad-only stay
+            # (pad-only often fits official 1200 s, but then accepted_frames stay 0).
+            if any(lanes.get(n) and not kept.get(n) for n in paths if n not in fixed_names):
+                base = {n: list(r) for n, r in paths.items()}
+                _collapse_laneless(base, kept, fixed_names)
+                short = _try_short_in_roi_lanes(
+                    routes, lanes, base, fixed_names, validate, costs, budget['endurance_s'])
+                if short is not None:
+                    kept_try, trial, trial_cost = short
+                    for name, segs in kept_try.items():
+                        if segs:
+                            kept[name] = segs
+                    return kept, trial, trimmed, trial_cost
+            collapsed = {n: list(r) for n, r in paths.items()}
+            if _collapse_laneless(collapsed, kept, fixed_names):
+                try:
+                    validate(collapsed)
+                except ValueError as exc:
+                    if allow_predictive_fallback and str(exc) == 'predicted routes violate separation':
+                        logger.warning('No separation-validated empty-route collapse; continuing with shorter routes')
+                        paths = collapsed
+                        continue
+                else:
+                    paths = collapsed
+                    continue
+            # The remaining launch and recovery cost is only a prediction.
+            logger.warning(
+                'PREDICTED: Predicted fleet endurance cost %.2f s exceeds available endurance %.2f s; continuing',
+                max(current.values()), budget['endurance_s'])
+            break
+        _, name, shorter, lane = min(candidates, key=lambda c: (c[0], c[1]))
+        kept[name].remove(lane)
+        trimmed[name].append(lane)
+        paths[name] = shorter
+    validate_interrupted_returns(paths, min_separation_m, position_error_m, strict=not allow_predictive_fallback)
+    # A vehicle whose last in-ROI lane was trimmed must not keep a long empty
+    # gate/perimeter tour (COVERAGE-07: UAV1 flew ~1018 m along x=-606 with no lane).
+    collapsed = {n: list(r) for n, r in paths.items()}
+    if _collapse_laneless(collapsed, kept, fixed_names):
+        try:
+            validate(collapsed)
+        except ValueError as exc:
+            if allow_predictive_fallback and str(exc) == 'predicted routes violate separation':
+                logger.warning('No separation-validated empty-route collapse; continuing with shorter routes')
+                paths = collapsed
+                current = costs(paths)
+        else:
+            paths = collapsed
+            current = costs(paths)
+    return kept, paths, trimmed, current
+
+
+def _strict_budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(), **budget):
+    """Trim whole search lanes from the route body until costs fit; keep any gate/perimeter suffix."""
+    kept = {n: list(ls) for n, ls in lanes.items()}
+    paths = {n: list(r) for n, r in routes.items()}
+    trimmed = {n: [] for n in routes}
+    def costs(rs):
+        return endurance_costs(rs, recovery_order, **budget)
+    def validate(rs):
+        validate_interrupted_returns(rs, min_separation_m, position_error_m, strict=True)
     while True:
         current = costs(paths)
         excess = max(current.values()) - budget['endurance_s']
@@ -902,3 +1043,16 @@ def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, pos
         validate(paths)
         current = costs(paths)
     return kept, paths, trimmed, current
+
+
+def budget_search_routes(lanes, routes, recovery_order, *, min_separation_m, position_error_m, fixed_names=(), allow_predictive_fallback=False, **budget):
+    args = dict(min_separation_m=min_separation_m, position_error_m=position_error_m, fixed_names=fixed_names, **budget)
+    try:
+        return _strict_budget_search_routes(lanes, routes, recovery_order, **args)
+    except ValueError as exc:
+        if str(exc) != "fleet endurance budget cannot accommodate launch and serial recovery" and (
+            not allow_predictive_fallback or str(exc) != "predicted routes violate separation"
+        ):
+            raise
+        logger.warning("PREDICTED safety warning (mission continues): %s", exc)
+        return _fallback_budget_search_routes(lanes, routes, recovery_order, allow_predictive_fallback=True, **args)

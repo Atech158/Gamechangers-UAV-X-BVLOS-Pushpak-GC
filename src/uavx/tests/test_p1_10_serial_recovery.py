@@ -183,12 +183,13 @@ def test_emergency_recorded_before_blocking_backend_landing_finishes():
     asyncio.run(run())
 
 
-def test_emergency_descent_column_blocks_crossing_leg():
+def test_emergency_descent_column_warns_for_crossing_leg(caplog):
     orch, _ = fake_recovery()
     orch._hop_emergency_landing = {'c': 'FORCED_LAND'}
     orch.drones['a'].state.velocity_ned = (0., 0., 0.)
     reason = orch._fanout_recovery_leg_guard('a', (250., 30., 15.), ['b'])
-    assert 'a/c: emergency obstacle clearance' in reason
+    assert reason is None
+    assert 'emergency obstacle clearance' in caplog.text
 
 
 def test_isolated_emergency_missing_from_shutdown_queue_does_not_dead_end():

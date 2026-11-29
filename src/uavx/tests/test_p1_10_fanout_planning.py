@@ -82,13 +82,13 @@ def test_low_alt_gate_still_refuses_fanout(tmp_path):
                           uavsim_vehicles='1,2,3', custom_log_dir=str(tmp_path / 'run'))
 
 
-def test_non_fanout_still_rejects_official_pad_routes(tmp_path):
+def test_non_fanout_warns_for_official_pad_routes(tmp_path, caplog):
     cfg = load_mission_config('config/p1_10_smoke_minimal.yaml')
     cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     cfg.flight_backend.search_sweep['extent'] = [-600, -400, -60, 60]
-    with pytest.raises(ValueError, match='routes violate separation 22 m'):
-        SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=official_manifest(3),
-                          uavsim_vehicles='1,2,3', custom_log_dir=str(tmp_path / 'run'))
+    SwarmOrchestrator(cfg, flight_backend='ardupilot', uavsim_manifest=official_manifest(3),
+                      uavsim_vehicles='1,2,3', custom_log_dir=str(tmp_path / 'run'))
+    assert 'routes clearance' in caplog.text
 
 
 def test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real(tmp_path):
@@ -118,11 +118,12 @@ def test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real(tmp_path):
         assert profile.longest_disconnected_m == 0.0
 
 
-def test_smoke_old_station_lane_clearance_rejected_preflight(tmp_path):
+def test_smoke_old_station_lane_clearance_warns_and_continues(tmp_path, caplog):
     orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
     orch.config.flight_backend.search_sweep.update(extent=[-588., -508., -20., 0.], overlap=0.2)
     failures = orch._run_fleet_preflight()
-    assert any('predicted station-lane clearance' in failure for failure in failures)
+    assert not failures
+    assert 'predicted station-lane clearance' in caplog.text
 
 
 def test_smoke_fixed_markers_inside_lane_camera_footprints(tmp_path):

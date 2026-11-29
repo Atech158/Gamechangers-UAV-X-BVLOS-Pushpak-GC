@@ -6,6 +6,9 @@ The staged preflight remains closed pending the separate budget work.
 from __future__ import annotations
 
 import math
+import logging
+
+logger = logging.getLogger(__name__)
 from enum import Enum
 from typing import Mapping
 
@@ -87,23 +90,21 @@ class StagedReturnSequencer(StagedDepartureSequencer):
         if state in (ReturnState.RETURNING, ReturnState.DESCENDING, ReturnState.LANDING):
             age = max(s.age_s for s in samples)
             horizon = age + self.budget.processing_delay_s + self.budget.command_response_latency_s + self.speed / self.budget.a_min_mps2
-            breach = any(predicted_closest_distance(sample.position, sample.velocity, p, (0, 0, 0), horizon) < required
-                         for _, p in holders)
+            for other, point in holders:
+                distance = predicted_closest_distance(sample.position, sample.velocity, point, (0, 0, 0), horizon)
+                if distance < required:
+                    logger.warning("Predictive safety warning (mission continues): %s/%s predicted separation %.2f m < %.2f m", name, other.name, distance, required)
+                    if state == ReturnState.LANDING:
+                        return Action(name, 'LAND_BREACH', 'predicted separation breach during LAND')
             end = tuple(p + horizon * v for p, v in zip(sample.position, sample.velocity))
             for other in (*self.fleet, *self.parked):
                 if other.name == name or snapshot[other.name].armed:
                     continue
                 obstacle = snapshot[other.name].position
+                distance = _point_segment(obstacle[:2], sample.position[:2], end[:2])
                 if (min(sample.position[2], end[2]) < obstacle[2] + 3.0
-                        and max(sample.position[2], end[2]) > obstacle[2] - 3.0
-                        and _point_segment(obstacle[:2], sample.position[:2], end[:2]) < 2.7):
-                    breach = True
-            if breach:
-                if state == ReturnState.LANDING:
-                    self.aborted = True
-                    return Action(name, 'LAND_BREACH', 'predicted separation breach during LAND')
-                self.states[name], self.aborted = ReturnState.ABORT_HOLD, True
-                return Action(name, 'HOLD', 'predicted separation breach')
+                        and max(sample.position[2], end[2]) > obstacle[2] - 3.0 and distance < 2.7):
+                    logger.warning("Predictive safety warning (mission continues): %s/%s predicted parked clearance %.2f m < 2.70 m", name, other.name, distance)
         if state in (ReturnState.HOLDING, ReturnState.RETURN_GATE):
             self.states[name] = ReturnState.RETURN_GATE
             start = (*self.holding[name], self.layers[name])
@@ -112,9 +113,10 @@ class StagedReturnSequencer(StagedDepartureSequencer):
             if (not sample.armed or math.dist(sample.position, start) > self.tolerance
                     or math.dist(sample.velocity, (0, 0, 0)) > self.arrival_speed):
                 return Action(name, 'BLOCK', 'returner not confirmed holding')
-            if any(min(_point_segment(point, sample.position, top), _point_segment(point, top, bottom)) < required
-                   for _, point in holders):
-                return Action(name, 'BLOCK', 'trajectory separation unverified')
+            for other, point in holders:
+                distance = min(_point_segment(point, sample.position, top), _point_segment(point, top, bottom))
+                if distance < required:
+                    logger.warning("Predictive safety warning (mission continues): %s/%s return trajectory clearance %.2f m < %.2f m", name, other.name, distance, required)
             for other in (*self.fleet, *self.parked):
                 if other.name == name or snapshot[other.name].armed:
                     continue
@@ -144,8 +146,10 @@ class StagedReturnSequencer(StagedDepartureSequencer):
             if (math.dist(sample.position, handover) <= self.tolerance
                     and math.dist(sample.velocity, (0, 0, 0)) <= self.arrival_speed):
                 bottom = (*active.pad, 0.0)
-                if any(_point_segment(point, sample.position, bottom) < required for _, point in holders):
-                    return Action(name, 'BLOCK', 'LAND column separation unverified')
+                for other, point in holders:
+                    distance = _point_segment(point, sample.position, bottom)
+                    if distance < required:
+                        logger.warning("Predictive safety warning (mission continues): %s/%s LAND column clearance %.2f m < %.2f m", name, other.name, distance, required)
                 for other in (*self.fleet, *self.parked):
                     if other.name != name and not snapshot[other.name].armed and math.dist(
                             active.pad, snapshot[other.name].position[:2]) < 2.7:

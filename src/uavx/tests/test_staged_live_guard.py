@@ -119,3 +119,43 @@ def test_search_stop_sends_all_holds_before_prediction_rechecked():
     orch._commandable = lambda n: (True, '')
     asyncio.run(run())
     assert commands[:2] == [('a', 'hold'), ('b', 'hold')]
+
+
+def test_smoke05_prediction_warns_and_search_continues(caplog):
+    orch = setup_guard()
+    orch.sim_mode = 'sitl'
+    orch._mission_phase = 'SEARCH'
+    orch.drones['b'].state.local_x_m = 48.9
+    orch.drones['a'].state.velocity_ned = (0, 5.438, 0)
+    orch.drones['b'].state.velocity_ned = (0, 0, 0)
+    orch.telemetry_map = {name: drone.state for name, drone in orch.drones.items()}
+    orch.safety = NS(check_swarm_separation=lambda *args, **kwargs: [])
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+    orch._separation_tick(1.0)
+    assert 'predicted separation 21.71 m' in caplog.text
+    assert not stops
+    assert orch._mission_phase == 'SEARCH'
+
+
+def test_measured_separation_breach_still_requests_recovery():
+    orch = setup_guard()
+    orch.sim_mode = 'sitl'
+    orch.fleet_safety_cfg.enforce_min_separation = True
+    orch.drones['b'].state.local_x_m = 19
+    orch.telemetry_map = {name: drone.state for name, drone in orch.drones.items()}
+    from uavx.safety.safety_monitor import SafetyMonitor
+    for name, state in orch.telemetry_map.items():
+        state.uav_id = name
+    orch.safety = SafetyMonitor()
+    orch.vehicle_outcomes = {}
+    orch._mission_phase = 'SEARCH'
+    orch._hop_events_seen = set()
+    orch.safety_timeline = {'safety_events': []}
+    orch._guidance_suspended = set()
+    orch._hop_recovery_required = {}
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+    orch._separation_tick(1.0)
+    assert orch.safety.min_separation_recorded_m == 19
+    assert stops and all(stop[0] == 'SAFETY_RECOVERY_REQUIRED' for stop in stops)

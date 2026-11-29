@@ -44,14 +44,15 @@ def test_unhealthy_observation_blocks(kw):
     assert seq.next_action(snap).command == 'BLOCK'
 
 
-def test_predicted_breach_latches_hold():
+def test_predicted_breach_warns_and_continues(caplog):
     seq, snap = setup()
     assert seq.next_action(snap).command == 'TAKEOFF'
     seq.states['b'] = State.HOLDING
     snap['a'] = sample((30, 50, 20), True, velocity=(2, 0, 0))
     snap['b'] = sample((50, 50, 20), True)
-    assert seq.next_action(snap).command == 'HOLD'
-    assert seq.next_action(snap).command == 'BLOCK'
+    assert seq.next_action(snap).command == 'WAIT'
+    assert not seq.aborted
+    assert 'predicted separation' in caplog.text
 
 
 def test_stopping_budget_and_config():

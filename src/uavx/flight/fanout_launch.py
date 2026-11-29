@@ -7,10 +7,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import math
+import logging
 from typing import Mapping, Optional, Sequence
 
 from uavx.flight.fleet_safety import VehicleIdentity
 from uavx.flight.staged_departure import StoppingBudget
+
+logger = logging.getLogger(__name__)
 
 Point = tuple[float, float, float]
 XY = tuple[float, float]
@@ -311,10 +314,12 @@ def plan_fanout_launch(fleet: Sequence[VehicleIdentity], roles: Mapping[str, str
     for v in order:
         custom = custom_routes.get(v.name, ())
         route = None
+        fallback = []
         for attempt in range(max_delay_steps + 1):
             start_s = attempt * start_s_step
             options = candidates(v.name, roles.get(v.name, ""), (*v.pad, 0.0), destinations[v.name],
                                  speed_mps=speed_mps, start_s=start_s, curve_offset_m=curve_offset_m, custom=custom)
+            fallback.extend(p for p in options if not any(_too_close_to_grounded(p, g.pad, physical_horizontal_m, physical_vertical_m) for g in grounded) and select_route([p], [], required_m=required_m, fence=fence, min_alt_m=min_alt_m, max_alt_m=max_alt_m) is not None)
             candidate = select_route(options, chosen, required_m=required_m, fence=fence,
                                      min_alt_m=min_alt_m, max_alt_m=max_alt_m)
             if candidate is None or any(_too_close_to_grounded(candidate, g.pad, physical_horizontal_m,
@@ -323,9 +328,11 @@ def plan_fanout_launch(fleet: Sequence[VehicleIdentity], roles: Mapping[str, str
             route = candidate
             break
         if route is None:
-            refused[v.name] = (f"no candidate route (straight/left/right/custom) clears the required "
-                               f"{required_m:.2f} m within {max_delay_steps} delay step(s) of {start_s_step:.1f} s")
-            continue
+            if not fallback:
+                refused[v.name] = 'no physically clear candidate route'
+                continue
+            route = max(fallback, key=lambda p: min((closest_approach(p, other) for other in chosen), default=math.inf))
+            logger.warning('Predictive safety warning: %s has no route meeting required clearance after delay search; continuing', v.name)
         clearance = min((closest_approach(route, other) for other in chosen), default=math.inf)
         worst_clearance = min(worst_clearance, clearance)
         chosen.append(route)

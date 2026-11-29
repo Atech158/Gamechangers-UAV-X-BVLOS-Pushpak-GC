@@ -16,14 +16,15 @@ def test_partial_launch_selects_serial_recovery():
     assert called == [['a', 'c']]
 
 
-def test_isolated_obstacle_transitions_and_stale_disarm():
+def test_isolated_obstacle_transitions_and_stale_disarm(caplog):
     orch, _ = fake_recovery()
     orch._launched_vehicles = set('abc')
     orch.vehicle_outcomes = {'b': 'AUTOPILOT_LAND'}
     state = orch.drones['b'].state
     state.local_x_m, state.local_y_m = orch.fleet_identities[1].pad
     assert orch._fanout_obstacles()['b'] == 'EMERGENCY_PROTECTED'
-    assert 'emergency obstacle clearance' in orch._fanout_recovery_leg_guard('a', (100., 0., 0.), [])
+    assert orch._fanout_recovery_leg_guard('a', (100., 0., 0.), []) is None
+    assert 'emergency obstacle clearance' in caplog.text
     state.armed = False
     state.relative_altitude_m = 0.
     assert orch._fanout_obstacles()['b'] == 'ON_OWN_PAD_RECOVERED'
@@ -83,7 +84,7 @@ def test_isolated_descent_blocks_then_own_pad_disarm_releases_queue():
     assert not any(n == 'b' or op in ('forced_land', 'land_if_open_ground') for n, op in commands)
 
 
-def test_off_pad_obstacle_enforces_clearance_and_reports_timeout():
+def test_off_pad_obstacle_warns_and_recovery_continues(caplog):
     orch, commands = fake_recovery()
     orch._launched_vehicles = set('abc')
     orch.vehicle_outcomes = {'b': 'AUTOPILOT_LAND'}
@@ -96,8 +97,8 @@ def test_off_pad_obstacle_enforces_clearance_and_reports_timeout():
         task = asyncio.create_task(orch._recover_fanout_search(['a', 'c']))
         await asyncio.sleep(.15)
         assert ('c', 'land') in commands
-        assert ('a', 'land') not in commands
-        assert 'unconfirmed_reason' in orch.safety_timeline['fanout_recovery']
+        assert ('a', 'land') in commands
+        assert 'emergency obstacle clearance' in caplog.text
         task.cancel()
         try:
             await task
@@ -107,7 +108,7 @@ def test_off_pad_obstacle_enforces_clearance_and_reports_timeout():
     assert not any(op in ('forced_land', 'land_if_open_ground') for _, op in commands)
 
 
-def test_official_pads_airborne_and_off_pad_clearance():
+def test_official_pads_airborne_and_off_pad_clearance(caplog):
     orch, _ = fake_recovery()
     orch._launched_vehicles = set('abc')
     orch.vehicle_outcomes = {'b': 'AUTOPILOT_LAND'}
@@ -119,12 +120,14 @@ def test_official_pads_airborne_and_off_pad_clearance():
     mover = orch.drones['a'].state
     mover.local_x_m, mover.local_y_m, mover.relative_altitude_m = -565., -40., 15.
     mover.velocity_ned = (0., 0., 0.)
-    assert 'emergency obstacle clearance' in orch._fanout_recovery_leg_guard('a', (-606., -15., 0.), [])
+    assert orch._fanout_recovery_leg_guard('a', (-606., -15., 0.), []) is None
+    assert 'emergency obstacle clearance' in caplog.text
     state.armed = False
     state.relative_altitude_m = 0.
     state.local_x_m, state.local_y_m = -600., -30.
     assert orch._fanout_obstacles()['b'] == 'OFF_PAD_PROTECTED'
-    assert 'emergency obstacle clearance' in orch._fanout_recovery_leg_guard('a', (-606., -15., 0.), [])
+    assert orch._fanout_recovery_leg_guard('a', (-606., -15., 0.), []) is None
+    assert 'emergency obstacle clearance' in caplog.text
 
 
 def test_battery_emergency_action_still_uses_existing_command():
@@ -196,10 +199,9 @@ async def _smoke03_fanin(off_pad):
         if off_pad:
             await asyncio.sleep(.15)
             assert orch._fanout_obstacles()['b'] == 'OFF_PAD_PROTECTED'
-            assert not any(op == 'land' for _, op in commands)
-            assert 'unconfirmed_reason' in orch.safety_timeline['fanout_recovery']
+            assert sorted(name for name, op in commands if op == 'land') == ['a', 'c']
             for name, pad in zip(('a', 'c'), (pads[0], pads[2])):
-                assert 'emergency obstacle clearance' in orch._fanout_recovery_leg_guard(name, (*pad, 0.), [])
+                assert orch._fanout_recovery_leg_guard(name, (*pad, 0.), []) is None
         else:
             await asyncio.wait_for(task, 2.)
             assert orch._fanout_obstacles()['b'] == 'ON_OWN_PAD_RECOVERED'

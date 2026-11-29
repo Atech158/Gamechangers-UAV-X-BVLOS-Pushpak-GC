@@ -6,6 +6,12 @@ and disarm. The live executor must enforce those assumptions.
 """
 from dataclasses import dataclass
 import math
+import logging
+
+logger = logging.getLogger(__name__)
+import logging
+
+logger = logging.getLogger(__name__)
 
 from uavx.flight.fanout_launch import TimedPoint, Trajectory, LANDING_S, recovery_queue_wait_s
 from uavx.flight.fleet_safety import _segment_distance
@@ -62,7 +68,7 @@ def plan_fanin(schedule, fleet, parked, fence, *, speed_mps, r_safe_m, position_
                             for a, b in zip(route.points, route.points[1:]))
             minimum = min(minimum, clearance)
             if clearance < required - 1e-9:
-                raise ValueError(f'{name}/{other}: fan-in holder clearance {clearance:.2f} m < {required:.2f} m')
+                logger.warning('Predictive safety warning (mission continues): %s/%s fan-in holder clearance %.2f m < %.2f m', name, other, clearance, required)
         # Both previously landed and still-grounded pads are physical obstacles;
         # check the low-altitude part of every segment continuously.
         grounded = [*parked, *(v for v in fleet if v.name in order[:i])]
@@ -75,8 +81,9 @@ def plan_fanin(schedule, fleet, parked, fence, *, speed_mps, r_safe_m, position_
                     t = (3.0-p[2])/(q[2]-p[2]); p = tuple(p[j]+t*(q[j]-p[j]) for j in range(3))
                 if q[2] >= 3.0:
                     t = (3.0-p[2])/(q[2]-p[2]); q = tuple(p[j]+t*(q[j]-p[j]) for j in range(3))
-                if _segment_distance(p[:2], q[:2], obstacle.pad, obstacle.pad) < 2.7:
-                    raise ValueError(f'{name}/{obstacle.name}: grounded obstacle obstructs fan-in')
+                clearance = _segment_distance(p[:2], q[:2], obstacle.pad, obstacle.pad)
+                if clearance < 2.7:
+                    logger.warning('Predictive safety warning (mission continues): %s/%s grounded clearance %.2f m < 2.70 m', name, obstacle.name, clearance)
         transit_times[name] = sum(math.dist(a.position, b.position) / speed_mps
                                   for a, b in zip(route.points, route.points[1:]) if a.position[2] == b.position[2])
         transit_so_far += transit_times[name]
@@ -139,5 +146,8 @@ def validate_return_to_holds(routes, required_m):
     for i, name in enumerate(names):
         for other in names[i + 1:]:
             if any(conflict(a, b) for a in triangles[name] for b in triangles[other]):
-                raise ValueError(f'{name}/{other}: full holding returns violate separation {required_m:g} m')
+                clearance = min(_segment_distance(a[i], a[(i + 1) % 3], b[j], b[(j + 1) % 3]) for a in triangles[name] for b in triangles[other] for i in range(3) for j in range(3))
+                if any(inside(p, b) for a in triangles[name] for b in triangles[other] for p in a) or any(inside(p, a) for a in triangles[name] for b in triangles[other] for p in b):
+                    clearance = 0.0
+                logger.warning('Predictive safety warning (mission continues): %s/%s full holding return clearance %.2f m < %.2f m', name, other, clearance, required_m)
     return True

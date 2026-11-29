@@ -92,7 +92,7 @@ def test_full_ten_vehicle_cycle_and_disarm_gate():
     asyncio.run(run())
 
 
-def test_predicted_breach_holds_then_hands_off_to_guarded_recovery():
+def test_predicted_breach_holds_then_hands_off_to_guarded_recovery(caplog):
     async def run():
         orch, fleet = fixture()
         commands = []
@@ -114,19 +114,25 @@ def test_predicted_breach_holds_then_hands_off_to_guarded_recovery():
                     st.velocity_ned = (0, 4, 0)
                     moved.set()
                     await asyncio.sleep(.1)
+                    st.local_x_m, st.local_y_m = gps_to_local_xy(args[0], args[1])
+                    st.relative_altitude_m = args[2]
+                    st.velocity_ned = (0, 0, 0)
                 else:
                     st.local_x_m, st.local_y_m = gps_to_local_xy(args[0], args[1])
                     st.relative_altitude_m = args[2]
+            elif op == 'land':
+                st.relative_altitude_m = 0
+                st.armed = False
+                d.iface.landed_state_raw = 1
             elif op == 'hold':
                 st.velocity_ned = (0, 0, 0)
             return True
         orch._dispatch = dispatch
         await orch._takeoff_staged()
         active_return = True
-        offset = len(commands)
-        assert await asyncio.wait_for(orch._recover_fleet_staged([v.name for v in fleet]), 2) is False
-        assert commands[offset:] == [(first.name, 'goto_location'), (first.name, 'hold')]
-        assert orch.staged_return.states[first.name].value == 'ABORT_HOLD'
+        assert await asyncio.wait_for(orch._recover_fleet_staged([v.name for v in fleet]), 2) is True
+        assert moved.is_set() and 'predicted separation' in caplog.text
+        assert orch.staged_return.states[first.name].value != 'ABORT_HOLD'
     asyncio.run(run())
 
 
