@@ -2336,7 +2336,9 @@ class SwarmOrchestrator:
             outcome = getattr(getattr(drone, "rts_outcome", None), "outcome", None)
             reason = ("RECOVERY_TIMEOUT" if ok is None else
                       f"RECOVERY_{getattr(outcome, 'value', 'FAILED')}")
-            sched.mark_blocked(u_id, reason, (st.local_x_m, st.local_y_m))
+            sched.mark_blocked(u_id, reason, (st.local_x_m, st.local_y_m),
+                               landed_off_pad=(reason == "RECOVERY_LANDED_OFF_PAD" and not st.armed
+                                               and st.relative_altitude_m < 0.5))
             logger.critical("[%s] %s; its zone stays protected, the queue continues. OPERATOR ATTENTION.", u_id, reason)
         self.safety_timeline["operator_interventions"] = {u: list(r) for u, r in sched.operator_interventions.items()}
         self.safety_timeline["landing_decisions"] = list(sched.decisions)
@@ -4749,6 +4751,76 @@ class SwarmOrchestrator:
             self._termination_reason = "SEARCH_PARTIAL"
         logger.info("Search sweep finished: %s %s", self._termination_reason,
                     {u: (v["outcome"], v["coverage_fraction"]) for u, v in res["legs"].items()})
+        if fleet_routes is not None and self._termination_reason == "SEARCH_COMPLETE":
+            await self._carry_reports(ids, relay_ids, alts, sweep)
+
+    async def _carry_reports(self, searchers, relay_ids, alts, sweep):
+        """Carry outstanding evidence towards a reachable relay before recovery."""
+        service = self.reporting
+        if service is None:
+            return
+        for uid in searchers:
+            pending = [p for p in service.link.undelivered_from(uid) if not service.gcs.is_confirmed(p)]
+            if not pending:
+                continue
+            state = self.drones[uid].state
+            battery = lambda: self.telemetry_map[uid].battery_percentage
+            candidates = [self.drones[r].state for r in relay_ids if r in self.drones]
+            if candidates:
+                relay = min(candidates, key=lambda st: math.hypot(st.local_x_m-state.local_x_m, st.local_y_m-state.local_y_m))
+                rx, ry = relay.local_x_m, relay.local_y_m
+                radio_range = service.link.config.max_range_m
+            else:
+                rx, ry = service.link.gcs_position[:2]
+                radio_range = service.link._gcs_limit()
+            distance = math.hypot(rx-state.local_x_m, ry-state.local_y_m)
+            logger.info("Report carry start uav=%s undelivered=%s battery=%.1f distance_to_relay=%.1f", uid, pending, battery(), distance)
+            def gate():
+                pct = battery()
+                return (math.isfinite(pct) and pct > max(self.battery_rth_threshold_pct, 100.0 * sweep.endurance_reserve_fraction) +
+                        self.battery_burn_rate_pct_per_s * (sweep.report_carry_timeout_s + sweep.landing_reserve_sim_s)
+                        and not self._progress_stopped() and uid not in self.vehicle_outcomes
+                        and uid not in getattr(self, "battery_critical_rth_uavs", set())
+                        and not getattr(self.failsafe_supervisors.get(uid), "operator_latched", False)
+                        and uid not in self._hop_recovery_required and uid not in self._guidance_suspended)
+            if not gate():
+                logger.info("Report carry gate-skip uav=%s reason=reserve_or_safety battery=%.1f", uid, battery())
+                continue
+            # Leave a margin for altitude difference, motion and relay range.
+            fraction = max(0.0, 1.0 - 0.7 * radio_range / max(distance, 1e-9))
+            target = (state.local_x_m + (rx-state.local_x_m)*fraction,
+                      state.local_y_m + (ry-state.local_y_m)*fraction, alts[uid])
+            start = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+            if (not self._verification_path(uid, target[:2], target[2], target[2]) or
+                    not self._reserve_airspace(uid, (start, target))):
+                logger.info("Report carry gate-skip uav=%s reason=unsafe_path_or_reservation battery=%.1f", uid, battery())
+                continue
+            start_sim = service.clock.now()
+            if start_sim is None:
+                logger.info("Report carry gate-skip uav=%s reason=clock_unavailable battery=%.1f", uid, battery())
+                self._airspace_reservations.release(uid)
+                continue
+            try:
+                lat, lon = local_xy_to_gps(*target[:2])
+                if not await self._dispatch(uid, "goto_location", Owner.MISSION, lat, lon, target[2]):
+                    logger.info("Report carry gate-skip uav=%s reason=command_rejected battery=%.1f", uid, battery())
+                    continue
+                wall_deadline = time.monotonic() + sweep.report_carry_timeout_wall_s
+                while True:
+                    now = service.clock.now()
+                    if all(service.gcs.is_confirmed(p) or p not in service.link.undelivered_from(uid) for p in pending):
+                        logger.info("Report carry delivered uav=%s ids=%s sim_s=%s battery=%.1f", uid, pending, now, battery())
+                        break
+                    if not gate() or not self._verification_path(uid, target[:2], target[2], target[2]):
+                        logger.info("Report carry gate-abort uav=%s reason=reserve_or_safety battery=%.1f", uid, battery())
+                        break
+                    if (now is not None and now-start_sim >= sweep.report_carry_timeout_s) or time.monotonic() >= wall_deadline:
+                        logger.info("Report carry timeout uav=%s sim_s=%s battery=%.1f", uid, now, battery())
+                        break
+                    await asyncio.sleep(self._tick_s())
+                await self._dispatch(uid, "hold", Owner.MISSION)
+            finally:
+                self._airspace_reservations.release(uid)
 
     async def _hop_wait(self, phase: str, sim_s: float) -> bool:
         self.short_hop_result["phase"] = self._mission_phase = phase
