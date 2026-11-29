@@ -89,6 +89,9 @@ def safe_zone_from_manifest(manifest: Any, forest_margin_m: float = 10.0) -> Opt
 class RtsPolicy:
     pad_tolerance_m: float = 2.0             # horizontal arrival / landing accuracy at the pad
     alt_tolerance_m: float = 2.0
+    land_start_tolerance_m: float = 1.0
+    reposition_attempts: int = 3
+    reposition_timeout_s: float = 20.0
     transit_speed_floor_mps: float = 2.5     # budget assumes at least this ground speed
     climb_rate_floor_mps: float = 1.0
     leg_margin_s: float = 30.0               # autopilot seconds added to every leg budget
@@ -228,7 +231,8 @@ class GuardedReturnToSpawn:
 
     # --------------------------------------------------------------------- legs
     def _fly_leg(self, name: str, target: Tuple[float, float, float], budget_s: float,
-                 energy_goal: Optional[Tuple[float, float]] = None) -> _LegEnd:
+                 energy_goal: Optional[Tuple[float, float]] = None,
+                 horizontal_tolerance_m: Optional[float] = None) -> _LegEnd:
         self._event(name, f"target ENU ({target[0]:.1f}, {target[1]:.1f}, {target[2]:.1f}), "
                     f"budget {budget_s:.0f}s autopilot time")
         sim0, wall0 = self._sim_now(), self._wall()
@@ -249,7 +253,7 @@ class GuardedReturnToSpawn:
             x, y, z = self._pos()
             horiz = math.hypot(x - target[0], y - target[1])
             vert = abs(z - target[2])
-            if horiz <= self.p.pad_tolerance_m and vert <= self.p.alt_tolerance_m:
+            if horiz <= (self.p.pad_tolerance_m if horizontal_tolerance_m is None else horizontal_tolerance_m) and vert <= self.p.alt_tolerance_m:
                 self._event(name, f"arrived (horizontal {horiz:.2f} m, vertical {vert:.2f} m)")
                 return _LegEnd.ARRIVED
             if energy_goal is not None and self._energy_short(*energy_goal):
@@ -339,7 +343,8 @@ class GuardedReturnToSpawn:
 
     def _land_and_confirm(self, at_pad: bool, emergency: bool = False) -> RtsResult:
         x, y, z = self._pos()
-        self._event("land", f"commanding LAND at ({x:.1f}, {y:.1f}, {z:.1f})")
+        self._event("land", f"commanding LAND at ({x:.1f}, {y:.1f}, {z:.1f}); "
+                    f"horizontal error {math.hypot(x - self.spawn[0], y - self.spawn[1]):.2f} m")
         if not self.iface.set_mode("LAND", timeout_s=8.0) and not self.iface.set_mode("LAND", timeout_s=8.0):
             return RtsResult(RtsOutcome.LANDING_UNCONFIRMED, "LAND mode not confirmed; vehicle left holding in GUIDED")
         budget = max(z, 0.0) / self.p.land_speed_mps + self.p.land_margin_s
@@ -414,9 +419,37 @@ class GuardedReturnToSpawn:
                             + abs(alt - z) / self.p.climb_rate_floor_mps + self.p.leg_margin_s,
                             energy_goal=(sx, sy))
         if end == _LegEnd.ARRIVED:
+            start = self._sim_now()
+            wall_start = self._wall()
+            for attempt in range(max(0, self.p.reposition_attempts)):
+                x, y, z = self._pos()
+                if math.hypot(x - sx, y - sy) <= self.p.land_start_tolerance_m:
+                    break
+                remaining = min(self.p.reposition_timeout_s - (self._sim_now() - start),
+                                self.p.reposition_timeout_s - (self._wall() - wall_start) * self.p.rtf_floor)
+                if remaining <= 0 or self._energy_short(sx, sy) or self._battery_pct() <= self.p.battery_floor_pct:
+                    break
+                self._event("reposition", f"attempt {attempt + 1}/{self.p.reposition_attempts}; horizontal error "
+                            f"{math.hypot(x - sx, y - sy):.2f} m")
+                end = self._fly_leg("reposition", (sx, sy, alt), remaining / (self.p.reposition_attempts - attempt),
+                                    energy_goal=(sx, sy), horizontal_tolerance_m=self.p.land_start_tolerance_m)
+                if end in (_LegEnd.OVERRIDE, _LegEnd.TELEMETRY_LOST):
+                    return self._ended(end, "reposition")
+                if end == _LegEnd.LOW_ENERGY:
+                    return self._energy_fallback()
+            if not self._fresh() and not self._wait_for_telemetry((sx, sy, alt)):
+                return RtsResult(RtsOutcome.TELEMETRY_LOST, "telemetry lost before landing")
+            x, y, z = self._pos()
+            if math.hypot(x - sx, y - sy) > self.p.pad_tolerance_m or abs(z - alt) > self.p.alt_tolerance_m:
+                return self._fallback(_LegEnd.TIMEOUT)
             self._align_land_heading()
             if self.t.flight_mode != "GUIDED" or not self.t.armed:
                 return RtsResult(RtsOutcome.OPERATOR_OVERRIDE, "mode or arming changed during pad alignment")
+            if not self._fresh() and not self._wait_for_telemetry((sx, sy, alt)):
+                return RtsResult(RtsOutcome.TELEMETRY_LOST, "telemetry lost during pad alignment")
+            x, y, z = self._pos()
+            if math.hypot(x - sx, y - sy) > self.p.pad_tolerance_m or abs(z - alt) > self.p.alt_tolerance_m:
+                return self._fallback(_LegEnd.TIMEOUT)
             return self._land_and_confirm(at_pad=True)
         if end == _LegEnd.LOW_ENERGY:
             return self._energy_fallback()
