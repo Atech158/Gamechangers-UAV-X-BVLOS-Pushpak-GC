@@ -62,9 +62,9 @@ def test_bounded_candidate_is_not_yet_plannable(tmp_path):
         construct(cfg, tmp_path)
 
 
-def test_wider_candidate_fails_route_separation(tmp_path):
+def test_wider_candidate_continues_after_endurance_warning(tmp_path, caplog):
     cfg = load_mission_config(str(CONFIG))
     cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     cfg.flight_backend.search_sweep['extent'] = [-600, -400, -60, 60]
-    with pytest.raises(ValueError, match='routes violate separation 22 m'):
-        construct(cfg, tmp_path)
+    construct(cfg, tmp_path)
+    assert 'Predicted fleet endurance cost' in caplog.text

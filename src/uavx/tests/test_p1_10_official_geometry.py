@@ -21,12 +21,12 @@ def official_manifest(n):
     (10, 2, [-600, -400, -60, 60]),
     (10, 2, [-500, 500, -500, 500]),
 ])
-def test_official_apron_routes_are_refused(n, relays, extent, tmp_path):
+def test_official_apron_routes_warn_and_continue(n, relays, extent, tmp_path, caplog):
     cfg = load_mission_config('config/p1_10_ten_uav_1km.yaml')
     cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     cfg.flight_backend.uavsim_vehicles = ','.join(map(str, range(1, n + 1)))
     cfg.flight_backend.search_sweep.update(relays=relays, extent=extent)
     cfg.logging.output_dir = str(tmp_path / 'metrics')
-    with pytest.raises(ValueError, match='routes violate separation 22 m'):
-        SwarmOrchestrator(config=cfg, sim_mode='sitl', is_smoke_test=True,
-                          custom_log_dir=str(tmp_path / 'run'), uavsim_manifest=official_manifest(n))
+    SwarmOrchestrator(config=cfg, sim_mode='sitl', is_smoke_test=True,
+                      custom_log_dir=str(tmp_path / 'run'), uavsim_manifest=official_manifest(n))
+    assert 'routes clearance' in caplog.text

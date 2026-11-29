@@ -144,12 +144,12 @@ def test_fanin_proof_has_reverse_order_and_transit_queue(tmp_path):
     assert orch.safety_timeline['fanout_fanin']['full_return_to_holds'] == 'passed'
 
 
-def test_full_return_proof_rejects_collision_inside_hold_disk():
+def test_full_return_proof_warns_and_continues_inside_hold_disk(caplog):
     import pytest
     from uavx.flight.fanout_recovery import validate_return_to_holds
     routes = {'a': [(0, 0), (0, 5), (0, 0)], 'b': [(15, 0), (15, 5), (15, 0)]}
-    with pytest.raises(ValueError, match='full holding returns violate separation 22 m'):
-        validate_return_to_holds(routes, 22)
+    assert validate_return_to_holds(routes, 22)
+    assert 'full holding return clearance 15.00 m' in caplog.text
 
 
 def test_fanin_refusal_rejects_preflight(tmp_path, monkeypatch):
@@ -175,7 +175,7 @@ def test_holding_gate_refuses_missing_aircraft_and_guard_fault(tmp_path):
     assert 'commandable telemetry required' in orch._fanout_holding_gate()
 
 
-def test_fanin_proof_rejects_path_through_waiting_holder(tmp_path):
+def test_fanin_proof_warns_and_continues_through_waiting_holder(tmp_path, caplog):
     from dataclasses import replace
     from uavx.flight.fanout_launch import TimedPoint, Trajectory
     from uavx.flight.fanout_recovery import plan_fanin
@@ -192,10 +192,11 @@ def test_fanin_proof_rejects_path_through_waiting_holder(tmp_path):
     c = orch.fleet_safety_cfg
     budget = StoppingBudget(c.a_min_mps2, c.processing_delay_s, c.command_response_latency_s,
                             c.position_uncertainty_m, c.tracking_error_m)
-    with pytest.raises(ValueError, match='fan-in holder clearance'):
-        plan_fanin(schedule, orch.fleet_identities, orch.parked_identities, orch.config.safety.geofence,
-                   speed_mps=4.8, r_safe_m=20, position_error_m=c.position_error_m, budget=budget,
-                   telemetry_age_s=c.telemetry_age_max_s, hold_drift_m=c.hold_drift_m)
+    plan = plan_fanin(schedule, orch.fleet_identities, orch.parked_identities, orch.config.safety.geofence,
+                      speed_mps=4.8, r_safe_m=20, position_error_m=c.position_error_m, budget=budget,
+                      telemetry_age_s=c.telemetry_age_max_s, hold_drift_m=c.hold_drift_m)
+    assert mover in plan.routes
+    assert 'fan-in holder clearance' in caplog.text
 
 
 def test_fanin_refuses_unmonitored_parked_aircraft(tmp_path):

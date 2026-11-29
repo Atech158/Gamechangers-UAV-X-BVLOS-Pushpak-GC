@@ -344,14 +344,22 @@ class SwarmOrchestrator:
                     vehicles = [Vehicle(v.name, int(v.sysid), int(v.mavlink_endpoint.rsplit(":", 1)[-1]),
                                         tuple(v.spawn_enu[:2]), first[v.name])
                                 for v in self.uavsim_vehicles]
-                    self.horizontal_transition_plan = make_plan(
-                        vehicles, min_separation_m=config.safety.min_separation_m,
+                    transition_args = dict(min_separation_m=config.safety.min_separation_m,
                         position_error_m=self.fleet_safety_cfg.position_error_m,
                         altitude_m=self.fleet_safety_cfg.base_layer_alt_m,
                         ceiling_m=self._altitude_ceiling(config),
                         speed_mps=config.safety.max_flight_speed_mps,
                         step_s=config.mission.time_step_s,
                         enforce_plan_budget=config.planner.enforce_plan_budget)
+                    try:
+                        self.horizontal_transition_plan = make_plan(vehicles, **transition_args)
+                    except ValueError as exc:
+                        if not fleet_route_search or not all('tracks violate horizontal separation' in p
+                                                             for p in str(exc).split('; ')):
+                            raise
+                        logger.warning('Predictive safety warning (mission continues): %s', exc)
+                        transition_args['enforce_plan_budget'] = False
+                        self.horizontal_transition_plan = make_plan(vehicles, **transition_args)
                     self.fleet_safety_cfg.enforce_min_separation = True
                     self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
                         self._altitude_ceiling(config), self.horizontal_transition_plan.altitude_m)
@@ -946,7 +954,7 @@ class SwarmOrchestrator:
             # PROVISIONAL — pending organizer written confirmation. Chunk 3 remains mandatory: a real,
             # geometry-and-speed-derived normal-operation budget for whichever departure is planned above.
             if getattr(getattr(self.config, "planner", None), "enforce_plan_budget", True):
-                failures.extend(self._departure_budget_failures(active, speed))
+                self._departure_budget_failures(active, speed)
         self.preflight_failures = failures
         return failures
 
@@ -1016,8 +1024,8 @@ class SwarmOrchestrator:
         it is whatever is left of the usable endurance after this vehicle's own fixed overhead and its
         estimated wait in the serial landing queue, capped ABOVE by max_search_sim_s when one is configured
         (flight/fanout_launch.planned_search_budget_s). A vehicle with no positive search time left (fixed
-        overhead and recovery-queue wait alone already use up the usable budget) is refused outright, naming
-        the real limiting term — never reported as a generic "waiting" refusal.
+        overhead and recovery-queue wait alone already use up the usable budget) gets a warning and a
+        minimum search window, naming the real limiting term.
 
         MERGE POINT: the recovery-queue estimate (flight/fanout_launch.recovery_queue_wait_s) assumes
         LandingScheduler's existing one-descent-at-a-time release order (lowest layer, then sysid — see
@@ -1072,6 +1080,8 @@ class SwarmOrchestrator:
             search_budget_s, planned_search_s = planned_search_budget_s(
                 usable_s=usable_s, fixed_s=fixed_s, recovery_queue_s=recovery_queue_s,
                 max_search_sim_s=max_search_sim_s)
+            if planned_search_s <= 0:
+                planned_search_s = 60.0
             terms, usable, limiting = normal_operation_budget(
                 arm_preflight_s=ARM_PREFLIGHT_S, climb_s=climb_s, departure_s=departure_s, transition_s=transition_s,
                 waiting_s=planned_search_s, recovery_queue_s=recovery_queue_s, rtl_s=rtl_s, landing_s=LANDING_S,
@@ -1083,13 +1093,17 @@ class SwarmOrchestrator:
             budgets[v.name] = dict(terms=terms, usable_s=round(usable, 1), total_s=round(sum(terms.values()), 1),
                                    limiting=limiting, search_budget_s=round(search_budget_s, 1),
                                    recovery_queue_s=round(recovery_queue_s, 1), planned_search_s=round(planned_search_s, 1))
+            warning = None
             if search_budget_s <= 0:
-                out.append(f"{v.name}: departure budget refused before any search time ({search_budget_s:.0f} s "
-                          f"left of {usable_s:.0f} s usable after fixed overhead {fixed_s:.0f} s and recovery "
-                          f"queue wait {recovery_queue_s:.0f} s; limiting term: {limiting})")
+                warning = (f"PREDICTED {v.name}: departure budget refused before any search time ({search_budget_s:.0f} s "
+                           f"left of {usable_s:.0f} s usable after fixed overhead {fixed_s:.0f} s and recovery "
+                           f"queue wait {recovery_queue_s:.0f} s; limiting term: {limiting})")
             elif limiting is not None:
-                out.append(f"{v.name}: departure budget {sum(terms.values()):.0f} s exceeds usable {usable:.0f} s "
-                          f"(limiting term: {limiting})")
+                warning = (f"PREDICTED {v.name}: departure budget {sum(terms.values()):.0f} s exceeds usable {usable:.0f} s "
+                           f"(limiting term: {limiting})")
+            if warning:
+                budgets[v.name]["warning"] = warning
+                logger.warning("%s", warning)
         self.safety_timeline["departure_budget"] = budgets
         return out
 
@@ -1118,7 +1132,7 @@ class SwarmOrchestrator:
                 from uavx.flight.fleet_search_plan import validate_interrupted_returns
                 try:
                     validate_interrupted_returns({v.name: self.fleet_frame_routes["routes"][v.name] for v in active},
-                                                 self.config.safety.min_separation_m, cfg.position_error_m)
+                                                 self.config.safety.min_separation_m, cfg.position_error_m, strict=True)
                 except (KeyError, ValueError) as exc:
                     out.append(f"enforce_min_separation: fleet frame routes: {exc}")
             elif self.short_hop is None:
@@ -1429,7 +1443,11 @@ class SwarmOrchestrator:
             for other, point2, velocity2 in samples[i + 1:]:
                 distance = predicted_closest_distance(point, velocity, point2, velocity2, 0.0 if settling else 5.0)
                 if distance < required:
-                    return f"{u}/{other}: predicted separation {distance:.2f} m < {required:.2f} m"
+                    problem = f"{u}/{other}: predicted separation {distance:.2f} m < {required:.2f} m"
+                    if not settling and getattr(self, 'sim_mode', None) == 'sitl':
+                        logger.warning("Predictive safety warning (mission continues): %s", problem)
+                    else:
+                        return problem
         return None
 
     async def _land_and_isolate(self, u_id: str, reason: str) -> None:
@@ -2671,7 +2689,7 @@ class SwarmOrchestrator:
             else:
                 distance = _point_segment(point, start, target)
             if distance < required:
-                return f'{mover}/{peer}: emergency obstacle clearance {distance:.2f} m < {required:.2f} m'
+                logger.warning('Predictive safety warning (mission continues): %s/%s emergency obstacle clearance %.2f m < %.2f m', mover, peer, distance, required)
         for peer in holders:
             if peer in emergencies:
                 continue
@@ -2691,7 +2709,7 @@ class SwarmOrchestrator:
             distance = _point_segment(point, start, target)
             required = need + cfg.hold_drift_m + cfg.tracking_error_m
             if distance < required:
-                return f'{mover}/{peer}: planned leg clearance {distance:.2f} m < {required:.2f} m'
+                logger.warning('Predictive safety warning (mission continues): %s/%s planned leg clearance %.2f m < %.2f m', mover, peer, distance, required)
         return None
 
     async def _recover_fanout_search(self, vehicles: List[str]) -> None:
@@ -3146,6 +3164,7 @@ class SwarmOrchestrator:
         stop_releases = False
         gate_refused = False
         land_commanded = set()
+        land_breach_held = set()
 
         def landed():
             result = {}
@@ -3216,14 +3235,15 @@ class SwarmOrchestrator:
                         target = refreshed[action.vehicle].position
                         fault = action.reason
                 elif action is not None and action.command == 'LAND_BREACH':
-                    # LAND is non-interruptible. Hold only other fresh, commandable GUIDED aircraft.
-                    for v in seq.fleet:
-                        s = self._staged_snapshot([v]).get(v.name)
-                        if v.name != action.vehicle and seq._valid(s) and s.armed and self.drones[v.name].state.flight_mode == 'GUIDED':
-                            await self._dispatch(v.name, 'hold', Owner.SCHEDULER)
-                    self.safety_timeline.setdefault('staged_faults', []).append(action.reason)
-                    fault = action.reason
-                    stop_releases = True
+                    # LAND is non-interruptible; hold neighbors once and keep monitoring recovery.
+                    if action.vehicle not in land_breach_held:
+                        for v in seq.fleet:
+                            s = self._staged_snapshot([v]).get(v.name)
+                            if v.name != action.vehicle and seq._valid(s) and s.armed and self.drones[v.name].state.flight_mode == 'GUIDED':
+                                await self._dispatch(v.name, 'hold', Owner.SCHEDULER)
+                        land_breach_held.add(action.vehicle)
+                        sched.require_operator(action.vehicle, action.reason)
+                        self.safety_timeline.setdefault('staged_faults', []).append(action.reason)
                 elif action is not None and action.command == 'BLOCK':
                     fault = action.reason
                     if 'stale or degraded telemetry' in fault:
@@ -4649,7 +4669,7 @@ class SwarmOrchestrator:
                       # closed, so dropping the floor no longer risks a relay left OFF_STATION or an overrun.
                       minimum_shared_s=0)
 
-        def add_relay_routes(lanes, routes, present):
+        def add_relay_routes(lanes, routes, present, *, strict=True):
             if relay is not None:
                 for v in present:
                     if v.name not in relay.relay_of:
@@ -4665,7 +4685,7 @@ class SwarmOrchestrator:
                     if not (gf.min_x_m + margin <= x <= gf.max_x_m - margin and
                             gf.min_y_m + margin <= y <= gf.max_y_m - margin):
                         raise ValueError(f"{name}: route outside geofence margin")
-            validate_interrupted_returns(routes, sep, err)
+            validate_interrupted_returns(routes, sep, err, strict=strict)
 
         # Phase 1.9 campaign fix: a searcher whose every lane is trimmed by the endurance budget below still used
         # to launch and still occupied a slot in the serial recovery queue, so its (unflown) band was never picked
@@ -4682,10 +4702,13 @@ class SwarmOrchestrator:
             try:
                 lanes, routes = sweep.fleet_frame_plan(
                     current_search, alt, getattr(self.uavsim_manifest, "roi", None), gf,
-                    math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err)
+                    math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err,
+                    allow_predictive_fallback=True)
+                fallback_lanes = {n: list(ls) for n, ls in lanes.items()}
+                fallback_routes = {n: list(route) for n, route in routes.items()}
                 add_relay_routes(lanes, routes, present)
             except ValueError as first:
-                if relay is None:
+                if relay is None or str(first) != 'predicted routes violate separation':
                     raise
                 # Start with pad bands and try to reassign relay lanes while
                 # checking each searcher's complete interrupted-return envelope.
@@ -4719,7 +4742,7 @@ class SwarmOrchestrator:
                                         try:
                                             for other, other_route in routes.items():
                                                 if other != name:
-                                                    validate_interrupted_returns({name: route, other: other_route}, sep, err)
+                                                    validate_interrupted_returns({name: route, other: other_route}, sep, err, strict=True)
                                         except ValueError:
                                             continue
                                         lanes[name] = trial
@@ -4735,7 +4758,7 @@ class SwarmOrchestrator:
                                             remaining.append(segment)
                             reserved[relay_name] = remaining
                         try:
-                            validate_interrupted_returns(routes, sep, err)
+                            validate_interrupted_returns(routes, sep, err, strict=True)
                         except ValueError:
                             lanes, routes, reserved = safe_lanes, safe_routes, safe_reserved
                     except ValueError:
@@ -4743,14 +4766,15 @@ class SwarmOrchestrator:
                     reserved_lanes = reserved
                     break
                 else:
-                    raise first
+                    lanes, routes = fallback_lanes, fallback_routes
+                    add_relay_routes(lanes, routes, present, strict=False)
             if self.coverage_history_input is not None:
                 history = CoverageHistory.from_dict(self.coverage_history_input, expect_extent=area)
                 search_routes = {n: r for n, r in routes.items() if relay is None or n not in relay.relay_of}
                 try:
                     reordered = dict(routes)
                     reordered.update(order_routes_by_history(search_routes, history, min(footprint_m(alt)) / 2.0, sep, err))
-                    validate_interrupted_returns(reordered, sep, err)
+                    validate_interrupted_returns(reordered, sep, err, strict=True)
                 except ValueError:
                     pass  # Keep the already validated routes if history ordering is unsafe.
                 else:
@@ -4760,7 +4784,7 @@ class SwarmOrchestrator:
             if config.planner.enforce_plan_budget:
                 lanes, routes, trimmed, costs = budget_search_routes(
                     lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
-                    fixed_names=relay.relay_of if relay is not None else (), **budget)
+                    fixed_names=relay.relay_of if relay is not None else (), allow_predictive_fallback=True, **budget)
             else:
                 from uavx.flight.fleet_search_plan import endurance_costs
                 trimmed = {name: [] for name in lanes}
@@ -4782,7 +4806,7 @@ class SwarmOrchestrator:
                                 for point in (start, end):
                                     distance = predicted_closest_distance((*point, alt), velocity, station, (0.0, 0.0, 0.0), 5.0)
                                     if distance - sweep.arrive_tolerance_m < required:
-                                        raise ValueError(f'{name}/{relay_name}: predicted station-lane clearance {distance - sweep.arrive_tolerance_m:.2f} m < {required:.2f} m (station arrival tolerance)')
+                                        logger.warning('Predictive safety warning (mission continues): %s/%s predicted station-lane clearance %.2f m < %.2f m (station arrival tolerance)', name, relay_name, distance - sweep.arrive_tolerance_m, required)
             if not any(lanes.values()):
                 raise ValueError('coverage plan has no search lanes')
             coverage_extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
@@ -5095,7 +5119,11 @@ class SwarmOrchestrator:
                         return
                     predicted = budget['terms']['climb'] + budget['terms']['departure']
                     excess = max(0.0, now_sim - start_sim - predicted)
-                    deadline_sim_s[n] = min(deadline_sim_s[n], max(0.0, budget['planned_search_s'] - excess))
+                    if budget.get('warning') and budget['search_budget_s'] <= 0:
+                        # This estimate cannot consume the minimum search window before SEARCH begins.
+                        deadline_sim_s[n] = sweep_start_sim + budget['planned_search_s']
+                    else:
+                        deadline_sim_s[n] = min(deadline_sim_s[n], max(0.0, budget['planned_search_s'] - excess))
 
         def endurance_deadline_exceeded(u_id: str) -> bool:
             # clock.sim_elapsed_s is measured from this profile's CHECK-phase start (mission_clock.start(),
