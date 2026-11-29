@@ -1333,7 +1333,7 @@ class SwarmOrchestrator:
                         continue  # normal landing and disarm at the assigned pad
             pad_landing = getattr(self, '_fanout_pad_landings', {}).get(u)
             if (pad_landing is not None and not st.armed and st.relative_altitude_m <= .5
-                    and math.hypot(st.local_x_m - pad_landing[0], st.local_y_m - pad_landing[1]) <= 1.0
+                    and math.hypot(st.local_x_m - pad_landing[0], st.local_y_m - pad_landing[1]) <= getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
                     and self._telemetry_capable(drone)
                     and all((a := drone.rx_age_s(k)) is not None and 0 <= a <= LINK_FRESH_WALL_S
                             for k in ('position', 'heartbeat'))):
@@ -2708,9 +2708,27 @@ class SwarmOrchestrator:
         evidence = self.safety_timeline.setdefault('fanout_recovery', {'events': []})
         evidence['status'] = 'RETRYING'
         self._fanout_pad_landings = {}
+        self._fanout_active_pad_landings = set()
         interval = min(self._tick_s(), .2)
         report_interval = max(float(cfg.recovery_timeout_wall_s), 0.1)
         last_report = time.monotonic()
+        ground_completed = set()
+
+        def recovered_on_pad(name):
+            drone = self.drones[name]
+            st = drone.state
+            pad = fleet[name].pad
+            tolerance = getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
+            return (self._telemetry_capable(drone) and not st.armed
+                    and math.isfinite(st.relative_altitude_m) and st.relative_altitude_m <= .5
+                    and math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) <= tolerance
+                    and all((age := drone.rx_age_s(k)) is not None and math.isfinite(age)
+                            and 0 <= age <= LINK_FRESH_WALL_S for k in ('position', 'heartbeat')))
+
+        def record_recovered(name):
+            if name not in ground_completed:
+                ground_completed.add(name)
+                evidence['events'].append({'uav': name, 'event': 'LANDED_DISARMED'})
 
         def report(reason):
             evidence['reason'] = reason
@@ -2738,6 +2756,9 @@ class SwarmOrchestrator:
                     return True
                 state = self.drones[name].state
                 if not state.armed and state.relative_altitude_m <= .5:
+                    if recovered_on_pad(name):
+                        record_recovered(name)
+                        return True
                     evidence.update(status='BLOCKED', reason=f'{name}: disarmed before pad recovery completed')
                     self._termination_reason = 'RECOVERY_UNCONFIRMED'
                     logger.critical('Fan-in recovery blocked: %s', evidence['reason'])
@@ -2754,7 +2775,6 @@ class SwarmOrchestrator:
             return set(self._fanout_obstacles())
 
         # A climb interrupted before liftoff may safely disarm only on its own pad.
-        ground_completed = set()
         for name in vehicles:
             if name in emergencies():
                 continue
@@ -2801,6 +2821,9 @@ class SwarmOrchestrator:
                     continue
                 state = self.drones[name].state
                 if not state.armed and state.relative_altitude_m <= .5:
+                    if recovered_on_pad(name):
+                        record_recovered(name)
+                        continue
                     evidence.update(status='BLOCKED', reason=f'{name}: disarmed before pad recovery completed')
                     self._termination_reason = 'RECOVERY_UNCONFIRMED'
                     logger.critical('Fan-in recovery blocked: %s', evidence['reason'])
@@ -2828,6 +2851,7 @@ class SwarmOrchestrator:
             evidence['events'].append({'uav': name, 'event': 'EMERGENCY_EXCLUDED'})
             recorded_emergencies.add(name)
         while remaining:
+            remaining.difference_update(ground_completed)
             newly_emergency = (remaining & emergencies()) - recorded_emergencies
             for name in sorted(newly_emergency):
                 report(f'{name}: emergency landing excluded from mover queue; protected as obstacle')
@@ -2845,6 +2869,10 @@ class SwarmOrchestrator:
             for name in order:
                 st = self.drones[name].state
                 if not st.armed:
+                    if recovered_on_pad(name):
+                        record_recovered(name)
+                        remaining.remove(name)
+                        continue
                     evidence.update(status='BLOCKED', reason=f'{name}: disarmed before confirmed pad landing')
                     self._termination_reason = 'RECOVERY_UNCONFIRMED'
                     logger.critical('Fan-in recovery blocked: %s', evidence['reason'])
@@ -2880,6 +2908,8 @@ class SwarmOrchestrator:
                 if selected:
                     break
             if not selected:
+                if not remaining:
+                    break
                 await pause(last_reason)
                 continue
             name, holders, route = selected
@@ -2955,6 +2985,7 @@ class SwarmOrchestrator:
                 await pause(problem)
                 continue
             self._fanout_pad_landings[name] = pad
+            self._fanout_active_pad_landings.add(name)
             landing = asyncio.create_task(self._dispatch(name, 'land', Owner.SCHEDULER))
             while not landing.done():
                 problem = self._fanout_recovery_leg_guard(name, (*pad, 0.0), holders)
@@ -2974,6 +3005,7 @@ class SwarmOrchestrator:
             except Exception as exc:
                 sent = False
                 report(f'{name}: landing command failed: {exc}')
+            self._fanout_active_pad_landings.discard(name)
             while sent and self.drones[name].state.armed:
                 problem = self._fanout_recovery_leg_guard(name, (*pad, 0.0), holders)
                 if problem:
@@ -2987,12 +3019,8 @@ class SwarmOrchestrator:
                 if not await safe_hold(name):
                     return
             st = self.drones[name].state
-            if (sent and not st.armed and st.relative_altitude_m < .5
-                    and math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) <= 1.0
-                    and self._telemetry_capable(self.drones[name])
-                    and all((age := self.drones[name].rx_age_s(k)) is not None and math.isfinite(age)
-                            and 0 <= age <= LINK_FRESH_WALL_S for k in ('position', 'heartbeat'))):
-                evidence['events'].append({'uav': name, 'event': 'LANDED_DISARMED'})
+            if recovered_on_pad(name):
+                record_recovered(name)
                 remaining.remove(name)
             else:
                 await pause(f'{name}: landing and disarm at own pad unconfirmed')
@@ -3666,6 +3694,7 @@ class SwarmOrchestrator:
         t = drone.state
         target = getattr(drone, "mission_target_enu", None)
         dist = None if target is None else math.hypot(t.local_x_m - target[0], t.local_y_m - target[1])
+        pad_landing = any(self.drones.get(name) is drone for name in getattr(self, '_fanout_active_pad_landings', ()))
         return FailsafeInputs(
             wall_s=wall, sim_s=sim_elapsed_s,
             airborne=t.relative_altitude_m > 0.5, armed=t.armed, mode=t.flight_mode,
@@ -3677,6 +3706,7 @@ class SwarmOrchestrator:
             heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
             position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
             target_xy=None if target is None else (float(target[0]), float(target[1])),
+            mission_pad_land=pad_landing and bool(getattr(getattr(drone, 'iface', None), '_mission_land_mode_requested', False)),
         )
 
     @staticmethod
