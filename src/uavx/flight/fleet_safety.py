@@ -46,6 +46,7 @@ class FleetSafetyConfig:
     recovery_timeout_wall_s: float = 900.0 # per vehicle return + descent, wall seconds
     recovery_tier_base_m: float = 15.0
     recovery_tier_step_m: float = 25.0
+    recovery_cycle_sim_s: float = 30.0  # predictive serial-slot estimate
     recovery_stall_timeout_s: float = 120.0
     min_takeoff_battery_pct: float = 60.0
     max_concurrent_descents: int = 1
@@ -115,7 +116,7 @@ class FleetSafetyConfig:
             v = getattr(cfg, key)
             if not math.isfinite(v) or v < 0 or (v == 0 and key not in ("min_prearm_rtf", "prearm_link_wait_wall_s")):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
-        for key in ('recovery_tier_base_m', 'recovery_tier_step_m', 'recovery_stall_timeout_s'):
+        for key in ('recovery_tier_base_m', 'recovery_tier_step_m', 'recovery_stall_timeout_s', 'recovery_cycle_sim_s'):
             if not math.isfinite(getattr(cfg, key)) or getattr(cfg, key) <= 0:
                 raise ValueError(f'fleet_safety.{key} must be positive and finite')
         if cfg.recovery_tier_step_m < 25:

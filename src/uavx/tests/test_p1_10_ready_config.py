@@ -38,7 +38,7 @@ def test_explicit_fleet_low_alt_verification_is_rejected(tmp_path):
 def test_bounded_candidate_settings():
     raw = yaml.safe_load(CONFIG.read_text())
     cfg = load_mission_config(str(CONFIG))
-    assert tuple(raw['flight_backend']['search_sweep']['extent']) == SEGMENT
+    assert tuple(raw['flight_backend']['search_sweep']['extent']) == (-560.0, -340.0, -30.0, 30.0)
     assert 'coverage_extent' not in raw['perception']
     assert cfg.search.fleet_frame_routes and not cfg.perception.low_alt_verification
     assert cfg.flight_backend.fleet_safety['base_layer_alt_m'] == 15.0
@@ -58,6 +58,7 @@ def test_bounded_candidate_settings():
 def test_bounded_candidate_is_not_yet_plannable(tmp_path):
     cfg = load_mission_config(str(CONFIG))
     cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
+    cfg.flight_backend.search_sweep['extent'] = SEGMENT
     with pytest.raises(ValueError, match='area too narrow for separated strips'):
         construct(cfg, tmp_path)
 

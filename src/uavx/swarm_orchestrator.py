@@ -985,8 +985,9 @@ class SwarmOrchestrator:
                     try:
                         self.fleet_frame_routes = self._plan_fleet_frame_routes(
                             self.config, self.config.flight_backend, starts=points, fleet=active)
-                    except (ValueError, TypeError, KeyError) as exc:
-                        logger.warning("Nominal fleet route planning failed: %s", exc)
+                    except Exception as exc:
+                        logger.error("FANOUT_ROUTE_PLAN_UNAVAILABLE_WARNING: %s", exc)
+                        self.safety_timeline["FANOUT_ROUTE_PLAN_UNAVAILABLE_WARNING"] = str(exc)
             # PROVISIONAL — pending organizer written confirmation. Chunk 3 remains mandatory: a real,
             # geometry-and-speed-derived normal-operation budget for whichever departure is planned above.
             if getattr(getattr(self.config, "planner", None), "enforce_plan_budget", True):
@@ -1070,11 +1071,8 @@ class SwarmOrchestrator:
         overhead and recovery-queue wait alone already use up the usable budget) gets a warning and a
         minimum search window, naming the real limiting term.
 
-        MERGE POINT: the recovery-queue estimate (flight/fanout_launch.recovery_queue_wait_s) assumes
-        LandingScheduler's existing one-descent-at-a-time release order (lowest layer, then sysid — see
-        flight/fleet_safety.LandingScheduler.next_release, not changed here). If first10's grouped-recovery-
-        wave work lands, this estimate should charge landing_s once per WAVE instead of once per vehicle
-        position in that order.
+        The queue uses the nominal layer/sysid order. Runtime battery priority can
+        reorder aircraft, so the per-vehicle predictions are not a guarantee.
         """
         from uavx.flight.fanout_launch import (ARM_PREFLIGHT_S, CONSERVATIVE_CLIMB_RATE_MPS, LANDING_S,
                                                SAFETY_SLACK_S, normal_operation_budget, planned_search_budget_s,
@@ -1085,11 +1083,14 @@ class SwarmOrchestrator:
         endurance_s = float(self.config.safety.battery.uav_max_flight_time_s)
         usable_s = endurance_s * .75 - 60.0
         recovery_order = [v.name for v in sorted(active, key=lambda v: (self.altitude_plan.altitudes[v.name], v.sysid))]
-        recovery_wait = recovery_queue_wait_s(recovery_order, LANDING_S)
+        # Configured modeled sim seconds per serialized slot; battery priority can reorder.
+        cycle_s = cfg.recovery_cycle_sim_s if cfg.departure == 'fanout' else LANDING_S
+        recovery_wait = recovery_queue_wait_s(recovery_order, cycle_s)
         fanin = getattr(self, 'fanin_plan', None) if cfg.departure == 'fanout' else None
         hold_return_s = {}
         if fanin is not None:
-            recovery_wait = fanin.queue_wait_s
+            recovery_wait = {name: max(recovery_wait[name], fanin.queue_wait_s[name])
+                             for name in recovery_order}
             # A stopped fleet returns to the holds serially. Charge each
             # vehicle its own longest possible direct return and the full
             # return time of every other aircraft ahead of it, independent of
@@ -6454,6 +6455,10 @@ class SwarmOrchestrator:
             if not self._fanout_search_enabled():
                 self._termination_reason = 'STAGED_CYCLE_ONLY'
                 return await self.shutdown()
+            if self.fleet_frame_routes is None:
+                self._termination_reason = 'NO_SEARCH_ROUTE_OWN_PAD_RECOVERY'
+                self.safety_timeline['search_not_performed'] = True
+                return await self.shutdown()
             problem = self._fanout_holding_gate()
             self.safety_timeline['fanout_search_gate'] = {'passed': problem is None, 'reason': problem}
             if problem:
@@ -7471,7 +7476,8 @@ class SwarmOrchestrator:
             comms_downtime_s=self.bridge.total_comms_downtime_s,
             duration_limit_s=self.max_duration_s,
             uav_max_flight_time_s=self.uav_max_flight_time_s,
-            battery_critical_rth_count=len(self.battery_critical_rth_uavs),
+            battery_critical_rth_count=sum(e.get("kind") == "BATTERY_RTH_REQUESTED" for e in self.safety_timeline.get("safety_events", [])),
+            battery_safety_events=self.safety_timeline.get("safety_events", []),
             task_handoff_count=self.task_handoff_count,
             no_uav_zero_charge_violation=self.no_uav_zero_charge_violation,
             now_s=self.metrics_logger.start_time_s + getattr(self, "_current_elapsed_s", 0.0),
