@@ -133,7 +133,7 @@ class MetricsVerifier:
 
         comp_pois = int(data.get("completed_pois", 0))
         tot_pois = int(data.get("total_pois", 10))
-        comp_rate = float(data.get("mission_completion_rate_pct", (comp_pois / tot_pois * 100.0) if tot_pois > 0 else 0.0))
+        comp_rate = float(data.get("mission_completion_rate_pct") or 0.0)
 
         # Battery metrics
         bat_rth_req = int(data.get("battery_critical_rth_count", data.get("battery_rth_requests_count", rth_reqs)))

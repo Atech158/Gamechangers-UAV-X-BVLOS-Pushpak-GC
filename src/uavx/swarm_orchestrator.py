@@ -5056,10 +5056,18 @@ class SwarmOrchestrator:
         if sweep.relays:
             from uavx.flight.relay_plan import plan_relays
             g = config.gcs
+            relay_alt = alt + sep + 2 * err
+            ceiling = min(float(config.safety.geofence.max_alt_m), float(fb_cfg.max_altitude_m)) - 0.5
+            from uavx.flight.relay_plan import assign_roles
+            relay_vehicles, _ = assign_roles(physical_fleet, int(sweep.relays), (float(g.local_x_m), float(g.local_y_m)))
+            relay_altitudes = {v.name: alt for v in physical_fleet}
+            if self._predictive_warn() and relay_alt <= ceiling:
+                for v in relay_vehicles[1:]:
+                    relay_altitudes[v.name] = relay_alt
             relay = plan_relays(physical_fleet, int(sweep.relays),
                 (float(g.local_x_m), float(g.local_y_m), float(g.local_z_m)), sweep.area(
                     getattr(self.uavsim_manifest, "roi", None)),
-                {v.name: alt for v in physical_fleet},
+                relay_altitudes,
                 sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
                 config.safety.geofence, sweep.geofence_margin_m, gcs_comm_range_m=float(g.comm_range_m))
             if relay.problems:
@@ -5224,15 +5232,11 @@ class SwarmOrchestrator:
                         if name == relay_name:
                             continue
                         for a, b in segments:
-                            length = math.dist(a, b)
-                            if not length:
-                                continue
-                            for start, end in ((a, b), (b, a)):
-                                velocity = tuple((end[i] - start[i]) / length * sweep.cruise_mps for i in range(2)) + (0.0,)
-                                for point in (start, end):
-                                    distance = predicted_closest_distance((*point, alt), velocity, station, (0.0, 0.0, 0.0), 5.0)
-                                    if distance - sweep.arrive_tolerance_m < required:
-                                        logger.warning('Predictive safety warning (mission continues): %s/%s predicted station-lane clearance %.2f m < %.2f m (station arrival tolerance)', name, relay_name, distance - sweep.arrive_tolerance_m, required)
+                            from uavx.flight.staged_geometry import _point_segment
+                            distance = _point_segment(station, (*a, alt), (*b, alt))
+                            clearance = max(0.0, distance - sweep.arrive_tolerance_m)
+                            if clearance < required:
+                                logger.warning('Predictive safety warning (mission continues): %s/%s predicted station-lane clearance %.2f m < %.2f m (station arrival tolerance)', name, relay_name, clearance, required)
             if not any(lanes.values()):
                 raise ValueError('coverage plan has no search lanes')
             coverage_extent = (max(area[0], gf.min_x_m), min(area[1], gf.max_x_m),
@@ -5781,7 +5785,7 @@ class SwarmOrchestrator:
             leg = res["relay"]["legs"].setdefault(u_id, {"station": st.index, "on_station_sim_s": None, "outcome": None})
             if not already_there:
                 s0 = self.drones[u_id].state
-                out = await fly_to(u_id, st.position[0], st.position[1], alts[u_id], (s0.local_x_m, s0.local_y_m))
+                out = await fly_to(u_id, st.position[0], st.position[1], st.position[2], (s0.local_x_m, s0.local_y_m))
                 if out:
                     return out
                 leg["on_station_sim_s"] = round(now_s(), 1)
@@ -6298,6 +6302,9 @@ class SwarmOrchestrator:
             if u_id in self._hop_recovery_required or u_id in self._guidance_suspended:
                 return "SUSPENDED"        # a safety event: not a nominal sample for the altitude statistics
             return {"CHECK": "HOLD", "DONE": "DWELL"}.get(phase, phase)
+        if phase == "SEARCH" and self.safety_timeline.get("recovery_started_epoch_s") is None:
+            relay = (self.fleet_frame_routes or {}).get("relay_plan")
+            return "RELAY_STATION" if relay is not None and u_id in relay.relay_of else "SEARCH"
         if not airborne:
             return "LANDED_DISARMED"
         if phase == "DONE":
@@ -6425,6 +6432,10 @@ class SwarmOrchestrator:
         if not await self.initialize():
             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
             return await self.shutdown()
+        if getattr(self, 'search_sweep', None) is not None:
+            self._start_perf = time.perf_counter()
+            self._evidence_clock = self._build_mission_clock()
+            self._evidence_clock.start()
         self._start_fleet_telemetry_log()
         self._start_liveness()                             # 2F-1c-E: read-only liveness record for an outside check
         self._start_detection_reporting()
@@ -7361,7 +7372,13 @@ class SwarmOrchestrator:
 
     def _apply_phase2d_summary(self, summary: SwarmMetricsSummary) -> None:
         """Clock, speed-governor and failsafe evidence for the final summary."""
-        clock = self.mission_clock.report()
+        evidence_clock = getattr(self, "_evidence_clock", None)
+        if evidence_clock is not None:
+            evidence_clock.update()
+        clock = (evidence_clock or self.mission_clock).report()
+        if evidence_clock is not None:
+            summary.mission_elapsed_time_s = clock["clock_wall_duration_s"]
+            summary.wall_clock_duration_s = clock["clock_wall_duration_s"]
         summary.mission_clock_source = clock["mission_clock_source"]
         summary.sim_mission_duration_s = clock["sim_mission_duration_s"]
         summary.rtf_mean, summary.rtf_min, summary.rtf_max = clock["rtf_mean"], clock["rtf_min"], clock["rtf_max"]
