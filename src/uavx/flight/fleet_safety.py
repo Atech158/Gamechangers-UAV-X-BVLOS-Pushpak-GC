@@ -79,6 +79,7 @@ class FleetSafetyConfig:
     require_flight_pins: bool = False      # --flight-pins must match commit, files, running binaries and SITL's last overlay
     min_prearm_rtf: float = 0.0            # 0 = off; measured over prearm_rtf_window_s on every vehicle's own clock
     prearm_rtf_window_s: float = 15.0      # wall seconds
+    prearm_link_wait_wall_s: float = 90.0  # startup allowance for fresh position and heartbeat
     max_pad_offset_m: float = 5.0          # strict_prearm: live position vs manifest pad (stale manifest, wrong vehicle)
 
     @classmethod
@@ -110,9 +111,9 @@ class FleetSafetyConfig:
             else:
                 value = float(value)
             setattr(cfg, key, value)
-        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m", "telemetry_freshness_max_s"):
+        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "prearm_link_wait_wall_s", "max_pad_offset_m", "telemetry_freshness_max_s"):
             v = getattr(cfg, key)
-            if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
+            if not math.isfinite(v) or v < 0 or (v == 0 and key not in ("min_prearm_rtf", "prearm_link_wait_wall_s")):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
         for key in ('recovery_tier_base_m', 'recovery_tier_step_m', 'recovery_stall_timeout_s'):
             if not math.isfinite(getattr(cfg, key)) or getattr(cfg, key) <= 0:
