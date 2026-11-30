@@ -171,22 +171,26 @@ def normal_operation_budget(*, arm_preflight_s: float, climb_s: float, departure
     return terms, usable, limiting
 
 
-def recovery_queue_wait_s(order: Sequence[str], landing_s: float) -> dict[str, float]:
-    """Conservative serial-recovery queue wait per vehicle: (position in `order`) * landing_s.
+def recovery_queue_wait_s(order: Sequence[str], landing_s: float, wave_size: int = 1) -> dict[str, float]:
+    """Conservative recovery queue wait per vehicle: (position in `order` // wave_size) * landing_s.
 
-    `order` must already be in the exact order LandingScheduler (flight/fleet_safety.py) would release
-    these vehicles (its own default: lowest layer first, then sysid) — this function does not sort.
+    `order` must already be in the exact priority order the live fan-in wave packer
+    (swarm_orchestrator._plan_recovery_release_wave) would release these vehicles — this
+    function does not sort.
 
-    MERGE POINT: LandingScheduler.next_release releases at most one descent at a time, REGARDLESS of
-    max_concurrent_descents (see its docstring); that is why every position behind the front of the queue
-    is charged a full extra landing_s here. If first10's grouped-recovery-wave work lands, this estimate
-    should charge landing_s once per WAVE instead of once per vehicle position.
+    `wave_size` is how many vehicles land together in one wave (repair11b_wire:
+    flight/fanout_recovery.plan_recovery_wave packs this many official pads at once on the
+    fleet's actual pad geometry); the default of 1 reproduces the old one-at-a-time serial
+    estimate used by LandingScheduler.next_release (flight/fleet_safety.py), which releases
+    at most one descent at a time regardless of max_concurrent_descents (see its docstring).
     """
     if not math.isfinite(landing_s) or landing_s < 0:
         raise ValueError('invalid landing_s')
     if len(set(order)) != len(order):
         raise ValueError('duplicate vehicle in recovery order')
-    return {name: i * landing_s for i, name in enumerate(order)}
+    if not isinstance(wave_size, int) or wave_size < 1:
+        raise ValueError('invalid wave_size')
+    return {name: (i // wave_size) * landing_s for i, name in enumerate(order)}
 
 
 def planned_search_budget_s(*, usable_s: float, fixed_s: float, recovery_queue_s: float,

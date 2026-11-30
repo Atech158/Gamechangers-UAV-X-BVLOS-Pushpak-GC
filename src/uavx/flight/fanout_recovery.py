@@ -151,3 +151,55 @@ def validate_return_to_holds(routes, required_m):
                     clearance = 0.0
                 logger.warning('Predictive safety warning (mission continues): %s/%s full holding return clearance %.2f m < %.2f m', name, other, clearance, required_m)
     return True
+
+
+def plan_recovery_wave(ordered_positions, free_pads, *, separation_m=20.0):
+    """Select a largest separated pad set, giving priority order nearest feasible choices.
+
+    This is an offline pad-packing primitive, not a flight path or safety proof.
+    ``ordered_positions`` is a sequence of (vehicle, (x, y)) in priority order.
+    Callers must supply verified free official pads and validate the actual paths.
+    """
+    import itertools
+
+    pads = sorted(set(tuple(p) for p in free_pads))
+    if not math.isfinite(separation_m) or separation_m <= 0:
+        raise ValueError('invalid separation')
+    if any(len(p) != 2 or not all(math.isfinite(x) for x in p) for p in pads):
+        raise ValueError('invalid pad')
+    if any(len(pos) != 2 or not all(math.isfinite(x) for x in pos)
+           for _, pos in ordered_positions):
+        raise ValueError('invalid vehicle position')
+    # Enumerate compatible cliques, avoiding all 24-choose-10 subsets.
+    best_size = 0
+    packings = []
+
+    def visit(chosen, remaining):
+        nonlocal best_size, packings
+        if len(chosen) + len(remaining) < best_size:
+            return
+        if len(chosen) == len(ordered_positions) or not remaining:
+            size = len(chosen)
+            if size > best_size:
+                best_size, packings = size, [tuple(chosen)]
+            elif size == best_size:
+                packings.append(tuple(chosen))
+            return
+        for index, pad in enumerate(remaining):
+            compatible = [other for other in remaining[index + 1:]
+                          if math.dist(pad, other) >= separation_m]
+            visit(chosen + [pad], compatible)
+        if len(chosen) >= best_size:
+            visit(chosen, [])
+
+    visit([], pads)
+    if not best_size:
+        return {}
+    candidates = []
+    for packing in packings:
+        for assignment in itertools.permutations(packing):
+            distances = tuple(math.dist(pos, pad) for (_, pos), pad in zip(ordered_positions, assignment))
+            min_gap = min((math.dist(a, b) for a, b in itertools.combinations(packing, 2)), default=math.inf)
+            candidates.append((distances, -min_gap, assignment))
+    _, _, best = min(candidates)
+    return {name: pad for (name, _), pad in zip(ordered_positions, best)}
