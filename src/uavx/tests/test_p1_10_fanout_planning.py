@@ -42,14 +42,10 @@ def test_smoke_plan_proves_both_legs_and_budget(tmp_path):
     assert not routes['dropped_searchers']
 
 
-def test_ten_vehicle_current_extent_warns_after_fanout_proof(tmp_path, caplog):
+def test_ten_vehicle_current_extent_constructs_routes(tmp_path):
     orch = make_plan('config/p1_10_ten_uav_1km.yaml', 10, tmp_path)
-    failures = orch._run_fleet_preflight()
-    assert orch.safety_timeline['fanout_launch']['passed']
-    assert failures == []
-    assert 'fanout fleet routes: area too narrow for separated strips' in caplog.text
-    assert orch.safety_timeline['fanout_fleet_routes']['passed'] is False
-    assert orch.fleet_frame_routes is None
+    assert not orch._run_fleet_preflight()
+    assert orch.fleet_frame_routes is not None
 
 
 def test_route_failure_cannot_reuse_previous_plan(tmp_path, monkeypatch, caplog):
@@ -59,6 +55,7 @@ def test_route_failure_cannot_reuse_previous_plan(tmp_path, monkeypatch, caplog)
         raise ValueError('injected route refusal')
     monkeypatch.setattr(orch, '_plan_fleet_frame_routes', refuse)
     assert not orch._run_fleet_preflight()
+    assert 'FANOUT_ROUTE_PLAN_UNAVAILABLE_WARNING' in caplog.text
     assert 'fanout fleet routes: injected route refusal' in caplog.text
     assert orch.fleet_frame_routes is None
     assert not orch.safety_timeline['fanout_fleet_routes']['passed']

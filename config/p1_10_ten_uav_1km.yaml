@@ -1,6 +1,4 @@
-# BLOCKED offline candidate: planner rejects this segment; do not fly.
-# P1.10 bounded offline test segment; no scene data is read at runtime.
-# Segment derived from the P1.7 relay-reachable extent.
+# P1.10 modest ten-strip field extent; no scene data is read at runtime.
 mission:
   name: Phase1_10_Full_Ten_UAV_Rescue_Campaign
   allotted_time_s: 300.0
@@ -38,6 +36,9 @@ flight_backend:
     max_layer_alt_m: 40.0
     climb_timeout_wall_s: 240.0
     recovery_timeout_wall_s: 900.0
+    # Measured STAGEB-02: 802 wall-s * 1.6 sim/wall / 10, rounded up.
+    # Keep this conservative until a faster cycle has been verified.
+    recovery_cycle_sim_s: 130.0
     min_takeoff_battery_pct: 60.0
     max_concurrent_descents: 1
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
@@ -45,7 +46,7 @@ flight_backend:
     # PREFLIGHT GATES DISABLED (owner t166u) — revisit after Phase 1.
     abort_on_pre_takeoff_telemetry_stale: false
   search_sweep:
-    extent: [-575.0, -525.0, -44.0, 44.0]
+    extent: [-560.0, -340.0, -30.0, 30.0]
     relays: 2                   
     overlap: 0.2
     cruise_mps: 5.0

@@ -34,6 +34,7 @@ class SwarmMetricsSummary:
     mission_elapsed_time_s: float = 0.0
     wall_clock_duration_s: float = 0.0
     termination_reason: str = "COMPLETED"
+    search_not_performed: bool = False
 
     # Communication Resilience (25%)
     total_packets_generated: int = 0
@@ -193,6 +194,7 @@ class MetricsLogger:
         duration_limit_s: float = MISSION_MAX_DURATION_S,
         uav_max_flight_time_s: float = UAV_MAX_FLIGHT_TIME_S,
         battery_critical_rth_count: Optional[int] = None,
+        battery_safety_events: Optional[list] = None,
         task_handoff_count: Optional[int] = None,
         no_uav_zero_charge_violation: bool = True,
         max_comm_range_limit_m: float = 100.0,
@@ -267,7 +269,9 @@ class MetricsLogger:
         # Safety metrics
         gf_v = sum(1 for v in safety.violations if v.violation_type == "GEOFENCE")
         col_v = sum(1 for v in safety.violations if v.violation_type == "COLLISION_RISK")
-        bat_v = sum(1 for v in safety.violations if v.violation_type == "BATTERY_CRITICAL")
+        bat_v = (sum(1 for e in battery_safety_events if e.get("kind") == "BATTERY_CRITICAL_BATTERY")
+                 if battery_safety_events is not None else
+                 sum(1 for v in safety.violations if v.violation_type == "BATTERY_CRITICAL"))
         if battery_critical_rth_count is None:
             battery_critical_rth_count = bat_v
         if task_handoff_count is None:
@@ -324,6 +328,7 @@ class MetricsLogger:
             mission_elapsed_time_s=elapsed_s,
             wall_clock_duration_s=wall_clock_duration_s,
             termination_reason=termination_reason,
+            search_not_performed=termination_reason == "NO_SEARCH_ROUTE_OWN_PAD_RECOVERY",
             mission_duration_limit_s=duration_limit_s,
             completed_within_45_min_limit=within_45_limit,
             uav_max_flight_time_s=uav_max_flight_time_s,
