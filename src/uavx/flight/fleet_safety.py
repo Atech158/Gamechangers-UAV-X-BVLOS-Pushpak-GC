@@ -44,6 +44,9 @@ class FleetSafetyConfig:
     layer_tolerance_m: float = 1.5         # "at layer" when |alt - layer| <= this
     climb_timeout_wall_s: float = 240.0    # per vehicle, wall seconds (RTF about 0.3-0.6)
     recovery_timeout_wall_s: float = 900.0 # per vehicle return + descent, wall seconds
+    recovery_tier_base_m: float = 15.0
+    recovery_tier_step_m: float = 25.0
+    recovery_stall_timeout_s: float = 120.0
     min_takeoff_battery_pct: float = 60.0
     max_concurrent_descents: int = 1
     # Phase 1.1 first-flight gates. Off by default (earlier profiles unchanged); ON in config/first_flight_*.yaml.
@@ -111,6 +114,11 @@ class FleetSafetyConfig:
             v = getattr(cfg, key)
             if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
+        for key in ('recovery_tier_base_m', 'recovery_tier_step_m', 'recovery_stall_timeout_s'):
+            if not math.isfinite(getattr(cfg, key)) or getattr(cfg, key) <= 0:
+                raise ValueError(f'fleet_safety.{key} must be positive and finite')
+        if cfg.recovery_tier_step_m < 25:
+            raise ValueError('fleet_safety.recovery_tier_step_m must be at least 25 m')
         if not math.isfinite(cfg.hold_speed_max_mps) or cfg.hold_speed_max_mps <= 0:
             raise ValueError('fleet_safety.hold_speed_max_mps must be positive and finite')
         if not math.isfinite(cfg.descent_land_handover_alt_m) or cfg.descent_land_handover_alt_m <= 0:

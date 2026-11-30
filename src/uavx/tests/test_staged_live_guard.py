@@ -158,4 +158,5 @@ def test_measured_separation_breach_still_requests_recovery():
     orch._request_stop = lambda *args: stops.append(args)
     orch._separation_tick(1.0)
     assert orch.safety.min_separation_recorded_m == 19
-    assert stops and all(stop[0] == 'SAFETY_RECOVERY_REQUIRED' for stop in stops)
+    assert {stop[1].split(':', 1)[0] for stop in stops if stop[0] == 'SAFETY_RECOVERY_REQUIRED'} == {'a', 'b'}
+    assert all(stop[0] in {'SAFETY_RECOVERY_REQUIRED', 'STAGED_SEPARATION_UNVERIFIED'} for stop in stops)

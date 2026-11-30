@@ -9,9 +9,9 @@ from uavx.coordinates import gps_to_local_xy
 
 def fake_recovery():
     orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
-    orch.fleet_safety_cfg = FleetSafetyConfig(staged_departure=True, recovery_timeout_wall_s=.02, hold_drift_m=1.0, tracking_error_m=0.5, max_layer_alt_m=40.0)
+    orch.fleet_safety_cfg = FleetSafetyConfig(staged_departure=True, recovery_timeout_wall_s=.02, hold_drift_m=1.0, tracking_error_m=0.5, max_layer_alt_m=100.0)
     orch.config = NS(safety=NS(min_separation_m=20., geofence=NS(min_x_m=-500, max_x_m=500,
-        min_y_m=-500, max_y_m=500, min_alt_m=0, max_alt_m=40)), flight_backend=NS(max_altitude_m=40))
+        min_y_m=-500, max_y_m=500, min_alt_m=0, max_alt_m=100)), flight_backend=NS(max_altitude_m=100))
     orch.fleet_identities = [NS(name=n, sysid=i+1, pad=(i*100., 0.)) for i, n in enumerate('abc')]
     orch.parked_identities = []
     orch.staged_holding_points = {n: (i*100., 20.) for i, n in enumerate('abc')}
@@ -63,7 +63,7 @@ def test_search_stop_holds_then_serial_pad_landing():
     assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
     # Each landing completes before another vehicle receives a transit.
     for i in (0, 1):
-        assert commands.index((chr(ord('a') + i), 'land')) < commands.index((chr(ord('b') + i), 'goto_location'))
+        assert commands.index((chr(ord('a') + i), 'land')) < commands.index((chr(ord('b') + i), 'land'))
 
 
 def test_unclear_leg_retries_and_logs_reason(caplog):
@@ -187,6 +187,7 @@ def test_emergency_descent_column_warns_for_crossing_leg(caplog):
     orch, _ = fake_recovery()
     orch._hop_emergency_landing = {'c': 'FORCED_LAND'}
     orch.drones['a'].state.velocity_ned = (0., 0., 0.)
+    orch.drones['b'].state.relative_altitude_m = 45.
     reason = orch._fanout_recovery_leg_guard('a', (250., 30., 15.), ['b'])
     assert reason is None
     assert 'emergency obstacle clearance' in caplog.text

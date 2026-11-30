@@ -38,8 +38,13 @@ def test_smoke04_pad_landing_then_serial_recovery():
     asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 2.))
     lands = [name for name, op in commands if op == 'land']
     assert lands == ['c', 'a', 'b']
-    assert commands.index(('c', 'land')) < commands.index(('a', 'goto_location'))
-    assert commands.index(('a', 'land')) < commands.index(('b', 'goto_location'))
+    c_landed = next(i for i, e in enumerate(orch.safety_timeline['fanout_recovery']['events']) if e.get('uav') == 'c' and e['event'] == 'LANDED_DISARMED')
+    a_transit = next(i for i, e in enumerate(orch.safety_timeline['fanout_recovery']['events']) if e.get('uav') == 'a' and e['event'] == 'LEG_STARTED')
+    assert c_landed < a_transit
+    events = orch.safety_timeline['fanout_recovery']['events']
+    a_landed = next(i for i, e in enumerate(events) if e.get('uav') == 'a' and e['event'] == 'LANDED_DISARMED')
+    b_transit = next(i for i, e in enumerate(events) if e.get('uav') == 'b' and e['event'] == 'LEG_STARTED')
+    assert a_landed < b_transit
     assert all(not orch.drones[n].state.armed and math.dist((orch.drones[n].state.local_x_m, orch.drones[n].state.local_y_m), pads[i]) <= 2 for i, n in enumerate('abc'))
     assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
 

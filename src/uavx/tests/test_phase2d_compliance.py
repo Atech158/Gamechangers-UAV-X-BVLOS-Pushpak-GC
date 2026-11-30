@@ -994,7 +994,8 @@ class SimBackend:
     script = None      # fn(backend, sim_elapsed) for fault injection
 
     def __init__(self, vehicle, uav_id, return_alt_m, max_altitude_m, max_speed_mps, safe_landing_zone=None,
-                 speed_tolerance_mps=0.0, speed_margin_mps=0.0, max_flight_time_s=1200.0):
+                 speed_tolerance_mps=0.0, speed_margin_mps=0.0, max_flight_time_s=1200.0,
+                 predictive_warn=False):
         self.uav_id = uav_id
         self.state = UAVTelemetryState(uav_id=uav_id)
         self.state.local_x_m, self.state.local_y_m = -356.0, -15.0

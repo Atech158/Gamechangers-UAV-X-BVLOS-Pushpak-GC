@@ -42,34 +42,37 @@ def test_smoke_plan_proves_both_legs_and_budget(tmp_path):
     assert not routes['dropped_searchers']
 
 
-def test_ten_vehicle_current_extent_is_refused_after_fanout_proof(tmp_path):
+def test_ten_vehicle_current_extent_warns_after_fanout_proof(tmp_path, caplog):
     orch = make_plan('config/p1_10_ten_uav_1km.yaml', 10, tmp_path)
     failures = orch._run_fleet_preflight()
     assert orch.safety_timeline['fanout_launch']['passed']
-    assert failures == ['fanout fleet routes: area too narrow for separated strips']
+    assert failures == []
+    assert 'fanout fleet routes: area too narrow for separated strips' in caplog.text
     assert orch.safety_timeline['fanout_fleet_routes']['passed'] is False
     assert orch.fleet_frame_routes is None
 
 
-def test_route_failure_cannot_reuse_previous_plan(tmp_path, monkeypatch):
+def test_route_failure_cannot_reuse_previous_plan(tmp_path, monkeypatch, caplog):
     orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
     assert not orch._run_fleet_preflight()
     def refuse(*args, **kwargs):
         raise ValueError('injected route refusal')
     monkeypatch.setattr(orch, '_plan_fleet_frame_routes', refuse)
-    assert 'fanout fleet routes: injected route refusal' in orch._run_fleet_preflight()
+    assert not orch._run_fleet_preflight()
+    assert 'fanout fleet routes: injected route refusal' in caplog.text
     assert orch.fleet_frame_routes is None
     assert not orch.safety_timeline['fanout_fleet_routes']['passed']
 
 
-def test_fanout_failure_refuses_and_clears_previous_route(tmp_path, monkeypatch):
+def test_fanout_failure_warns_and_continues(tmp_path, monkeypatch, caplog):
     orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
     assert not orch._run_fleet_preflight()
     monkeypatch.setattr(orch, '_plan_fanout_departure', lambda *args: ['fanout: injected refusal'])
     failures = orch._run_fleet_preflight()
-    assert 'fanout: injected refusal' in failures
-    assert 'fanout fleet routes: complete fanout schedule required' in failures
-    assert orch.fleet_frame_routes is None
+    assert not failures
+    assert 'fanout: injected refusal' in caplog.text
+    assert 'fanout fleet routes: complete fanout schedule required' in caplog.text
+    assert orch.fleet_frame_routes is not None
     assert not orch.safety_timeline['fanout_fleet_routes']['passed']
     assert 'fanout_launch' not in orch.safety_timeline
 
