@@ -11,8 +11,8 @@ def test_three_aircraft_use_two_lanes_under_40m_ceiling():
     asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 2))
     evidence = orch.safety_timeline['fanout_recovery']
     assert evidence['status'] == 'COMPLETED'
-    assert set(evidence['tiers'].values()) == {40}
-    assert all(e['target'][2] == 15 for e in evidence['events'] if e['event'] == 'LEG_STARTED')
+    assert set(evidence['tiers'].values()) == {39.5}
+    assert all(e['target'][2] == 14.5 for e in evidence['events'] if e['event'] == 'LEG_STARTED')
 
 
 def test_fresh_armed_pad_touchdown_is_disarmed():
@@ -42,5 +42,5 @@ def test_battery_priority_returns_first_in_low_lane():
     orch.config.flight_backend.max_altitude_m = 40
     asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 2))
     assert [n for n, op in commands if op == 'land'][0] == 'b'
-    assert all(e['target'][2] == 15 for e in orch.safety_timeline['fanout_recovery']['events']
+    assert all(e['target'][2] == 14.5 for e in orch.safety_timeline['fanout_recovery']['events']
                if e['event'] == 'LEG_STARTED' and e['uav'] == 'b')

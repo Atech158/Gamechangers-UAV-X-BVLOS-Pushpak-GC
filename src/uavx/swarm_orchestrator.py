@@ -3029,14 +3029,17 @@ class SwarmOrchestrator:
         # never compressed: doing so would invalidate the separation margin.
         tier_names = sorted(set(vehicles) - ground_completed - emergencies(),
                             key=lambda n: (fleet[n].sysid, n))
-        floor = max(float(cfg.recovery_tier_base_m), float(self.config.safety.geofence.min_alt_m))
+        min_alt = float(self.config.safety.geofence.min_alt_m)
         ceiling = min(float(cfg.max_layer_alt_m), float(self.config.safety.geofence.max_alt_m),
                       float(self.config.flight_backend.max_altitude_m))
-        low = floor
+        # Reserve 0.3 m for hover excursions; keep an additional 0.2 m so
+        # the planned HIGH is strictly below the margin boundary.
+        hover_margin = 0.3
+        low = min(float(cfg.recovery_tier_base_m), ceiling - hover_margin - 0.2 - 25.0)
         high = low + 25.0
         tiers = {n: high for n in tier_names}
         evidence['tiers'] = tiers
-        if tiers and max(tiers.values()) > ceiling:
+        if tiers and (low < min_alt or max(tiers.values()) >= ceiling - hover_margin):
             if not self._predictive_warn():
                 evidence.update(status='SAFETY', reason='recovery tiers exceed altitude ceiling')
                 self._termination_reason = 'SAFETY_RECOVERY_TIER_UNAVAILABLE'
