@@ -2046,6 +2046,24 @@ class SwarmOrchestrator:
                 return False
         return True
 
+    async def _wait_prearm_link(self) -> None:
+        """Give initial position and heartbeat telemetry a bounded wall-time startup window."""
+        deadline = time.monotonic() + self.fleet_safety_cfg.prearm_link_wait_wall_s
+        while not self._progress_stopped():
+            ready = True
+            for name in self._active_vehicle_ids():
+                drone = self.drones.get(name)
+                if drone is None or not self._telemetry_capable(drone):
+                    continue  # The existing gates decide how to handle absent telemetry support.
+                for kind in ("position", "heartbeat"):
+                    age = drone.rx_age_s(kind)
+                    if age is None or not math.isfinite(age) or not 0 <= age <= LINK_FRESH_WALL_S:
+                        ready = False
+            remaining = deadline - time.monotonic()
+            if ready or remaining <= 0:
+                return
+            await asyncio.sleep(min(self._tick_s(), remaining))
+
     async def _takeoff_fleet_multi(self) -> None:
 
         """
@@ -2060,6 +2078,10 @@ class SwarmOrchestrator:
             self._termination_reason = "FLEET_PREFLIGHT_FAILED"
             logger.error("Fleet preflight FAILED; nothing takes off: %s", failures)
             return
+        if cfg.strict_prearm or self._predictive_warn():
+            await self._wait_prearm_link()
+            if self._progress_stopped():
+                return
         failures = await self._strict_prearm_failures()      # Phase 1.1 gates (off unless configured)
         if self._progress_stopped():
             return                                           # stopped while checking: nothing was commanded
@@ -2212,10 +2234,10 @@ class SwarmOrchestrator:
             return False, f"identity: bound component {comp} != {AUTOPILOT_COMPONENT_ID} (autopilot)"
         if self._telemetry_capable(drone):
             age = drone.rx_age_s("position")
-            if need_position and (age is None or age > LINK_FRESH_WALL_S):
+            if need_position and (age is None or not math.isfinite(age) or not 0 <= age <= LINK_FRESH_WALL_S):
                 return False, f"link not fresh (position age {age})"
             hb = drone.rx_age_s("heartbeat")
-            if hb is None or hb > LINK_FRESH_WALL_S:
+            if hb is None or not math.isfinite(hb) or not 0 <= hb <= LINK_FRESH_WALL_S:
                 return False, f"link not fresh (heartbeat age {hb})"
         return True, ""
 
