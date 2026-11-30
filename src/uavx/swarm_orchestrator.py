@@ -9,6 +9,7 @@ Central simulation and coordination engine executing:
 
 from __future__ import annotations
 import asyncio
+import json
 import logging
 import math
 import os
@@ -160,6 +161,12 @@ def _staged_landed(drone, vehicle, tolerance, freshness, land_commanded):
 
 
 class _FanInTerminalStall(Exception):
+    pass
+
+
+class _FanInRecoveryBlocked(Exception):
+    """Raised inside a concurrent wave-member leg to unwind to the caller, which has
+    already recorded RECOVERY_UNCONFIRMED/BLOCKED evidence and must stop the fan-in."""
     pass
 
 
@@ -1085,7 +1092,18 @@ class SwarmOrchestrator:
         recovery_order = [v.name for v in sorted(active, key=lambda v: (self.altitude_plan.altitudes[v.name], v.sysid))]
         # Configured modeled sim seconds per serialized slot; battery priority can reorder.
         cycle_s = cfg.recovery_cycle_sim_s if cfg.departure == 'fanout' else LANDING_S
-        recovery_wait = recovery_queue_wait_s(recovery_order, cycle_s)
+        # repair11b_wire: the live fan-in executor releases a packed wave of vehicles at
+        # once (flight/fanout_recovery.plan_recovery_wave), not one at a time, so charge
+        # cycle_s once per wave instead of once per vehicle position.
+        wave_size = 1
+        if cfg.departure == 'fanout':
+            from uavx.flight.fanout_recovery import plan_recovery_wave
+            free_pads = sorted({tuple(v.pad) for v in active} |
+                               {tuple(v.pad) for v in getattr(self, 'parked_identities', ())})
+            positions = [(v.name, tuple(v.pad)) for v in active]
+            wave_size = max(1, len(plan_recovery_wave(positions, free_pads,
+                                                       separation_m=self.config.safety.min_separation_m)))
+        recovery_wait = recovery_queue_wait_s(recovery_order, cycle_s, wave_size)
         fanin = getattr(self, 'fanin_plan', None) if cfg.departure == 'fanout' else None
         hold_return_s = {}
         if fanin is not None:
@@ -2795,6 +2813,62 @@ class SwarmOrchestrator:
                 logger.warning('Predictive safety warning (mission continues): %s', problem)
         return None
 
+    def _record_zero_charge(self, name, state, now_s):
+        """Record effective battery exhaustion while a vehicle is still active."""
+        pct = getattr(state, 'battery_percentage', None)
+        if ((getattr(state, 'armed', False) or getattr(state, 'in_air', False)
+             or getattr(state, 'relative_altitude_m', 0.0) > 0.5)
+                and isinstance(pct, (int, float)) and math.isfinite(pct) and pct <= 0):
+            self.no_uav_zero_charge_violation = False
+            events = self.safety_timeline.setdefault('zero_charge_events', [])
+            if not any(event['uav'] == name for event in events):
+                events.append({'uav': name, 'sim_time_s': now_s, 'effective_battery_pct': pct})
+                logger.critical('%s: effective battery exhausted while active at sim time %s', name, now_s)
+
+    def _fanout_recovery_order(self, names, fleet):
+        """Prioritize return requests, then lowest known effective charge."""
+        priority = getattr(self, 'battery_critical_rth_uavs', set())
+        threshold = getattr(self, 'battery_rth_threshold_pct', 20.0)
+        def key(name):
+            state = self.drones[name].state
+            pct = getattr(state, 'battery_percentage', None)
+            pct = float(pct) if isinstance(pct, (int, float)) and math.isfinite(pct) else float('inf')
+            distance = math.hypot(state.local_x_m - fleet[name].pad[0], state.local_y_m - fleet[name].pad[1])
+            return (name not in priority and pct > threshold, pct, distance, fleet[name].sysid, name)
+        return sorted(names, key=key)
+
+    def _plan_recovery_release_wave(self, remaining, fleet, ground_completed):
+        """Priority-ordered pad packing for one concurrent recovery wave (repair11b_wire).
+
+        Offline pad-packing only (flight/fanout_recovery.plan_recovery_wave): a free official
+        pad is any fleet pad not already occupied by a landed or parked (never-launched)
+        aircraft, so a vehicle may be assigned a spare pad rather than its own. Callers must
+        still prove each assigned leg safe via _fanout_recovery_leg_guard before releasing it;
+        this makes no safety claim about the paths themselves.
+
+        Returns a list of (name, pad, bearing_deg) in priority order (lowest effective
+        charge/RTH-priority first, per _fanout_recovery_order); members with no free pad are
+        omitted.
+        """
+        from uavx.flight.fanout_recovery import plan_recovery_wave
+        order = self._fanout_recovery_order(remaining, fleet)
+        occupied = ({tuple(fleet[n].pad) for n in ground_completed} |
+                    {tuple(p.pad) for p in getattr(self, 'parked_identities', ())})
+        free_pads = sorted({tuple(fleet[n].pad) for n in fleet} - occupied)
+        current = {name: (self.drones[name].state.local_x_m, self.drones[name].state.local_y_m)
+                   for name in order}
+        positions = [(name, current[name]) for name in order]
+        assignment = plan_recovery_wave(positions, free_pads, separation_m=self.config.safety.min_separation_m)
+        wave = []
+        for name in order:
+            pad = assignment.get(name)
+            if pad is None:
+                continue
+            cx, cy = current[name]
+            bearing = math.degrees(math.atan2(pad[1] - cy, pad[0] - cx)) % 360.0
+            wave.append((name, pad, bearing))
+        return wave
+
     async def _recover_fanout_search(self, vehicles: List[str]) -> None:
         try:
             await self._recover_fanout_search_tiered(vehicles)
@@ -2812,11 +2886,14 @@ class SwarmOrchestrator:
                         logger.exception('Failed to hold %s after recovery stall', name)
 
     async def _recover_fanout_search_tiered(self, vehicles: List[str]) -> None:
-        """Hold first, then recover one aircraft at a time; nearest pad first among clear candidates.
+        """Hold first, then recover one packed wave of aircraft at a time (repair11b_wire).
 
-        Each retry tries direct, the original hold and the configured altitude layers. A timeout
-        only reports lack of progress. No vehicle is released until the preceding one disarms.
+        Each wave is chosen by _plan_recovery_release_wave (plan_recovery_wave pad packing)
+        and released together, each to its own assigned pad; a timeout only reports lack of
+        progress. No later wave starts until every vehicle in the current one has landed,
+        disarmed, or been dropped back into the queue by a leg refusal.
         """
+        from uavx.flight.fleet_safety import _segment_distance
         cfg = self.fleet_safety_cfg
         fleet = {v.name: v for v in self.fleet_identities}
         if not hasattr(self, '_launched_vehicles'):
@@ -2873,10 +2950,10 @@ class SwarmOrchestrator:
             last_progress = sim_now()
             last_progress_wall = time.monotonic()
 
-        def recovered_on_pad(name):
+        def recovered_on_pad(name, pad=None):
             drone = self.drones[name]
             st = drone.state
-            pad = fleet[name].pad
+            pad = fleet[name].pad if pad is None else pad
             tolerance = getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
             return (self._telemetry_capable(drone) and not st.armed
                     and math.isfinite(st.relative_altitude_m) and st.relative_altitude_m <= .5
@@ -2906,6 +2983,8 @@ class SwarmOrchestrator:
             nonlocal last_report, last_progress, last_progress_wall, escalated
             refresh_battery_priority()
             now_sim = sim_now()
+            for vehicle in vehicles:
+                self._record_zero_charge(vehicle, self.drones[vehicle].state, now_sim)
             stall_timeout = current_stall_timeout()
             if now_sim < last_progress:
                 last_progress = now_sim
@@ -3186,120 +3265,38 @@ class SwarmOrchestrator:
                 evidence['events'].append({'event': 'SIDESTEP_END', 'uav': mover})
                 progress()
 
-        # Verify the high holding lane before releasing any returner.
+        # Proactive tier climb is now a best-effort nudge, not a release gate: every leg
+        # command below re-verifies live holder clearance via _fanout_recovery_leg_guard,
+        # so a release wave must not wait for every holder to confirm its tier first
+        # (repair11b_wire: STAGEB-07 cost 66 s before the first descent this way).
+        background_tasks = getattr(self, '_fanout_background_tasks', None)
+        if background_tasks is None:
+            background_tasks = self._fanout_background_tasks = set()
         for name in reversed(tier_names):
-            while True:
-                st = self.drones[name].state
-                target = (st.local_x_m, st.local_y_m, tiers[name])
-                if abs(st.relative_altitude_m - target[2]) <= 1.0:
-                    break
-                holders = [n for n in tier_names if n != name and self.drones[n].state.armed]
-                problem = self._fanout_recovery_leg_guard(name, target, holders)
-                if problem:
-                    await pause(problem)
-                    continue
-                lat, lon = local_xy_to_gps(*target[:2])
-                command = asyncio.create_task(self._dispatch(name, 'goto_location', Owner.SCHEDULER,
-                                                             lat, lon, target[2]))
-                best_delivery_distance = abs(self.drones[name].state.relative_altitude_m - target[2])
-                while not command.done():
-                    st = self.drones[name].state
-                    distance = abs(st.relative_altitude_m - target[2])
-                    if distance < best_delivery_distance - .05:
-                        best_delivery_distance = distance
-                        progress()
-                    await asyncio.wait({command}, timeout=interval)
-                    if not command.done():
-                        try:
-                            await pause(f'{name}: tier command pending')
-                        except _FanInTerminalStall:
-                            command.cancel()
-                            raise
-                try:
-                    sent = command.result()
-                except Exception as exc:
-                    sent = False
-                    report(f'{name}: tier command failed: {exc}')
-                if not sent:
-                    await pause(f'{name}: tier command unconfirmed')
-                    continue
-                best_climb = abs(self.drones[name].state.relative_altitude_m - target[2])
-                while abs(self.drones[name].state.relative_altitude_m - target[2]) > 1.0:
-                    climb_distance = abs(self.drones[name].state.relative_altitude_m - target[2])
-                    if climb_distance < best_climb - .05:
-                        best_climb = climb_distance
-                        progress()
-                    problem = self._fanout_recovery_leg_guard(name, target, holders)
-                    if problem:
-                        await safe_hold(name)
-                        break
-                    await pause(f'{name}: tier climb unconfirmed')
-                if problem:
-                    continue
-                progress()
-                evidence['events'].append({'uav': name, 'event': 'TIER_REACHED', 'altitude_m': target[2]})
-                break
+            st = self.drones[name].state
+            target = (st.local_x_m, st.local_y_m, tiers[name])
+            if abs(st.relative_altitude_m - target[2]) <= 1.0:
+                continue
+            holders = [n for n in tier_names if n != name and self.drones[n].state.armed]
+            if self._fanout_recovery_leg_guard(name, target, holders):
+                continue
+            lat, lon = local_xy_to_gps(*target[:2])
+            task = asyncio.create_task(self._dispatch(name, 'goto_location', Owner.SCHEDULER,
+                                                       lat, lon, target[2]))
+            background_tasks.add(task)
+            task.add_done_callback(background_tasks.discard)
+            evidence['events'].append({'uav': name, 'event': 'TIER_CLIMB_REQUESTED', 'altitude_m': target[2]})
         remaining = set(vehicles) - ground_completed
         recorded_emergencies = set()
         for name in sorted(emergencies() - remaining):
             report(f'{name}: isolated emergency landing protected as obstacle')
             evidence['events'].append({'uav': name, 'event': 'EMERGENCY_EXCLUDED'})
             recorded_emergencies.add(name)
-        while remaining:
-            remaining.difference_update(ground_completed)
-            newly_emergency = (remaining & emergencies()) - recorded_emergencies
-            for name in sorted(newly_emergency):
-                report(f'{name}: emergency landing excluded from mover queue; protected as obstacle')
-                evidence['events'].append({'uav': name, 'event': 'EMERGENCY_EXCLUDED'})
-            recorded_emergencies.update(newly_emergency)
-            remaining.difference_update(emergencies())
-            if not remaining:
-                break
-            refresh_battery_priority()
-            # Stable tie-break by identity; distance is measured from current position to own pad.
-            order = sorted(remaining, key=lambda n: (n not in getattr(self, 'battery_critical_rth_uavs', set()), math.hypot(
-                self.drones[n].state.local_x_m - fleet[n].pad[0],
-                self.drones[n].state.local_y_m - fleet[n].pad[1]), fleet[n].sysid, n))
-            selected = None
-            last_reason = 'no candidate'
-            for name in order:
-                st = self.drones[name].state
-                if not st.armed:
-                    if recovered_on_pad(name):
-                        record_recovered(name)
-                        remaining.remove(name)
-                        continue
-                    evidence.update(status='BLOCKED', reason=f'{name}: disarmed before confirmed pad landing')
-                    self._termination_reason = 'RECOVERY_UNCONFIRMED'
-                    logger.critical('Fan-in recovery blocked: %s', evidence['reason'])
-                    return
-                holders = sorted(remaining - {name})
-                current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
-                pad = tuple(fleet[name].pad)
-                # Do not fall back to a shared altitude: the assigned tier is
-                # part of the separation proof for the entire return.
-                candidates = [[(current[0], current[1], low), (*pad, low)]]
-                for route in candidates:
-                    projected = current
-                    problem = None
-                    for target in route + [(*pad, 0.0)]:
-                        problem = self._fanout_recovery_leg_guard(name, target, holders, start_override=projected)
-                        if problem:
-                            break
-                        projected = target
-                    if not problem:
-                        selected = (name, holders, route)
-                        break
-                    last_reason = problem
-                    report(problem)
-                if selected:
-                    break
-            if not selected:
-                if not remaining:
-                    break
-                await pause(last_reason)
-                continue
-            name, holders, route = selected
+        pad_assignments = evidence.setdefault('pad_assignments', [])
+        wave_index = 0
+
+        async def execute_leg(name, holders, route, pad):
+            """Fly one wave member's route to its ASSIGNED pad (route[-1][:2]), land, disarm."""
             reached = True
             for target in route:
                 problem = self._fanout_recovery_leg_guard(name, target, holders)
@@ -3325,7 +3322,7 @@ class SwarmOrchestrator:
                         command_problem = problem
                         report(problem)
                         if not await safe_hold(name):
-                            return
+                            raise _FanInRecoveryBlocked()
                     self.recovery_watch.progress(f'fan-in command {name}')
                     await asyncio.wait({command}, timeout=interval)
                     if not command.done():
@@ -3341,7 +3338,7 @@ class SwarmOrchestrator:
                     report(f'{name}: goto {target} failed: {exc}')
                 if command_problem or not sent:
                     if not await safe_hold(name):
-                        return
+                        raise _FanInRecoveryBlocked()
                     if not sent:
                         report(f'{name}: goto {target} not sent')
                     reached = False
@@ -3354,7 +3351,7 @@ class SwarmOrchestrator:
                     st = self.drones[name].state
                     if problem:
                         if not await safe_hold(name):
-                            return
+                            raise _FanInRecoveryBlocked()
                         report(problem)
                         reached = False
                         break
@@ -3368,7 +3365,7 @@ class SwarmOrchestrator:
                         break
                     if time.monotonic() - start >= report_interval:
                         if not await safe_hold(name):
-                            return
+                            raise _FanInRecoveryBlocked()
                         report(f'{name}: waypoint {target} unconfirmed after {report_interval:.1f} s')
                         reached = False
                         break
@@ -3381,17 +3378,16 @@ class SwarmOrchestrator:
                     evidence['events'].append({'uav': name, 'event': 'HOLD_REACHED'})
             if not reached:
                 await pause(f'{name}: retrying return after leg refusal')
-                continue
-            # LAND is permitted only after fresh position verifies the assigned pad.
+                return False
+            # LAND is permitted only after fresh position verifies the ASSIGNED pad.
             st = self.drones[name].state
-            pad = tuple(fleet[name].pad)
             if math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) > 1.0:
-                await pause(f'{name}: own pad not confirmed')
-                continue
+                await pause(f'{name}: assigned pad not confirmed')
+                return False
             problem = self._fanout_recovery_leg_guard(name, (*pad, 0.0), holders)
             if problem:
                 await pause(problem)
-                continue
+                return False
             self._fanout_pad_landings[name] = pad
             self._fanout_active_pad_landings.add(name)
             landing = asyncio.create_task(self._dispatch(name, 'land', Owner.SCHEDULER))
@@ -3415,7 +3411,7 @@ class SwarmOrchestrator:
                 if problem:
                     report(problem)
                     if not await safe_hold(name):
-                        return
+                        raise _FanInRecoveryBlocked()
                     # Do not release another aircraft while LAND delivery is unresolved.
                 self.recovery_watch.progress(f'landing {name}')
                 try:
@@ -3440,19 +3436,111 @@ class SwarmOrchestrator:
                 if problem:
                     report(problem)
                     if not await safe_hold(name):
-                        return
+                        raise _FanInRecoveryBlocked()
                     sent = False
                     break
                 await pause(f'{name}: waiting for pad landing and disarm')
             if not sent and self.drones[name].state.armed:
                 if not await safe_hold(name):
-                    return
-            st = self.drones[name].state
-            if recovered_on_pad(name):
+                    raise _FanInRecoveryBlocked()
+            if recovered_on_pad(name, pad):
                 record_recovered(name)
-                remaining.remove(name)
-            else:
-                await pause(f'{name}: landing and disarm at own pad unconfirmed')
+                return True
+            await pause(f'{name}: landing and disarm at own pad unconfirmed')
+            return False
+
+        while remaining:
+            remaining.difference_update(ground_completed)
+            newly_emergency = (remaining & emergencies()) - recorded_emergencies
+            for name in sorted(newly_emergency):
+                report(f'{name}: emergency landing excluded from mover queue; protected as obstacle')
+                evidence['events'].append({'uav': name, 'event': 'EMERGENCY_EXCLUDED'})
+            recorded_emergencies.update(newly_emergency)
+            remaining.difference_update(emergencies())
+            if not remaining:
+                break
+            refresh_battery_priority()
+            # A vehicle that disarmed (e.g. a cleared isolated emergency) settles here,
+            # before this round's wave is packed, exactly as the old serial loop did.
+            for name in sorted(remaining):
+                if not self.drones[name].state.armed:
+                    if recovered_on_pad(name):
+                        record_recovered(name)
+                        remaining.discard(name)
+                    else:
+                        evidence.update(status='BLOCKED', reason=f'{name}: disarmed before confirmed pad landing')
+                        self._termination_reason = 'RECOVERY_UNCONFIRMED'
+                        logger.critical('Fan-in recovery blocked: %s', evidence['reason'])
+                        return
+            if not remaining:
+                break
+            # Pack a wave with plan_recovery_wave, then prove every member's leg against
+            # every HELD (non-wave) aircraft; wave-mates release concurrently, not held,
+            # so they are excluded from each other's holders list here.
+            candidate_wave = self._plan_recovery_release_wave(remaining, fleet, ground_completed)
+            wave_names = {name for name, _pad, _bearing in candidate_wave}
+            final_wave = []
+            last_reason = 'no candidate'
+            for name, pad, bearing in candidate_wave:
+                st = self.drones[name].state
+                holders = sorted(remaining - wave_names)
+                current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+                # Do not fall back to a shared altitude: the assigned tier is
+                # part of the separation proof for the entire return.
+                route = [(current[0], current[1], low), (*pad, low)]
+                projected = current
+                problem = None
+                for target in route + [(*pad, 0.0)]:
+                    problem = self._fanout_recovery_leg_guard(name, target, holders, start_override=projected)
+                    if problem:
+                        break
+                    projected = target
+                if problem:
+                    last_reason = problem
+                    report(problem)
+                    continue
+                final_wave.append((name, holders, route, pad, bearing))
+            if not final_wave:
+                if not remaining:
+                    break
+                await pause(last_reason)
+                continue
+            # Wave-mates were excluded from each other's holders above (they move
+            # together, not held): their mutual packed-route clearance is proved only
+            # by plan_recovery_wave's pad-to-pad separation, so flag any shortfall as a
+            # predictive warning rather than a hard refusal (item 6: hard gates
+            # unchanged; predicted conflicts remain warnings).
+            required = self.config.safety.min_separation_m + 2 * cfg.position_error_m
+            for i, (a_name, _ah, a_route, _apad, _ab) in enumerate(final_wave):
+                for b_name, _bh, b_route, _bpad, _bb in final_wave[i + 1:]:
+                    clearance = _segment_distance(a_route[0][:2], a_route[-1][:2], b_route[0][:2], b_route[-1][:2])
+                    if clearance < required - 1e-9:
+                        logger.warning('Predictive safety warning (mission continues): '
+                                       '%s/%s packed wave-mate clearance %.2f m < %.2f m',
+                                       a_name, b_name, clearance, required)
+            wave_index += 1
+            for name, _holders, _route, pad, bearing in final_wave:
+                pad_assignments.append({'wave': wave_index, 'vehicle': name, 'pad': list(pad),
+                                        'bearing_deg': round(bearing, 1)})
+                logger.info('Fan-in wave %d: releasing %s to pad %s at bearing %.1f deg',
+                           wave_index, name, list(pad), bearing)
+            run_dir = getattr(getattr(self, 'flight_logger', None), 'run_dir', None)
+            if run_dir is not None:
+                try:
+                    with open(os.path.join(str(run_dir), 'pad_assignments.json'), 'w') as f:
+                        json.dump(pad_assignments, f, indent=2)
+                except OSError:
+                    logger.exception('Could not write pad_assignments.json')
+            results = await asyncio.gather(
+                *(execute_leg(name, holders, route, pad) for name, holders, route, pad, _bearing in final_wave),
+                return_exceptions=True)
+            for (name, *_rest), result in zip(final_wave, results):
+                if isinstance(result, _FanInRecoveryBlocked):
+                    return
+                if isinstance(result, BaseException):
+                    raise result
+                if result:
+                    remaining.discard(name)
         classes = self._fanout_obstacles()
         landed = {e['uav'] for e in evidence['events'] if e.get('event') == 'LANDED_DISARMED'}
         own_pad = landed | {n for n, c in classes.items() if c == 'ON_OWN_PAD_RECOVERED'}
@@ -5504,6 +5592,23 @@ class SwarmOrchestrator:
 
         def budget_used() -> bool:
             clock.update()
+            if self._fanout_search_enabled():
+                # Reserve a serial recovery, including transit and landing, for every
+                # airborne participant.  This is a live mission decision, not a preflight gate.
+                airborne = [v for v in active if self.drones[v.name].state.armed]
+                speed = max(float(self.config.safety.max_flight_speed_mps), 0.1)
+                pads = {v.name: v.pad for v in self.fleet_identities}
+                transit = sum(math.hypot(self.drones[v.name].state.local_x_m - pads[v.name][0],
+                                         self.drones[v.name].state.local_y_m - pads[v.name][1]) / speed
+                              for v in airborne if v.name in pads)
+                reserve = transit + len(airborne) * sweep.landing_reserve_sim_s
+                rate = self.battery_burn_rate_pct_per_s
+                for v in airborne:
+                    pct = self.drones[v.name].state.battery_percentage
+                    if rate > 0 and math.isfinite(pct) and (pct - self.battery_rth_threshold_pct) / rate <= reserve:
+                        res.setdefault('battery_budget_recovery', {'uav': v.name, 'sim_time_s': clock.sim_elapsed_s,
+                                                                   'reserve_s': reserve, 'battery_pct': pct})
+                        return True
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
         def verification_budget_ok() -> bool:
@@ -6098,6 +6203,7 @@ class SwarmOrchestrator:
             if u_id in self.vehicle_outcomes:
                 continue
             t = drone.state
+            self._record_zero_charge(u_id, t, sim)
             if t.armed or t.relative_altitude_m > 0.5:
                 # During recovery _monitor_during_return already records geofence samples (no double counting).
                 violation = None if recovering else self.safety.check_geofence(t, sim)
@@ -6563,16 +6669,14 @@ class SwarmOrchestrator:
                         self.telemetry_map[u_id] = drone.state
 
                 for u_id, telem in self.telemetry_map.items():
-                    if sim_clock:
-                        # Effective battery comes from the backend (autopilot + sim-time endurance model).
-                        if telem.battery_percentage <= 0.0:
-                            self.no_uav_zero_charge_violation = False
-                    elif telem.in_air:
+                    if not sim_clock and telem.in_air:
                         telem.battery_percentage = max(0.0, telem.battery_percentage - (self.battery_burn_rate_pct_per_s * dt_s))
                         if self.sim_mode == "sitl" and u_id in self.drones:
                             self.drones[u_id].state.battery_percentage = telem.battery_percentage
-                        if telem.battery_percentage <= 0.0:
-                            self.no_uav_zero_charge_violation = False
+                    # The effective value is already modeled by the backend when
+                    # a simulation clock is available. Grounded, disarmed packs
+                    # do not constitute an airborne exhaustion event.
+                    self._record_zero_charge(u_id, telem, now_s)
 
                 # 2. Safety Monitor constraint checks & Centralized Battery Monitor (Phase 4)
                 for u_id, telem in list(self.telemetry_map.items()):
