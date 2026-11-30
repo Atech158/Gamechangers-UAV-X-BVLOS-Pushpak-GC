@@ -354,6 +354,8 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
                 try:
                     band_lanes = plan_pad_bands(extent, pads, altitude_m, hfov_rad, aspect, overlap,
                                                 need, axis)
+                    if allow_predictive_fallback and any(not band_lanes[n] for n in names):
+                        continue
                     band_routes = {n: _boustrophedon(pads[n], band_lanes[n]) + [tuple(pads[n])] for n in names}
                     validate_interrupted_returns(band_routes, min_separation_m, position_error_m, pads=pads, strict=True)
                 except ValueError:

@@ -321,10 +321,10 @@ class MetricsLogger:
 
         summary = SwarmMetricsSummary(
             timestamp_s=now_s,
-            mission_completion_rate_pct=comp_pct,
+            mission_completion_rate_pct=comp_pct if total_pois else None,
             completed_pois=completed_pois,
             total_pois=total_pois,
-            priority_weighted_score=p_metrics.get("priority_weighted_score", 0.0),
+            priority_weighted_score=p_metrics.get("priority_weighted_score", 0.0) if total_pois else None,
             mission_elapsed_time_s=elapsed_s,
             wall_clock_duration_s=wall_clock_duration_s,
             termination_reason=termination_reason,
@@ -423,9 +423,9 @@ class MetricsLogger:
         logger.info("\n==========================================================")
         logger.info("       STAGE 2 & PHASE 3 EVALUATION & MULE RESULTS        ")
         logger.info("==========================================================")
-        logger.info("Mission Completion Rate:      %.1f%% (%d/%d PoIs)", comp_rate, summary.completed_pois, summary.total_pois)
+        logger.info("Mission Completion Rate:      %s (%d/%d PoIs)", f"{comp_rate:.1f}%" if comp_rate is not None else "N/A", summary.completed_pois, summary.total_pois)
         logger.info("Dynamic POIs Spawned:         %d", summary.dynamic_pois_spawned_count)
-        logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+        logger.info("Priority-Weighted Score:      %s", f"{summary.priority_weighted_score:.2f} / 100.0" if summary.priority_weighted_score is not None else "N/A")
         logger.info("Operational Area:             %.0f m² (GCS Standoff: %.1fm)", summary.operational_area_m2, summary.gcs_standoff_distance_m)
         logger.info("Packet Delivery Ratio (PDR):  %s", format_pdr(summary.total_packets_delivered, summary.total_packets_generated))
         logger.info("Average End-to-End Latency:   %.2f ms", summary.average_latency_ms)
