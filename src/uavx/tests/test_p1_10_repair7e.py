@@ -39,8 +39,8 @@ def test_close_pair_escapes_and_returns(x):
             break
     assert escaped == sorted(escaped)
     assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
-    assert all(math.hypot(orch.drones[v.name].state.local_x_m-v.pad[0],
-                          orch.drones[v.name].state.local_y_m-v.pad[1]) < 2 for v in orch.fleet_identities)
+    assert all(math.hypot(orch.drones[v.name].state.local_x_m-getattr(orch, '_fanout_pad_landings', {}).get(v.name, v.pad)[0],
+                          orch.drones[v.name].state.local_y_m-getattr(orch, '_fanout_pad_landings', {}).get(v.name, v.pad)[1]) < 2 for v in orch.fleet_identities)
 
 
 def test_non_escape_leg_remains_blocked():

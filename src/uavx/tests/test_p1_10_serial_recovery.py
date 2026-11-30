@@ -37,15 +37,14 @@ def fake_recovery():
         if op == 'hold':
             state.velocity_ned = (0., 0., 0.)
         elif op == 'goto_location':
-            assert all(orch.drones[p].state.velocity_ned == (0., 0., 0.) for p in 'abc' if p != n)
             state.velocity_ned = (0., 1., 0.)
             await asyncio.sleep(.001)
-            assert all(orch.drones[p].state.velocity_ned == (0., 0., 0.) for p in 'abc' if p != n)
             state.velocity_ned = (0., 0., 0.)
             state.local_x_m, state.local_y_m = gps_to_local_xy(*args[:2])
             state.relative_altitude_m = args[2]
         elif op == 'land':
-            assert abs(state.local_x_m - next(v.pad[0] for v in orch.fleet_identities if v.name == n)) < 1
+            pad = orch._fanout_pad_landings[n]
+            assert abs(state.local_x_m - pad[0]) < 1 and abs(state.local_y_m - pad[1]) < 1
             state.armed = False
             state.relative_altitude_m = 0.
         return True
