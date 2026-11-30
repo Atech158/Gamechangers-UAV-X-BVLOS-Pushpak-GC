@@ -110,6 +110,7 @@ class RtsPolicy:
     cruise_speed_mps: float = 4.8
     critical_battery_pct: float = 10.0       # a vehicle holding over unsafe terrain must descend at this level
     energy_reserve_pct: float = 2.0
+    predictive_warn: bool = False
 
 
 @dataclass
@@ -193,7 +194,11 @@ class GuardedReturnToSpawn:
     def _energy_short(self, goal_x: float, goal_y: float) -> bool:
         if self.p.endurance_s is None or self._battery_pct() > self.p.battery_floor_pct:
             return False
-        return self._battery_pct() < self.energy_required_pct(goal_x, goal_y)
+        short = self._battery_pct() < self.energy_required_pct(goal_x, goal_y)
+        if short and self.p.predictive_warn:
+            self._event("energy", "predicted battery shortfall; continuing to pad", logging.WARNING)
+            return False
+        return short
 
     def _send(self, target: Tuple[float, float, float], force: bool = False) -> None:
         now = self._wall()
@@ -436,6 +441,10 @@ class GuardedReturnToSpawn:
     def _fallback(self, end: _LegEnd) -> RtsResult:
         x, y, z = self._pos()
         zone = self.safe_zone
+        if self.p.predictive_warn:
+            self._event("fallback", f"transit {end.value}; continuing toward own pad", logging.WARNING)
+            self._send((self.spawn[0], self.spawn[1], max(z, self.return_alt_m)), force=True)
+            return RtsResult(RtsOutcome.HOLDING_UNSAFE_TERRAIN, "return did not complete; own-pad target re-sent")
         if zone is not None and zone.contains(x, y):
             self._event("fallback", f"transit {end.value}; confirmed position ({x:.1f}, {y:.1f}) is open ground: "
                         "landing in place", logging.ERROR)

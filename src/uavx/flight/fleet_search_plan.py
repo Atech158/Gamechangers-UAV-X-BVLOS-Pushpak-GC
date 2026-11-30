@@ -367,7 +367,7 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
                 if not allow_predictive_fallback or str(first) != 'predicted routes violate separation':
                     raise first
                 routes = {n: r + [r[0]] for n, r in routes.items()}
-                validate_interrupted_returns(routes, min_separation_m, position_error_m, pads=pads)
+                validate_interrupted_returns(routes, min_separation_m, position_error_m, pads=pads, strict=False)
                 return lanes, routes
     for cell in uncovered:
         if (len(cell) != 2 or not all(math.isfinite(v) for v in cell) or
@@ -377,7 +377,7 @@ def make_search_routes(extent, pads, altitude_m, hfov_rad, vfov_rad, overlap,
         routes[name].append(tuple(cell))
     for name in names:
         routes[name].append(tuple(pads[name]))
-    validate_routes(routes, min_separation_m, position_error_m, pads=pads)
+    validate_routes(routes, min_separation_m, position_error_m, pads=pads, strict=not allow_predictive_fallback)
     return lanes, routes
 
 

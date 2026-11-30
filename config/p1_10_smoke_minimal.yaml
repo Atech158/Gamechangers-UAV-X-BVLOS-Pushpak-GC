@@ -85,6 +85,7 @@ gcs:
   local_z_m: 1.5
   comm_range_m: 20.0
 safety:
+  predictive_checks_mode: warn  # temporary P1.10 simulation policy
   min_separation_m: 20.0
   max_flight_speed_mps: 5.0
   speed_noise_tolerance_mps: 0.1

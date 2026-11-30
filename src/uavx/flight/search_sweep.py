@@ -33,9 +33,12 @@ Phase 2G-2, dynamic targets (rescue sites can appear up to t = 1800 s, after a l
 
 from __future__ import annotations
 
+import logging
 import math
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
+
+logger = logging.getLogger(__name__)
 
 XY = Tuple[float, float]
 # Phase 2H-5: (lane x, y0, y1, layer altitude) -> stalest confirmed observation of that lane (sim s), None = never/flagged
@@ -156,11 +159,15 @@ class SearchSweep:
         m = self.geofence_margin_m
         for name, route in routes.items():
             if len(lanes[name]) > self.max_lanes:
-                raise ValueError(f'{name}: max_lanes exceeded')
+                if not allow_predictive_fallback:
+                    raise ValueError(f'{name}: max_lanes exceeded')
+                logger.warning('%s: predicted max_lanes exceeded; keeping nominal plan', name)
             for x, y in route:
                 if not (geofence.min_x_m + m <= x <= geofence.max_x_m - m and
                         geofence.min_y_m + m <= y <= geofence.max_y_m - m):
-                    raise ValueError(f'{name}: route outside geofence margin')
+                    if not allow_predictive_fallback:
+                        raise ValueError(f'{name}: route outside geofence margin')
+                    logger.warning('%s: predicted route outside geofence margin; keeping nominal plan', name)
         return lanes, routes
 
     @staticmethod
@@ -330,7 +337,7 @@ class CoverageTracker:
         return order
 
     def plan_revisit(self, cfg: "SearchSweep", now_s: float, position: XY, pad: XY, search_elapsed_s: float,
-                     flight_elapsed_s: float, endurance_s: float) -> RevisitPlan:
+                     flight_elapsed_s: float, endurance_s: float, *, predictive_warn: bool = False) -> RevisitPlan:
         """
         Choose the next revisit round. Time budget = min(remaining search budget,
         endurance x (1 - reserve) - flight time already used - landing reserve). The round INCLUDING the flight back
@@ -342,6 +349,9 @@ class CoverageTracker:
         time_left = cfg.max_search_sim_s - search_elapsed_s
         endurance_left = endurance_s * (1.0 - cfg.endurance_reserve_fraction) - flight_elapsed_s - cfg.landing_reserve_sim_s
         budget = min(time_left, endurance_left)
+        if predictive_warn and endurance_left < time_left:
+            logger.warning("Predictive revisit endurance budget %.1f s is advisory", endurance_left)
+            budget = time_left
         # A lane never imaged (e.g. flown inside a camera gap, 2G-3) is due at once and comes first.
         due = sorted((l for l in self.lanes if l.last_visit_sim_s is None
                       or now_s - l.last_visit_sim_s >= cfg.min_revisit_interval_sim_s),

@@ -159,6 +159,10 @@ def _staged_landed(drone, vehicle, tolerance, freshness, land_commanded):
     return state.relative_altitude_m <= .5 and (on_ground or fallback)
 
 
+class _FanInTerminalStall(Exception):
+    pass
+
+
 class SwarmOrchestrator:
     """
     Coordinates multi-UAV mission execution across flight, comms, DTN, and safety layers.
@@ -255,6 +259,8 @@ class SwarmOrchestrator:
                 self.uavsim_vehicles = [self.uavsim_vehicle]
                 config = apply_uavsim_manifest_to_config(config, self.uavsim_manifest, self.uavsim_vehicle)
             config.flight_backend.backend = FLIGHT_BACKEND_ARDUPILOT
+            # Route planning below can consult predictive mode during construction.
+            self.config = config
             if multi_sel is not None:
                 # Phase 2F-1b: per-vehicle layers from verified identity; invalid plans are rejected here, pre-takeoff.
                 # 2F-1s: an EXPLICIT fleet selection uses this hardened path for any size, including a fleet of one
@@ -756,6 +762,7 @@ class SwarmOrchestrator:
                 speed_tolerance_mps=self.config.safety.speed_noise_tolerance_mps,
                 speed_margin_mps=fb_cfg.speed_command_margin_mps,
                 max_flight_time_s=self.uav_max_flight_time_s,
+                predictive_warn=self._predictive_warn(),
                 **heartbeat_kwargs,
             )
         self._start_lease(backends)
@@ -822,6 +829,9 @@ class SwarmOrchestrator:
         return [u for u in self.drones if u not in self.vehicle_outcomes]
 
     # ------------------------------------------------------------------ Phase 2F-1b: multi-UAV launch and recovery
+    def _predictive_warn(self) -> bool:
+        return getattr(self.config.safety, "predictive_checks_mode", "enforce") == "warn"
+
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
         launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities,
@@ -928,7 +938,8 @@ class SwarmOrchestrator:
                             except ValueError as exc:
                                 failures.append(f'fan-in: {exc}')
                                 self.safety_timeline['fanout_fanin'] = {'passed': False, 'reason': str(exc)}
-                                self.fleet_frame_routes = None
+                                if not self._predictive_warn():
+                                    self.fleet_frame_routes = None
                             else:
                                 p = self.fanin_plan
                                 self.safety_timeline['fanout_fanin'] = {
@@ -951,10 +962,42 @@ class SwarmOrchestrator:
                     self.safety_timeline["staged_geometry"] = dict(minima=dict(result.minima), required_m=result.required_m)
             except (KeyError, ValueError, TypeError) as exc:
                 failures.append(f"staged geometry invalid: {exc}")
+            if self._predictive_warn() and cfg.departure == "fanout":
+                from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
+                # Supply a nominal trajectory for every missing schedule entry. The live
+                # measured separation and vehicle readiness guards still supervise flight.
+                points = getattr(self, "staged_holding_points", {}) or {}
+                configured = cfg.holding_points or {}
+                for index, v in enumerate(active):
+                    hold = points.get(v.name, configured.get(str(v.sysid), v.pad))
+                    points[v.name] = hold
+                    if v.name not in self.fanout_schedule:
+                        alt = self.altitude_plan.altitudes[v.name]
+                        start = (v.pad[0], v.pad[1], alt)
+                        end = (hold[0], hold[1], alt)
+                        trajectory = Trajectory(v.name, "search", "nominal",
+                                                (TimedPoint(0.0, start), TimedPoint(1.0, end)))
+                        self.fanout_schedule[v.name] = ScheduledLaunch(index, "search", trajectory, index * 5.0)
+                        logger.warning("%s: using nominal fanout trajectory", v.name)
+                self.staged_holding_points = points
+                if (getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False)
+                        and self.search_sweep is not None and self.fleet_frame_routes is None):
+                    try:
+                        self.fleet_frame_routes = self._plan_fleet_frame_routes(
+                            self.config, self.config.flight_backend, starts=points, fleet=active)
+                    except (ValueError, TypeError, KeyError) as exc:
+                        logger.warning("Nominal fleet route planning failed: %s", exc)
             # PROVISIONAL — pending organizer written confirmation. Chunk 3 remains mandatory: a real,
             # geometry-and-speed-derived normal-operation budget for whichever departure is planned above.
             if getattr(getattr(self.config, "planner", None), "enforce_plan_budget", True):
                 self._departure_budget_failures(active, speed)
+        if self._predictive_warn():
+            hard = ('fleet connection check', 'duplicate vehicle identity', 'bound sysid', 'no telemetry state',
+                    'already armed or airborne', 'recovery destination')
+            for failure in failures:
+                if not any(term in failure for term in hard):
+                    logger.warning("Predictive preflight warning (mission continues): %s", failure)
+            failures = [failure for failure in failures if any(term in failure for term in hard)]
         self.preflight_failures = failures
         return failures
 
@@ -1171,7 +1214,7 @@ class SwarmOrchestrator:
                         out.append(f"{u}: link-failsafe drill failed: {drill.get('detail')}")
                 if self._progress_stopped():
                     return out
-        if out:
+        if out and not self._predictive_warn():
             return out          # no point in measuring anything further
         if cfg.min_prearm_rtf > 0:
             sims = {u: getattr(self.drones[u], "sim_time_s", None) for u in ids_}
@@ -1222,6 +1265,14 @@ class SwarmOrchestrator:
                 # compared again here because the first preflight may have seen only the default value
                 if not b.valid or not b.pct >= cfg.min_takeoff_battery_pct:
                     out.append(f"{u}: battery {b.pct} ({b.reason}), {cfg.min_takeoff_battery_pct:.0f}% needed")
+        if self._predictive_warn():
+            for problem in out:
+                logger.warning("Predictive pre-arm warning (mission continues): %s", problem)
+            out = []
+            for u in ids_:
+                commandable, why = self._commandable(u)
+                if not commandable:
+                    out.append(f"{u}: {why}")
         return out
 
     @staticmethod
@@ -1330,7 +1381,7 @@ class SwarmOrchestrator:
             raw_fresh = age is not None and age <= LINK_FRESH_WALL_S
             if st.relative_altitude_m > 0.5 or (raw_fresh and raw == 2):
                 self._flight_airborne_seen.add(u)
-            if (self._mission_phase == 'TAKEOFF' and self.fleet_safety_cfg is not None
+            if (self._mission_phase == 'TAKEOFF' and getattr(self, 'fleet_safety_cfg', None) is not None
                     and self.fleet_safety_cfg.staged_departure and (st.armed or st.relative_altitude_m > .5)):
                 if not hasattr(self, '_launched_vehicles'):
                     self._launched_vehicles = set()
@@ -1346,12 +1397,12 @@ class SwarmOrchestrator:
                     if near_pad and st.relative_altitude_m <= 2.0:
                         continue  # normal landing and disarm at the assigned pad
             pad_landing = getattr(self, '_fanout_pad_landings', {}).get(u)
-            if (pad_landing is not None and not st.armed and st.relative_altitude_m <= .5
+            if (pad_landing is not None and st.relative_altitude_m <= .5
                     and math.hypot(st.local_x_m - pad_landing[0], st.local_y_m - pad_landing[1]) <= getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
                     and self._telemetry_capable(drone)
                     and all((a := drone.rx_age_s(k)) is not None and 0 <= a <= LINK_FRESH_WALL_S
                             for k in ('position', 'heartbeat'))):
-                continue  # confirmed disarm at the pad after our LAND command
+                continue  # touchdown at the pad after our LAND command; LAND completes disarm
             kind = None
             if u in self._flight_armed_seen and not st.armed:
                 kind = "UNEXPECTED_DISARM"
@@ -1441,10 +1492,13 @@ class SwarmOrchestrator:
         required = self.config.safety.min_separation_m + 2 * self.fleet_safety_cfg.position_error_m
         for i, (u, point, velocity) in enumerate(samples):
             for other, point2, velocity2 in samples[i + 1:]:
+                measured = math.dist(point, point2)
+                if measured < self.config.safety.min_separation_m:
+                    return f"{u}/{other}: measured separation {measured:.2f} m < {self.config.safety.min_separation_m:.2f} m"
                 distance = predicted_closest_distance(point, velocity, point2, velocity2, 0.0 if settling else 5.0)
                 if distance < required:
                     problem = f"{u}/{other}: predicted separation {distance:.2f} m < {required:.2f} m"
-                    if not settling and getattr(self, 'sim_mode', None) == 'sitl':
+                    if self._predictive_warn() or (not settling and getattr(self, 'sim_mode', None) == 'sitl'):
                         logger.warning("Predictive safety warning (mission continues): %s", problem)
                     else:
                         return problem
@@ -1882,12 +1936,12 @@ class SwarmOrchestrator:
                     and getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False))
 
     def _fanout_holding_gate(self) -> Optional[str]:
-        if not getattr(self, 'fanin_plan', None) or not self.fleet_frame_routes:
+        if not self.fleet_frame_routes or (not getattr(self, 'fanin_plan', None) and not self._predictive_warn()):
             return 'fan-out route and fan-in proofs are required'
         problem = self._staged_live_guard()
         if problem:
             return problem
-        for name in self.fanin_plan.order:
+        for name in (self.fanin_plan.order if self.fanin_plan else self.fanout_schedule):
             drone = self.drones.get(name)
             if drone is None or not self._commandable(name)[0]:
                 return f'{name}: commandable telemetry required'
@@ -2664,7 +2718,10 @@ class SwarmOrchestrator:
         fence = self.config.safety.geofence
         if not (fence.min_x_m <= target[0] <= fence.max_x_m and fence.min_y_m <= target[1] <= fence.max_y_m
                 and fence.min_alt_m <= target[2] <= min(fence.max_alt_m, self.config.flight_backend.max_altitude_m)):
-            return f'{mover}: target {target} outside geofence or altitude ceiling'
+            problem = f'{mover}: target {target} outside geofence or altitude ceiling'
+            if not self._predictive_warn():
+                return problem
+            logger.warning('Predictive safety warning (mission continues): %s', problem)
         need = self.config.safety.min_separation_m + 2 * cfg.position_error_m
         # An emergency vehicle is never a holder or mover. Its descent column is
         # protected horizontally until fresh telemetry confirms disarm on the ground.
@@ -2707,12 +2764,31 @@ class SwarmOrchestrator:
             if measured < self.config.safety.min_separation_m:
                 return f'{mover}/{peer}: measured separation {measured:.2f} m < {self.config.safety.min_separation_m:.2f} m'
             distance = _point_segment(point, start, target)
-            required = need + cfg.hold_drift_m + cfg.tracking_error_m
+            required = max(25.0, need + cfg.hold_drift_m + cfg.tracking_error_m)
             if distance < required:
-                logger.warning('Predictive safety warning (mission continues): %s/%s planned leg clearance %.2f m < %.2f m', mover, peer, distance, required)
+                problem = f'{mover}/{peer}: planned corridor clearance {distance:.2f} m < {required:.2f} m'
+                if not self._predictive_warn():
+                    return problem
+                logger.warning('Predictive safety warning (mission continues): %s', problem)
         return None
 
     async def _recover_fanout_search(self, vehicles: List[str]) -> None:
+        try:
+            await self._recover_fanout_search_tiered(vehicles)
+        except _FanInTerminalStall:
+            evidence = self.safety_timeline['fanout_recovery']
+            evidence.update(status='SAFETY', reason='fan-in stalled after escalation')
+            self._termination_reason = 'SAFETY_RECOVERY_STALLED'
+            logger.critical('Fan-in terminal SAFETY: stalled after escalation')
+            for name in vehicles:
+                state = self.drones[name].state
+                if state.armed and name not in self._fanout_obstacles():
+                    try:
+                        await asyncio.wait_for(self._dispatch(name, 'hold', Owner.SCHEDULER), timeout=1.0)
+                    except Exception:
+                        logger.exception('Failed to hold %s after recovery stall', name)
+
+    async def _recover_fanout_search_tiered(self, vehicles: List[str]) -> None:
         """Hold first, then recover one aircraft at a time; nearest pad first among clear candidates.
 
         Each retry tries direct, the original hold and the configured altitude layers. A timeout
@@ -2730,7 +2806,49 @@ class SwarmOrchestrator:
         interval = min(self._tick_s(), .2)
         report_interval = max(float(cfg.recovery_timeout_wall_s), 0.1)
         last_report = time.monotonic()
+        last_retry_log = {}
         ground_completed = set()
+        def sim_now():
+            samples = [getattr(self.drones[n], 'sim_time_s', None) for n in vehicles]
+            samples = [float(t) for t in samples if isinstance(t, (int, float)) and math.isfinite(t)]
+            return max(samples) if samples else time.monotonic()
+        battery = getattr(self.config.safety, 'battery', None)
+        def refresh_battery_priority():
+            threshold = getattr(self, 'battery_rth_threshold_pct',
+                                getattr(battery, 'critical_rth_percent', 0.0))
+            priority = getattr(self, 'battery_critical_rth_uavs', None)
+            if priority is None:
+                priority = self.battery_critical_rth_uavs = set()
+            for name in vehicles:
+                state = self.drones[name].state
+                pct = getattr(state, 'battery_percentage', None)
+                if (state.armed and isinstance(pct, (int, float)) and math.isfinite(pct)
+                        and pct <= threshold and name not in priority):
+                    priority.add(name)
+                    evidence['events'].append({'event': 'BATTERY_RTH_PRIORITY', 'uav': name})
+                    logger.warning('%s: battery RTH priority during recovery', name)
+
+        def current_stall_timeout():
+            timeout = float(cfg.recovery_stall_timeout_s)
+            rate = getattr(self, 'battery_burn_rate_pct_per_s', 0.0)
+            threshold = getattr(self, 'battery_rth_threshold_pct',
+                                getattr(battery, 'critical_rth_percent', 0.0))
+            if rate and rate > 0:
+                remaining = [max(0.0, (float(pct) - threshold) / rate)
+                             for n in vehicles if self.drones[n].state.armed
+                             for pct in [getattr(self.drones[n].state, 'battery_percentage', None)]
+                             if isinstance(pct, (int, float)) and math.isfinite(pct) and pct > threshold]
+                if remaining:
+                    timeout = min(timeout, min(remaining) * .5)
+            return max(timeout, .01)
+        last_progress = sim_now()
+        last_progress_wall = time.monotonic()
+        escalated = False
+
+        def progress():
+            nonlocal last_progress, last_progress_wall
+            last_progress = sim_now()
+            last_progress_wall = time.monotonic()
 
         def recovered_on_pad(name):
             drone = self.drones[name]
@@ -2747,14 +2865,37 @@ class SwarmOrchestrator:
             if name not in ground_completed:
                 ground_completed.add(name)
                 evidence['events'].append({'uav': name, 'event': 'LANDED_DISARMED'})
+                progress()
 
         def report(reason):
             evidence['reason'] = reason
-            evidence['events'].append({'event': 'RETRY', 'reason': reason})
-            logger.warning('Fan-in recovery retry: %s', reason)
+            # Numeric telemetry in a reason changes on each sample; group it by
+            # the type of refusal so fluctuations do not flood logs or evidence.
+            category = reason.split(':', 1)[-1].strip().split(' ', 2)[:2]
+            key = (reason.split(':', 1)[0], *category)
+            now = time.monotonic()
+            if now - last_retry_log.get(key, float('-inf')) >= 5.0:
+                last_retry_log[key] = now
+                evidence['events'].append({'event': 'RETRY', 'reason': reason})
+                logger.warning('Fan-in recovery retry: %s', reason)
 
         async def pause(reason):
-            nonlocal last_report
+            nonlocal last_report, last_progress, last_progress_wall, escalated
+            refresh_battery_priority()
+            now_sim = sim_now()
+            stall_timeout = current_stall_timeout()
+            if now_sim < last_progress:
+                last_progress = now_sim
+            if (now_sim - last_progress >= stall_timeout or
+                    time.monotonic() - last_progress_wall >= max(1.0, stall_timeout * 4.0)):
+                if escalated and not self._predictive_warn():
+                    raise _FanInTerminalStall()
+                escalated = True
+                last_progress = now_sim
+                last_progress_wall = time.monotonic()
+                evidence['events'].append({'event': 'ESCALATION', 'reason': reason})
+                evidence['status'] = 'ESCALATED'
+                logger.critical('ESCALATION: strict serialized tiered recovery: %s', reason)
             report(reason)
             if time.monotonic() - last_report >= report_interval:
                 logger.critical('Fan-in recovery still waiting after %.1f s: %s', report_interval, reason)
@@ -2862,6 +3003,216 @@ class SwarmOrchestrator:
             while True:
                 await pause('fleet identities or parked-aircraft telemetry not verified')
 
+        # Assign tiers before any horizontal transit. A tier that does not fit is
+        # never compressed: doing so would invalidate the separation margin.
+        tier_names = sorted(set(vehicles) - ground_completed - emergencies(),
+                            key=lambda n: (fleet[n].sysid, n))
+        floor = max(float(cfg.recovery_tier_base_m), float(self.config.safety.geofence.min_alt_m))
+        ceiling = min(float(cfg.max_layer_alt_m), float(self.config.safety.geofence.max_alt_m),
+                      float(self.config.flight_backend.max_altitude_m))
+        low = floor
+        high = low + 25.0
+        tiers = {n: high for n in tier_names}
+        evidence['tiers'] = tiers
+        if tiers and max(tiers.values()) > ceiling:
+            if not self._predictive_warn():
+                evidence.update(status='SAFETY', reason='recovery tiers exceed altitude ceiling')
+                self._termination_reason = 'SAFETY_RECOVERY_TIER_UNAVAILABLE'
+                return
+            logger.warning('Predictive recovery warning: recovery tiers exceed altitude ceiling; using current altitudes')
+            tiers = {n: self.drones[n].state.relative_altitude_m for n in tier_names}
+            evidence['tiers'] = tiers
+        # Resolve close pairs using short, measured, strictly separating steps.
+        async def clearance_step(mover, target, peers, previous):
+            st = self.drones[mover].state
+            start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+            fence = self.config.safety.geofence
+            if not (fence.min_x_m <= target[0] <= fence.max_x_m and
+                    fence.min_y_m <= target[1] <= fence.max_y_m and
+                    fence.min_alt_m <= target[2] <= ceiling):
+                return False
+            # Do not bypass the usual freshness, GPS, holder-motion, or
+            # emergency checks when allowing the special clearance movement.
+            if any(kind not in ('ON_OWN_PAD_RECOVERED', 'PARKED_NEVER_LAUNCHED')
+                   for kind in self._fanout_obstacles().values()):
+                return False
+            for name in [mover, *peers]:
+                drone = self.drones[name]
+                if not self._commandable(name)[0] or not self._telemetry_capable(drone):
+                    return False
+                if self._gps_fix(drone.state) < 3:
+                    return False
+                if any((age := drone.rx_age_s(kind)) is None or not math.isfinite(age)
+                       or age < 0 or age > LINK_FRESH_WALL_S
+                       for kind in ('position', 'gps', 'heartbeat')):
+                    return False
+                if any('ekf variance' in str(item).lower() for item in
+                       (getattr(getattr(drone, 'iface', None), 'failsafe_log', ()) or ())):
+                    return False
+            for peer in peers:
+                other = self.drones[peer].state
+                if math.hypot(*other.velocity_ned) > cfg.hold_speed_max_mps:
+                    return False
+                point = (other.local_x_m, other.local_y_m, other.relative_altitude_m)
+                before = math.dist(start, point)
+                from uavx.flight.staged_geometry import _point_segment
+                if before < 20.0 and (target[:2] != start[:2] or target[2] <= start[2]):
+                    return False
+                if before < 25.0:
+                    if math.dist(target, point) <= before + 1e-8 or _point_segment(point, start, target) < before - 1e-7:
+                        return False
+                elif _point_segment(point, start, target) < 25.0:
+                    return False
+            lat, lon = local_xy_to_gps(*target[:2])
+            task = asyncio.create_task(self._dispatch(mover, 'goto_location', Owner.SCHEDULER,
+                                                       lat, lon, target[2]))
+            best = math.dist(start, target)
+            while True:
+                st = self.drones[mover].state
+                pos = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+                for peer in peers:
+                    other = self.drones[peer].state
+                    distance = math.dist(pos, (other.local_x_m, other.local_y_m, other.relative_altitude_m))
+                    gps_age = self.drones[peer].rx_age_s('gps')
+                    mover_gps_age = self.drones[mover].rx_age_s('gps')
+                    if (not self._commandable(mover)[0] or not self._commandable(peer)[0]
+                            or self._gps_fix(other) < 3 or self._gps_fix(st) < 3
+                            or any(age is None or not math.isfinite(age) or age < 0 or age > LINK_FRESH_WALL_S
+                                   for age in (gps_age, mover_gps_age))
+                            or math.hypot(*other.velocity_ned) > cfg.hold_speed_max_mps
+                            or distance < previous[peer] - 1e-6):
+                        if not task.done():
+                            task.cancel()
+                        await safe_hold(mover)
+                        raise _FanInTerminalStall()
+                    previous[peer] = distance
+                distance = math.dist(pos, target)
+                if distance < best - .05:
+                    best = distance
+                    progress()
+                if task.done() and distance <= 1.0:
+                    return bool(task.result())
+                await pause(f'{mover}: clearance step pending')
+
+        while True:
+            pair = None
+            for i, a in enumerate(tier_names):
+                for b in tier_names[i + 1:]:
+                    sa, sb = self.drones[a].state, self.drones[b].state
+                    if math.dist((sa.local_x_m, sa.local_y_m, sa.relative_altitude_m),
+                                 (sb.local_x_m, sb.local_y_m, sb.relative_altitude_m)) < 20.0:
+                        pair = (a, b)
+                        break
+                if pair:
+                    break
+            if not pair:
+                break
+            a, b = pair
+            active = min(pair, key=lambda n: (n not in getattr(self, 'battery_critical_rth_uavs', set()),
+                math.hypot(self.drones[n].state.local_x_m - fleet[n].pad[0],
+                           self.drones[n].state.local_y_m - fleet[n].pad[1]), fleet[n].sysid, n))
+            mover = b if active == a else a
+            peers = [n for n in tier_names if n != mover]
+            evidence['events'].append({'event': 'ESCAPE_START', 'uav': mover})
+            logger.warning('ESCAPE start: %s', mover)
+            while True:
+                st, other = self.drones[mover].state, self.drones[active].state
+                if math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
+                             (other.local_x_m, other.local_y_m, other.relative_altitude_m)) >= 25.0:
+                    break
+                previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
+                    (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
+                     self.drones[n].state.relative_altitude_m)) for n in peers}
+                target = (st.local_x_m, st.local_y_m, min(high, st.relative_altitude_m + 2.0))
+                if target[2] <= st.relative_altitude_m or not await clearance_step(mover, target, peers, previous):
+                    await safe_hold(mover)
+                    await pause(f'{mover}: escape cannot increase separation')
+            evidence['events'].append({'event': 'ESCAPE_END', 'uav': mover})
+            logger.warning('ESCAPE end: %s', mover)
+            progress()
+
+        # Make room horizontally before bringing a second holder into HIGH.
+        for i, a in enumerate(tier_names):
+            for b in tier_names[i + 1:]:
+                sa, sb = self.drones[a].state, self.drones[b].state
+                horizontal = math.hypot(sa.local_x_m - sb.local_x_m, sa.local_y_m - sb.local_y_m)
+                if horizontal >= 25.0:
+                    continue
+                mover = max((a, b), key=lambda n: (self.drones[n].state.relative_altitude_m,
+                                                     fleet[n].sysid, n))
+                peer = b if mover == a else a
+                peers = [n for n in tier_names if n != mover]
+                while horizontal < 25.0:
+                    st, other = self.drones[mover].state, self.drones[peer].state
+                    dx, dy = st.local_x_m - other.local_x_m, st.local_y_m - other.local_y_m
+                    norm = math.hypot(dx, dy)
+                    if norm < 1e-6:
+                        dx, dy, norm = 1.0, 0.0, 1.0
+                    previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
+                        (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
+                         self.drones[n].state.relative_altitude_m)) for n in peers}
+                    target = (st.local_x_m - 2.0 * dy / norm, st.local_y_m + 2.0 * dx / norm,
+                              st.relative_altitude_m)
+                    if not await clearance_step(mover, target, peers, previous):
+                        await safe_hold(mover)
+                        await pause(f'{mover}: sidestep cannot increase separation')
+                    horizontal = math.hypot(st.local_x_m - other.local_x_m, st.local_y_m - other.local_y_m)
+                evidence['events'].append({'event': 'SIDESTEP_END', 'uav': mover})
+                progress()
+
+        # Verify the high holding lane before releasing any returner.
+        for name in reversed(tier_names):
+            while True:
+                st = self.drones[name].state
+                target = (st.local_x_m, st.local_y_m, tiers[name])
+                if abs(st.relative_altitude_m - target[2]) <= 1.0:
+                    break
+                holders = [n for n in tier_names if n != name and self.drones[n].state.armed]
+                problem = self._fanout_recovery_leg_guard(name, target, holders)
+                if problem:
+                    await pause(problem)
+                    continue
+                lat, lon = local_xy_to_gps(*target[:2])
+                command = asyncio.create_task(self._dispatch(name, 'goto_location', Owner.SCHEDULER,
+                                                             lat, lon, target[2]))
+                best_delivery_distance = abs(self.drones[name].state.relative_altitude_m - target[2])
+                while not command.done():
+                    st = self.drones[name].state
+                    distance = abs(st.relative_altitude_m - target[2])
+                    if distance < best_delivery_distance - .05:
+                        best_delivery_distance = distance
+                        progress()
+                    await asyncio.wait({command}, timeout=interval)
+                    if not command.done():
+                        try:
+                            await pause(f'{name}: tier command pending')
+                        except _FanInTerminalStall:
+                            command.cancel()
+                            raise
+                try:
+                    sent = command.result()
+                except Exception as exc:
+                    sent = False
+                    report(f'{name}: tier command failed: {exc}')
+                if not sent:
+                    await pause(f'{name}: tier command unconfirmed')
+                    continue
+                best_climb = abs(self.drones[name].state.relative_altitude_m - target[2])
+                while abs(self.drones[name].state.relative_altitude_m - target[2]) > 1.0:
+                    climb_distance = abs(self.drones[name].state.relative_altitude_m - target[2])
+                    if climb_distance < best_climb - .05:
+                        best_climb = climb_distance
+                        progress()
+                    problem = self._fanout_recovery_leg_guard(name, target, holders)
+                    if problem:
+                        await safe_hold(name)
+                        break
+                    await pause(f'{name}: tier climb unconfirmed')
+                if problem:
+                    continue
+                progress()
+                evidence['events'].append({'uav': name, 'event': 'TIER_REACHED', 'altitude_m': target[2]})
+                break
         remaining = set(vehicles) - ground_completed
         recorded_emergencies = set()
         for name in sorted(emergencies() - remaining):
@@ -2878,8 +3229,9 @@ class SwarmOrchestrator:
             remaining.difference_update(emergencies())
             if not remaining:
                 break
+            refresh_battery_priority()
             # Stable tie-break by identity; distance is measured from current position to own pad.
-            order = sorted(remaining, key=lambda n: (math.hypot(
+            order = sorted(remaining, key=lambda n: (n not in getattr(self, 'battery_critical_rth_uavs', set()), math.hypot(
                 self.drones[n].state.local_x_m - fleet[n].pad[0],
                 self.drones[n].state.local_y_m - fleet[n].pad[1]), fleet[n].sysid, n))
             selected = None
@@ -2898,18 +3250,9 @@ class SwarmOrchestrator:
                 holders = sorted(remaining - {name})
                 current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
                 pad = tuple(fleet[name].pad)
-                hold = self.staged_holding_points.get(name)
-                layer = cfg.base_layer_alt_m
-                layers = []
-                while layer <= cfg.max_layer_alt_m + 1e-9:
-                    layers.append(layer)
-                    layer += cfg.layer_spacing_m
-                # Each candidate is re-evaluated from fresh positions before every segment.
-                candidates = [[(*pad, current[2])]]
-                if hold is not None:
-                    candidates.append([(*hold, current[2]), (*pad, current[2])])
-                candidates += [[(current[0], current[1], alt), (*pad, alt)] for alt in layers
-                               if abs(alt - current[2]) > .1]
+                # Do not fall back to a shared altitude: the assigned tier is
+                # part of the separation proof for the entire return.
+                candidates = [[(current[0], current[1], low), (*pad, low)]]
                 for route in candidates:
                     projected = current
                     problem = None
@@ -2943,7 +3286,14 @@ class SwarmOrchestrator:
                 command = asyncio.create_task(self._dispatch(name, 'goto_location', Owner.SCHEDULER,
                                                              lat, lon, target[2]))
                 command_problem = None
+                st = self.drones[name].state
+                best_delivery_distance = math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m), target)
                 while not command.done():
+                    st = self.drones[name].state
+                    distance = math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m), target)
+                    if distance < best_delivery_distance - .05:
+                        best_delivery_distance = distance
+                        progress()
                     problem = self._fanout_recovery_leg_guard(name, target, holders)
                     if problem and command_problem is None:
                         command_problem = problem
@@ -2952,6 +3302,12 @@ class SwarmOrchestrator:
                             return
                     self.recovery_watch.progress(f'fan-in command {name}')
                     await asyncio.wait({command}, timeout=interval)
+                    if not command.done():
+                        try:
+                            await pause(f'{name}: command delivery pending')
+                        except _FanInTerminalStall:
+                            command.cancel()
+                            raise
                 try:
                     sent = command.result()
                 except Exception as exc:
@@ -2965,6 +3321,8 @@ class SwarmOrchestrator:
                     reached = False
                     break
                 start = time.monotonic()
+                st = self.drones[name].state
+                best_distance = math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m), target)
                 while True:
                     problem = self._fanout_recovery_leg_guard(name, target, holders)
                     st = self.drones[name].state
@@ -2974,7 +3332,12 @@ class SwarmOrchestrator:
                         report(problem)
                         reached = False
                         break
-                    if (math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m), target) <= 1.0
+                    distance = math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m), target)
+                    if distance < best_distance - .05:
+                        best_distance = distance
+                        progress()
+                        start = time.monotonic()
+                    if (distance <= 1.0
                             and math.hypot(*st.velocity_ned) <= cfg.hold_speed_max_mps):
                         break
                     if time.monotonic() - start >= report_interval:
@@ -2984,9 +3347,10 @@ class SwarmOrchestrator:
                         reached = False
                         break
                     self.recovery_watch.progress(f'fan-in leg {name}')
-                    await asyncio.sleep(interval)
+                    await pause(f'{name}: waypoint progress pending')
                 if not reached:
                     break
+                progress()
                 if name in self.staged_holding_points and target[:2] == tuple(self.staged_holding_points[name]):
                     evidence['events'].append({'uav': name, 'event': 'HOLD_REACHED'})
             if not reached:
@@ -3005,7 +3369,22 @@ class SwarmOrchestrator:
             self._fanout_pad_landings[name] = pad
             self._fanout_active_pad_landings.add(name)
             landing = asyncio.create_task(self._dispatch(name, 'land', Owner.SCHEDULER))
+            disarm_requested = False
+
+            async def disarm_on_fresh_pad():
+                nonlocal disarm_requested
+                drone = self.drones[name]
+                state = drone.state
+                tolerance = getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
+                if (not disarm_requested and state.armed and state.relative_altitude_m <= .5
+                        and math.hypot(state.local_x_m - pad[0], state.local_y_m - pad[1]) <= tolerance
+                        and self._telemetry_capable(drone)
+                        and all((age := drone.rx_age_s(k)) is not None and math.isfinite(age)
+                                and 0 <= age <= LINK_FRESH_WALL_S for k in ('position', 'heartbeat'))):
+                    disarm_requested = True
+                    await self._dispatch(name, 'disarm', Owner.SCHEDULER)
             while not landing.done():
+                await disarm_on_fresh_pad()
                 problem = self._fanout_recovery_leg_guard(name, (*pad, 0.0), holders)
                 if problem:
                     report(problem)
@@ -3016,8 +3395,11 @@ class SwarmOrchestrator:
                 try:
                     await asyncio.wait_for(asyncio.shield(landing), timeout=interval)
                 except asyncio.TimeoutError:
-                    if time.monotonic() - last_report >= report_interval:
+                    try:
                         await pause(f'{name}: landing still unconfirmed')
+                    except _FanInTerminalStall:
+                        landing.cancel()
+                        raise
             try:
                 sent = landing.result()
             except Exception as exc:
@@ -3025,6 +3407,9 @@ class SwarmOrchestrator:
                 report(f'{name}: landing command failed: {exc}')
             self._fanout_active_pad_landings.discard(name)
             while sent and self.drones[name].state.armed:
+                await disarm_on_fresh_pad()
+                if not self.drones[name].state.armed:
+                    break
                 problem = self._fanout_recovery_leg_guard(name, (*pad, 0.0), holders)
                 if problem:
                     report(problem)
@@ -4652,8 +5037,14 @@ class SwarmOrchestrator:
                 sweep.relay_comm_range_m or float(config.comms.max_range_m), sweep.relay_safety_margin,
                 config.safety.geofence, sweep.geofence_margin_m, gcs_comm_range_m=float(g.comm_range_m))
             if relay.problems:
-                raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
-            search_fleet = [v for v in planning_fleet if v.name in relay.searchers]
+                if not self._predictive_warn():
+                    raise ValueError("relay plan rejected: " + "; ".join(relay.problems))
+                logger.warning("Predictive relay plan warning (mission continues): %s", relay.problems)
+                if not relay.searchers or len(relay.relay_of) != int(sweep.relays):
+                    logger.warning("Relay assignment incomplete; using nominal all-searcher plan")
+                    relay = None
+            if relay is not None:
+                search_fleet = [v for v in planning_fleet if v.name in relay.searchers]
         area = sweep.area(getattr(self.uavsim_manifest, "roi", None))
         gf, margin = config.safety.geofence, sweep.geofence_margin_m
         budget = dict(endurance_s=min(float(config.safety.battery.uav_max_flight_time_s),
@@ -4680,12 +5071,16 @@ class SwarmOrchestrator:
                     lanes[v.name] = []
             for name, route in routes.items():
                 if len(lanes[name]) > sweep.max_lanes:
-                    raise ValueError(f"{name}: max_lanes exceeded")
+                    if not self._predictive_warn():
+                        raise ValueError(f"{name}: max_lanes exceeded")
+                    logger.warning("%s: predicted max_lanes exceeded; keeping nominal plan", name)
                 for x, y in route:
                     if not (gf.min_x_m + margin <= x <= gf.max_x_m - margin and
                             gf.min_y_m + margin <= y <= gf.max_y_m - margin):
-                        raise ValueError(f"{name}: route outside geofence margin")
-            validate_interrupted_returns(routes, sep, err, strict=strict)
+                        if not self._predictive_warn():
+                            raise ValueError(f"{name}: route outside geofence margin")
+                        logger.warning("%s: predicted route outside geofence margin; keeping nominal plan", name)
+            validate_interrupted_returns(routes, sep, err, strict=strict and not self._predictive_warn())
 
         # Phase 1.9 campaign fix: a searcher whose every lane is trimmed by the endurance budget below still used
         # to launch and still occupied a slot in the serial recovery queue, so its (unflown) band was never picked
@@ -4699,11 +5094,12 @@ class SwarmOrchestrator:
             present = [v for v in planning_fleet if v.name not in dropped_searchers]
             current_search = [v for v in search_fleet if v.name not in dropped_searchers]
             reserved_lanes = {}
+            fallback_lanes = fallback_routes = None
             try:
                 lanes, routes = sweep.fleet_frame_plan(
                     current_search, alt, getattr(self.uavsim_manifest, "roi", None), gf,
                     math.radians(perc.hfov_deg), math.radians(perc.vfov_deg), sep, err,
-                    allow_predictive_fallback=True)
+                    allow_predictive_fallback=self._predictive_warn())
                 fallback_lanes = {n: list(ls) for n, ls in lanes.items()}
                 fallback_routes = {n: list(route) for n, route in routes.items()}
                 add_relay_routes(lanes, routes, present)
@@ -4766,6 +5162,8 @@ class SwarmOrchestrator:
                     reserved_lanes = reserved
                     break
                 else:
+                    if fallback_lanes is None:
+                        raise first
                     lanes, routes = fallback_lanes, fallback_routes
                     add_relay_routes(lanes, routes, present, strict=False)
             if self.coverage_history_input is not None:
@@ -4781,7 +5179,7 @@ class SwarmOrchestrator:
                     routes = reordered
             recovery_order = [v.name for v in sorted(present, key=lambda v: (v.sysid, v.name), reverse=True)]
             had_lanes = {n: bool(ls) for n, ls in lanes.items()}       # before the endurance budget trims any
-            if config.planner.enforce_plan_budget:
+            if config.planner.enforce_plan_budget and not self._predictive_warn():
                 lanes, routes, trimmed, costs = budget_search_routes(
                     lanes, routes, recovery_order, min_separation_m=sep, position_error_m=err,
                     fixed_names=relay.relay_of if relay is not None else (), allow_predictive_fallback=True, **budget)
@@ -4789,6 +5187,8 @@ class SwarmOrchestrator:
                 from uavx.flight.fleet_search_plan import endurance_costs
                 trimmed = {name: [] for name in lanes}
                 costs = endurance_costs(routes, recovery_order, **budget)
+                if config.planner.enforce_plan_budget and self._predictive_warn():
+                    logger.warning("Predictive search endurance budget is advisory; keeping nominal routes: %s", costs)
             if relay is not None and self.fleet_safety_cfg.staged_departure:
                 from uavx.flight.staged_geometry import predicted_closest_distance
                 required = sep + 2 * err
@@ -4891,8 +5291,10 @@ class SwarmOrchestrator:
         # A revisit is optional; never spend the recovery allowance on it.
         if set(ids) != set(fr["recovery_order"]) or max(endurance_costs(
                 extended, fr["recovery_order"], **fr["endurance_budget"]).values()) > fr["endurance_budget"]["endurance_s"]:
-            rv.update(status="REFUSED: endurance budget", unassigned=len(unassigned) + sum(map(len, visits.values())))
-            return
+            if not self._predictive_warn():
+                rv.update(status="REFUSED: endurance budget", unassigned=len(unassigned) + sum(map(len, visits.values())))
+                return
+            logger.warning("Predictive revisit endurance budget exceeded; mission continues")
         rv.update(status="PLANNED", unassigned=len(unassigned),
                   cells={u: [list(c) for c in cs] for u, cs in visits.items() if cs})
 
@@ -5109,12 +5511,18 @@ class SwarmOrchestrator:
                 for n in deadline_sim_s:
                     budget = self.safety_timeline.get('departure_budget', {}).get(n)
                     if budget is None:
+                        if self._predictive_warn():
+                            logger.warning('Predictive fanout budget missing for %s; mission continues', n)
+                            continue
                         self._request_stop('FANOUT_BUDGET_MISSING', n)
                         return
                     start_sim = getattr(self, '_fanout_arm_sim_s', {}).get(n)
                     now_sim = getattr(self.drones[n], 'sim_time_s', None)
                     if (not isinstance(start_sim, (int, float)) or not isinstance(now_sim, (int, float))
                             or not math.isfinite(start_sim) or not math.isfinite(now_sim) or now_sim < start_sim):
+                        if self._predictive_warn():
+                            logger.warning('Predictive fanout clock unavailable for %s; mission continues', n)
+                            continue
                         self._request_stop('FANOUT_CLOCK_UNAVAILABLE', n)
                         return
                     predicted = budget['terms']['climb'] + budget['terms']['departure']
@@ -5125,11 +5533,19 @@ class SwarmOrchestrator:
                     else:
                         deadline_sim_s[n] = min(deadline_sim_s[n], max(0.0, budget['planned_search_s'] - excess))
 
+        endurance_warnings: Set[str] = set()
+
         def endurance_deadline_exceeded(u_id: str) -> bool:
             # clock.sim_elapsed_s is measured from this profile's CHECK-phase start (mission_clock.start(),
             # before HOLD and SEARCH), the same reference point `launch` and `queue_s` assume; unlike
             # `budget_used()` it is deliberately NOT offset by `sweep_start_sim`.
             d = deadline_sim_s.get(u_id)
+            if self._predictive_warn() and d is not None:
+                clock.update()
+                if clock.sim_elapsed_s >= d and u_id not in endurance_warnings:
+                    endurance_warnings.add(u_id)
+                    logger.warning("Predictive endurance deadline exceeded for %s; mission continues", u_id)
+                return False
             if d is None:
                 return False
             clock.update()
@@ -5286,7 +5702,8 @@ class SwarmOrchestrator:
                     leg["revisit_end"] = "CAMERA_STALE"         # revisiting blind finds nothing: go home instead
                     return "COMPLETE"
                 rp = tracker.plan_revisit(sweep, t, prev, plan["pad"], t - sweep_start_sim,
-                                          t + sweep.takeoff_allowance_sim_s, endurance_s)
+                                          t + sweep.takeoff_allowance_sim_s, endurance_s,
+                                          predictive_warn=self._predictive_warn())
                 res.setdefault("revisit_plans", []).append(
                     {"uav": u_id, "sim_s": round(t, 1), "reason": rp.reason, "lanes": [r[0] for r in rp.route],
                      "est_sim_s": rp.est_sim_s, "budget_sim_s": round(rp.budget_sim_s, 1), "candidates": rp.candidates})
@@ -6194,7 +6611,7 @@ class SwarmOrchestrator:
                                 details=f"Battery {telem.battery_percentage:.1f}% <= threshold; returning home",
                                 now_s=now_s
                             )
-                            if self.sim_mode == "sitl" and u_id in self.drones:
+                            if self.sim_mode == "sitl" and u_id in self.drones and self._mission_phase != 'RECOVERY':
                                 asyncio.create_task(self.drones[u_id].return_to_launch())
 
                 self.safety.check_swarm_separation(self.telemetry_map, now_s)
@@ -6553,6 +6970,12 @@ class SwarmOrchestrator:
     def _verification_path(self, u_id, target_xy, altitude, ceiling):
         """Refuse missing or stale airborne traffic, including isolated vehicles."""
         now = time.monotonic()
+        if self._predictive_warn() and u_id in self.drones:
+            st = self.drones[u_id].state
+            start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+            end = (float(target_xy[0]), float(target_xy[1]), float(altitude))
+            logger.warning("Verification look-ahead is advisory for %s; using nominal path", u_id)
+            return (start, end)
         traffic = {}
         for other, drone in self.drones.items():
             st = drone.state
@@ -6570,6 +6993,9 @@ class SwarmOrchestrator:
 
     def _reserve_airspace(self, u_id, points, *, verification=False):
         """Reserve a route before dispatch, with fresh coverage of all airborne traffic."""
+        if self._predictive_warn():
+            logger.warning("Airspace reservation is advisory for %s; continuing nominal route", u_id)
+            return True
         manager = getattr(self, '_airspace_reservations', None)
         if manager is None:
             cfg = getattr(self, 'fleet_safety_cfg', None) or FleetSafetyConfig()

@@ -216,19 +216,21 @@ class KinematicFake(SafeFake):
             step, last = self.speed * RTF * (now - last), now
             if self._target is None:
                 continue
-            x, y = self.state.local_x_m, self.state.local_y_m
-            dx, dy = self._target[0] - x, self._target[1] - y
-            d = math.hypot(dx, dy)
+            x, y, z = self.state.local_x_m, self.state.local_y_m, self.state.relative_altitude_m
+            dx, dy, dz = self._target[0] - x, self._target[1] - y, self._target[2] - z
+            d = math.sqrt(dx * dx + dy * dy + dz * dz)
             if d <= step:
-                self.state.local_x_m, self.state.local_y_m = self._target
+                self.state.local_x_m, self.state.local_y_m, self.state.relative_altitude_m = self._target
                 self._target = None
             else:
                 self.state.local_x_m, self.state.local_y_m = x + dx / d * step, y + dy / d * step
-                self.state.yaw_deg = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
+                self.state.relative_altitude_m = z + dz / d * step
+                if dx or dy:
+                    self.state.yaw_deg = (math.degrees(math.atan2(dx, dy)) + 360.0) % 360.0
 
     async def goto_location(self, lat, lon, alt, yaw_deg=0.0):
         self.calls.append(("goto_location", lat, lon, alt))
-        self._target = gps_to_local_xy(lat, lon)
+        self._target = (*gps_to_local_xy(lat, lon), alt)
         return True
 
     async def hold(self):
@@ -236,9 +238,13 @@ class KinematicFake(SafeFake):
         self._target = None
         return True
 
+    async def land(self):
+        self._target = None
+        return await super().land()
+
     async def return_to_spawn(self):
         pad = (self.vehicle.spawn_enu[0], self.vehicle.spawn_enu[1])
-        self._target = pad
+        self._target = (*pad, self.state.relative_altitude_m)
         for _ in range(4000):
             if self._target is None:
                 break

@@ -96,8 +96,11 @@ class SafetyConfig:
     geofence: GeofenceConfig = field(default_factory=GeofenceConfig)
     battery: BatteryConfig = field(default_factory=BatteryConfig)
     separation_guard: str = "none"
+    predictive_checks_mode: str = "enforce"
 
     def __post_init__(self) -> None:
+        if self.predictive_checks_mode not in ("warn", "enforce"):
+            raise ValueError(f"unknown predictive_checks_mode: {self.predictive_checks_mode!r}")
         if self.separation_guard not in ("none", "brake_backoff"):
             raise ValueError(f"unknown separation_guard: {self.separation_guard!r}")
         if self.separation_guard == "brake_backoff" and self.max_flight_speed_mps > 5.0:
@@ -435,6 +438,7 @@ def load_mission_config(
         min_separation_m=float(s.get("min_separation_m", MIN_SEPARATION_M)),
         max_flight_speed_mps=float(s.get("max_flight_speed_mps", MAX_FLIGHT_SPEED_MPS)),
         separation_guard=str(s.get("separation_guard", "none")),
+        predictive_checks_mode=str(s.get("predictive_checks_mode", "enforce")),
         max_poi_reporting_latency_s=float(s.get("max_poi_reporting_latency_s", MAX_POI_REPORTING_LATENCY_S)),
         speed_noise_tolerance_mps=float(s.get("speed_noise_tolerance_mps", 0.0)),
         geofence=GeofenceConfig(

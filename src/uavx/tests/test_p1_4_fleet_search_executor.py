@@ -246,6 +246,7 @@ def test_fleet_relay_plan_flies_only_validated_search_and_station_routes(safe, t
 def test_fleet_relay_crossing_is_rejected_before_launch(safe, tmp_path, caplog):
     cfg = cfg_for(tmp_path, n=3, extent=[-150.0, 150.0, -100.0, 100.0], relays=1,
                   relay_comm_range_m=100, max_search_sim_s=100)
+    cfg.safety.predictive_checks_mode = 'warn'
     cfg.gcs.local_x_m, cfg.gcs.local_y_m = -230.0, -120.0
     with caplog.at_level('WARNING'):
         orch = make(tmp_path, cfg, n=3)

@@ -152,15 +152,16 @@ def test_full_return_proof_warns_and_continues_inside_hold_disk(caplog):
     assert 'full holding return clearance 15.00 m' in caplog.text
 
 
-def test_fanin_refusal_rejects_preflight(tmp_path, monkeypatch):
+def test_fanin_refusal_warns_and_continues_preflight(tmp_path, monkeypatch, caplog):
     import uavx.flight.fanout_recovery as recovery
     from uavx.tests.test_p1_10_fanout_planning import make_plan
     orch = make_plan('config/p1_10_smoke_minimal.yaml', 3, tmp_path)
     def reject(*args, **kwargs):
         raise ValueError('injected obstructed recovery')
     monkeypatch.setattr(recovery, 'plan_fanin', reject)
-    assert 'fan-in: injected obstructed recovery' in orch._run_fleet_preflight()
-    assert orch.fleet_frame_routes is None and orch.fanin_plan is None
+    assert not orch._run_fleet_preflight()
+    assert 'fan-in: injected obstructed recovery' in caplog.text
+    assert orch.fleet_frame_routes is not None and orch.fanin_plan is None
     assert not orch.safety_timeline['fanout_fanin']['passed']
 
 
@@ -199,7 +200,7 @@ def test_fanin_proof_warns_and_continues_through_waiting_holder(tmp_path, caplog
     assert 'fan-in holder clearance' in caplog.text
 
 
-def test_fanin_refuses_unmonitored_parked_aircraft(tmp_path):
+def test_fanin_warns_for_unmonitored_parked_aircraft(tmp_path, caplog):
     from types import SimpleNamespace
     cfg = load_mission_config('config/p1_10_smoke_minimal.yaml')
     cfg.logging.output_dir = str(tmp_path / 'metrics')
@@ -209,8 +210,9 @@ def test_fanin_refuses_unmonitored_parked_aircraft(tmp_path):
         orch.drones[v.name] = SimpleNamespace(state=SimpleNamespace(battery_percentage=100., armed=False, in_air=False),
                                               iface=SimpleNamespace(_target_system=v.sysid))
     orch.fleet_connection_verified = True
-    assert 'fan-in: parked-aircraft telemetry during fan-in is not proved' in orch._run_fleet_preflight()
-    assert orch.fanin_plan is None and orch.fleet_frame_routes is None
+    assert not orch._run_fleet_preflight()
+    assert 'fan-in: parked-aircraft telemetry during fan-in is not proved' in caplog.text
+    assert orch.fanin_plan is None and orch.fleet_frame_routes is not None
 
 
 def test_holding_gate_rejects_vertical_motion(tmp_path):

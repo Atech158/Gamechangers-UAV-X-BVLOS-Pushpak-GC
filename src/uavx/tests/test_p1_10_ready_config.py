@@ -67,4 +67,4 @@ def test_wider_candidate_continues_after_endurance_warning(tmp_path, caplog):
     cfg.flight_backend.fleet_safety.update(staged_departure=False, departure='staged_holds')
     cfg.flight_backend.search_sweep['extent'] = [-600, -400, -60, 60]
     construct(cfg, tmp_path)
-    assert 'Predicted fleet endurance cost' in caplog.text
+    assert 'Predictive search endurance budget is advisory' in caplog.text
