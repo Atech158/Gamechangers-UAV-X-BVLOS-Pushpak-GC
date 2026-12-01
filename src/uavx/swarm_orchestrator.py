@@ -138,14 +138,22 @@ def _endurance_deadline_exceeded(deadlines, elapsed_s):
     return bool(deadlines) and elapsed_s >= min(deadlines.values())
 
 
-def _wave_recovery_due(airtimes, recovery_times, endurance_s, reserve_fraction, cycle_s):
-    """Stop when any member must enter a worst-order serial recovery now."""
-    for name, airtime in airtimes.items():
-        queue = recovery_times[name] + sum(max(cycle_s, duration) for other, duration in recovery_times.items()
-                                           if other != name)
-        if airtime + queue >= endurance_s * (1 - reserve_fraction):
-            return True
-    return False
+RECOVERY_WAVE_SIZE = 3
+
+
+def _ordered_recovery_names(airtimes, recovery_times, endurance_s, reserve_fraction, tie_key=None):
+    usable = endurance_s * (1 - reserve_fraction)
+    return sorted(airtimes, key=lambda n: (usable - airtimes[n] - recovery_times[n],
+                                            tie_key(n) if tie_key else (n,)))
+
+
+def _wave_recovery_due(airtimes, recovery_times, endurance_s, reserve_fraction, cycle_s,
+                       order=None):
+    from uavx.flight.fanout_launch import recovery_queue_wait_s
+    order = order if order is not None else _ordered_recovery_names(airtimes, recovery_times, endurance_s, reserve_fraction)
+    waits = recovery_queue_wait_s(order, cycle_s, RECOVERY_WAVE_SIZE)
+    usable = endurance_s * (1 - reserve_fraction)
+    return any(airtimes[n] + recovery_times[n] + waits[n] >= usable for n in order)
 
 
 def _verification_reserve_ok(elapsed, budget, batteries, critical, burn_rate, timeout, landing_reserve):
@@ -3227,6 +3235,17 @@ class SwarmOrchestrator:
                 events.append({'uav': name, 'sim_time_s': now_s, 'effective_battery_pct': pct})
                 logger.critical('%s: effective battery exhausted while active at sim time %s', name, now_s)
 
+    def _recovery_distance_bound(self, name, fleet):
+        """Bound distance to every pad the recovery planner can assign."""
+        state = self.drones[name].state
+        pos = (state.local_x_m, state.local_y_m)
+        assigned = getattr(self, '_fanout_pad_landings', {}).get(name)
+        if assigned is not None:
+            return math.dist(pos, assigned)
+        pads = [tuple(v.pad) for v in fleet.values()]
+        center = (sum(p[0] for p in pads) / len(pads), sum(p[1] for p in pads) / len(pads))
+        return max(max(math.dist(pos, p) for p in pads), math.dist(pos, center) + 150.0)
+
     def _fanout_recovery_order(self, names, fleet):
         """Prioritize return requests, then lowest known effective charge."""
         priority = getattr(self, 'battery_critical_rth_uavs', set())
@@ -3237,6 +3256,22 @@ class SwarmOrchestrator:
             pct = float(pct) if isinstance(pct, (int, float)) and math.isfinite(pct) else float('inf')
             distance = math.hypot(state.local_x_m - fleet[name].pad[0], state.local_y_m - fleet[name].pad[1])
             return (name not in priority and pct > threshold, pct, distance, fleet[name].sysid, name)
+        frozen = getattr(self, '_live_recovery_order', None)
+        if frozen and set(names) <= set(frozen):
+            return [n for n in frozen if n in names]
+        budget = getattr(self, '_live_recovery_budget', None)
+        if budget:
+            endurance, reserve, speed, landing = budget
+            airtimes, recovery = {}, {}
+            for n in names:
+                start = getattr(self, '_fanout_arm_sim_s', {}).get(n)
+                now = getattr(self.drones[n], 'sim_time_s', None)
+                if not (isinstance(start, (int, float)) and isinstance(now, (int, float))
+                        and math.isfinite(start) and math.isfinite(now) and now >= start):
+                    return sorted(names, key=key)
+                airtimes[n] = now - start
+                recovery[n] = self._recovery_distance_bound(n, fleet) / speed + landing
+            return _ordered_recovery_names(airtimes, recovery, endurance, reserve, key)
         return sorted(names, key=key)
 
     def _plan_recovery_release_wave(self, remaining, fleet, ground_completed, *, single_fallback=False):
@@ -3253,7 +3288,7 @@ class SwarmOrchestrator:
         omitted.
         """
         from uavx.flight.fanout_recovery import plan_recovery_wave
-        order = self._fanout_recovery_order(remaining, fleet)[:3]
+        order = self._fanout_recovery_order(remaining, fleet)[:RECOVERY_WAVE_SIZE]
         if not order:
             return []
         occupied = ({tuple(getattr(self, '_fanout_pad_landings', {}).get(n, fleet[n].pad)) for n in ground_completed} |
@@ -3262,15 +3297,29 @@ class SwarmOrchestrator:
                      for n in ground_completed if n in self.drones}
         fence = getattr(self.config.safety, 'geofence', None)
         spacing = max(30.0, self.config.safety.min_separation_m)
+        later = [p for p in getattr(self, 'parked_identities', ())
+                 if p.name not in getattr(self, '_wave_recovered', set())]
+        clearance = self.config.safety.min_separation_m + max(0.0, getattr(getattr(self, 'fleet_safety_cfg', None), 'position_error_m', 0.0))
+        def corridor_clear(p):
+            for identity in later:
+                points = [tuple(identity.pad)]
+                drone = self.drones.get(identity.name)
+                if drone is not None:
+                    points.append((drone.state.local_x_m, drone.state.local_y_m))
+                for x, y in points:
+                    if math.hypot(min(0.0, p[0] - x), p[1] - y) < clearance:
+                        return False
+            return True
         if fence is None:
-            return self._plan_recovery_official_only(order, fleet, occupied)
+            return [entry for entry in self._plan_recovery_official_only(order, fleet, occupied)
+                    if corridor_clear(entry[1])]
         official = {tuple(fleet[n].pad) for n in fleet}
         center = (sum(identity.pad[0] for identity in fleet.values()) / len(fleet),
                   sum(identity.pad[1] for identity in fleet.values()) / len(fleet))
         free_pads = [p for p in sorted(official - occupied)
-                     if fence.min_x_m <= p[0] <= fence.max_x_m and fence.min_y_m <= p[1] <= fence.max_y_m
+                     if corridor_clear(p) and fence.min_x_m <= p[0] <= fence.max_x_m and fence.min_y_m <= p[1] <= fence.max_y_m
                      and math.dist(p, center) <= 150
-                     and all(math.dist(p, q) >= (2.0 if single_fallback else spacing) for q in occupied)]
+                     and all(math.dist(p, q) >= spacing for q in occupied)]
         hover_points = [(d.state.local_x_m, d.state.local_y_m) for d in self.drones.values()]
         spares = []
         for bearing in (0, 45, 90, 125, 180, 225, 270, 315):
@@ -3278,10 +3327,10 @@ class SwarmOrchestrator:
                 angle = math.radians(bearing)
                 p = (max(fence.min_x_m + 20, min(fence.max_x_m - 20, center[0] + radius * math.cos(angle))),
                      max(fence.min_y_m + 20, min(fence.max_y_m - 20, center[1] + radius * math.sin(angle))))
-                if (fence.min_x_m + 20 <= p[0] <= fence.max_x_m - 20
+                if (corridor_clear(p) and fence.min_x_m + 20 <= p[0] <= fence.max_x_m - 20
                         and fence.min_y_m + 20 <= p[1] <= fence.max_y_m - 20
                         and math.dist(p, center) <= 150
-                        and all(math.dist(p, q) >= (2.0 if single_fallback else spacing) for q in occupied | official)
+                        and all(math.dist(p, q) >= spacing for q in occupied | official)
                         and all(math.dist(p, q) >= spacing for q in spares)
                         and all(math.dist(p, q) > 2 for q in hover_points)):
                     spares.append(p)
@@ -3290,8 +3339,9 @@ class SwarmOrchestrator:
                    for name in order}
         positions = [(name, current[name]) for name in order]
         assignment = plan_recovery_wave(positions, free_pads, separation_m=max(30.0, self.config.safety.min_separation_m))
-        if not assignment:
-            assignment = plan_recovery_wave(positions, spares, separation_m=max(30.0, self.config.safety.min_separation_m))
+        spare_assignment = plan_recovery_wave(positions, spares, separation_m=max(30.0, self.config.safety.min_separation_m))
+        if len(spare_assignment) > len(assignment):
+            assignment = spare_assignment
         wave = []
         for name in order:
             pad = assignment.get(name)
@@ -3945,10 +3995,7 @@ class SwarmOrchestrator:
             # Pack a wave with plan_recovery_wave, then prove every member's leg against
             # every HELD (non-wave) aircraft; wave-mates release concurrently, not held,
             # so they are excluded from each other's holders list here.
-            on_pad = [n for n in sorted(remaining) if math.dist(
-                (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m), fleet[n].pad) <= 1.0]
-            candidate_wave = ([(on_pad[0], tuple(fleet[on_pad[0]].pad), 0.0)] if on_pad else
-                              self._plan_recovery_release_wave(remaining, fleet, ground_completed))
+            candidate_wave = self._plan_recovery_release_wave(remaining, fleet, ground_completed)
             # Keep conflicting corridors and narrow bearing splits in later waves.
             selected = []
             for name, pad, bearing in candidate_wave:
@@ -3958,7 +4005,7 @@ class SwarmOrchestrator:
                        for _, other_pad, other_bearing, other_start in selected):
                     continue
                 selected.append((name, pad, bearing, start_xy))
-            candidate_wave = [(n, p, b) for n, p, b, _ in selected[:3]]
+            candidate_wave = [(n, p, b) for n, p, b, _ in selected[:RECOVERY_WAVE_SIZE]]
             wave_names = {name for name, _pad, _bearing in candidate_wave}
             final_wave = []
             last_reason = 'no candidate'
@@ -4004,10 +4051,14 @@ class SwarmOrchestrator:
                 if len(checked) == len(final_wave):
                     break
                 final_wave = checked
+            ordered_remaining = self._fanout_recovery_order(remaining, fleet)
+            released_names = {entry[0] for entry in final_wave}
+            if released_names and released_names != set(ordered_remaining[:len(released_names)]):
+                final_wave = []
             if not final_wave:
                 # A blocked packed wave must not hide a clear outer aircraft.
                 # Replan each candidate alone and retain all live release gates.
-                for name in self._fanout_recovery_order(remaining, fleet):
+                for name in self._fanout_recovery_order(remaining, fleet)[:1]:
                     for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
                         st = self.drones[name].state
                         current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
@@ -4031,7 +4082,7 @@ class SwarmOrchestrator:
                 if not final_wave:
                     # Recheck a single aircraft against a 22 m 3D corridor.
                     # The same guard remains active throughout execution.
-                    for name in self._fanout_recovery_order(remaining, fleet):
+                    for name in self._fanout_recovery_order(remaining, fleet)[:1]:
                         self._fanout_serial_clearance_mover = name
                         for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
                             st = self.drones[name].state
@@ -6260,7 +6311,9 @@ class SwarmOrchestrator:
             clock.update()
             if getattr(self, '_wave_ids', None) is not None and self._fanout_search_enabled():
                 identities = {v.name: v for v in self.fleet_identities}
-                names = list(deadline_sim_s)
+                names = [n for n in deadline_sim_s if n in self._wave_ids]
+                if u_id not in names:
+                    return False
                 cycle = self.fleet_safety_cfg.recovery_cycle_sim_s
                 speed = fleet_routes['endurance_budget']['cruise_mps']
                 landing = fleet_routes['endurance_budget']['landing_allowance_s']
@@ -6268,18 +6321,23 @@ class SwarmOrchestrator:
                               self.config.safety.battery.critical_rth_percent / 100.0)
                 recovery = {}
                 for n in names:
-                    state = self.drones[n].state
-                    pos = (state.local_x_m, state.local_y_m)
-                    recovery[n] = math.dist(pos, identities[n].pad) / speed + landing
+                    recovery[n] = self._recovery_distance_bound(n, identities) / speed + landing
                 airtimes = {}
                 for n in names:
                     start = getattr(self, '_fanout_arm_sim_s', {}).get(n)
                     now = getattr(self.drones[n], 'sim_time_s', None)
                     if (not isinstance(start, (int, float)) or not isinstance(now, (int, float))
                             or not math.isfinite(start) or not math.isfinite(now) or now < start):
+                        logger.error('%s: endurance deadline cannot be evaluated: invalid arm/simulation '
+                                     'clock (arm=%r, now=%r); stopping search for recovery', n, start, now)
                         return True
                     airtimes[n] = now - start
-                return _wave_recovery_due(airtimes, recovery, endurance_s, reserve, cycle)
+                self._live_recovery_budget = (endurance_s, reserve, speed, landing)
+                order = self._fanout_recovery_order(names, identities)
+                due = _wave_recovery_due(airtimes, recovery, endurance_s, reserve, cycle, order)
+                if due:
+                    self._live_recovery_order = order
+                return due
             return _endurance_deadline_exceeded(deadline_sim_s, clock.sim_elapsed_s)
 
         async def fly_to(u_id: str, x: float, y: float, alt: float, prev: Tuple[float, float]) -> Optional[str]:
@@ -7306,6 +7364,8 @@ class SwarmOrchestrator:
         try:
             for wave in waves:
                 ids = [v.name for v in wave]
+                self._live_recovery_order = None
+                self._live_recovery_budget = None
                 self._wave_ids = set(ids) if len(waves) > 1 else None
                 self.parked_identities = list(original_parked) + [v for v in fleet if v.name not in ids]
                 record = {'vehicles': ids, 'relay_mode': 'store_and_carry' if self._wave_ids is not None else 'configured'}
