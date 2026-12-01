@@ -482,6 +482,15 @@ def test_first_autonomous_1km_geometry():
         assert gf["min_x"] <= x <= gf["max_x"] and gf["min_y"] <= y <= gf["max_y"]
     safety = cfg["flight_backend"]["fleet_safety"]
     margin = safety["hold_drift_m"]
-    for x, y in safety["holding_points"].values():
+    # Holds now derive from the manifest's forest extent and pad positions.
+    from types import SimpleNamespace
+    from uavx.flight.fanout_launch import west_edge_holding
+    fleet = [SimpleNamespace(name=str(i), sysid=i + 1, pad=(-606 - (i // 6) * 6, -15 + (i % 6) * 6))
+             for i in range(10)]
+    fence = SimpleNamespace(min_x_m=gf["min_x"], max_x_m=gf["max_x"],
+                            min_y_m=gf["min_y"], max_y_m=gf["max_y"])
+    holding = west_edge_holding(fleet, [-500, 500, -500, 500], fence, 35.0)
+    assert len(holding) == 10
+    for x, y in holding.values():
         assert gf["min_x"] + margin <= x <= gf["max_x"] - margin
         assert gf["min_y"] + margin <= y <= gf["max_y"] - margin

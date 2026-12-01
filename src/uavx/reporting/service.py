@@ -61,6 +61,10 @@ class DetectionReportingService:
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
         self._events = open(self.output_dir / "reporting_events.jsonl", "a", encoding="utf-8")
+        self._official = open(self.output_dir / "uavsim_logging.jsonl", "a", encoding="utf-8")
+        self._official_started = False
+        self._official_claims: Dict[str, Dict[str, Any]] = {}
+        self._official_routes: Dict[str, list[str]] = {}
         self.hfov_rad = hfov_rad
         self.clock = SimClockTracker()
         self.poses = PoseHistory()
@@ -86,6 +90,49 @@ class DetectionReportingService:
         record.update(asdict(event) if hasattr(event, "__dataclass_fields__") else dict(event))
         self._events.write(json.dumps(record, default=str) + "\n")
         self._events.flush()
+        if kind == "PacketHop":
+            stamp = event["forwarded_at"].seconds
+            self._official_start(stamp)
+            sender, receiver = event["from_node"], event["to_node"]
+            self._official_write({"kind": "comms", "sim_time": stamp,
+                                  "vehicle": receiver if sender == self.link.relay.gcs_id else sender,
+                                  "from": sender, "to": receiver, "type": event["kind"],
+                                  "summary": f"Packet {event['packet_id']} forwarded"})
+            if event["kind"] == "REPORT":
+                route = self._official_routes.setdefault(event["packet_id"], [])
+                if not route or route[-1] != sender:
+                    route.append(sender)
+                if receiver != self.link.relay.gcs_id:
+                    route.append(receiver)
+        elif kind == "GcsReceipt" and not event.evidence_received:
+            self._official_flush_claim(event.packet_id)
+
+    def _official_write(self, record: Dict[str, Any]) -> None:
+        stamp = record.get("sim_time")
+        if isinstance(stamp, bool) or not isinstance(stamp, (int, float)) or not math.isfinite(stamp):
+            raise ValueError("a finite simulation time is required")
+        self._official.write(json.dumps(record, allow_nan=False) + "\n")
+        self._official.flush()
+
+    def _official_start(self, stamp: float) -> None:
+        if not self._official_started:
+            self._official_write({"kind": "mission", "sim_time": stamp, "event": "start",
+                                  "note": "Reporting started; first camera timestamp"})
+            self._official_start_stamp = stamp
+            self._official_started = True
+
+    def _official_claim(self, detection: TargetDetection, reference: Any, packet_id: str) -> None:
+        self._official_start(detection.detected_at.seconds)
+        self._official_claims[packet_id] = {"kind": "report", "sim_time": detection.detected_at.seconds,
+            "vehicle": detection.uav_id, "marker_id": detection.marker_id, "image": reference.uri}
+
+    def _official_flush_claim(self, packet_id: str) -> None:
+        claim = self._official_claims.pop(packet_id, None)
+        if claim is not None:
+            route = self._official_routes.pop(packet_id, [])
+            if len(route) > 1:
+                claim["vehicles"] = route
+            self._official_write(claim)
 
     def _on_sighting(self, marker_id: int, uav_id: str, position: Tuple[float, float], stamp_s: float, steady: bool) -> None:
         self.registry.observe(marker_id, uav_id, position, stamp_s, steady)
@@ -96,6 +143,7 @@ class DetectionReportingService:
         self.clock.observe_autopilot(uav_id, sample.autopilot_s)
 
     def process_frame(self, frame: RawCameraFrame) -> None:
+        self._official_start(frame.stamp_s)
         result = self.pipeline.process(frame)
         if result.observation is None:
             return
@@ -209,6 +257,7 @@ class DetectionReportingService:
         now = max(self.clock.now() or detection.detected_at.seconds, detection.detected_at.seconds)
         created = ReportPacketCreated(f"RPT_{detection.detection_id}", detection.detection_id, reference.evidence_id,
                                       SimStamp(now, self.reference, detection.uav_id), detection.uav_id)
+        self._official_claim(detection, reference, created.packet_id)
         self.link.submit(ReportPacket(created, detection, reference), blob, now)
         self.registry.update_reporting_state(detection.marker_id, ReportingState.REPORT_SENT)
         if c is not None and self.object_report_enabled:
@@ -245,6 +294,7 @@ class DetectionReportingService:
         now = max(self.clock.now() or detection.detected_at.seconds, detection.detected_at.seconds)
         created = ReportPacketCreated(f"RPT_{detection.detection_id}", detection.detection_id, reference.evidence_id,
                                       SimStamp(now, self.reference, detection.uav_id), detection.uav_id)
+        self._official_claim(detection, reference, created.packet_id)
         self.link.submit(ReportPacket(created, detection, reference), blob, now)
         self.registry.update_reporting_state(detection.marker_id, ReportingState.REPORT_SENT)
 
@@ -278,10 +328,18 @@ class DetectionReportingService:
                 **self.object_worker.summary(), "boxes_by_class": dict(self.object_counts), "errors": self.object_errors}}),
         }
 
-    def close(self) -> None:
+    def close(self, mission_event: str = "end", note: str = "Reporting stopped") -> None:
         try:
             (self.output_dir / "reporting_summary.json").write_text(json.dumps(self.summary(), indent=2, default=str) + "\n")
         finally:
             if self.object_worker is not None:
                 self.object_worker.shutdown()
+            for packet_id in list(self._official_claims):
+                self._official_flush_claim(packet_id)
+            stamp = self.clock.now()
+            if stamp is None and self._official_started:
+                stamp = self._official_start_stamp
+            if self._official_started and stamp is not None:
+                self._official_write({"kind": "mission", "sim_time": stamp, "event": mission_event, "note": note})
+            self._official.close()
             self._events.close()
