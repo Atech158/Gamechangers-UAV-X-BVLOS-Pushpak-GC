@@ -286,6 +286,7 @@ class PerceptionConfig:
     object_imgsz: int = 640
     object_iou: float = 0.7
     object_threads: int = 2
+    object_device: str = "cpu"
     object_timeout_s: float = 1.0
     object_frame_stride: int = 1
     # None = a marker is confirmed and reported from any altitude (unchanged). A number: only from at or below it; higher
@@ -413,6 +414,11 @@ class PlannerConfig:
 
 
 @dataclass
+class StrategyConfig:
+    name: str = "lawnmower"
+
+
+@dataclass
 class MissionConfig:
     mission: MissionInfo
     gcs: GCSConfig
@@ -424,6 +430,7 @@ class MissionConfig:
     planner: PlannerConfig = field(default_factory=PlannerConfig)
     search: SearchConfig = field(default_factory=SearchConfig)
     perception: PerceptionConfig = field(default_factory=PerceptionConfig)
+    strategy: StrategyConfig = field(default_factory=StrategyConfig)
     mesh: MeshConfig = field(default_factory=MeshConfig)
     flight_backend: FlightBackendConfig = field(default_factory=FlightBackendConfig)
     evaluation_params_path: Optional[str] = None
@@ -649,6 +656,7 @@ def load_mission_config(
             object_imgsz=int(perc.get("object_imgsz", 640)),
             object_iou=float(perc.get("object_iou", 0.7)),
             object_threads=int(perc.get("object_threads", 2)),
+            object_device=str(perc.get("object_device", "cpu")).lower(),
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
             object_frame_stride=int(perc.get("object_frame_stride", 1)),
             verify_max_alt_m=float(perc["verify_max_alt_m"]) if perc.get("verify_max_alt_m") is not None else None,
@@ -716,6 +724,7 @@ def load_mission_config(
         planner=PlannerConfig(enforce_plan_budget=raw.get("planner", {}).get("enforce_plan_budget", True)),
         search=search_cfg,
         perception=perception_cfg,
+        strategy=StrategyConfig(name=str((raw.get("strategy") or {}).get("name", "lawnmower"))),
         mesh=mesh_cfg,
         flight_backend=fb_cfg,
         evaluation_params_path=evaluation_path,

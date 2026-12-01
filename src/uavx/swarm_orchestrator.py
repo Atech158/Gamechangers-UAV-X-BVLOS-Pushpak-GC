@@ -204,6 +204,8 @@ class SwarmOrchestrator:
         launch_headings: Optional[Dict[str, float]] = None,
         unverified_candidates: Optional[List[Dict[str, Any]]] = None,
     ):
+        from uavx.strategy import get_strategy
+        self.strategy = get_strategy(config.strategy.name)
         self.unverified_candidates_input = list(unverified_candidates or [])
         self.launch_headings = dict(launch_headings or {})
         self.flight_pins_path = flight_pins
@@ -7564,7 +7566,7 @@ class SwarmOrchestrator:
         try:
             return ObjectDetectionWorker(SidecarObjectDetector(
                 p.object_python, p.object_model_path, p.object_model_sha256, p.object_conf, p.object_iou, p.object_threads,
-                p.object_timeout_s, survivor_conf=p.object_survivor_conf,
+                p.object_timeout_s, survivor_conf=p.object_survivor_conf, device=p.object_device,
                 diag_low_conf=p.diag_frame_log_low_conf if p.diag_frame_log_enabled else None, imgsz=p.object_imgsz,
                 diag_output=str(Path(self.flight_logger.run_dir) / "reporting" / "perception_diag" / "raw_proposals.jsonl") if p.diag_frame_log_enabled else None),
                 frame_stride=p.object_frame_stride)
