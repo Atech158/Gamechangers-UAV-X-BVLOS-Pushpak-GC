@@ -36,7 +36,7 @@ def test_connect_requests_streams_and_receives_telemetry(monkeypatch):
     calls = [call.args for call in conn.mav.command_long_send.call_args_list]
     assert {args[4]: args[5] for args in calls} == {
         33: 200000, 24: 500000, 30: 200000, 32: 200000,
-        1: 1000000, 245: 1000000, 158: 200000, 285: 200000,
+        0: 1000000, 1: 1000000, 245: 1000000, 158: 200000, 285: 200000,
     }
     assert all(args[:4] == (2, 1, mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0) for args in calls)
     assert all(iface.rx_age_s(kind) is not None for kind in ("position", "global_position", "gps", "attitude", "battery"))
