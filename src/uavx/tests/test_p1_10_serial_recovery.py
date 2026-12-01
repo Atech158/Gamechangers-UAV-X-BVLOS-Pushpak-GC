@@ -188,8 +188,7 @@ def test_emergency_descent_column_warns_for_crossing_leg(caplog):
     orch.drones['a'].state.velocity_ned = (0., 0., 0.)
     orch.drones['b'].state.relative_altitude_m = 45.
     reason = orch._fanout_recovery_leg_guard('a', (250., 30., 15.), ['b'])
-    assert reason is None
-    assert 'emergency obstacle clearance' in caplog.text
+    assert reason and 'emergency obstacle clearance' in reason
 
 
 def test_isolated_emergency_missing_from_shutdown_queue_does_not_dead_end():
