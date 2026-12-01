@@ -69,7 +69,8 @@ def test_prearm_route_gate_is_independent():
     orch.fleet_safety_cfg.enforce_min_separation = True
     orch._active_vehicle_ids = lambda: ['u']
     orch.safety_timeline = {}
-    orch.config = SimpleNamespace(flight_backend=SimpleNamespace(companion_heartbeat_sysid=None, local_frame='other'))
+    orch.config = SimpleNamespace(safety=SimpleNamespace(predictive_checks_mode='enforce'),
+                                  flight_backend=SimpleNamespace(companion_heartbeat_sysid=None, local_frame='other'))
     orch.fleet_identities = [SimpleNamespace(name='u')]
     orch.short_hop = None
     orch.fleet_frame_routes = None

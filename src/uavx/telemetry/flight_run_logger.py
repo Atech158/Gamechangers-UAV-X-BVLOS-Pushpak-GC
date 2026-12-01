@@ -357,8 +357,11 @@ class FlightRunLogger:
             f.write(f" Total Duration:         {duration_s:.1f} s\n")
             f.write(f" Completed PoIs:         {mission_metrics.get('completed_pois', 0)} / {mission_metrics.get('total_pois', 5)}\n")
             comp_rate = mission_metrics.get('mission_completion_rate_pct', mission_metrics.get('completion_rate_percent', 0.0))
-            f.write(f" Completion Rate:        {comp_rate:.1f} %\n")
-            f.write(f" Priority Weighted Score:{mission_metrics.get('priority_weighted_score', 0.0):.2f} / 100.0\n")
+            score = mission_metrics.get("priority_weighted_score")
+            completion_text = f"{comp_rate:.1f} %" if comp_rate is not None else "N/A"
+            score_text = f"{score:.2f} / 100.0" if score is not None else "N/A"
+            f.write(f" Completion Rate:        {completion_text}\n")
+            f.write(f" Priority Weighted Score: {score_text}\n")
             f.write(f" Operational Area:       {mission_metrics.get('operational_area_m2', 1000000.0):.0f} m2 (GCS Standoff: {mission_metrics.get('gcs_standoff_distance_m', 75.0):.1f}m)\n")
             f.write(f" Min Separation:         {mission_metrics.get('min_inter_uav_separation_m', 20.0):.2f} m\n")
             f.write(f" Max Height Observed:    {mission_metrics.get('max_height_recorded_m', 0.0):.2f} m\n")

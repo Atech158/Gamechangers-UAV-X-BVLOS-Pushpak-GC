@@ -211,7 +211,7 @@ def main():
         sys.exit(2)
     from uavx.competition import (apply_evaluation_params, clarification_findings,
                                   evaluation_params_path, load_evaluation_params)
-    params_path = evaluation_params_path(args.evaluation_params)
+    params_path = evaluation_params_path(args.evaluation_params or config.evaluation_params_path)
     try:
         params = load_evaluation_params(params_path)
         logger.info("Evaluation parameters from %s: %s", params_path, params)
@@ -360,7 +360,8 @@ def main():
         comp_rate = getattr(summary, "mission_completion_rate_pct", getattr(summary, "completion_rate_percent", 0.0))
         if comp_rate == 0.0 and summary.completed_pois > 0 and summary.total_pois > 0:
             comp_rate = (float(summary.completed_pois) / float(summary.total_pois)) * 100.0
-        logger.info("Mission Completion Rate:      %.1f%% (%d/%d POIs)", comp_rate, summary.completed_pois, summary.total_pois)
+        logger.info("Mission Completion Rate:      %s (%d/%d POIs)",
+                    f"{comp_rate:.1f}%" if comp_rate is not None else "N/A", summary.completed_pois, summary.total_pois)
         logger.info("Termination Reason:           %s", getattr(summary, "termination_reason", "unknown"))
         logger.info("Wall-Clock Elapsed Time:      %.2f s", getattr(summary, "wall_clock_duration_s", 0.0))
         logger.info("Mission Duration:             %.2f s (%s)", getattr(summary, "mission_elapsed_time_s", 0.0),
@@ -373,7 +374,8 @@ def main():
         logger.info("Detection-to-GCS Latency:     %s", "NOT MEASURED (camera pipeline off)" if not reporting else
                     f"{reporting['detection_to_gcs']['reports_created']} reports, max {reporting['detection_to_gcs']['latency_max_s']} s, "
                     f"{reporting['detection_to_gcs']['status_counts']} (hop model; bandwidth assumed)")
-        logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+        logger.info("Priority-Weighted Score:      %s",
+                    f"{summary.priority_weighted_score:.2f} / 100.0" if summary.priority_weighted_score is not None else "N/A")
         logger.info("Packet Delivery Ratio (PDR):  %s", format_pdr(summary.total_packets_delivered, summary.total_packets_generated))
         logger.info("Average Hop Latency:          %.2f ms", summary.average_latency_ms)
         logger.info("DTN End-to-End ACKs Cleared:  %d packets", orchestrator.origin_cache_cleared_count)

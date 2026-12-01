@@ -1,0 +1,52 @@
+{
+  "phase_id": "P1.10",
+  "branch": "dev/p1.10-1km",
+  "source_commit": "see git log (commit after ef92941)",
+  "verdict": "PARTIAL",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": {
+    "stage_a_smoke": true,
+    "stage_b_ten_uav": false
+  },
+  "stage_a_smoke_reason": "Orchestrator decision 2026-11-28 ~18:05 IST: step4 suite 234 passed (relay_safety_margin restored to 0.9, extent [-588,-508,-20,0], connectivity 1.0/1.0). The 4 test_phase2f_1b2_short_hop.py failures are PRE-EXISTING: identical 4 failed/8 passed on a git-archive snapshot of dev/demo1 9fce218 (and the other full-suite failures in phase2f_1b_fleet_safety 16, 1c_a_evidence 3, 1c_b_climb 22 etc. are identical on 9fce218). Integration smoke only; final P1.10 acceptance still needs P1.5/P1.7/P1.8/P1.9 PASS and Stage B.",
+  "tests": {
+    "command": "PYTHONPATH=/home/azureuser/uavx-wt-p1.10-1km/src:/home/azureuser/uavx-wt-p1.10-1km /home/azureuser/uavx-env/bin/python -m pytest -q src/uavx/tests/test_p1_10_*.py src/uavx/tests/test_fanout_*.py src/uavx/tests/test_staged_*.py src/uavx/tests/test_p1_7_1km_config.py src/uavx/tests/test_p1_6_1km_config.py src/uavx/tests/test_p1_6_ten_uav_search_verification.py src/uavx/tests/test_p1_4_fleet_search_executor.py src/uavx/tests/test_demo1_evidence.py src/uavx/tests/test_phase2f_1b2_short_hop.py",
+    "result": "254 collected: 250 passed, 4 failed",
+    "evidence_file": "phase_reports/phase_1/evidence/P1.10_step3_tests.txt",
+    "failures": "4 failures, all in test_phase2f_1b2_short_hop.py (test_full_short_hop_each_vehicle_only_its_own_commands, test_leg_outside_geofence_rejected_before_any_movement, test_launch_separation_not_confirmed_recovers_without_guidance, test_diagnostics_record_foreign_and_own_traffic_without_changing_acceptance): ArduPilotFlightInterface.connect() fails against the test's '_Conn' mavlink fake ('_Conn' object has no attribute 'mav'). Pre-existing at HEAD c4a11db before this session; not caused by, and not fixed by, this task's changes. Out of scope for a search/relay/reporting geometry task - not touched here.",
+    "p1_10_specific": "All P1.10 tests pass, including the two added/changed for this task: test_p1_10_fanout_execution.py::test_fanout_search_smoke_kinematic[True and False] (fan-out -> holding -> search -> in-place ArUco confirm at 15 m -> multi-hop GCS report -> fan-in -> land/disarm, both the clean run and the mid-search battery-interrupt run) and the new test_p1_10_fanout_planning.py::test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real (100% planned-path relay connectivity, 2 real camera-footprint-spaced lanes per searcher, for config/p1_10_smoke_minimal.yaml)."
+  },
+  "run_commands": {
+    "stage_a_smoke_precheck": "MODE=precheck N_SPAWN=3 FLIGHT_ID=P1.10-3UAV-SMOKE-00 WAITN=60 bash ~/grokbot_runs/pipeline/flight_nf_p110.sh",
+    "stage_a_smoke_flight": "MODE=flight N_SPAWN=3 FLIGHT_ID=P1.10-3UAV-SMOKE-01 WAITN=600 bash ~/grokbot_runs/pipeline/flight_nf_p110.sh",
+    "stage_b_ten_uav": null
+  },
+  "geometry_fix": {
+    "problem": "config/p1_10_smoke_minimal.yaml's old search_sweep.extent [-550,-490,40,160] was 115-140 m from the GCS/relay station; planned-path relay connectivity was 0%/43% (longest disconnected gap 198-273 m) and each 30 m-wide searcher strip fit only 1 camera-footprint lane (reported as the degenerate 0 m 'spacing').",
+    "fix": "Extent [-588,-508,-20,0] (80 m x 20 m), shifted 3 m toward the GCS from [-585,-505,-20,0], with existing holding points [-565,-40], [-525,25], [-620,55]. The default relay_safety_margin 0.9 gives 90 m UAV and 18 m GCS-facing planning ranges; the relay station is approximately (-603.22,-1.76,15). Fan-out launch and route separation, interrupted returns, relay plan and plan budget pass preflight. The previous extent at 0.9 gave 100%/80% connectivity.",
+    "result": "Both searchers: connected_fraction 1.0, longest_disconnected_m 0.0, 2 real lanes each (14.5 m spacing). Asserted by test_p1_10_fanout_planning.py::test_smoke_plan_relay_connectivity_is_full_and_lanes_are_real."
+  },
+  "detection_report_proof": {
+    "mechanism": "Test-side only: MemoryFrames (an in-memory FrameReceiver fake in test_fanout_search_smoke_kinematic) renders the same synthetic camera image the phase2e e2e fake uses, with a planted ArUco marker (id 3) inside the extent near ardupilot_iris_gimbal_0's first lane. This feeds the real production camera_pipeline -> ArUco detector -> MissionReportingService -> relay -> GcsReportReceiver chain; nothing about detection, confirmation or reporting is faked beyond the camera frames themselves.",
+    "no_production_defect_found": "The production detection-to-GCS path already worked once the camera fake and the planted marker's position were wired up; no production code change was needed or made for this. A separate, independently-injected packet (marker id 19, via reporting/link.py's real ReportLink/GcsReportReceiver) additionally proves multi-hop routing and confirmation decoupled from camera timing."
+  },
+  "sim_scripts": {
+    "files": [
+      "/home/azureuser/grokbot_runs/pipeline/env_p110.sh",
+      "/home/azureuser/grokbot_runs/pipeline/flight_nf_p110.sh",
+      "/home/azureuser/grokbot_runs/pipeline/make_pins_p110.sh"
+    ],
+    "scene": "/home/azureuser/grokbot_runs/pipeline/scenes/pushpak_test_scene_p1_10_smoke.json (3 planted ArUco markers, ids 5/6/7, inside the smoke search_sweep.extent; derived from pushpak_test_scene_p1_7.json with the elaborate survivor/wreckage site props removed). Must be copied to ${NF_GEN:-$W}/webots/scene/pushpak_test_scene_p1_10_smoke.json on Spot before nf_up_1km.py's scene lookup resolves it there.",
+    "bash_n": "all 3 scripts pass `bash -n`",
+    "not_run": "No sim, SSH to Spot, or VM action was taken this session. NF_MISSION_COMMIT in env_p110.sh is the placeholder PIN_ME pending the orchestrator's pin."
+  },
+  "limitations": [
+    "Stage A (3-UAV smoke) runtime on Spot is NOT_RUN; only offline kinematic/unit proof exists.",
+    "Stage B (10-UAV official world) stays refused at the planner (area too narrow for separated strips); config/p1_10_ten_uav_1km.yaml's extent is an unrescaled leftover from the P1.7 2-vehicle derivation. See the Stage B section of phase_reports/phase_1/P1_10_SIM_PLAN.md for the quantitative width/reach gap - no 10-vehicle extent, hold layout or relay count has been proven.",
+    "OA-MEAS-BRAKE-03 stopping-budget measurements (a_min_mps2, processing_delay_s, command_response_latency_s, telemetry_age_max_s, tracking_error_m, hold_drift_m in config/p1_10_smoke_minimal.yaml) remain PROVISIONAL pending organizer written confirmation; they are unchanged by this task.",
+    "4 pre-existing, unrelated test_phase2f_1b2_short_hop.py failures (see tests.failures above) block a strict all-green reading of the step-5 test command; not fixed here as out of scope for a search/relay/reporting geometry task.",
+    "The default relay_safety_margin 0.9 and this smoke geometry are validated by offline planning only, not for Stage B or other extents.",
+    "No simulation, Spot, VM, or arming actions performed. P1.5, P1.7, P1.8 and P1.9 remain final-acceptance prerequisites beyond Stage A/B passing."
+  ]
+}

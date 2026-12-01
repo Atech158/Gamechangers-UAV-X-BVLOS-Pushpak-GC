@@ -34,6 +34,7 @@ class SwarmMetricsSummary:
     mission_elapsed_time_s: float = 0.0
     wall_clock_duration_s: float = 0.0
     termination_reason: str = "COMPLETED"
+    search_not_performed: bool = False
 
     # Communication Resilience (25%)
     total_packets_generated: int = 0
@@ -193,6 +194,7 @@ class MetricsLogger:
         duration_limit_s: float = MISSION_MAX_DURATION_S,
         uav_max_flight_time_s: float = UAV_MAX_FLIGHT_TIME_S,
         battery_critical_rth_count: Optional[int] = None,
+        battery_safety_events: Optional[list] = None,
         task_handoff_count: Optional[int] = None,
         no_uav_zero_charge_violation: bool = True,
         max_comm_range_limit_m: float = 100.0,
@@ -267,7 +269,9 @@ class MetricsLogger:
         # Safety metrics
         gf_v = sum(1 for v in safety.violations if v.violation_type == "GEOFENCE")
         col_v = sum(1 for v in safety.violations if v.violation_type == "COLLISION_RISK")
-        bat_v = sum(1 for v in safety.violations if v.violation_type == "BATTERY_CRITICAL")
+        bat_v = (sum(1 for e in battery_safety_events if e.get("kind") == "BATTERY_CRITICAL_BATTERY")
+                 if battery_safety_events is not None else
+                 sum(1 for v in safety.violations if v.violation_type == "BATTERY_CRITICAL"))
         if battery_critical_rth_count is None:
             battery_critical_rth_count = bat_v
         if task_handoff_count is None:
@@ -317,13 +321,14 @@ class MetricsLogger:
 
         summary = SwarmMetricsSummary(
             timestamp_s=now_s,
-            mission_completion_rate_pct=comp_pct,
+            mission_completion_rate_pct=comp_pct if total_pois else None,
             completed_pois=completed_pois,
             total_pois=total_pois,
-            priority_weighted_score=p_metrics.get("priority_weighted_score", 0.0),
+            priority_weighted_score=p_metrics.get("priority_weighted_score", 0.0) if total_pois else None,
             mission_elapsed_time_s=elapsed_s,
             wall_clock_duration_s=wall_clock_duration_s,
             termination_reason=termination_reason,
+            search_not_performed=termination_reason == "NO_SEARCH_ROUTE_OWN_PAD_RECOVERY",
             mission_duration_limit_s=duration_limit_s,
             completed_within_45_min_limit=within_45_limit,
             uav_max_flight_time_s=uav_max_flight_time_s,
@@ -418,9 +423,9 @@ class MetricsLogger:
         logger.info("\n==========================================================")
         logger.info("       STAGE 2 & PHASE 3 EVALUATION & MULE RESULTS        ")
         logger.info("==========================================================")
-        logger.info("Mission Completion Rate:      %.1f%% (%d/%d PoIs)", comp_rate, summary.completed_pois, summary.total_pois)
+        logger.info("Mission Completion Rate:      %s (%d/%d PoIs)", f"{comp_rate:.1f}%" if comp_rate is not None else "N/A", summary.completed_pois, summary.total_pois)
         logger.info("Dynamic POIs Spawned:         %d", summary.dynamic_pois_spawned_count)
-        logger.info("Priority-Weighted Score:      %.2f / 100.0", summary.priority_weighted_score)
+        logger.info("Priority-Weighted Score:      %s", f"{summary.priority_weighted_score:.2f} / 100.0" if summary.priority_weighted_score is not None else "N/A")
         logger.info("Operational Area:             %.0f m² (GCS Standoff: %.1fm)", summary.operational_area_m2, summary.gcs_standoff_distance_m)
         logger.info("Packet Delivery Ratio (PDR):  %s", format_pdr(summary.total_packets_delivered, summary.total_packets_generated))
         logger.info("Average End-to-End Latency:   %.2f ms", summary.average_latency_ms)

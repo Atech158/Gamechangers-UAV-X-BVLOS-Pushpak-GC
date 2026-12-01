@@ -94,6 +94,7 @@ class FailsafeInputs:
     heartbeat_age_wall_s: Optional[float] = None   # mode and armed state come from HEARTBEAT
     position_valid: bool = True                # False: position fields are not finite numbers
     target_xy: Optional[Tuple[float, float]] = None   # the mission target the distance is to (new leg = new window)
+    mission_pad_land: bool = False
 
 
 @dataclass
@@ -120,6 +121,8 @@ class FailsafeSupervisor:
         self._gps_land_requested = False
         self._gps_hold_sent = False
         self._operator_latched = False
+        self._pad_land_seen = False
+        self._pad_land_interrupted = False
         self._rtl_alerted = False
         self._best_dist: Optional[float] = None
         self._best_sim: Optional[float] = None
@@ -204,7 +207,14 @@ class FailsafeSupervisor:
                          "(MAVProxy `mode land` or GUIDED); the companion commands nothing", logging.CRITICAL)
         if i.rts_active:
             return FailsafeDecision(FailsafeAction.CONTINUE, events, "guarded return owns the vehicle")
-        if i.mode != "GUIDED" or self._operator_latched:
+        if not i.mission_pad_land:
+            self._pad_land_seen = self._pad_land_interrupted = False
+        elif self._pad_land_seen and i.mode != "LAND":
+            self._pad_land_interrupted = True
+        if i.mission_pad_land and i.mode == "LAND" and not self._operator_latched and not self._pad_land_interrupted:
+            self._pad_land_seen = True
+            return FailsafeDecision(FailsafeAction.CONTINUE, events, "mission pad landing owns the vehicle")
+        if i.mode != "GUIDED" or self._operator_latched or self._pad_land_interrupted:
             if not self._operator_latched:
                 self._operator_latched = True
                 self._record(events, i, FailsafeEvent.OPERATOR_TAKEOVER,

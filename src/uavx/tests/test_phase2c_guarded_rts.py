@@ -387,7 +387,9 @@ def test_arm_wait_scales_with_measured_real_time_factor_and_climb_is_bounded_in_
     rec = TakeoffRecorder()
     backend = AsyncArduPilotBackend(_vehicle(), interface=rec)
     clock = [100.0]
-    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    # Replace only the backend module's clock; patching the shared time module
+    # freezes asyncio's event-loop clock and can deadlock executor deadlines.
+    monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: clock[0], time=__import__("time").time))
     for k in range(3):                        # 6.5 wall seconds per autopilot second
         rec.autopilot_time_s = 10.0 + k * 1.0
         clock[0] = 100.0 + k * 6.5
@@ -403,12 +405,14 @@ def test_arm_wait_scales_with_measured_real_time_factor_and_climb_is_bounded_in_
 def test_arm_wait_is_never_shorter_than_legacy_value():
     rec = TakeoffRecorder()
     backend = AsyncArduPilotBackend(_vehicle(), interface=rec)
-    backend.rtf_estimate = 2.0                # faster than real time: keep the adapter's 45 s floor
-    asyncio.run(backend.takeoff(15.0))
-    assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(45.0)
-    backend.rtf_estimate = None               # unknown: assume a slow simulation
-    asyncio.run(backend.takeoff(15.0))
-    assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(300.0)
+    async def scenario():
+        backend.rtf_estimate = 2.0           # faster than real time: keep the adapter's 45 s floor
+        await backend.takeoff(15.0)
+        assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(45.0)
+        backend.rtf_estimate = None          # unknown: assume a slow simulation
+        await backend.takeoff(15.0)
+        assert rec.takeoff_kwargs["arm_timeout_s"] == pytest.approx(300.0)
+    asyncio.run(scenario())
 
 
 class GuardedAdapter(KinematicAutopilot):

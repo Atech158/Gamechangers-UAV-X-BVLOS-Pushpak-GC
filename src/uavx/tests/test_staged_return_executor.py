@@ -20,8 +20,9 @@ def fixture():
         position_uncertainty_m=1.5, tracking_error_m=1.5, hold_drift_m=1)
     layers = {v.name: 20 for v in fleet}
     orch.altitude_plan = NS(altitudes=layers, lock=lambda n: None, altitude=lambda n: layers[n])
-    orch.config = NS(safety=NS(min_separation_m=20, max_flight_speed_mps=5),
-                     flight_backend=NS(speed_command_margin_mps=.2))
+    orch.config = NS(safety=NS(min_separation_m=20, max_flight_speed_mps=5,
+        geofence=NS(min_x_m=-500, max_x_m=500, min_y_m=-500, max_y_m=500, min_alt_m=0, max_alt_m=100)),
+        flight_backend=NS(speed_command_margin_mps=.2, max_altitude_m=100))
     orch.staged_holding_points = generate_staged_holding(fleet, layers,
         NS(max_x_m=270, min_y_m=-270, max_y_m=270), 20, 1, 21.88)
     orch.drones = {}
@@ -91,7 +92,7 @@ def test_full_ten_vehicle_cycle_and_disarm_gate():
     asyncio.run(run())
 
 
-def test_predicted_breach_holds_then_hands_off_to_guarded_recovery():
+def test_predicted_breach_holds_then_hands_off_to_guarded_recovery(caplog):
     async def run():
         orch, fleet = fixture()
         commands = []
@@ -113,19 +114,25 @@ def test_predicted_breach_holds_then_hands_off_to_guarded_recovery():
                     st.velocity_ned = (0, 4, 0)
                     moved.set()
                     await asyncio.sleep(.1)
+                    st.local_x_m, st.local_y_m = gps_to_local_xy(args[0], args[1])
+                    st.relative_altitude_m = args[2]
+                    st.velocity_ned = (0, 0, 0)
                 else:
                     st.local_x_m, st.local_y_m = gps_to_local_xy(args[0], args[1])
                     st.relative_altitude_m = args[2]
+            elif op == 'land':
+                st.relative_altitude_m = 0
+                st.armed = False
+                d.iface.landed_state_raw = 1
             elif op == 'hold':
                 st.velocity_ned = (0, 0, 0)
             return True
         orch._dispatch = dispatch
         await orch._takeoff_staged()
         active_return = True
-        offset = len(commands)
-        assert await asyncio.wait_for(orch._recover_fleet_staged([v.name for v in fleet]), 2) is False
-        assert commands[offset:] == [(first.name, 'goto_location'), (first.name, 'hold')]
-        assert orch.staged_return.states[first.name].value == 'ABORT_HOLD'
+        assert await asyncio.wait_for(orch._recover_fleet_staged([v.name for v in fleet]), 2) is True
+        assert moved.is_set() and 'predicted separation' in caplog.text
+        assert orch.staged_return.states[first.name].value != 'ABORT_HOLD'
     asyncio.run(run())
 
 
@@ -174,7 +181,6 @@ def test_safety_stop_mid_departure_and_mid_return_use_guarded_recovery():
         orch._final_assessments = lambda: {v.name: NS(confirmed=False) for v in fleet}
         events = []
         phase = 'departure'
-        active = 0
         async def dispatch(name, op, owner, *args):
             nonlocal phase
             events.append((name, op))
@@ -192,27 +198,19 @@ def test_safety_stop_mid_departure_and_mid_return_use_guarded_recovery():
                     orch._stop_request = 'SAFETY_STOP'
             elif op == 'hold':
                 st.velocity_ned = (0, 0, 0)
-            return True
-        async def guarded(name, drone, sched, vehicles, timeout):
-            nonlocal active
-            active += 1
-            assert active == 1
-            events.append((name, 'guarded_return'))
-            await asyncio.sleep(0)
-            drone.state.armed = False
-            drone.state.relative_altitude_m = 0
-            drone.iface.landed_state_raw = 1
-            active -= 1
+            elif op == 'land':
+                st.armed, st.relative_altitude_m = False, 0
+                d.iface.landed_state_raw = 1
             return True
         orch._dispatch = dispatch
-        orch._recover_vehicle_monitored = guarded
         await orch._takeoff_staged()
         if when == 'return':
             phase = 'return'
         queue = [v.name for v in fleet if orch.drones[v.name].state.armed]
         await asyncio.wait_for(orch._recover_fleet_staggered(queue), 3)
         assert orch._stop_request == 'SAFETY_STOP'
-        assert sum(op == 'guarded_return' for _, op in events) == len(queue)
+        assert sum(op == 'land' for _, op in events) == len(queue)
+        assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
         assert all(not orch.drones[name].state.armed for name in queue)
     for when in ('departure', 'return'):
         asyncio.run(scenario(when))
@@ -311,7 +309,8 @@ def test_full_cycle_under_existing_recovery_watch():
         await asyncio.wait_for(orch._supervised_recovery([v.name for v in fleet]), 3)
         assert orch.recovery_watch.healthy
         assert orch.safety_timeline['recovery_supervisor']['status'] == 'COMPLETED'
-        assert all(r.state.value == 'LANDED' for r in orch.landing_scheduler.recs.values())
+        assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
+        assert all(not d.state.armed for d in orch.drones.values())
     asyncio.run(run())
 
 

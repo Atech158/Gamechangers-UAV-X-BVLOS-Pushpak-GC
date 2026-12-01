@@ -96,8 +96,11 @@ class SafetyConfig:
     geofence: GeofenceConfig = field(default_factory=GeofenceConfig)
     battery: BatteryConfig = field(default_factory=BatteryConfig)
     separation_guard: str = "none"
+    predictive_checks_mode: str = "enforce"
 
     def __post_init__(self) -> None:
+        if self.predictive_checks_mode not in ("warn", "enforce"):
+            raise ValueError(f"unknown predictive_checks_mode: {self.predictive_checks_mode!r}")
         if self.separation_guard not in ("none", "brake_backoff"):
             raise ValueError(f"unknown separation_guard: {self.separation_guard!r}")
         if self.separation_guard == "brake_backoff" and self.max_flight_speed_mps > 5.0:
@@ -128,6 +131,8 @@ class PointOfInterest:
     local_y_m: float = 0.0
     relative_altitude_m: float = 0.0
     spawn_time_s: float = 0.0
+    manifest_west_edge_midpoint: bool = False
+    manifest_position_bound: bool = False
 
 
 class RandomPOIGenerator:
@@ -421,6 +426,7 @@ class MissionConfig:
     perception: PerceptionConfig = field(default_factory=PerceptionConfig)
     mesh: MeshConfig = field(default_factory=MeshConfig)
     flight_backend: FlightBackendConfig = field(default_factory=FlightBackendConfig)
+    evaluation_params_path: Optional[str] = None
 
 
 def load_mission_config(
@@ -435,6 +441,10 @@ def load_mission_config(
 
     with open(path, "r", encoding="utf-8") as f:
         raw: Dict[str, Any] = yaml.safe_load(f)
+
+    evaluation_path = raw.get("evaluation_params_path")
+    if evaluation_path is not None and (not isinstance(evaluation_path, str) or not evaluation_path.strip()):
+        raise ValueError("evaluation_params_path must be a non-empty path")
 
     # Mission Info
     m = raw["mission"]
@@ -466,6 +476,7 @@ def load_mission_config(
         min_separation_m=float(s.get("min_separation_m", MIN_SEPARATION_M)),
         max_flight_speed_mps=float(s.get("max_flight_speed_mps", MAX_FLIGHT_SPEED_MPS)),
         separation_guard=str(s.get("separation_guard", "none")),
+        predictive_checks_mode=str(s.get("predictive_checks_mode", "enforce")),
         max_poi_reporting_latency_s=float(s.get("max_poi_reporting_latency_s", MAX_POI_REPORTING_LATENCY_S)),
         speed_noise_tolerance_mps=float(s.get("speed_noise_tolerance_mps", 0.0)),
         geofence=GeofenceConfig(
@@ -558,6 +569,7 @@ def load_mission_config(
                     local_y_m=ly,
                     relative_altitude_m=rel_alt,
                     spawn_time_s=float(p.get("spawn_time_s", 0.0)),
+                    manifest_west_edge_midpoint=bool(p.get("manifest_west_edge_midpoint", False)),
                 )
             )
 
@@ -706,5 +718,6 @@ def load_mission_config(
         perception=perception_cfg,
         mesh=mesh_cfg,
         flight_backend=fb_cfg,
+        evaluation_params_path=evaluation_path,
     )
 

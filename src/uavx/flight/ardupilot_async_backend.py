@@ -83,10 +83,12 @@ class AsyncArduPilotBackend:
         companion_heartbeat_sysid: Optional[int] = None,
         world_origin_geo: Optional[Tuple[float, float]] = None,
         native_rtl_tolerance_m: Optional[float] = None,
+        predictive_warn: bool = False,
     ):
         self.vehicle = vehicle
         self.uav_id = uav_id or vehicle.name
         self.spawn_enu: Tuple[float, float, float] = tuple(float(c) for c in vehicle.spawn_enu[:3])  # type: ignore[assignment]
+        self.predictive_warn = predictive_warn
         self.return_alt_m = float(return_alt_m)
         self.max_altitude_m = float(max_altitude_m)
         self.max_speed_mps = float(max_speed_mps)
@@ -124,7 +126,8 @@ class AsyncArduPilotBackend:
         self.safe_landing_zone = safe_landing_zone
         # Energy-aware by default; a policy passed in explicitly is used exactly as given.
         self.rts_policy = rts_policy or RtsPolicy(endurance_s=float(max_flight_time_s),
-                                                  cruise_speed_mps=self.speed_command_mps)
+                                                  cruise_speed_mps=self.speed_command_mps,
+                                                  predictive_warn=predictive_warn)
         self._rts_attempts = 0
         self.forced_land_requested = False
         self.companion_heartbeat_sysid = companion_heartbeat_sysid
@@ -275,7 +278,10 @@ class AsyncArduPilotBackend:
             try:
                 try:
                     # asyncio.wait never cancels `fut` (an executor thread cannot be cancelled anyway).
-                    done, _ = await asyncio.wait({fut}, timeout=deadline_s)
+                    deadline = loop.time() + deadline_s
+                    done = set()
+                    while not done and loop.time() < deadline:
+                        done, _ = await asyncio.wait({fut}, timeout=min(0.01, max(0.0, deadline - loop.time())))
                 except asyncio.CancelledError:
                     await self._abort_and_drain(fut, op, "cancelled", deadline_s)
                     raise
@@ -290,7 +296,10 @@ class AsyncArduPilotBackend:
         """Signal the worker loop to stop and give it a short grace period to return."""
         logger.warning("[%s] %s %s (deadline %.1fs); aborting worker loop", self.uav_id, op, kind, deadline_s)
         self.iface.request_abort()
-        await asyncio.wait({fut}, timeout=ABORT_GRACE_S)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + ABORT_GRACE_S
+        while not fut.done() and loop.time() < deadline:
+            await asyncio.wait({fut}, timeout=min(0.01, max(0.0, deadline - loop.time())))
         if not fut.done():
             # e.g. pymavlink wait_heartbeat() inside connect() is not abortable. The single-worker
             # executor still serialises the link: later calls queue behind this one.
@@ -346,10 +355,7 @@ class AsyncArduPilotBackend:
                 raise
             except Exception as e:  # noqa: BLE001
                 logger.debug("[%s] telemetry poll error: %s", self.uav_id, e)
-            period = self.telemetry_period_s
-            if getattr(self.iface, "_companion_sysid", None) is not None:
-                period = min(period, 0.05)  # keep simulated-clock heartbeats current at 10x
-            await asyncio.sleep(period)
+            await asyncio.sleep(min(self.telemetry_period_s, 0.05))
 
     async def disconnect(self) -> None:
         if self._rts_task and not self._rts_task.done():
@@ -377,10 +383,13 @@ class AsyncArduPilotBackend:
             if not config or not config.ok:
                 detail = f"{config.status}: {config.detail}" if config else self.last_error
                 self.last_error = f"takeoff refused, speed limit not verified: {detail}"
-                logger.error("[%s] %s", self.uav_id, self.last_error)
-                return False
-            logger.info("[%s] Speed limit configured: %s (%s); commanded %.2f m/s, limit %.2f m/s",
-                        self.uav_id, config.status, config.detail, self.speed_command_mps, self.speed_limit_mps)
+                if not self.predictive_warn:
+                    logger.error("[%s] %s", self.uav_id, self.last_error)
+                    return False
+                logger.warning("[%s] Predictive pre-arm warning (mission continues): %s", self.uav_id, self.last_error)
+            else:
+                logger.info("[%s] Speed limit configured: %s (%s); commanded %.2f m/s, limit %.2f m/s",
+                            self.uav_id, config.status, config.detail, self.speed_command_mps, self.speed_limit_mps)
         await self._run_failsafe_audit()
         # The climb is bounded in autopilot time. The wall-clock figures below are only hard caps,
         # computed at the slowest supported real-time factor, because RTF can change during the climb.
@@ -440,11 +449,18 @@ class AsyncArduPilotBackend:
         return bool(await self._command("land", self.iface.land, deadline_s=wall_s + 15.0, timeout_s=wall_s,
                                         disarm_on_timeout=False))
 
+    async def disarm(self) -> bool:
+        """Request a normal, non-forced disarm."""
+        return bool(await self._command("disarm", self.iface.disarm, deadline_s=2.0))
+
     async def land_if_open_ground(self) -> bool:
         """
         Failsafe landing: LAND in place only when the last CONFIRMED position is in the manifest-derived
         open-ground zone. Over the forest or with no zone it commands nothing and returns False.
         """
+        if self.predictive_warn:
+            logger.warning("[%s] In-place landing suppressed; continuing to own pad", self.uav_id)
+            return await self.return_to_launch()
         s = self.iface.telemetry
         zone = self.safe_landing_zone
         if zone is None or not getattr(self.iface, "position_received", False) or not zone.contains(s.local_x_m, s.local_y_m):
@@ -461,6 +477,9 @@ class AsyncArduPilotBackend:
         one landing allowed on unconfirmed terrain, because the alternative is a fall when the battery
         empties. An operator's mode is still never overridden, and native RTL is never used.
         """
+        if self.predictive_warn:
+            logger.warning("[%s] Forced in-place landing suppressed; continuing to own pad", self.uav_id)
+            return await self.return_to_launch()
         mode = self.iface.telemetry.flight_mode
         if mode != "GUIDED":
             logger.critical("[%s] Forced descent not commanded: vehicle in %s, not ours to change", self.uav_id, mode)

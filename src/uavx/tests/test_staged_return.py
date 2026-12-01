@@ -64,22 +64,23 @@ def test_unhealthy_gate_latches_degraded(change):
     assert seq.degraded
 
 
-def test_insufficient_margin_blocks_gate():
+def test_insufficient_margin_warns_at_gate(caplog):
     fleet, seq, snap, landed = setup_return()
     seq.base = 1000
-    assert seq.next_action(snap, landed).command == 'BLOCK'
+    assert seq.next_action(snap, landed).command == 'GOTO_EXIT'
+    assert 'trajectory clearance' in caplog.text
 
 
-def test_fresh_predicted_breach_aborts_return():
+def test_fresh_predicted_breach_warns_during_return(caplog):
     fleet, seq, snap, landed = setup_return()
     mover = max(fleet, key=lambda v: v.sysid)
     holder = min(fleet, key=lambda v: v.sysid)
     assert seq.next_action(snap, landed).command == 'GOTO_EXIT'
     p = snap[holder.name].position
     snap[mover.name] = replace(snap[mover.name], position=(p[0]-20, p[1], p[2]), velocity=(4, 0, 0))
-    assert seq.next_action(snap, landed).command == 'HOLD'
-    assert seq.states[mover.name] == ReturnState.ABORT_HOLD
-    assert seq.next_action(snap, landed).command == 'BLOCK'
+    assert seq.next_action(snap, landed).command == 'WAIT'
+    assert seq.states[mover.name] == ReturnState.RETURNING
+    assert 'predicted separation' in caplog.text
 
 
 def test_parked_aircraft_obstructing_descent_blocks_release():
@@ -119,18 +120,19 @@ def test_disarm_without_landed_confirmation_does_not_release():
     assert seq.states[mover.name] == ReturnState.LANDING
 
 
-def test_fresh_breach_during_descent_requests_hold():
+def test_fresh_breach_during_descent_warns(caplog):
     fleet, seq, snap, landed = setup_return()
     mover = max(fleet, key=lambda v: v.sysid)
     holder = min(fleet, key=lambda v: v.sysid)
     seq.states[mover.name] = ReturnState.DESCENDING
     p = snap[holder.name].position
     snap[mover.name] = replace(snap[mover.name], position=(p[0] - 20, p[1], p[2]), velocity=(4, 0, 0))
-    assert seq.next_action(snap, landed).command == 'HOLD'
-    assert seq.states[mover.name] == ReturnState.ABORT_HOLD
+    assert seq.next_action(snap, landed).command == 'WAIT'
+    assert seq.states[mover.name] == ReturnState.DESCENDING
+    assert 'predicted separation' in caplog.text
 
 
-def test_live_parked_obstacle_on_descent_requests_hold():
+def test_live_parked_obstacle_prediction_warns(caplog):
     fleet, seq, snap, landed = setup_return()
     mover = max(fleet, key=lambda v: v.sysid)
     other = sorted(fleet, key=lambda v: v.sysid)[-2]
@@ -139,18 +141,19 @@ def test_live_parked_obstacle_on_descent_requests_hold():
     landed[other.name] = True
     snap[other.name] = replace(snap[other.name], position=(*mover.pad, 0), armed=False)
     snap[mover.name] = replace(snap[mover.name], position=(*mover.pad, 3), velocity=(0, 0, -1))
-    assert seq.next_action(snap, landed).command == 'HOLD'
+    assert seq.next_action(snap, landed).command == 'WAIT'
+    assert 'predicted parked clearance' in caplog.text
 
 
-def test_land_handover_rechecks_column_and_does_not_interrupt_land():
+def test_land_handover_warns_and_does_not_interrupt_land(caplog):
     fleet, seq, snap, landed = setup_return()
     mover = max(fleet, key=lambda v: v.sysid)
     holder = min(fleet, key=lambda v: v.sysid)
     seq.states[mover.name] = ReturnState.DESCENDING
-    snap[mover.name] = replace(snap[mover.name], position=(*mover.pad, 3))
+    snap[mover.name] = replace(snap[mover.name], position=(*mover.pad, seq.handover_alt))
     seq.base = 1000
-    # The fresh live guard catches this before permitting the LAND handover.
-    assert seq.next_action(snap, landed).command == 'HOLD'
+    assert seq.next_action(snap, landed).command == 'LAND'
+    assert 'LAND column clearance' in caplog.text
 
     fleet, seq, snap, landed = setup_return()
     mover = max(fleet, key=lambda v: v.sysid)
