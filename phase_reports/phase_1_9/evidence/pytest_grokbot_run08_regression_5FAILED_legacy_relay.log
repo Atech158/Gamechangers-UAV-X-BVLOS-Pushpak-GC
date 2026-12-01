@@ -1,0 +1,221 @@
+......................................x................................. [  5%]
+........................................................................ [ 10%]
+........................................................................ [ 15%]
+..........................................................F.F.F.......x. [ 20%]
+........................................................................ [ 26%]
+........................................................................ [ 31%]
+........................................................................ [ 36%]
+........................................................................ [ 41%]
+.....................................................F.................. [ 46%]
+........................................................................ [ 52%]
+........................................................................ [ 57%]
+........................................................................ [ 62%]
+........................................................................ [ 67%]
+........................................................................ [ 73%]
+........................................................................ [ 78%]
+........................................................................ [ 83%]
+........................................................................ [ 88%]
+...............................F........................................ [ 93%]
+........................................................................ [ 99%]
+...........                                                              [100%]
+=================================== FAILURES ===================================
+____________________ test_dijkstra_route_discovery_multihop ____________________
+
+relay_manager = <uavx.relay.relay_manager.RelayManager object at 0x735fa01082d0>
+
+    def test_dijkstra_route_discovery_multihop(relay_manager):
+        """Test 3-hop multi-hop route through elevated relays (UAV_1 -> UAV_2 -> UAV_6 -> GCS_0)."""
+        graph = {
+            "UAV_1": {
+                "UAV_2": LinkQuality(loss_rate=0.02, latency_ms=15.0, rssi_dbm=-60.0, is_connected=True, distance_m=80.0),
+            },
+            "UAV_2": {
+                "UAV_1": LinkQuality(loss_rate=0.02, latency_ms=15.0, rssi_dbm=-60.0, is_connected=True, distance_m=80.0),
+                "UAV_6": LinkQuality(loss_rate=0.05, latency_ms=20.0, rssi_dbm=-65.0, is_connected=True, distance_m=200.0),
+            },
+            "UAV_6": {
+                "UAV_2": LinkQuality(loss_rate=0.05, latency_ms=20.0, rssi_dbm=-65.0, is_connected=True, distance_m=200.0),
+                "GCS_0": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-55.0, is_connected=True, distance_m=180.0),
+            },
+            "GCS_0": {
+                "UAV_6": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-55.0, is_connected=True, distance_m=180.0),
+            }
+        }
+        relay_manager.update_connectivity_graph(graph)
+        route = relay_manager.find_route_to_gcs("UAV_1")
+>       assert route == ["UAV_1", "UAV_2", "UAV_6", "GCS_0"]
+E       AssertionError: assert None == ['UAV_1', 'UAV_2', 'UAV_6', 'GCS_0']
+
+src/uavx/tests/test_phase2_dtn_routing.py:90: AssertionError
+_____________________ test_dijkstra_failed_node_exclusion ______________________
+
+relay_manager = <uavx.relay.relay_manager.RelayManager object at 0x735fa0108550>
+
+    def test_dijkstra_failed_node_exclusion(relay_manager):
+        """Test that failed nodes from Phase 1 are excluded from Dijkstra routing."""
+        graph = {
+            "UAV_1": {
+                "UAV_2": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-50.0, is_connected=True, distance_m=50.0),
+                "UAV_8": LinkQuality(loss_rate=0.05, latency_ms=25.0, rssi_dbm=-60.0, is_connected=True, distance_m=70.0),
+            },
+            "UAV_2": {
+                "UAV_1": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-50.0, is_connected=True, distance_m=50.0),
+                "GCS_0": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-50.0, is_connected=True, distance_m=100.0),
+            },
+            "UAV_8": {
+                "UAV_1": LinkQuality(loss_rate=0.05, latency_ms=25.0, rssi_dbm=-60.0, is_connected=True, distance_m=70.0),
+                "GCS_0": LinkQuality(loss_rate=0.02, latency_ms=15.0, rssi_dbm=-55.0, is_connected=True, distance_m=150.0),
+            },
+            "GCS_0": {
+                "UAV_2": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-50.0, is_connected=True, distance_m=100.0),
+                "UAV_8": LinkQuality(loss_rate=0.02, latency_ms=15.0, rssi_dbm=-55.0, is_connected=True, distance_m=150.0),
+            }
+        }
+        relay_manager.update_connectivity_graph(graph)
+    
+        # With UAV_2 healthy -> routes through UAV_2
+        route1 = relay_manager.find_route_to_gcs("UAV_1")
+        assert route1 == ["UAV_1", "UAV_2", "GCS_0"]
+    
+        # When UAV_2 fails -> routes around through UAV_8
+        relay_manager.failed_nodes.add("UAV_2")
+        route2 = relay_manager.find_route_to_gcs("UAV_1")
+>       assert route2 == ["UAV_1", "UAV_8", "GCS_0"]
+E       AssertionError: assert None == ['UAV_1', 'UAV_8', 'GCS_0']
+
+src/uavx/tests/test_phase2_dtn_routing.py:143: AssertionError
+__________________ test_packet_routing_tick_and_ack_clearing ___________________
+
+relay_manager = <uavx.relay.relay_manager.RelayManager object at 0x735fa0108e10>
+
+    def test_packet_routing_tick_and_ack_clearing(relay_manager):
+        """Test route_packets_tick delivery, end-to-end ACK tracking, and buffer clearing."""
+        graph = {
+            "UAV_1": {
+                "UAV_2": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-50.0, is_connected=True, distance_m=50.0),
+            },
+            "UAV_2": {
+                "UAV_1": LinkQuality(loss_rate=0.01, latency_ms=10.0, rssi_dbm=-50.0, is_connected=True, distance_m=50.0),
+                "GCS_0": LinkQuality(loss_rate=0.02, latency_ms=15.0, rssi_dbm=-55.0, is_connected=True, distance_m=150.0),
+            },
+            "GCS_0": {
+                "UAV_2": LinkQuality(loss_rate=0.02, latency_ms=15.0, rssi_dbm=-55.0, is_connected=True, distance_m=150.0),
+            }
+        }
+        relay_manager.update_connectivity_graph(graph)
+    
+        # Generate packets
+        pkts = relay_manager.generate_poi_packets("UAV_1", "POI_1", priority=1, num_packets=5, now_s=100.0)
+        assert len(relay_manager.uav_buffers["UAV_1"]) == 5
+        assert len(relay_manager.pending_packets) == 5
+    
+        # Run routing tick
+        delivered = relay_manager.route_packets_tick(now_s=100.5)
+    
+>       assert len(delivered) == 5
+E       assert 0 == 5
+E        +  where 0 = len([])
+
+src/uavx/tests/test_phase2_dtn_routing.py:189: AssertionError
+----------------------------- Captured stdout call -----------------------------
+21:44:36 [INFO] (uavx.relay.relay_manager) [Relay] Generated 5 packets for POI_1 by UAV_1 (Current buffer: 5 pkts)
+------------------------------ Captured log call -------------------------------
+INFO     uavx.relay.relay_manager:relay_manager.py:314 [Relay] Generated 5 packets for POI_1 by UAV_1 (Current buffer: 5 pkts)
+_____ test_legacy_route_finder_is_unchanged_but_strict_mode_is_not_fooled ______
+
+    def test_legacy_route_finder_is_unchanged_but_strict_mode_is_not_fooled():
+        relay = relay_manager()
+        far = LinkQuality(0.0, 10.0, -60.0, True, distance_m=400.0)
+        relay.connectivity_graph = {"U1": {relay.gcs_id: far}}
+>       assert relay.find_route_to_gcs("U1") == ["U1", relay.gcs_id]              # the documented legacy behaviour
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       AssertionError: assert None == ['U1', 'GCS_0']
+E        +  where None = find_route_to_gcs('U1')
+E        +    where find_route_to_gcs = <uavx.relay.relay_manager.RelayManager object at 0x7360079ebb10>.find_route_to_gcs
+
+src/uavx/tests/test_phase2e_reporting.py:301: AssertionError
+______ test_full_mission_frames_to_gcs_with_real_perception_and_transport ______
+
+kin = <class 'uavx.tests.test_phase2g_3_camera_e2e.KinematicFake'>
+tmp_path = PosixPath('/tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0')
+
+    def test_full_mission_frames_to_gcs_with_real_perception_and_transport(kin, tmp_path):
+        orch, summary, bridge, rep = mission(tmp_path)
+        assert orch._termination_reason == "SEARCH_COMPLETE"
+        assert orch.search_result["legs"][V := "ardupilot_iris_gimbal_0"]["lanes_not_imaged"] == []
+        assert bridge.sent > 100
+        d = rep["detection_to_gcs"]
+        assert d["reports_created"] == 2                                         # each marker exactly once
+        # out of radio range while searching (115+ m from the GCS): both carried back, received with verified evidence,
+        # honestly LATE against the 10 s requirement (a relay vehicle is needed to meet it)
+        assert d["status_counts"]["LATE"] == 2 and d["status_counts"]["PENDING"] == 0
+        assert d["status_counts"]["EVIDENCE_MISSING"] == 0 and d["integrity_failures"] == 0
+>       assert d["duplicate_target_reports"] == 0 and d["duplicate_reports"] == 0
+E       assert (0 == 0 and 1 == 0)
+
+src/uavx/tests/test_phase2g_3_camera_e2e.py:352: AssertionError
+----------------------------- Captured stdout call -----------------------------
+21:53:43 [INFO] (uavx.flight.uavsim_binding) UAVSim binding: 1 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+21:53:43 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run
+21:53:43 [INFO] (uavx.swarm_orchestrator) Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=1)...
+21:53:43 [INFO] (uavx.swarm_orchestrator) Fleet connection check passed: 1/1 vehicles ({'ardupilot_iris_gimbal_0': 'OK'})
+21:53:43 [INFO] (uavx.planner.mission_planner) [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+21:53:43 [INFO] (uavx.swarm_orchestrator) Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION'}
+21:53:43 [INFO] (uavx.swarm_orchestrator) Swarm Orchestrator successfully initialized.
+21:53:43 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log started (every 0.05s): ['/tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv']
+21:53:43 [INFO] (uavx.perception.camera_source) Camera frame receiver listening on 127.0.0.1:41679
+21:53:43 [INFO] (uavx.swarm_orchestrator) Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0']], layers {'ardupilot_iris_gimbal_0': 20.0}
+21:53:43 [INFO] (uavx.swarm_orchestrator) Launch complete: 1 vehicle(s) at their layers {'ardupilot_iris_gimbal_0': 20.0}; horizontal movement released.
+21:53:43 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] Search strip x[-250, -215] y[-60, 60] at 20.0 m: 1 lanes, spacing 37.4 m, 251 m, about 50 sim-s
+21:53:43 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] connectivity LINK -> CONNECTED 
+21:53:43 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] CAMERA_FIRST_FRAME at mission t=1.3 s 
+21:53:46 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] connectivity LINK -> DISCONNECTED 
+21:53:49 [WARNING] (uavx.reporting.service) [Reporting] Marker 2 detected by ardupilot_iris_gimbal_0 at (-232.0, -19.2), confidence 0.83, sim t=123.72s
+21:53:51 [WARNING] (uavx.reporting.service) [Reporting] Marker 5 detected by ardupilot_iris_gimbal_0 at (-238.0, 36.0), confidence 0.83, sim t=134.86s
+21:53:53 [INFO] (uavx.swarm_orchestrator) Search sweep finished: SEARCH_COMPLETE {'ardupilot_iris_gimbal_0': ('COMPLETE', 1.0)}
+21:53:53 [INFO] (uavx.swarm_orchestrator) Executing graceful swarm shutdown...
+21:53:59 [INFO] (uavx.swarm_orchestrator) Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'LANDED', 'layer_m': 20.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}}
+21:53:59 [INFO] (uavx.swarm_orchestrator) Recovery confirmed: every vehicle landed and disarmed.
+21:53:59 [INFO] (uavx.telemetry.fleet_telemetry_log) Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 328}, invalid {'ardupilot_iris_gimbal_0': 0}
+21:54:01 [INFO] (uavx.swarm_orchestrator) Detection-to-GCS: 2 reports, {'WITHIN_DEADLINE': 0, 'LATE': 2, 'PENDING': 0, 'EVIDENCE_MISSING': 0, 'INVALID_TIMELINE': 0}, max 30.945 s against 10.0 s (hop model; bandwidth assumed)
+21:54:01 [INFO] (uavx.telemetry.metrics_logger) [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/metrics/mission_metrics.json
+21:54:01 [INFO] (uavx.telemetry.flight_run_logger) [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/flight_summary.json
+21:54:01 [INFO] (uavx.disturbance.scenario_manifest) [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/scenario.json
+21:54:01 [INFO] (uavx.telemetry.metrics_verifier) [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/verified_metrics_report.json
+21:54:01 [INFO] (uavx.swarm_orchestrator) === Mission Shutdown Complete ===
+------------------------------ Captured log call -------------------------------
+INFO     uavx.flight.uavsim_binding:uavsim_binding.py:273 UAVSim binding: 1 vehicle(s) [('ardupilot_iris_gimbal_0', 1, 'udp:127.0.0.1:14650')] first spawn_enu=(-356.0, -15.0, 0.20) gcs=(-365.0, 0.0) geofence x[-385, 270] y[-270, 270]
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:149 [FlightRunLogger] Initialized run recorder: /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:524 Initializing Swarm Orchestrator (sim_mode=sitl, fleet_size=1)...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:660 Fleet connection check passed: 1/1 vehicles ({'ardupilot_iris_gimbal_0': 'OK'})
+INFO     uavx.planner.mission_planner:mission_planner.py:95 [Planner] Assigned HOVER_STATION (Priority 5, Y=0.0m) to surveyor ardupilot_iris_gimbal_0 (Y=-15.0m) (non-intersecting corridor matching)
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:569 Initial surveyor assignments: {'ardupilot_iris_gimbal_0': 'HOVER_STATION'}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:572 Swarm Orchestrator successfully initialized.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:191 Fleet telemetry log started (every 0.05s): ['/tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/fleet_telemetry/telemetry_ardupilot_iris_gimbal_0.csv']
+INFO     uavx.perception.camera_source:camera_source.py:55 Camera frame receiver listening on 127.0.0.1:41679
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:936 Fleet preflight passed. Launch waves [['ardupilot_iris_gimbal_0']], layers {'ardupilot_iris_gimbal_0': 20.0}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:982 Launch complete: 1 vehicle(s) at their layers {'ardupilot_iris_gimbal_0': 20.0}; horizontal movement released.
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2747 [ardupilot_iris_gimbal_0] Search strip x[-250, -215] y[-60, 60] at 20.0 m: 1 lanes, spacing 37.4 m, 251 m, about 50 sim-s
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2982 [ardupilot_iris_gimbal_0] connectivity LINK -> CONNECTED 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:3988 [ardupilot_iris_gimbal_0] CAMERA_FIRST_FRAME at mission t=1.3 s 
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:2982 [ardupilot_iris_gimbal_0] connectivity LINK -> DISCONNECTED 
+WARNING  uavx.reporting.service:service.py:133 [Reporting] Marker 2 detected by ardupilot_iris_gimbal_0 at (-232.0, -19.2), confidence 0.83, sim t=123.72s
+WARNING  uavx.reporting.service:service.py:133 [Reporting] Marker 5 detected by ardupilot_iris_gimbal_0 at (-238.0, 36.0), confidence 0.83, sim t=134.86s
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:3046 Search sweep finished: SEARCH_COMPLETE {'ardupilot_iris_gimbal_0': ('COMPLETE', 1.0)}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4173 Executing graceful swarm shutdown...
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:1389 Staggered recovery finished: {'ardupilot_iris_gimbal_0': {'state': 'LANDED', 'layer_m': 20.0, 'reason': 'LANDED_DISARMED', 'operator_intervention': []}}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:3328 Recovery confirmed: every vehicle landed and disarmed.
+INFO     uavx.telemetry.fleet_telemetry_log:fleet_telemetry_log.py:204 Fleet telemetry log stopped: rows {'ardupilot_iris_gimbal_0': 328}, invalid {'ardupilot_iris_gimbal_0': 0}
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4092 Detection-to-GCS: 2 reports, {'WITHIN_DEADLINE': 0, 'LATE': 2, 'PENDING': 0, 'EVIDENCE_MISSING': 0, 'INVALID_TIMELINE': 0}, max 30.945 s against 10.0 s (hop model; bandwidth assumed)
+INFO     uavx.telemetry.metrics_logger:metrics_logger.py:509 [Logger] Saved mission metrics summary to /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/metrics/mission_metrics.json
+INFO     uavx.telemetry.flight_run_logger:flight_run_logger.py:373 [FlightRunLogger] Finalized flight run run. Summary: /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/flight_summary.json
+INFO     uavx.disturbance.scenario_manifest:scenario_manifest.py:73 [ScenarioManifest] Saved scenario manifest to /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/scenario.json
+INFO     uavx.telemetry.metrics_verifier:metrics_verifier.py:251 [MetricsVerifier] Saved verified mission report to /tmp/pytest-of-azureuser/pytest-134/test_full_mission_frames_to_gc0/run/verified_metrics_report.json
+INFO     uavx.swarm_orchestrator:swarm_orchestrator.py:4300 === Mission Shutdown Complete ===
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_phase2_dtn_routing.py::test_dijkstra_route_discovery_multihop
+FAILED src/uavx/tests/test_phase2_dtn_routing.py::test_dijkstra_failed_node_exclusion
+FAILED src/uavx/tests/test_phase2_dtn_routing.py::test_packet_routing_tick_and_ack_clearing
+FAILED src/uavx/tests/test_phase2e_reporting.py::test_legacy_route_finder_is_unchanged_but_strict_mode_is_not_fooled
+FAILED src/uavx/tests/test_phase2g_3_camera_e2e.py::test_full_mission_frames_to_gcs_with_real_perception_and_transport
+5 failed, 1372 passed, 2 xfailed in 1043.77s (0:17:23)

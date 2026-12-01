@@ -103,6 +103,7 @@ class CampaignConfig:
 
     @property
     def recharge_enabled(self) -> bool:
+        """Zero disables recharge; it never replenishes energy instantly."""
         return self.recharge_full_s > 0
 
 
@@ -158,6 +159,7 @@ class CampaignState:
     coverage: Optional[CoverageHistory] = None
     unresolved: Dict[int, Dict[str, Any]] = field(default_factory=dict)  # marker id -> last estimate, never forgotten
     unverified_candidates: Dict[int, Dict[str, Any]] = field(default_factory=dict)
+    in_flight: List[str] = field(default_factory=list)  # unconfirmed until the wave returns
 
 
 # ----------------------------------------------------------------------------------------------- pure decisions
@@ -203,7 +205,10 @@ def next_ready_time(cfg: CampaignConfig, state: CampaignState) -> Optional[float
 def evaluate(cfg: CampaignConfig, state: CampaignState) -> Tuple[str, str]:
     """CONTINUE | WAIT | COMPLETE | BUDGET_EXHAUSTED | FLEET_EXHAUSTED, with a reason."""
     missing = sorted(set(cfg.marker_ids) - set(state.delivered))
-    if not missing and state.sim_now_s >= cfg.last_poi_spawn_s:
+    if state.sim_now_s >= cfg.max_campaign_sim_s:
+        return "BUDGET_EXHAUSTED", f"max_campaign_sim_s {cfg.max_campaign_sim_s:.0f} reached; missing {missing}"
+    unused = [v.name for v in state.vehicles.values() if v.sorties == 0]
+    if not missing and not unused and state.sim_now_s >= cfg.last_poi_spawn_s:
         return "COMPLETE", "every marker delivered and POI spawning is over"
     if len(state.waves) >= cfg.max_waves:
         return "BUDGET_EXHAUSTED", f"max_waves {cfg.max_waves} reached; missing {missing}"
@@ -274,8 +279,12 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
             # credit with the lane's START time: the conservative (older) end of the observation
             try:
                 x0 = float(lane["x"])
-                if state.coverage.credit_segment((x0, float(lane["y0"])),
-                                                 (float(lane.get("x1", x0)), float(lane["y1"])), hw, t0):
+                a = (x0, float(lane["y0"]))
+                b = (float(lane.get("x1", x0)), float(lane["y1"]))
+                if lane.get("coverage_kind") == "MARKER_ONLY":
+                    for cell in state.coverage.segment_cells(a, b, hw):
+                        state.coverage.unresolved[cell] = max(state.coverage.unresolved.get(cell, 0.0), t0)
+                elif state.coverage.credit_segment(a, b, hw, t0):
                     merged += 1
             except (KeyError, TypeError, ValueError, CoverageHistoryError):
                 rejected += 1
@@ -304,6 +313,7 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
             del state.unresolved[m]               # delivered later: resolved
     state.waves.append({"index": req.index, "vehicles": list(req.vehicles), "known_in": list(req.known_reported_marker_ids),
                         "coverage_lanes_merged": merged, "coverage_lanes_rejected": rejected,
+                        "marker_only_lanes": [dict(l) for l in res.observed_lanes if l.get("coverage_kind") == "MARKER_ONLY"],
                         "termination": res.termination_reason, "recovery": res.recovery_status,
                         "delivered": list(res.delivered_marker_ids), "detected": list(res.detected_marker_ids),
                         "sim_end_s": res.sim_end_s, "flown_s": dict(res.flown_s),
@@ -392,7 +402,7 @@ class MissionCampaign:
                 "config": {**asdict(self.cfg), "marker_ids": list(self.cfg.marker_ids)},
                 "delivered_marker_ids": list(s.delivered),
                 "missing_marker_ids": sorted(set(self.cfg.marker_ids) - set(s.delivered)),
-                "sim_now_s": s.sim_now_s, "waves": s.waves,
+                "sim_now_s": s.sim_now_s, "waves": s.waves, "in_flight_unconfirmed": list(s.in_flight),
                 "vehicles": {n: asdict(v) for n, v in s.vehicles.items()}}
 
     def _save(self) -> None:
@@ -452,12 +462,16 @@ class MissionCampaign:
                               list(s.unverified_candidates.values()))
             logger.info("Campaign wave %d: %s (known delivered %s, sim >= %.0f s; %s)", index, vehicles, s.delivered,
                         s.sim_now_s, why)
+            s.in_flight = list(vehicles)
+            self._save()  # durable before launching: process death cannot confirm recovery
             try:
                 res = await self.run_wave(req)
             except Exception as exc:                                    # a crashed wave is a hard stop
                 s.waves.append({"index": index, "vehicles": vehicles, "error": repr(exc)})
                 s.verdict, s.detail = "STOPPED_UNSAFE", f"wave {index} raised {exc!r}: no further launch"
                 break
+            if res.recovery_status == SAFE_RECOVERY:
+                s.in_flight = []
             stop = apply_wave(cfg, s, req, res)
             self._save()
             if stop is not None:
@@ -476,7 +490,9 @@ UNSAFE_VERDICTS = ("STOPPED_UNSAFE", "STOPPED_INCONSISTENT")
 
 
 def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tuple[str, int]], run_wave: RunWave,
-                    search_extent: Optional[Tuple[float, float, float, float]] = None, **kw: Any) -> MissionCampaign:
+                    search_extent: Optional[Tuple[float, float, float, float]] = None,
+                    gcs_received_marker_ids: Iterable[int] = (), recovery_confirmed: bool = False,
+                    **kw: Any) -> MissionCampaign:
     """
     Rebuild a campaign from its record after an orchestrator/process restart. EXPLICIT only (the runner's --resume):
     nothing resumes flight by itself. Refused (CampaignResumeError) when the record is corrupt, of another schema, ended
@@ -490,18 +506,24 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
     problems: List[str] = []
     if rec.get("schema") != RECORD_SCHEMA:
         problems.append(f"record schema {rec.get('schema')!r} != {RECORD_SCHEMA}")
-    if rec.get("verdict") in UNSAFE_VERDICTS:
+    if rec.get("verdict") in UNSAFE_VERDICTS and not (recovery_confirmed and rec.get("verdict") == "STOPPED_UNSAFE" and (rec.get("waves") or [{}])[-1].get("error")):
         problems.append(f"record ended {rec.get('verdict')}: {rec.get('detail')} (operator review required)")
+    if rec.get("in_flight_unconfirmed") and not recovery_confirmed:
+        problems.append(f"unconfirmed vehicles require recovery: {rec['in_flight_unconfirmed']}")
     waves = rec.get("waves") or []
-    if waves and (waves[-1].get("error") or waves[-1].get("recovery") != SAFE_RECOVERY):
+    if waves and (waves[-1].get("error") or waves[-1].get("recovery") != SAFE_RECOVERY) and not (recovery_confirmed and waves[-1].get("error")):
         problems.append(f"last wave {waves[-1].get('index')} did not recover safely: {waves[-1].get('recovery')!r}")
     ends = [w.get("sim_end_s") for w in waves if isinstance(w.get("sim_end_s"), (int, float))]
     if any(b < a - cfg.clock_tolerance_s for a, b in zip(ends, ends[1:])):
         problems.append("wave sim end times run backwards")
+    saved_now = rec.get("sim_now_s")
+    if (not isinstance(saved_now, (int, float)) or not math.isfinite(saved_now) or saved_now < 0
+            or (ends and saved_now < max(ends) - cfg.clock_tolerance_s)):
+        problems.append("campaign clock is invalid or behind a completed wave")
     names = sorted(n for n, _ in fleet)
     if sorted((rec.get("vehicles") or {}).keys()) != names:
         problems.append("record fleet differs from this fleet")
-    delivered = rec.get("delivered_marker_ids") or []
+    delivered = list(set(rec.get("delivered_marker_ids") or []) | set(gcs_received_marker_ids))
     if not set(delivered) <= set(cfg.marker_ids):
         problems.append(f"delivered markers {delivered} not in {list(cfg.marker_ids)}")
     extent = tuple(float(v) for v in search_extent) if search_extent is not None else None
@@ -516,14 +538,15 @@ def resume_campaign(record_path: Path, cfg: CampaignConfig, fleet: Sequence[Tupl
             problems.append(f"coverage history invalid: {exc}")
     if problems:
         raise CampaignResumeError("; ".join(problems))
-    c = MissionCampaign(cfg, fleet, run_wave, search_extent=extent, **kw)
+    c = MissionCampaign(cfg, fleet, run_wave, search_extent=extent, record_path=Path(record_path), **kw)
     s = c.state
     s.delivered = sorted(int(m) for m in delivered)
     s.sim_now_s = float(rec.get("sim_now_s") or 0.0)
     s.waves = list(waves)
     if coverage is not None:
         s.coverage = coverage
-    s.unresolved = {int(k): v for k, v in (rec.get("unresolved") or {}).items()}
+    s.unresolved = {int(k): v for k, v in (rec.get("unresolved") or {}).items()
+                    if int(k) not in s.delivered}
     s.unverified_candidates = {int(c["marker_id"]): c for c in rec.get("unverified_candidates", [])}
     for n, v in (rec.get("vehicles") or {}).items():
         cv = s.vehicles[n]

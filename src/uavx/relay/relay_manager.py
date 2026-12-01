@@ -105,9 +105,10 @@ class RelayManager:
     via Dynamic Opportunistic Multi-Hop Mesh (1 to 3 hops) or local Store-and-Forward buffering.
     """
 
-    def __init__(self, config: MissionConfig, max_comm_range_m: float = 100.0, max_reporting_latency_s: float = 10.0):
+    def __init__(self, config: MissionConfig, max_comm_range_m: Optional[float] = None, max_reporting_latency_s: float = 10.0):
         self.config = config
-        self.max_comm_range_m = max_comm_range_m
+        self.max_comm_range_m = (float(config.comms.max_range_m) if max_comm_range_m is None
+                                 else max_comm_range_m)
         self.max_reporting_latency_limit_s = max_reporting_latency_s
         self.gcs_id = getattr(config.gcs, "id", "GCS_0") if hasattr(config, "gcs") else "GCS_0"
         self.roles: Dict[str, str] = {u.id: u.initial_role for u in config.fleet} if hasattr(config, "fleet") else {}

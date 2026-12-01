@@ -209,15 +209,17 @@ def main():
     except Exception as e:
         logger.critical("Failed to load mission config: %s. Nothing was started.", e)
         sys.exit(2)
-    if args.evaluation_params:
-        from uavx.competition import apply_evaluation_params, load_evaluation_params
-        params = load_evaluation_params(args.evaluation_params)
-        logger.info("Evaluation parameters: %s", params)
-        for finding in apply_evaluation_params(params, config):
+    from uavx.competition import (apply_evaluation_params, clarification_findings,
+                                  evaluation_params_path, load_evaluation_params)
+    params_path = evaluation_params_path(args.evaluation_params)
+    try:
+        params = load_evaluation_params(params_path)
+        logger.info("Evaluation parameters from %s: %s", params_path, params)
+        for finding in apply_evaluation_params(params, config) + clarification_findings(params):
             logger.warning("Evaluation parameters: %s", finding)
-        from uavx.competition import clarification_findings
-        for finding in clarification_findings(params):
-            logger.warning("Evaluation parameters vs organizer clarifications: %s", finding)
+    except (OSError, ValueError) as e:
+        logger.critical("Failed to load evaluation parameters from %s: %s. Nothing was started.", params_path, e)
+        sys.exit(2)
     # Load disturbances from CLI arguments or disturbance file
     disturbances_input = None
     if args.disturbance_file:
