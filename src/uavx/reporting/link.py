@@ -76,7 +76,8 @@ class ReportLink:
     def __init__(self, relay: RelayManager, gcs: GcsReportReceiver, positions: Callable[[], Dict[str, Position]],
                  gcs_position: Position, config: Optional[ReportLinkConfig] = None, reference: ClockSource = ClockSource.WORLD_SIM,
                  event_sink: Optional[Callable[[str, Any], None]] = None, seed: int = 0,
-                 message_filter: Optional[Callable[[_Message, str], Optional[str]]] = None):
+                 message_filter: Optional[Callable[[_Message, str], Optional[str]]] = None,
+                 ack_channel: Optional[Callable[[str, float], Optional[float]]] = None):
         self.relay = relay
         self.gcs = gcs
         self.positions = positions
@@ -87,6 +88,9 @@ class ReportLink:
         self._rng = random.Random(seed)
         # Fault hook for tests: returns "DROP" or "CORRUPT" to apply to a message about to be delivered.
         self._filter = message_filter
+        # Return delay in simulated seconds, or None to lose this ACK.
+        self._ack_channel = ack_channel or (lambda packet_id, now_s: 0.0)
+        self._pending_acks: List[Tuple[float, str]] = []
         self._queues: Dict[str, Deque[_Message]] = {}
         self._active: Dict[str, _Transfer] = {}
         self._packets: Dict[str, Tuple[ReportPacket, bytes, str]] = {}   # at the source, until acknowledged
@@ -126,7 +130,8 @@ class ReportLink:
 
     def _gcs_limit(self) -> float:
         """The direct GCS<->UAV radius; `max_range_m` if the caller has not configured a separate one."""
-        return self.config.max_range_m if self.config.gcs_range_m is None else self.config.gcs_range_m
+        return (self.config.max_range_m if self.config.gcs_range_m is None
+                else min(self.config.max_range_m, self.config.gcs_range_m))
 
     def _limit_for(self, a: str, b: str) -> float:
         """The range cutoff that applies to a link: the direct-GCS radius if either end is the GCS, else R_COMM."""
@@ -152,8 +157,10 @@ class ReportLink:
                     graph[a][b] = LinkQuality(0.0, self.config.hop_latency_s * 1000.0, -60.0, distance <= limit, distance)
         return graph
 
-    def _route_from(self, node: str, nodes: Dict[str, Position], destination: str) -> Optional[List[str]]:
+    def _route_from(self, node: str, nodes: Dict[str, Position], destination: Optional[str] = None) -> Optional[List[str]]:
         """Routes REPORT/EVIDENCE to the GCS via RelayManager's router; routes an ACK to its source UAV directly."""
+        if destination is None:
+            destination = self.relay.gcs_id
         if destination == self.relay.gcs_id:
             ceiling = max(self.config.max_range_m, self._gcs_limit())
             return self.relay.find_route_to_gcs(node, graph=self._graph(nodes), max_range_m=ceiling)
@@ -235,12 +242,16 @@ class ReportLink:
     # ------------------------------------------------------------------ one tick of simulated time
     def tick(self, now_s: float) -> None:
         nodes = self._positions()
+        self._deliver_acks(now_s, nodes)
         self._finish_or_abort_transfers(now_s, nodes)
         self._start_transfers(now_s, nodes)
         self._resend_unacknowledged(now_s)
 
     def _finish_or_abort_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:
-        for sender, transfer in list(self._active.items()):
+        for sender, transfer in sorted(list(self._active.items()),
+                                       key=lambda item: (item[1].finish_s, item[1].message.kind != "ACK")):
+            if sender not in self._active:
+                continue  # A completed ACK may have cancelled this transfer.
             if sender not in nodes or transfer.to_node not in nodes:
                 del self._active[sender]
                 self._bump_hop_abort(transfer.message)
@@ -297,35 +308,50 @@ class ReportLink:
         if message.kind == "REPORT":
             self.gcs.on_report(message.packet, now_s)
             if self.gcs.is_confirmed(message.packet_id):
-                self._acknowledge(message.packet_id, now_s)
+                self._queue_ack(message.packet_id, now_s)
             return
         blob = message.blob
         if fault == "CORRUPT" and blob:
             blob = bytes([blob[0] ^ 0xFF]) + blob[1:]
         if self.gcs.on_evidence(message.packet_id, blob, now_s):
-            self._acknowledge(message.packet_id, now_s)
+            self._queue_ack(message.packet_id, now_s)
         elif message.packet_id in self.gcs.reports:
             # Rejected evidence: the GCS asks for it again instead of waiting for the timeout.
             self._resend(message.packet_id, now_s, evidence_only=True)
 
-    def _acknowledge(self, packet_id: str, now_s: float) -> None:
-        """
-        Queue a real ACK at the GCS, destined for the source. It must itself travel hop by hop (see
-        `_point_to_point_route`); `_packets` is only popped - stopping resends - once it actually arrives
-        (`_ack_delivered`), never on send. One ACK attempt per packet: it is not retried if lost in transit.
-        """
-        entry = self._packets.get(packet_id)
-        if entry is None or packet_id in self._ack_sent:
+    def _queue_ack(self, packet_id: str, now_s: float) -> None:
+        if packet_id not in self._packets or packet_id in self._ack_sent:
             return
+        delay = self._ack_channel(packet_id, now_s)
+        if delay is None:
+            return
+        if not math.isfinite(delay) or delay < 0:
+            raise ValueError("ACK channel delay must be finite and nonnegative")
         self._ack_sent.add(packet_id)
-        source = entry[2]
-        self._queues.setdefault(self.relay.gcs_id, deque()).append(
-            _Message("ACK", packet_id, ACK_BYTES, source))
+        self._pending_acks.append((now_s + delay, packet_id))
+
+    def _deliver_acks(self, now_s: float, nodes: Dict[str, Position]) -> None:
+        pending, self._pending_acks = self._pending_acks, []
+        for due, packet_id in pending:
+            if due > now_s:
+                self._pending_acks.append((due, packet_id))
+                continue
+            entry = self._packets.get(packet_id)
+            if entry is not None:
+                self._queues.setdefault(self.relay.gcs_id, deque()).append(
+                    _Message("ACK", packet_id, ACK_BYTES, entry[2]))
 
     def _ack_delivered(self, message: _Message, now_s: float) -> None:
         packet_id = message.packet_id
+        if packet_id not in self._packets:
+            return
         self._acked[packet_id] = now_s
         self._packets.pop(packet_id, None)
+        for node, queue in self._queues.items():
+            self._queues[node] = deque(m for m in queue if m.packet_id != packet_id)
+        for node, transfer in list(self._active.items()):
+            if transfer.message.packet_id == packet_id:
+                del self._active[node]
         self._emit("AckReceivedBySource", {"packet_id": packet_id, "received_by_uav_at_s": now_s})
 
     def _start_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:

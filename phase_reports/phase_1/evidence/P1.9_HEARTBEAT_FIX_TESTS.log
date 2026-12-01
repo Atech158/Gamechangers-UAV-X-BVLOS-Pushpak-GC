@@ -1,0 +1,54 @@
+Requested combined run interrupted after stalling in test_return_restarts_after_telemetry_loss_once_the_link_is_back; progress:
+.......F......................x......................................... [ 20%]
+.......................
+P1.9, Phase 1.1 E-D1 and first-flight excluding -k cli (tail):
+            if family == -1:
+                family = AF_INET
+            if type == -1:
+                type = SOCK_STREAM
+            if proto == -1:
+                proto = 0
+>       _socket.socket.__init__(self, family, type, proto, fileno)
+E       PermissionError: [Errno 1] Operation not permitted
+
+/usr/lib/python3.14/socket.py:236: PermissionError
+=========================== short test summary info ============================
+FAILED src/uavx/tests/test_p1_9_bcd.py::test_object_detector_failure_mid_sweep_marks_remaining_lanes_marker_only
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_passes_when_the_autopilot_notices_and_sends_only_heartbeats
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw0-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw1-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw2-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_fails_when_the_loss_would_go_unnoticed[kw3-did NOT announce]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_refuses_an_armed_vehicle_and_never_withholds_there
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_drill_stops_at_once_if_the_vehicle_becomes_armed
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_covers_every_mode
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_silent_autopilot_is_never_quiet
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_frozen_autopilot_clock_is_never_quiet
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_brief_failsafe_between_samples_is_seen
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_an_orphaned_child_ends_instead_of_holding_sysid_250
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_short_observation_or_missing_mode_is_not_complete[kw0]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_short_observation_or_missing_mode_is_not_complete[kw1]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_fails_closed[kw0]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_fails_closed[kw1]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_independent_verifier_fails_closed[kw2]
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_a_partial_verification_is_not_a_pass
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_frozen_event_loop_with_a_live_link_thread_still_trips_the_autopilot
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_real_backend_runs_the_drill
+FAILED src/uavx/tests/test_phase1_1_ed1_link_failsafe.py::test_an_audit_that_cannot_be_read_replaces_the_previous_one
+FAILED src/uavx/tests/test_phase1_1_first_flight.py::test_abrupt_process_death_ends_the_companion_heartbeat_and_is_reported_stale
+23 failed, 180 passed, 23 deselected, 1 xfailed in 112.36s (0:01:52)
+
+Phase 2D excluding three return-retry cases:
+........................................................................ [ 61%]
+.............................................                            [100%]
+117 passed, 3 deselected in 23.77s
+
+Three return-retry cases separately, 12 s timeout each:
+test_return_restarts_after_telemetry_loss_once_the_link_is_back exit=124
+.                                                                        [100%]
+1 passed in 0.38s
+test_return_does_not_restart_while_the_link_is_still_down exit=0
+test_return_restarts_are_bounded exit=124
+
+First-flight -k cli: timeout after 45 s; two tests passed, next case test_cli_exit_codes[FLEET_PREFLIGHT_FAILED-2] stalled; subsequent selected cases not run:
+..

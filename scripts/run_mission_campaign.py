@@ -88,11 +88,17 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
 
     base = load_mission_config(a.config)
-    if a.evaluation_params:
-        from uavx.competition import apply_evaluation_params, clarification_findings, load_evaluation_params
-        params = load_evaluation_params(a.evaluation_params)
+    from uavx.competition import (apply_evaluation_params, clarification_findings,
+                                  evaluation_params_path, load_evaluation_params)
+    params_path = evaluation_params_path(a.evaluation_params)
+    try:
+        params = load_evaluation_params(params_path)
+        logger.info("Evaluation parameters from %s: %s", params_path, params)
         for finding in apply_evaluation_params(params, base) + clarification_findings(params):
             logger.warning("Evaluation parameters: %s", finding)
+    except (OSError, ValueError) as e:
+        logger.error("Failed to load evaluation parameters from %s: %s. Nothing was started.", params_path, e)
+        return 2
     if not base.flight_backend.search_sweep or base.flight_backend.uavsim_vehicles is None:
         logger.error("A campaign needs the hardened search profile (flight_backend.search_sweep + uavsim_vehicles)")
         return 2

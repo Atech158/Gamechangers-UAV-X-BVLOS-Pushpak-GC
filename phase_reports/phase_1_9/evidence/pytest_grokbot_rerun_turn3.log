@@ -1,0 +1,5 @@
+# Grokbot re-run outside sandbox 2026-11-26T20:27:12Z, 8a86200 + Codex turn 3 working tree
+562 passed, 2 xfailed in 502.24s (0:08:22)
+Files: test_p1_9_*.py test_p1_7_acceptance test_p1_8_acceptance test_phase1_1_ed1_link_failsafe test_phase1_1_first_flight test_phase2_dtn_routing test_phase2d_compliance test_phase2d_fix_competition test_phase2e_reporting test_phase2e_targets_and_integration test_phase2h_4_campaign test_phase2h_5_coverage test_phase4_integration tests/test_phase2f_runbook_safety_gates
+Outside repo: ~/meity_grand_challenge/test/params.yaml R_COMM 50 -> 100 (owner t28u); original backed up at ~/grokbot_runs/backup/meity_test_params.yaml.orig_50m sha256 c733919a...; meity repo left uncommitted (it has other pre-existing uncommitted changes).
+7a0f7ad4808205e03e2fb54788187eddbaeff7c08db4a65327d254f2b1c8e49d  /home/azureuser/meity_grand_challenge/test/params.yaml

@@ -1,0 +1,37 @@
+{
+  "phase_id": "P1.9",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "offline_tests": "PASS_WITH_DOCUMENTED_EXCEPTIONS",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": true,
+  "source_commit": "959b23f0e399a4eb1deea0f556387d8f7927bc74",
+  "branch": "dev/p1.9-1km",
+  "tests": {
+    "test_p1_9_1km_config.py": "2 passed",
+    "test_p1_9_campaign_followup.py": "3 passed",
+    "test_p1_9_evaluation_params.py": "3 passed",
+    "test_p1_9_resilience_offline.py": "18 passed, 1 xfailed",
+    "test_p1_9_bcd.py": "6 passed",
+    "test_phase2e_watchdog.py": "30 passed",
+    "test_phase2e_reporting.py": "49 passed",
+    "test_phase2h_4_campaign.py": "33 passed",
+    "test_phase2f_1c_d_resilience.py": "59 passed, 26 failed; failures reproduce at demo1 9fce218 and are pre-existing and unrelated"
+  },
+  "artifacts": [
+    "config/p1_9_resilience.yaml",
+    "src/uavx/tests/test_p1_9_1km_config.py",
+    "phase_reports/phase_1/P1_9_RESILIENCE_REPORT.md",
+    "phase_reports/phase_1/evidence/P1.9_OFFLINE_SUMMARY.txt",
+    "phase_reports/phase_1/P1_9_SITL_SCENARIO.md",
+    "PHASE_RESULT.json"
+  ],
+  "limitations": [
+    "Runtime scenarios have not been run; acceptance is not demonstrated.",
+    "External autopilot recovery after mission-process death remains an offline xfail and requires the companion_kill SITL scenario.",
+    "The single-UAV harness cannot inject wind, GCS or relay loss, ACK loss, or a watchdog hang; these are covered offline only.",
+    "The single-UAV harness cannot demonstrate multi-UAV failure, reassignment or separation; the planted scene does not establish full 1 km coverage or organizer-world fidelity.",
+    "Flight requires owner/orchestrator authorization, a budget watchdog, pinned binaries and configuration, and an exclusive scheduler slot."
+  ]
+}

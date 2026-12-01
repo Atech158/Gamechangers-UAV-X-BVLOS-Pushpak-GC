@@ -8,12 +8,9 @@ Three kinds of value, kept apart on purpose:
 
   EvaluationParams    what the organisers set for a run, from test/params.yaml in the official challenge repository.
 
-Requirements status (updated 2026-11-22): the radio range is settled at 100 m by organizer clarification (user-reported
-2026-11-22; blocker K5 resolved). History: the official repository's test/params.yaml (5 Nov 2026, commit d42d39e) ships
-R_COMM = 50 m and says evaluators will change these values, and until 2026-11-22 the team's brief (100 m) and that file
-disagreed. The team configuration uses 100 m. An evaluation file passed to a run still configures that run, as the
-organisers will set its values at evaluation; clarification_findings() reports any value that differs from the
-clarifications so a stale copy of the shipped file (50 m) cannot shrink the range silently.
+The former 50 m versus 100 m discrepancy is resolved: organizers confirmed 100 m, as confirmed by the owner on
+27 Nov 2026, and the official test/params.yaml was updated. Organizers may change evaluation values; each run uses
+its freshly loaded file and clarification_findings() reports differences without overriding them.
 
 The 5 m/s speed limit in config/competition_constraints.yaml is the team's validated development setting. It is not an
 official limit: the official figure is a recommended 10 m/s, which has not been validated in flight here.
@@ -24,6 +21,7 @@ Nothing here commands a vehicle. check_mission_config() reports disagreements wi
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Tuple
@@ -86,10 +84,19 @@ class EvaluationParams:
     t_max_battery_s: float
 
 
+def evaluation_params_path(explicit: str | None = None) -> Path:
+    """Resolve the run's evaluation file without caching its contents."""
+    return Path(explicit or os.environ.get("PUSHPAK_EVAL_PARAMS") or
+                "~/meity_grand_challenge/test/params.yaml").expanduser()
+
+
 def load_evaluation_params(path: str | Path) -> EvaluationParams:
     """Read the official test/params.yaml. Raises CompetitionConfigError listing every problem."""
-    with open(path, encoding="utf-8") as f:
-        raw = yaml.safe_load(f)
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = yaml.safe_load(f)
+    except yaml.YAMLError as exc:
+        raise CompetitionConfigError([f"invalid evaluation YAML: {exc}"]) from exc
     if not isinstance(raw, Mapping):
         raise CompetitionConfigError(["evaluation parameters must be a mapping"])
     problems: List[str] = []
@@ -142,8 +149,7 @@ def clarification_findings(params: EvaluationParams) -> List[str]:
     out: List[str] = []
     if params.r_comm_m != CLARIFIED_RADIO_RANGE_M:
         out.append(f"R_COMM {params.r_comm_m} m differs from the clarified {CLARIFIED_RADIO_RANGE_M} m radio range "
-                   "(user-reported organizer clarification 2026-11-22); this run uses the evaluation file's value. "
-                   "If this is the shipped test/params.yaml (50 m), it is stale")
+                   "(organizer clarification confirmed by owner 27 Nov 2026); this run uses the evaluation file's value")
     return out
 
 

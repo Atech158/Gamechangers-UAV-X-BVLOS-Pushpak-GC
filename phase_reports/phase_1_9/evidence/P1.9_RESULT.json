@@ -1,0 +1,118 @@
+{
+  "phase_id": "P1.9",
+  "workstream": "mission",
+  "verdict": "OFFLINE_PASS_RUNTIME_PENDING",
+  "status": "OFFLINE_PASS_RUNTIME_PENDING",
+  "evidence_grade": "VERIFIED",
+  "source_commit": "e46fc80",
+  "run_class": "offline_unit",
+  "timestamp_utc": "2026-11-26T23:09:15.958899+00:00",
+  "runtime": "NOT_RUN",
+  "tests": {
+    "p1_9_bcd_final": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_bcd.py src/uavx/tests/test_p1_9_campaign_followup.py src/uavx/tests/test_p1_9_evaluation_params.py src/uavx/tests/test_p1_9_resilience_offline.py src/uavx/tests/test_phase2h_1b_relay_mission.py src/uavx/tests/test_phase2g_1_search_sweep.py -q",
+      "passed": 66,
+      "failed": 0,
+      "xfailed": 1,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_bcd_final.log",
+      "note": "Closes gaps B and D: two new tests in test_p1_9_bcd.py drive the real SwarmOrchestrator (relay search mission for B, camera-enabled search sweep for D); no production code changed. Supersedes p1_9/p1_9_campaign_followup/working_tree_targeted counts below for B/D status."
+    },
+    "p1_9": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py -q",
+      "passed": 23,
+      "failed": 0,
+      "xfailed": 1,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9.log",
+      "note": "Collected before the final camera-gap test was added; see follow-up test log."
+    },
+    "p1_7": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2e_reporting.py src/uavx/tests/test_phase2_dtn_routing.py src/uavx/tests/test_phase2d_fix_competition.py src/uavx/tests/test_phase2e_targets_and_integration.py src/uavx/tests/test_p1_7_acceptance.py -q",
+      "passed": 159,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.7.log",
+      "note": "External Grokbot run before follow-up changes; prior sandbox socket-denied log preserved separately."
+    },
+    "p1_8": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
+      "passed": 31,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.8.log"
+    },
+    "modules": {
+      "command": "rg -l 'swarm_orchestrator|safety_watchdog' src/uavx/tests -g 'test*.py' | xargs (pytest per file, 50s timeout)",
+      "files_invoked": 23,
+      "passed": 544,
+      "failed": 30,
+      "xfailed": 1,
+      "skipped": 0,
+      "timed_out_files": 7,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_modules.log",
+      "note": "Counts only completed summaries; UDP and camera sockets denied by sandbox. Timeout files incomplete; SIGTERM may be handled by mission tests."
+    },
+    "p1_9_campaign_followup": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_campaign_followup.py -q",
+      "passed": 3,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_campaign_followup.log"
+    },
+    "lease_and_combined": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_phase1_1_ed1_link_failsafe.py src/uavx/tests/test_p1_9_*.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
+      "passed": 127,
+      "failed": 21,
+      "xfailed": 1,
+      "note": "21 failures are socket creation denied by sandbox; thawed-mission regression passed. This run preceded the new follow-up test file."
+    },
+    "grokbot_rerun": {
+      "passed": 1337,
+      "xfailed": 2,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_grokbot_rerun_run07.log",
+      "note": "User-provided out-of-sandbox result at 3be2e81; predates working-tree changes."
+    },
+    "working_tree_targeted": {
+      "command": "PYTHONPATH=$PWD/src:$PWD ~/uavx-env/bin/python -m pytest src/uavx/tests/test_p1_9_*.py src/uavx/tests/test_phase2h_4_campaign.py src/uavx/tests/test_p1_8_acceptance.py -q",
+      "passed": 59,
+      "xfailed": 1,
+      "failed": 0,
+      "log": "phase_reports/phase_1_9/evidence/pytest_P1.9_working_tree.log",
+      "note": "Combined suite; the final routing proof was also rerun separately after its test was strengthened."
+    },
+    "run09_regressions": {
+      "passed": 4,
+      "failed": 1,
+      "note": "Four routing tests passed; camera e2e failed at socket bind with EPERM and requires Grokbot rerun."
+    }
+  },
+  "artifacts": [
+    "phase_reports/phase_1_9/P1_9_RESILIENCE_REPORT.md",
+    "phase_reports/phase_1_9/P1_9_FAULT_MATRIX.md",
+    "phase_reports/phase_1_9/evidence/sha256sums_P1.9.txt",
+    "phase_reports/phase_1_9/decisions/P1.7_P1.8_ENGINEERING_DECISIONS_chatgpt_20261127.md"
+  ],
+  "blockers": [
+    "E (runtime-only): watchdog fallback behavior and simultaneous multi-vehicle descent on real hardware; closed by staged flight W-E-D1-01",
+    "F (runtime-only): actual autopilot response to companion/process death; closed by staged Spot fault-injection test (kill companion process, record link-loss response and safe outcome)"
+  ],
+  "next_action": "No further offline work identified for this card. Run W-E-D1-01 (E) and the staged Spot fault-injection test (F) under run-specific user-approved authorization; only the policy scheduler may choose the next phase.",
+  "vm_states_verified": false,
+  "cloud_spend_verified": false,
+  "gap_status": {
+    "A": "PASS_OFFLINE_MODEL",
+    "B": "PASS_OFFLINE_SAME_TICK_PRECEDENCE",
+    "C": "PASS_OFFLINE_RECEIPT_RECONCILIATION",
+    "D": "PASS_OFFLINE_MARKER_ONLY_CLASSIFICATION",
+    "E": "RUNTIME_ONLY_REMAINING",
+    "F": "RUNTIME_ONLY_REMAINING"
+  },
+  "fault_class_closure": {
+    "stale_or_foreign_telemetry": "PASS_OFFLINE",
+    "mission_crash": "PASS_OFFLINE (runtime remainder shared with F)",
+    "safety_tick_hang": "PASS_OFFLINE (runtime remainder shared with E)",
+    "gcs_relay_loss_and_partition": "PASS_OFFLINE",
+    "sensor_camera_model_fault": "PASS_OFFLINE (camera e2e passes externally at e46fc80, 1443 passed; this sandbox's own socket restriction is not a code gap)",
+    "rtf_degradation_or_prearm_abort": "PASS_OFFLINE",
+    "bounded_cleanup_and_logging": "PASS_OFFLINE (hard process death / durable logs under blocked I/O are runtime-only)"
+  },
+  "note": "B and D closed in this worktree (dev/p1-9) on top of e46fc80 by test_p1_9_bcd.py; no production code changed. See P1_9_FAULT_MATRIX.md 'B and D closed offline' section and P1_9_RESILIENCE_REPORT.md for the same.",
+  "source_tree": "working tree (dev/p1-9, B/D offline closure)"
+}

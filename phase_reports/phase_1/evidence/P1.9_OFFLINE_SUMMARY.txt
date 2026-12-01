@@ -1,0 +1,16 @@
+P1.9 offline preparation, 2026-11-27 UTC
+Branch dev/p1.9-1km; source HEAD 2ec7c9d0d1034eea63ba309da76a87bf7a373cef. Working tree is uncommitted.
+Verdict PARTIAL; runtime NOT_RUN; acceptance NOT_DEMONSTRATED; ready_for_sim false pending resolution of failures and prerequisites.
+
+config/p1_9_resilience.yaml is based on P1.6's single-searcher configuration. It uses GCS x=-615, fence x=-650..520 and y=-520..520; manifest ROI supplies sweep and coverage geometry. Plan budget enforcement and 20 m separation remain enabled. The two t166u preflight gates are disabled in this YAML only; their code defaults remain enabled. No production safety code changed.
+
+Python /home/azureuser/uavx-env/bin/python; PYTHONPATH=/home/azureuser/uavx-wt-p1.9-1km/src:/home/azureuser/uavx-wt-p1.9-1km
+- python -m pytest -q src/uavx/tests/test_p1_9_1km_config.py: 1 passed in 0.23s.
+- python -m pytest -q src/uavx/tests/test_p1_9_1km_config.py src/uavx/tests/test_phase2f_1c_d_resilience.py src/uavx/tests/test_phase2f_1c_e_recovery_supervisor.py: interrupted after progress stalled; four failures had appeared, no final counts. See P1.9_RESILIENCE_TESTS.log.
+- python -m pytest -xq src/uavx/tests/test_phase2f_1c_d_resilience.py: 34 passed, 1 failed. The first failing battery-stop test expects CONFIRMED_LANDED_DISARMED but receives DISARMED_ATTENTION_REQUIRED after a safety stop. See P1.9_FIRST_FAILURE.log. This is an unresolved test/behavior discrepancy; no safety status was weakened.
+- python -m pytest -q src/uavx/tests/test_phase1_1_ed1_link_failsafe.py src/uavx/tests/test_phase2e_watchdog.py: 105 passed, 21 failed in 37.03s. Failures were socket creation PermissionError (EPERM); see P1.9_LINK_WATCHDOG_TESTS.log. The link suite was mistakenly attempted without scheduler confirmation; sandbox denied socket creation, so no socket drill ran. Do not retry shared-port tests without an exclusive slot.
+
+No simulator was started and no vehicles were armed. Mocked checks do not establish actual fault recovery. Mission-process crash liveness detection does not itself protect aircraft after process death. GCS/relay loss, sensor faults, safety tick hangs, RTF degradation, cleanup and logging require complete authorized fault-case evidence. Policy/handoff/schema paths named by the card are absent in this worktree, so dependencies and schema compliance cannot be verified. Run-specific flight authorization, budget watchdog, pinned binary/config and exclusive scheduler slot remain prerequisites. No critical failure is waived.
+
+SHA256 config: 88373e313fba884631c13c9bbe5d119775922a90b607313f4aabc42fcc4a4151
+SHA256 test: 24fe07fe4b53251b65443d0d5f20d1579e5e0911785f08dd0b7c0b2f343740b6
