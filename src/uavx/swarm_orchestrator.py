@@ -8182,7 +8182,9 @@ class SwarmOrchestrator:
         if getattr(self, "demo1_evidence", None) is not None:
             report["demo1"] = self.demo1_evidence.summary()
             self.demo1_evidence.close()
-        service.close()
+        reason = str(self._termination_reason or "unknown")
+        event = "end" if reason in {"COMPLETED", "ALL_POIS_COMPLETED", "SEARCH_COMPLETE", "SHORT_HOP_COMPLETE"} else "abort"
+        service.close(mission_event=event, note=reason)
         summary.frame_coverage = self.frame_coverage.stats() if self.frame_coverage is not None else None
         summary.detection_to_gcs = report
         block = report["detection_to_gcs"]

@@ -160,8 +160,8 @@ class MissionReportingService(DetectionReportingService):
         except Exception:  # noqa: BLE001
             self.object_errors += 1
 
-    def close(self) -> None:
+    def close(self, mission_event: str = "end", note: str = "Reporting stopped") -> None:
         diag = getattr(self, "diag", None)
         if diag is not None:
             diag.close()
-        super().close()
+        super().close(mission_event=mission_event, note=note)
