@@ -48,7 +48,8 @@ COMPANION_HEARTBEAT_SIM_S = 1.0    # FS_GCS_TIMEOUT is measured in simulated sec
 COMPANION_POLL_WALL_S = 0.05      # at 10x, at most 0.5 simulated seconds between polls
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
 # Health, command, and attitude evidence must originate at the autopilot component.
-AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT", "ATTITUDE")
+AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT", "ATTITUDE", "SYSTEM_TIME")
+COMPANION_HEARTBEAT_WARNING_FRACTION = 0.6
 SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
 TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
 
@@ -146,6 +147,8 @@ class ArduPilotFlightInterface:
         self._companion_sysid: Optional[int] = None
         self._companion_hb_last = -math.inf
         self._companion_hb_last_sim: Optional[float] = None
+        self.companion_hb_max_wall_gap = 0.0
+        self.companion_hb_max_sim_gap = 0.0
         self.companion_heartbeats_sent = 0
         # E-D1: None = not gated (legacy). Otherwise heartbeats are sent only until this monotonic time.
         self._companion_lease_until: Optional[float] = None
@@ -346,15 +349,28 @@ class ArduPilotFlightInterface:
             return
         now = time.monotonic()
         sim = self.autopilot_time_s
+        wall_gap = now - self._companion_hb_last
+        sim_gap = (sim - self._companion_hb_last_sim
+                   if sim is not None and self._companion_hb_last_sim is not None else 0.0)
+        estimated_gap = max(0.0, sim_gap)
         sim_due = sim is not None and (self._companion_hb_last_sim is None
                     or sim < self._companion_hb_last_sim
-                    or sim - self._companion_hb_last_sim >= COMPANION_HEARTBEAT_SIM_S)
-        if sim_due or now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
+                    or sim_gap >= COMPANION_HEARTBEAT_SIM_S)
+        if sim_due or wall_gap >= COMPANION_HEARTBEAT_WALL_S:
+            self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
+                                          mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+            if math.isfinite(wall_gap):
+                self.companion_hb_max_wall_gap = max(self.companion_hb_max_wall_gap, wall_gap)
+                self.companion_hb_max_sim_gap = max(self.companion_hb_max_sim_gap, estimated_gap)
+                timeout = self.param_values.get("FS_GCS_TIMEOUT", 5.0)
+                if not math.isfinite(timeout) or timeout <= 0:
+                    timeout = 5.0
+                log = logger.warning if estimated_gap >= COMPANION_HEARTBEAT_WARNING_FRACTION * timeout else logger.debug
+                log("[%s] Companion heartbeat gap: wall %.3f s, estimated sim %.3f s (timeout %.2f s)",
+                    self.uav_id, wall_gap, estimated_gap, timeout)
             self._companion_hb_last = now
             self._companion_hb_last_sim = sim
             self.companion_heartbeats_sent += 1
-            self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
-                                          mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
 
     def point_camera_nadir(self) -> None:
         """Point the gimbal camera straight down (UAVSim manual section 5.2). It stays until commanded otherwise."""
@@ -580,6 +596,8 @@ class ArduPilotFlightInterface:
     def isolation_diagnostics(self) -> Dict[str, Any]:
         """Per-vehicle MAVLink isolation evidence for the mission summary (JSON-safe)."""
         return {
+            "companion_heartbeat_max_wall_gap_s": self.companion_hb_max_wall_gap,
+            "companion_heartbeat_max_sim_gap_s": self.companion_hb_max_sim_gap,
             "bound_sysid": self.sysid, "target_system": self._target_system, "target_component": self._target_component,
             "connect_error": self.connect_error,
             "foreign_heartbeats_at_connect": len(self.foreign_heartbeats),
@@ -698,7 +716,7 @@ class ArduPilotFlightInterface:
                     continue
             now = time.time()
             boot_ms = getattr(msg, "time_boot_ms", None)
-            if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE"):
+            if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE", "SYSTEM_TIME"):
                 self.autopilot_time_s = boot_ms / 1000.0
                 self._maybe_send_companion_heartbeat()
 
@@ -873,7 +891,7 @@ class ArduPilotFlightInterface:
             if text.startswith(SECONDARY_FAILSAFE_TEXTS) and "Cleared" not in text:
                 self.failsafe_announcements += 1
 
-    def set_mode(self, mode: str, timeout_s: float = 15.0) -> bool:
+    def set_mode(self, mode: str, timeout_s: float = 15.0, *, mission_land: bool = False) -> bool:
         """
         Switch ArduPilot flight mode (e.g. 'GUIDED', 'STABILIZE', 'LAND', 'LOITER').
         """
@@ -890,6 +908,7 @@ class ArduPilotFlightInterface:
         logger.info("[%s] Setting flight mode to %s (id %d)...", self.uav_id, mode, mode_id)
         self._last_guided_target = None
         self._conn.set_mode(mode_id)
+        self._mission_land_mode_requested = mission_land and mode == "LAND"
 
         deadline = time.time() + timeout_s
         while time.time() < deadline:
@@ -900,6 +919,8 @@ class ArduPilotFlightInterface:
             self._sleep(0.1)
 
         logger.warning("[%s] Timed out waiting for mode %s; current is %s", self.uav_id, mode, self._telemetry.flight_mode)
+        if mission_land:
+            self._mission_land_mode_requested = False
         return False
 
     def arm(self, wait_timeout_s: float = 45.0, force: bool = False) -> bool:
@@ -1176,7 +1197,8 @@ class ArduPilotFlightInterface:
         `disarm_on_timeout=False` (async backend) never sends a disarm while possibly still airborne.
         """
         logger.info("[%s] Initiating landing...", self.uav_id)
-        if not self.set_mode("LAND", timeout_s=8.0):
+        self._mission_land_mode_requested = False
+        if not self.set_mode("LAND", timeout_s=8.0, mission_land=True):
             # Fallback to MAV_CMD_NAV_LAND
             self._conn.mav.command_long_send(
                 self._target_system, self._target_component,

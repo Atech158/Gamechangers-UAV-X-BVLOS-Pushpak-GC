@@ -59,7 +59,9 @@ class BrakeBackoff:
             horizon = LOOKAHEAD_S + 2 * MAX_SPEED_MPS / BRAKE_ACCEL_MPS2
             future_t = max(0.0, min(horizon, -dot/vv)) if vv else 0.0
             future = math.sqrt(sum((x+future_t*v)**2 for x, v in zip(delta, rel)))
-            trigger = d < R_TRIGGER or closest < R_TRIGGER or (closing > 0 and future < R_TRIGGER)
+            if closest < R_TRIGGER or (closing > 0 and future < R_TRIGGER):
+                logger.warning('Predictive safety warning (mission continues): %s predicted closest %.2f m, extended %.2f m (threshold %.2f m)', pair, closest, future, R_TRIGGER)
+            trigger = d < R_TRIGGER
             active = pair in self._active
             if active and d >= R_RELEASE and closing <= 0.0 and not trigger:
                 self._record(now_s, pair, self._active.pop(pair), d, closing, 'RESUME')

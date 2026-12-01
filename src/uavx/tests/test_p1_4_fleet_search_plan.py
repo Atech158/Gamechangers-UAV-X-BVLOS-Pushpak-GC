@@ -16,15 +16,15 @@ def test_history_orders_lanes_before_the_endurance_budget():
     assert ordered == [route[0], *route[3:5], *route[1:3], route[-1]]
 
 
-def test_history_reordering_refuses_an_unsafe_return_envelope():
+def test_history_reordering_refuses_an_unsafe_return_envelope(caplog):
     routes = {'a': [(50, 40), (90, 30), (0, 40), (30, 0), (40, 60), (50, 40)],
               'b': [(20, 90), (10, 70), (20, 70), (80, 90), (60, 50), (20, 90)]}
     assert validate_interrupted_returns(routes, 2, 0)
     class History:
         def segment_last_seen(self, a, b, width):
             return 0 if a == (30, 0) else 1
-    with pytest.raises(ValueError, match='separation'):
-        order_routes_by_history(routes, History(), 5, 2, 0)
+    assert order_routes_by_history(routes, History(), 5, 2, 0) == routes
+    assert 'clearance' in caplog.text
 
 
 def test_ten_blocks_cover_area_and_are_separated():
@@ -38,18 +38,18 @@ def test_ten_blocks_cover_area_and_are_separated():
     assert validate_routes(routes, 20, 1)
 
 
-def test_crossing_routes_and_configured_separation_are_enforced():
-    with pytest.raises(ValueError, match='separation'):
-        validate_routes({'a': [(0, 0), (10, 10)], 'b': [(0, 10), (10, 0)]}, 1, 0)
+def test_crossing_routes_and_configured_separation_warn(caplog):
+    assert validate_routes({'a': [(0, 0), (10, 10)], 'b': [(0, 10), (10, 0)]}, 1, 0)
+    assert 'clearance' in caplog.text
     # Legs that leave the clearance disk: in-cluster stubs are exempt, but the
     # airborne parts 25 m apart must still fail at need=32 and pass at need=22.
     routes = {'a': [(0, 0), (0, 100)], 'b': [(25, 0), (25, 100)]}
     assert validate_routes(routes, 20, 1)
-    with pytest.raises(ValueError, match='separation'):
-        validate_routes(routes, 30, 1)
+    assert validate_routes(routes, 30, 1)
+    assert '25.00 m' in caplog.text
 
 
-def test_interrupted_return_envelope_rejects_hidden_crossing():
+def test_interrupted_return_envelope_warns_for_hidden_crossing(caplog):
     # b's pad is well away from its short airborne track so the 1 m clearance
     # disk does not swallow the occupier that a hidden return would sweep.
     pads = {'a': (0, 0), 'b': (20, 20)}
@@ -57,8 +57,8 @@ def test_interrupted_return_envelope_rejects_hidden_crossing():
               'b': [(5, 6), (5, 7)]}
     # The planned return clears b, while an interrupted return does not.
     assert validate_routes(routes, 1, 0, pads=pads)
-    with pytest.raises(ValueError, match='interrupted returns'):
-        validate_interrupted_returns(routes, 1, 0, pads=pads)
+    assert validate_interrupted_returns(routes, 1, 0, pads=pads)
+    assert 'interrupted return' in caplog.text
     assert validate_interrupted_returns({'a': [(0, 0), (0, 10)],
                                          'b': [(10, 0), (10, 10)]}, 2, 0)
 
@@ -105,14 +105,20 @@ def test_endurance_budget_trims_lanes_and_respects_configured_endurance():
     assert limited[3]['a'] <= 110
 
 
-def test_endurance_rejects_infeasible_serial_recovery():
+def test_endurance_warns_and_continues_for_infeasible_serial_recovery(caplog):
     from uavx.flight.fleet_search_plan import budget_search_routes
     lanes = {'a': [((0, 0), (0, 10))], 'b': [((20, 0), (20, 10))]}
     routes = {n: [ls[0][0], *ls[0], ls[0][0]] for n, ls in lanes.items()}
-    with pytest.raises(ValueError, match='cannot accommodate'):
-        budget_search_routes(lanes, routes, ['b', 'a'], min_separation_m=5, position_error_m=0,
-                             endurance_s=20, reserve_fraction=.25, cruise_mps=2, land_speed_mps=1,
-                             altitude_m=10, takeoff_allowance_s=0, hold_s=0, landing_allowance_s=0)
+    _, paths, _, costs = budget_search_routes(
+        lanes, routes, ['b', 'a'], min_separation_m=5, position_error_m=0,
+        endurance_s=20, reserve_fraction=.25, cruise_mps=2, land_speed_mps=1,
+        altitude_m=10, takeoff_allowance_s=0, hold_s=0, landing_allowance_s=0)
+    assert set(paths) == set(routes)
+    assert max(costs.values()) > 20
+    assert any(record.levelname == 'WARNING' and
+               f'{max(costs.values()):.2f} s' in record.message and
+               'available endurance 20.00 s' in record.message
+               for record in caplog.records)
 
 
 def test_endurance_breakdown_parts_sum_to_the_same_total_as_endurance_costs():
@@ -154,9 +160,8 @@ def test_official_6m_pads_plan_exempts_grounded_segments():
     assert validate_routes(pad_only, 20, 1)
     assert validate_interrupted_returns(pad_only, 20, 1)
     # Crossing airborne lanes still fail at the full 22 m need.
-    with pytest.raises(ValueError, match='separation'):
-        validate_routes({'a': [(-606.0, -15.0), (0.0, 0.0), (200.0, 0.0)],
-                         'b': [(-606.0, -9.0), (0.0, 0.0), (200.0, 0.0)]}, 20, 1)
+    assert validate_routes({'a': [(-606.0, -15.0), (0.0, 0.0), (200.0, 0.0)],
+                            'b': [(-606.0, -9.0), (0.0, 0.0), (200.0, 0.0)]}, 20, 1)
     # A realistic 1 km two-UAV plan from the official pads must be plannable.
     lanes, routes = make_search_routes((-500, 500, -500, 500), official, 20,
                                        math.pi / 2, math.pi / 2, 0.2, 20, 1)

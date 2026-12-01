@@ -90,7 +90,7 @@ def main(argv=None) -> int:
     base = load_mission_config(a.config)
     from uavx.competition import (apply_evaluation_params, clarification_findings,
                                   evaluation_params_path, load_evaluation_params)
-    params_path = evaluation_params_path(a.evaluation_params)
+    params_path = evaluation_params_path(a.evaluation_params or base.evaluation_params_path)
     try:
         params = load_evaluation_params(params_path)
         logger.info("Evaluation parameters from %s: %s", params_path, params)

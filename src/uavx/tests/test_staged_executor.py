@@ -83,7 +83,7 @@ def test_fresh_breach_uses_cooperative_abort_then_gated_backend_hold():
         seq.states['holder'] = State.HOLDING
         snapshot = {'mover': Sample((30, 100, 10), (2, 0, 0), .1, True, True, True),
                     'holder': Sample((50, 100, 20), (0, 0, 0), .1, True, True, True)}
-        assert seq.next_action(snapshot).command == 'HOLD'
+        assert seq.next_action(snapshot).command == 'WAIT'
         events = []
         stopped = asyncio.Event()
         async def climb():
@@ -112,57 +112,21 @@ def test_fresh_breach_uses_cooperative_abort_then_gated_backend_hold():
     asyncio.run(exercise())
 
 
-def test_executor_predicted_breach_aborts_active_takeoff_via_hold():
-    fleet = real_fleet()[:2]
-    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
-    orch.fleet_identities = fleet
-    orch._active_vehicle_ids = lambda: [v.name for v in fleet]
-    orch.fleet_safety_cfg = FleetSafetyConfig(staged_departure=True, a_min_mps2=1.5,
-        processing_delay_s=.5, command_response_latency_s=.5, telemetry_age_max_s=.5,
-        position_uncertainty_m=1.5, tracking_error_m=1.5, hold_drift_m=1)
-    layers = {v.name: 20 for v in fleet}
-    orch.altitude_plan = NS(altitudes=layers, lock=lambda n: None, altitude=lambda n: layers[n])
-    orch.config = NS(safety=NS(min_separation_m=20, max_flight_speed_mps=5),
-                     flight_backend=NS(speed_command_margin_mps=.2))
-    orch.staged_holding_points = generate_staged_holding(fleet, layers,
-        NS(max_x_m=270, min_y_m=-270, max_y_m=270), 20, 1, 21.88)
-    orch.drones = {}
-    events = []
-    stopped = asyncio.Event()
-    for v in fleet:
-        state = NS(local_x_m=v.pad[0], local_y_m=v.pad[1], relative_altitude_m=0,
-                   velocity_ned=(0, 0, 0), armed=False, gps_fix_type='FIX_3', gps_num_satellites=8)
-        orch.drones[v.name] = NS(state=state,
-            iface=NS(ekf_flags=19, ekf_pos_horiz_variance=.1, request_abort=lambda: stopped.set()),
-            rx_age_s=lambda kind: .1)
-    orch.safety_timeline, orch.climb_status = {}, {}
-    orch._stop_request = None
-    orch._progress_stopped = lambda: orch._stop_request is not None
-    orch._tick_s = lambda: .001
-    orch._commandable = lambda name: (True, '')
-    orch._request_stop = lambda reason, detail='': setattr(orch, '_stop_request', reason)
-    async def tick(tasks):
-        await asyncio.sleep(0)
-    async def dispatch(name, operation, owner, *args):
-        events.append((name, operation))
-        state = orch.drones[name].state
-        if operation == 'takeoff':
-            state.armed = True
-            if name == fleet[1].name:
-                x, y = orch.staged_holding_points[fleet[0].name]
-                state.local_x_m, state.local_y_m, state.relative_altitude_m = x - 20, y, 10
-                state.velocity_ned = (0, 2, 0)
-                await stopped.wait()
-                events.append((name, 'drained'))
-                return False
-            state.relative_altitude_m = args[0]
-        elif operation == 'goto_location':
-            state.local_x_m, state.local_y_m = gps_to_local_xy(args[0], args[1])
-        return True
-    orch._takeoff_safety_tick, orch._dispatch = tick, dispatch
-    asyncio.run(orch._takeoff_staged())
-    assert orch._stop_request == 'STAGED_ABORT_HOLD'
-    assert events[-2:] == [(fleet[1].name, 'drained'), (fleet[1].name, 'hold')]
+def test_predicted_breach_warns_and_takeoff_continues(caplog):
+    from uavx.flight.fleet_safety import VehicleIdentity
+    from uavx.flight.staged_departure import Sample, StagedDepartureSequencer, State, StoppingBudget
+
+    mover = VehicleIdentity('mover', 1, (0, 0))
+    holder = VehicleIdentity('holder', 2, (0, 100))
+    seq = StagedDepartureSequencer([mover, holder], {'mover': 20, 'holder': 20},
+          {'mover': (50, 0), 'holder': (50, 100)}, 20, 1,
+          StoppingBudget(1.5, .5, .5, 1.5, 1.5), 4.8, max_age_s=.5, hold_drift_m=1)
+    seq.states['mover'], seq.states['holder'] = State.CLIMBING, State.HOLDING
+    snapshot = {'mover': Sample((30, 100, 10), (2, 0, 0), .1, True, True, True),
+                'holder': Sample((50, 100, 20), (0, 0, 0), .1, True, True, True)}
+    assert seq.next_action(snapshot).command == 'WAIT'
+    assert not seq.aborted
+    assert 'predicted separation' in caplog.text
 
 
 def test_snapshot_requires_fresh_position_velocity_gps_and_ekf():

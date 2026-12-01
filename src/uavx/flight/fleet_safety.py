@@ -44,10 +44,18 @@ class FleetSafetyConfig:
     layer_tolerance_m: float = 1.5         # "at layer" when |alt - layer| <= this
     climb_timeout_wall_s: float = 240.0    # per vehicle, wall seconds (RTF about 0.3-0.6)
     recovery_timeout_wall_s: float = 900.0 # per vehicle return + descent, wall seconds
+    recovery_tier_base_m: float = 15.0
+    recovery_tier_step_m: float = 25.0
+    recovery_cycle_sim_s: float = 30.0  # predictive serial-slot estimate
+    recovery_stall_timeout_s: float = 120.0
     min_takeoff_battery_pct: float = 60.0
     max_concurrent_descents: int = 1
     # Phase 1.1 first-flight gates. Off by default (earlier profiles unchanged); ON in config/first_flight_*.yaml.
     staged_departure: bool = False        # PROVISIONAL — pending organizer written confirmation
+    # PROVISIONAL — pending organizer written confirmation. Which route a staged departure flies to its
+    # holding point: "staged_holds" (default) is the existing serial one-mover-at-a-time fan; "fanout" plans
+    # concurrent straight/left/right/custom candidate trajectories (flight/fanout_launch.py) instead.
+    departure: str = "staged_holds"
     holding_points: Dict[str, Tuple[float, float]] = field(default_factory=dict)
     # PROVISIONAL — pending organizer written confirmation. Values must be measured.
     a_min_mps2: Optional[float] = None
@@ -72,6 +80,7 @@ class FleetSafetyConfig:
     require_flight_pins: bool = False      # --flight-pins must match commit, files, running binaries and SITL's last overlay
     min_prearm_rtf: float = 0.0            # 0 = off; measured over prearm_rtf_window_s on every vehicle's own clock
     prearm_rtf_window_s: float = 15.0      # wall seconds
+    prearm_link_wait_wall_s: float = 90.0  # startup allowance for fresh position and heartbeat
     max_pad_offset_m: float = 5.0          # strict_prearm: live position vs manifest pad (stale manifest, wrong vehicle)
 
     @classmethod
@@ -80,9 +89,11 @@ class FleetSafetyConfig:
         for key, value in (raw or {}).items():
             if not hasattr(cfg, key):
                 raise ValueError(f"Unknown fleet_safety setting {key!r}")
-            if key == "sourced_from":
+            if key in ("sourced_from", "departure"):
                 if not isinstance(value, str):
-                    raise ValueError("fleet_safety.sourced_from must be a path")
+                    raise ValueError(f"fleet_safety.{key} must be a string")
+                if key == "departure" and value not in ("fanout", "staged_holds"):
+                    raise ValueError(f"fleet_safety.departure {value!r}: fanout or staged_holds")
             elif key in ("a_min_mps2", "processing_delay_s", "command_response_latency_s", "position_uncertainty_m", "tracking_error_m", "telemetry_age_max_s", "hold_drift_m"):
                 value = None if value is None else float(value)
                 if value is not None and (not math.isfinite(value) or value < 0 or (key == "a_min_mps2" and value == 0)):
@@ -101,10 +112,15 @@ class FleetSafetyConfig:
             else:
                 value = float(value)
             setattr(cfg, key, value)
-        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "max_pad_offset_m", "telemetry_freshness_max_s"):
+        for key in ("min_prearm_rtf", "prearm_rtf_window_s", "prearm_link_wait_wall_s", "max_pad_offset_m", "telemetry_freshness_max_s"):
             v = getattr(cfg, key)
-            if not math.isfinite(v) or v < 0 or (v == 0 and key != "min_prearm_rtf"):
+            if not math.isfinite(v) or v < 0 or (v == 0 and key not in ("min_prearm_rtf", "prearm_link_wait_wall_s")):
                 raise ValueError(f"fleet_safety.{key} is not usable: {v}")
+        for key in ('recovery_tier_base_m', 'recovery_tier_step_m', 'recovery_stall_timeout_s', 'recovery_cycle_sim_s'):
+            if not math.isfinite(getattr(cfg, key)) or getattr(cfg, key) <= 0:
+                raise ValueError(f'fleet_safety.{key} must be positive and finite')
+        if cfg.recovery_tier_step_m < 25:
+            raise ValueError('fleet_safety.recovery_tier_step_m must be at least 25 m')
         if not math.isfinite(cfg.hold_speed_max_mps) or cfg.hold_speed_max_mps <= 0:
             raise ValueError('fleet_safety.hold_speed_max_mps must be positive and finite')
         if not math.isfinite(cfg.descent_land_handover_alt_m) or cfg.descent_land_handover_alt_m <= 0:

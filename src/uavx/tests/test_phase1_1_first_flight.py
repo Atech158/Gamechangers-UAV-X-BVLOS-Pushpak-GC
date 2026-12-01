@@ -241,6 +241,7 @@ def test_complete_mission_each_vehicle_gets_only_its_own_commands(pad, tmp_path,
 def test_any_failed_gate_means_no_vehicle_is_commanded(pad, tmp_path, fault, expect, path):
     fault()
     orch = make(tmp_path, path)
+    orch.fleet_safety_cfg.prearm_link_wait_wall_s = 0.01  # these faults deliberately never recover
     run(orch)
     # With a stale link the vehicle cannot even be CONFIRMED on the ground, so the final verdict is the stricter one.
     assert (orch.safety_timeline.get("termination_before_recovery") or orch._termination_reason) == "FLEET_PREFLIGHT_FAILED"

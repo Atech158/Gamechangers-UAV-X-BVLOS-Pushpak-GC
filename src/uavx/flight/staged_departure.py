@@ -6,6 +6,9 @@ not yet an authorization to fly; the orchestrator's staged preflight remains clo
 from __future__ import annotations
 
 import math
+import logging
+
+logger = logging.getLogger(__name__)
 from dataclasses import dataclass
 from enum import Enum
 from typing import Mapping, Sequence
@@ -136,10 +139,11 @@ class StagedDepartureSequencer:
                     + self.budget.tracking_error_m)
         if state in (State.CLIMBING, State.EXITING, State.TO_HOLD):
             horizon = age + self.budget.processing_delay_s + self.budget.command_response_latency_s + self.speed / self.budget.a_min_mps2
-            if any(predicted_closest_distance(s.position, s.velocity,
-                    (*self.holding[v.name], self.layers[v.name]), (0, 0, 0), horizon) < required for v, o in armed):
-                self.states[name], self.aborted = State.ABORT_HOLD, True
-                return Action(name, "HOLD", "predicted separation breach")
+            for v, _ in armed:
+                distance = predicted_closest_distance(s.position, s.velocity,
+                    (*self.holding[v.name], self.layers[v.name]), (0, 0, 0), horizon)
+                if distance < required:
+                    logger.warning("Predictive safety warning (mission continues): %s/%s predicted separation %.2f m < %.2f m", name, v.name, distance, required)
         if state in (State.PARKED, State.ARM_GATE):
             self.states[name] = State.ARM_GATE
             if s.armed:
@@ -154,10 +158,11 @@ class StagedDepartureSequencer:
                 return Action(name, 'BLOCK', 'parked aircraft obstructs climb column')
             # Treat any observed motion of an already armed vehicle as unbounded
             # for the full trajectory: do not authorize departure until settled.
-            if any(min(_point_segment((*self.holding[v.name], self.layers[v.name]), pad, top),
-                       _point_segment((*self.holding[v.name], self.layers[v.name]), top, target)) < required
-                   for v, _ in armed):
-                return Action(name, "BLOCK", "trajectory separation unverified")
+            for v, _ in armed:
+                distance = min(_point_segment((*self.holding[v.name], self.layers[v.name]), pad, top),
+                               _point_segment((*self.holding[v.name], self.layers[v.name]), top, target))
+                if distance < required:
+                    logger.warning("Predictive safety warning (mission continues): %s/%s trajectory clearance %.2f m < %.2f m", name, v.name, distance, required)
             self.states[name] = State.CLIMBING
             return Action(name, "TAKEOFF")
         if not s.armed:

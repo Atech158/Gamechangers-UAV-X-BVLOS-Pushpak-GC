@@ -40,7 +40,7 @@ def test_degraded_gps_and_ekf_warning_block_staged_progress():
     assert 'EKF variance' in orch._staged_live_guard()
 
 
-def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypatch):
+def test_staged_preflight_runs_real_budget_check_and_rejects_bad_geometry(monkeypatch):
     import uavx.swarm_orchestrator as module
     from uavx.flight.fleet_safety import VehicleIdentity
     orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
@@ -52,7 +52,7 @@ def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypa
     orch._active_vehicle_ids = lambda: ['a', 'b']
     orch.drones = {'a': NS(state=NS()), 'b': NS(state=NS())}
     orch.config = NS(safety=NS(min_separation_m=20, geofence=NS(min_x_m=-100, max_x_m=100,
-                     min_y_m=-100, max_y_m=100)), fleet=[])
+                     min_y_m=-100, max_y_m=100), battery=NS(uav_max_flight_time_s=1200.0)), fleet=[])
     orch.config.safety.max_flight_speed_mps = 5.0
     orch.config.flight_backend = NS(speed_command_margin_mps=0.2)
     orch._altitude_ceiling = lambda cfg: 40
@@ -63,10 +63,11 @@ def test_staged_preflight_refuses_unimplemented_budget_and_bad_geometry(monkeypa
     monkeypatch.setattr(module, 'fleet_preflight', lambda **kwargs: [])
     failures = orch._run_fleet_preflight()
     assert 'STAGED_RECOVERY_NOT_IMPLEMENTED' not in failures
-    assert 'STAGED_BUDGET_NOT_IMPLEMENTED' in failures
+    # Both configured holding points coincide, so geometry is rejected before any destination is usable:
+    # the real budget check (replacing the old STAGED_BUDGET_NOT_IMPLEMENTED stub) has nothing to charge.
+    assert orch.safety_timeline['departure_budget'] == {}
     orch.config.planner = NS(enforce_plan_budget=False)
     bypassed = orch._run_fleet_preflight()
-    assert 'STAGED_BUDGET_NOT_IMPLEMENTED' not in bypassed
     assert any('hold:' in problem for problem in bypassed)
     assert any('hold:' in problem for problem in failures)
     assert orch.launch_waves == [['a'], ['b']]
@@ -79,3 +80,83 @@ def test_armed_on_ground_counts_and_disarmed_parked_does_not():
     assert 'predicted separation' in orch._staged_live_guard()
     orch.drones['b'].state.armed = False
     assert orch._staged_live_guard() is None
+
+
+def test_settling_guard_preserves_live_clearance_and_telemetry():
+    orch = setup_guard()
+    assert 'predicted separation' in orch._staged_live_guard()
+    assert orch._staged_live_guard(settling=True) is None
+    orch.drones['b'].state.local_x_m = 21
+    assert 'predicted separation' in orch._staged_live_guard(settling=True)
+    orch.drones['b'].state.local_x_m = 30
+    orch.drones['b'].rx_age_s = lambda kind: 100
+    assert 'stale' in orch._staged_live_guard(settling=True)
+
+
+def test_search_stop_sends_all_holds_before_prediction_rechecked():
+    import asyncio
+    orch = setup_guard()
+    orch.fanin_plan = NS(order=('a', 'b'))
+    orch.fleet_identities = [NS(name='a'), NS(name='b')]
+    orch.parked_identities = []
+    orch._hop_emergency_landing = set()
+    orch.safety_timeline = {}
+    orch.fleet_safety_cfg.recovery_timeout_wall_s = 0
+    commands = []
+    async def dispatch(name, command, owner):
+        commands.append((name, command))
+        return True
+    orch._dispatch = dispatch
+    async def run():
+        task = asyncio.create_task(orch._recover_fanout_search(['a', 'b']))
+        await asyncio.sleep(.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    orch.fleet_identities = [NS(name='a', sysid=1, pad=(0, 0)), NS(name='b', sysid=2, pad=(30, 0))]
+    orch.staged_holding_points = {'a': (0, 0), 'b': (30, 0)}
+    orch._tick_s = lambda: .01
+    orch.recovery_watch = NS(progress=lambda *args: None)
+    orch._commandable = lambda n: (True, '')
+    asyncio.run(run())
+    assert commands[:2] == [('a', 'hold'), ('b', 'hold')]
+
+
+def test_smoke05_prediction_warns_and_search_continues(caplog):
+    orch = setup_guard()
+    orch.sim_mode = 'sitl'
+    orch._mission_phase = 'SEARCH'
+    orch.drones['b'].state.local_x_m = 48.9
+    orch.drones['a'].state.velocity_ned = (0, 5.438, 0)
+    orch.drones['b'].state.velocity_ned = (0, 0, 0)
+    orch.telemetry_map = {name: drone.state for name, drone in orch.drones.items()}
+    orch.safety = NS(check_swarm_separation=lambda *args, **kwargs: [])
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+    orch._separation_tick(1.0)
+    assert 'predicted separation 21.71 m' in caplog.text
+    assert not stops
+    assert orch._mission_phase == 'SEARCH'
+
+
+def test_measured_separation_breach_still_requests_recovery():
+    orch = setup_guard()
+    orch.sim_mode = 'sitl'
+    orch.fleet_safety_cfg.enforce_min_separation = True
+    orch.drones['b'].state.local_x_m = 19
+    orch.telemetry_map = {name: drone.state for name, drone in orch.drones.items()}
+    from uavx.safety.safety_monitor import SafetyMonitor
+    for name, state in orch.telemetry_map.items():
+        state.uav_id = name
+    orch.safety = SafetyMonitor()
+    orch.vehicle_outcomes = {}
+    orch._mission_phase = 'SEARCH'
+    orch._hop_events_seen = set()
+    orch.safety_timeline = {'safety_events': []}
+    orch._guidance_suspended = set()
+    orch._hop_recovery_required = {}
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+    orch._separation_tick(1.0)
+    assert orch.safety.min_separation_recorded_m == 19
+    assert {stop[1].split(':', 1)[0] for stop in stops if stop[0] == 'SAFETY_RECOVERY_REQUIRED'} == {'a', 'b'}
+    assert all(stop[0] in {'SAFETY_RECOVERY_REQUIRED', 'STAGED_SEPARATION_UNVERIFIED'} for stop in stops)

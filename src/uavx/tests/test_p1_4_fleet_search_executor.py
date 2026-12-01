@@ -213,15 +213,15 @@ def test_configured_r_safe_changes_the_plan(safe, tmp_path):
         make(tmp_path, cfg_for(tmp_path, r_safe=45.0))   # 40 m pads/strips cannot hold R_SAFE 45 + 2 x error
 
 
-def test_gap_revisit_planner_refuses_a_cell_that_breaks_separation():
+def test_gap_revisit_planner_refuses_a_cell_that_breaks_separation(caplog):
     routes = {"a": [(0, -20), (0, 0), (0, 100), (0, -20)], "b": [(40, -20), (40, 0), (40, 100), (40, -20)]}
     lanes = {"a": [((0, 0), (0, 100))], "b": [((40, 0), (40, 100))]}
     validate_interrupted_returns(routes, 20, 1)
     visits, unassigned = plan_gap_revisits(routes, lanes, [(1, 50), (20, 50)], 20, 1, merge_m=10, max_cells=4)
     assert visits == {"a": [(5.0, 55.0)], "b": []} and unassigned == [(25.0, 55.0)]
-    with pytest.raises(ValueError, match="separation"):
-        # the same cell is unsafe once R_SAFE is larger: returns from it come within R_SAFE of b's lane
-        plan_gap_revisits(routes, lanes, [(14, 50)], 30, 1, merge_m=30, max_cells=4)
+    visits, unassigned = plan_gap_revisits(routes, lanes, [(14, 50)], 30, 1, merge_m=30, max_cells=4)
+    assert not any(visits.values()) and unassigned == [(15.0, 45.0)]
+    assert "clearance" in caplog.text
 
 
 def test_fleet_relay_plan_flies_only_validated_search_and_station_routes(safe, tmp_path):
@@ -243,12 +243,15 @@ def test_fleet_relay_plan_flies_only_validated_search_and_station_routes(safe, t
     assert orch.safety_timeline['recovery_status'] == 'CONFIRMED_LANDED_DISARMED'
 
 
-def test_fleet_relay_crossing_is_rejected_before_launch(safe, tmp_path):
+def test_fleet_relay_crossing_is_rejected_before_launch(safe, tmp_path, caplog):
     cfg = cfg_for(tmp_path, n=3, extent=[-150.0, 150.0, -100.0, 100.0], relays=1,
                   relay_comm_range_m=100, max_search_sim_s=100)
+    cfg.safety.predictive_checks_mode = 'warn'
     cfg.gcs.local_x_m, cfg.gcs.local_y_m = -230.0, -120.0
-    with pytest.raises(ValueError, match='separation'):
-        make(tmp_path, cfg, n=3)
+    with caplog.at_level('WARNING'):
+        orch = make(tmp_path, cfg, n=3)
+    assert orch.fleet_frame_routes
+    assert any('predict' in record.message.lower() for record in caplog.records)
     assert not safe.instances
 
 
