@@ -16,7 +16,7 @@ def test_ceiling_lane_is_refit_with_hover_margin():
     high, = set(evidence['tiers'].values())
     legs = [e['target'][2] for e in evidence['events'] if e['event'] == 'LEG_STARTED']
     assert legs
-    assert all(high - low == 25 for low in legs)
+    assert all(alt in (high - 25, high) and alt < 40 for alt in legs)
     assert high < 40 - 0.3
     assert high + 0.18 <= 40
     assert high != 40

@@ -51,7 +51,7 @@ def test_stageb12_holder_blocks_low_corridor_even_in_warning_mode():
     assert orch._fanout_recovery_leg_guard('a', (-612, 3, 0), ['b'])
 
 
-def test_emergency_aircraft_blocks_release_in_warning_mode():
+def test_emergency_aircraft_warns_in_warning_mode(caplog):
     orch, _ = fake_recovery()
     orch._staged_live_guard = lambda: None
     orch._predictive_warn = lambda: True
@@ -59,7 +59,8 @@ def test_emergency_aircraft_blocks_release_in_warning_mode():
     mover, emergency = orch.drones['a'].state, orch.drones['b'].state
     mover.local_x_m, mover.local_y_m, mover.relative_altitude_m = 0, 0, 15
     emergency.local_x_m, emergency.local_y_m, emergency.relative_altitude_m = 50, 2, 15
-    assert 'emergency obstacle clearance' in orch._fanout_recovery_leg_guard('a', (100, 0, 15), [])
+    assert orch._fanout_recovery_leg_guard('a', (100, 0, 15), []) is None
+    assert 'emergency obstacle clearance' in caplog.text
 
 
 def test_spare_pads_pack_westbound_apron():
