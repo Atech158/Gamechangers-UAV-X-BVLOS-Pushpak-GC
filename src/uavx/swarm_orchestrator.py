@@ -2875,7 +2875,7 @@ class SwarmOrchestrator:
             return (name not in priority and pct > threshold, pct, distance, fleet[name].sysid, name)
         return sorted(names, key=key)
 
-    def _plan_recovery_release_wave(self, remaining, fleet, ground_completed):
+    def _plan_recovery_release_wave(self, remaining, fleet, ground_completed, *, single_fallback=False):
         """Priority-ordered pad packing for one concurrent recovery wave (repair11b_wire).
 
         Offline pad-packing only (flight/fanout_recovery.plan_recovery_wave): a free official
@@ -2906,7 +2906,7 @@ class SwarmOrchestrator:
         free_pads = [p for p in sorted(official - occupied)
                      if fence.min_x_m <= p[0] <= fence.max_x_m and fence.min_y_m <= p[1] <= fence.max_y_m
                      and math.dist(p, center) <= 150
-                     and all(math.dist(p, q) >= spacing for q in occupied)]
+                     and all(math.dist(p, q) >= (2.0 if single_fallback else spacing) for q in occupied)]
         hover_points = [(d.state.local_x_m, d.state.local_y_m) for d in self.drones.values()]
         spares = []
         for bearing in (0, 45, 90, 125, 180, 225, 270, 315):
@@ -2917,7 +2917,7 @@ class SwarmOrchestrator:
                 if (fence.min_x_m + 20 <= p[0] <= fence.max_x_m - 20
                         and fence.min_y_m + 20 <= p[1] <= fence.max_y_m - 20
                         and math.dist(p, center) <= 150
-                        and all(math.dist(p, q) >= spacing for q in occupied | official)
+                        and all(math.dist(p, q) >= (2.0 if single_fallback else spacing) for q in occupied | official)
                         and all(math.dist(p, q) >= spacing for q in spares)
                         and all(math.dist(p, q) > 2 for q in hover_points)):
                     spares.append(p)
@@ -3222,7 +3222,7 @@ class SwarmOrchestrator:
             tiers = {n: self.drones[n].state.relative_altitude_m for n in tier_names}
             evidence['tiers'] = tiers
         # Resolve close pairs using short, measured, strictly separating steps.
-        async def clearance_step(mover, target, peers, previous):
+        async def clearance_step(mover, target, peers, previous, *, advisory=False):
             st = self.drones[mover].state
             start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
             fence = self.config.safety.geofence
@@ -3265,6 +3265,7 @@ class SwarmOrchestrator:
                                                        lat, lon, target[2]))
             best = math.dist(start, target)
             closest_peer = min(previous, key=previous.get) if previous else None
+            step_started = time.monotonic()
             while True:
                 st = self.drones[mover].state
                 pos = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
@@ -3283,6 +3284,8 @@ class SwarmOrchestrator:
                         if not task.done():
                             task.cancel()
                         await safe_hold(mover)
+                        if advisory and distance >= 20.0:
+                            return False
                         raise _FanInTerminalStall()
                     previous[peer] = distance
                 distance = math.dist(pos, target)
@@ -3291,7 +3294,15 @@ class SwarmOrchestrator:
                     progress()
                 if task.done() and distance <= 1.0:
                     return bool(task.result())
-                await pause(f'{mover}: clearance step pending')
+                if advisory:
+                    if time.monotonic() - step_started >= max(1.0, current_stall_timeout()):
+                        if not task.done():
+                            task.cancel()
+                        await safe_hold(mover)
+                        return False
+                    await asyncio.sleep(interval)
+                else:
+                    await pause(f'{mover}: clearance step pending')
 
         async def resolve_close_holders():
             while True:
@@ -3330,34 +3341,31 @@ class SwarmOrchestrator:
                 evidence['events'].append({'event': 'ESCAPE_END', 'uav': a})
                 progress()
 
-            # Make room horizontally before bringing a second holder into HIGH.
+            # A 30 m horizontal margin is not a measured separation violation.
+            # Split close holders vertically where a strictly separating climb is
+            # feasible; otherwise let guarded wave packing find an outer release.
             for i, a in enumerate(tier_names):
                 for b in tier_names[i + 1:]:
                     sa, sb = self.drones[a].state, self.drones[b].state
-                    horizontal = math.hypot(sa.local_x_m - sb.local_x_m, sa.local_y_m - sb.local_y_m)
-                    if horizontal >= 30.0:
+                    if (math.hypot(sa.local_x_m - sb.local_x_m, sa.local_y_m - sb.local_y_m) >= 30.0
+                            or abs(sa.relative_altitude_m - sb.relative_altitude_m) >= 24.0):
                         continue
-                    mover = max((a, b), key=lambda n: (self.drones[n].state.relative_altitude_m,
-                                                         fleet[n].sysid, n))
-                    peer = b if mover == a else a
-                    peers = [n for n in tier_names if n != mover]
-                    while horizontal < 30.0:
-                        st, other = self.drones[mover].state, self.drones[peer].state
-                        dx, dy = st.local_x_m - other.local_x_m, st.local_y_m - other.local_y_m
-                        norm = math.hypot(dx, dy)
-                        if norm < 1e-6:
-                            dx, dy, norm = 1.0, 0.0, 1.0
+                    for mover in sorted((a, b), key=lambda n: (self.drones[n].state.relative_altitude_m,
+                                                                 fleet[n].sysid), reverse=True):
+                        st = self.drones[mover].state
+                        if high - st.relative_altitude_m <= 1.0:
+                            continue
+                        peers = [n for n in tier_names if n != mover and self.drones[n].state.armed]
                         previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
                             (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
                              self.drones[n].state.relative_altitude_m)) for n in peers}
-                        target = (st.local_x_m - 2.0 * dy / norm, st.local_y_m + 2.0 * dx / norm,
-                                  st.relative_altitude_m)
-                        if not await clearance_step(mover, target, peers, previous):
-                            await safe_hold(mover)
-                            await pause(f'{mover}: sidestep cannot increase separation')
-                        horizontal = math.hypot(st.local_x_m - other.local_x_m, st.local_y_m - other.local_y_m)
-                    evidence['events'].append({'event': 'SIDESTEP_END', 'uav': mover})
-                    progress()
+                        if await clearance_step(mover, (st.local_x_m, st.local_y_m, high),
+                                                peers, previous, advisory=True):
+                            evidence['events'].append({'event': 'HOLDER_LAYER_SPLIT', 'uav': mover})
+                            progress()
+                            break
+                    else:
+                        report(f'{a}/{b}: holder spacing deferred to wave packing')
 
 
         await resolve_close_holders()
@@ -3653,10 +3661,32 @@ class SwarmOrchestrator:
                     break
                 final_wave = checked
             if not final_wave:
-                if not remaining:
-                    break
-                await pause(last_reason)
-                continue
+                # A blocked packed wave must not hide a clear outer aircraft.
+                # Replan each candidate alone and retain all live release gates.
+                for name in self._fanout_recovery_order(remaining, fleet):
+                    for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
+                        st = self.drones[name].state
+                        current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+                        holders = sorted(remaining - {name})
+                        for layer in (low, high):
+                            route = [(current[0], current[1], layer), (*pad, layer)]
+                            projected = current
+                            for target in route + [(*pad, 0.0)]:
+                                problem = self._fanout_recovery_leg_guard(name, target, holders, start_override=projected)
+                                if problem:
+                                    last_reason = problem
+                                    break
+                                projected = target
+                            else:
+                                final_wave = [(name, holders, route, pad, bearing)]
+                                break
+                        if final_wave:
+                            break
+                    if final_wave:
+                        break
+                if not final_wave:
+                    await pause(last_reason)
+                    continue
             # Wave-mates were excluded from each other's holders above (they move
             # together, not held): their mutual packed-route clearance is proved only
             # by plan_recovery_wave's pad-to-pad separation, so flag any shortfall as a
