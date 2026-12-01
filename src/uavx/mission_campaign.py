@@ -19,8 +19,8 @@ Carried between waves:
 Completion: every expected marker delivered AND world sim time >= last_poi_spawn_s (all POIs exist by then).
 Hard stops (no further launch): a wave whose recovery is not CONFIRMED_LANDED_DISARMED; an operator stop; a wave
 that raised. Bounded: max_waves, max_campaign_sim_s (a TEAM safety bound: no official end time exists).
-Energy: recharge is permitted by the organizers, but never instant: a vehicle is ready again only after
-turnaround_s + recharge_full_s of SIM time from landing. recharge_full_s = 0 means "no recharge" (fly while energy
+Energy: recharge is permitted after confirmed landing/disarm. A vehicle is ready after
+turnaround_s + recharge_full_s of SIM time from landing; zero permits immediate recharge (fly while energy
 lasts). The runner and the sim-time source are injected, so this module never touches a simulator itself.
 """
 
@@ -56,7 +56,7 @@ class CampaignConfig:
     reserve_fraction: float = 0.25
     landing_reserve_s: float = 60.0
     min_sortie_usable_s: float = 300.0               # a vehicle with less usable airtime than this is not launched
-    recharge_full_s: float = 0.0                     # 0: no recharge; > 0: realistic full-charge duration (sim s)
+    recharge_full_s: float = 0.0                     # full-charge duration in sim seconds; zero is instant
     turnaround_s: float = 120.0                      # landed -> chargeable/ready overhead (sim s)
     max_wait_sim_s: float = 7200.0                   # longest wait for a vehicle to become ready before giving up
     wait_poll_wall_s: float = 5.0
@@ -103,8 +103,8 @@ class CampaignConfig:
 
     @property
     def recharge_enabled(self) -> bool:
-        """Zero disables recharge; it never replenishes energy instantly."""
-        return self.recharge_full_s > 0
+        """Recharge is available after confirmed recovery, including with zero delay."""
+        return True
 
 
 @dataclass
@@ -180,8 +180,9 @@ def eligible(cfg: CampaignConfig, v: CampaignVehicle, now_s: float) -> bool:
 def choose_wave(cfg: CampaignConfig, state: CampaignState) -> List[str]:
     """Up to wave_size eligible vehicles: most usable energy first, then fewest sorties, then sysid."""
     for v in state.vehicles.values():
-        refresh_charge(cfg, v, state.sim_now_s)
-    ready = [v for v in state.vehicles.values() if eligible(cfg, v, state.sim_now_s)]
+        if v.name not in state.in_flight:
+            refresh_charge(cfg, v, state.sim_now_s)
+    ready = [v for v in state.vehicles.values() if v.name not in state.in_flight and eligible(cfg, v, state.sim_now_s)]
     ready.sort(key=lambda v: (-usable_left_s(cfg, v), v.sorties, v.sysid))
     return [v.name for v in ready[:cfg.wave_size]]
 
@@ -256,8 +257,9 @@ def apply_wave(cfg: CampaignConfig, state: CampaignState, req: WaveRequest, res:
         else:
             flown = cfg.usable_per_charge_s                 # unknown -> assume the whole usable charge was used
         v.flown_since_charge_s += flown
-        v.ready_at_sim_s = state.sim_now_s + (cfg.turnaround_s + cfg.recharge_full_s if cfg.recharge_enabled
-                                              else cfg.turnaround_s)
+        v.ready_at_sim_s = state.sim_now_s + cfg.turnaround_s + cfg.recharge_full_s
+        if res.recovery_status != SAFE_RECOVERY:
+            v.retired = f"wave {req.index}: recovery unconfirmed"
         outcome = res.vehicle_outcomes.get(name)
         if outcome and outcome != "ACTIVE":
             v.retired = f"wave {req.index}: {outcome}"     # isolated/failed vehicles never fly again here

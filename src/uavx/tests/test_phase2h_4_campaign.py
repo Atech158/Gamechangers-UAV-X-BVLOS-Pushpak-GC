@@ -50,18 +50,33 @@ def test_bad_campaign_settings_are_refused(bad):
 def test_defaults_follow_the_confirmed_rules():
     c = CampaignConfig()
     assert c.last_poi_spawn_s == 1800.0 and c.marker_ids == tuple(range(10))
-    assert c.usable_per_charge_s == 840.0 and not c.recharge_enabled
+    assert c.usable_per_charge_s == 840.0 and c.recharge_enabled
 
 
 # ------------------------------------------------------------------------------------------- campaign behaviour
-def test_without_recharge_four_vehicles_run_out_and_that_is_reported():
-    # wave 0 (v0, v1): charged 840 -> spent; wave 1 (v2, v3): span 1800 - 900 = 900 -> charged 840 -> spent
+def test_instant_recharge_allows_a_later_wave_to_reuse_vehicles():
+    cfg = CampaignConfig.from_dict({"turnaround_s": 0, "recharge_full_s": 0})
     run_wave, seen = fake_runner([([0, 1, 2], 900.0, SAFE, "SEARCH_COMPLETE", {}),
-                                  ([3, 4, 5, 6, 7], 1800.0, SAFE, "SEARCH_COMPLETE", {})])
-    rec = run(MissionCampaign(CampaignConfig(), FLEET4, run_wave))
-    assert [r.vehicles for r in seen] == [["v0", "v1"], ["v2", "v3"]]
-    assert seen[1].known_reported_marker_ids == [0, 1, 2]           # no duplicate report across waves
-    assert rec["verdict"] == "FLEET_EXHAUSTED" and rec["missing_marker_ids"] == [8, 9]
+                                  ([3, 4, 5, 6, 7], 1800.0, SAFE, "SEARCH_COMPLETE", {}),
+                                  ([8, 9], 2700.0, SAFE, "SEARCH_COMPLETE", {})])
+    rec = run(MissionCampaign(cfg, FLEET4, run_wave))
+    assert [r.vehicles for r in seen] == [["v0", "v1"], ["v2", "v3"], ["v0", "v1"]]
+    assert rec["verdict"] == "COMPLETE"
+
+
+def test_instant_recharge_requires_confirmed_landing():
+    from uavx.mission_campaign import CampaignState, CampaignVehicle, WaveRequest, WaveResult, apply_wave
+    cfg = CampaignConfig.from_dict({"turnaround_s": 0, "recharge_full_s": 0, "wave_size": 1})
+    state = CampaignState({"v": CampaignVehicle("v", 1)})
+    request = WaveRequest(0, ["v"], [], 0)
+    state.in_flight = ["v"]
+    assert choose_wave(cfg, state) == []
+    result = WaveResult("SEARCH_COMPLETE", SAFE, [], [], 100, {"v": 80})
+    state.in_flight = []
+    apply_wave(cfg, state, request, result)
+    assert state.vehicles["v"].ready_at_sim_s == 100
+    assert choose_wave(cfg, state) == ["v"]
+    assert state.vehicles["v"].flown_since_charge_s == 0
 
 
 def test_with_realistic_recharge_the_first_wave_flies_again_and_the_campaign_completes():

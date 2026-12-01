@@ -18,7 +18,7 @@ import signal
 import sys
 import time
 import traceback
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
@@ -136,6 +136,16 @@ logger = logging.getLogger(__name__)
 def _endurance_deadline_exceeded(deadlines, elapsed_s):
     """Recovery starts after all search tasks finish, so honor the earliest deadline fleet-wide."""
     return bool(deadlines) and elapsed_s >= min(deadlines.values())
+
+
+def _wave_recovery_due(airtimes, recovery_times, endurance_s, reserve_fraction, cycle_s):
+    """Stop when any member must enter a worst-order serial recovery now."""
+    for name, airtime in airtimes.items():
+        queue = recovery_times[name] + sum(max(cycle_s, duration) for other, duration in recovery_times.items()
+                                           if other != name)
+        if airtime + queue >= endurance_s * (1 - reserve_fraction):
+            return True
+    return False
 
 
 def _verification_reserve_ok(elapsed, budget, batteries, critical, burn_rate, timeout, landing_reserve):
@@ -886,6 +896,8 @@ class SwarmOrchestrator:
             state = getattr(drone, 'state', None)
             if getattr(state, 'armed', None) is not False:
                 reasons.append('armed or disarmed state unconfirmed')
+            if getattr(state, 'in_air', None) is not False:
+                reasons.append('landed state unconfirmed')
             try:
                 position = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
                 if not all(math.isfinite(x) for x in position):
@@ -894,7 +906,8 @@ class SwarmOrchestrator:
                     if abs(position[2]) > .5:
                         reasons.append(f'altitude exceeds 0.5 m: {position[2]:.2f} m')
                     distance = math.dist(position[:2], identity.pad)
-                    if distance > self.fleet_safety_cfg.hold_drift_m:
+                    if (identity.name not in getattr(self, "_wave_recovered", set())
+                            and distance > self.fleet_safety_cfg.hold_drift_m):
                         reasons.append(f'off-pad by {distance:.2f} m')
             except (AttributeError, TypeError, ValueError):
                 reasons.append('non-finite or missing position')
@@ -935,6 +948,12 @@ class SwarmOrchestrator:
 
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
+        # Use freshly proved recovered poses in every preflight geometry check.
+        if getattr(self, "_wave_ids", None) is not None and not self._fanin_parked_failures():
+            self.parked_identities = [replace(v, pad=(self.drones[v.name].state.local_x_m,
+                                                       self.drones[v.name].state.local_y_m))
+                                      if v.name in getattr(self, "_wave_recovered", set()) else v
+                                      for v in self.parked_identities]
         launch = plan_launch(active, self.altitude_plan, self.fleet_safety_cfg, parked=self.parked_identities,
                              min_separation_m=self.config.safety.min_separation_m)
         horizontal = getattr(self, "horizontal_transition_plan", None)
@@ -993,6 +1012,20 @@ class SwarmOrchestrator:
                 if cfg.departure == "fanout":
                     fanout_failures = self._plan_fanout_departure(active, holding, speed, measurement_failures)
                     failures.extend(fanout_failures)
+                    # Recovered aircraft occupy their proved ground poses throughout departure.
+                    # This is a hard 3-D clearance gate even in predictive warning mode.
+                    if getattr(self, '_wave_recovered', set()):
+                        from uavx.flight.fanout_recovery import _segment_distance
+                        for name, entry in self._wave_fanout_schedule().items():
+                            points = getattr(getattr(entry, 'trajectory', None), 'points', ())
+                            for obstacle in self.parked_identities:
+                                if obstacle.name not in self._wave_recovered:
+                                    continue
+                                pose = (*obstacle.pad, 0.0)
+                                if any(_segment_distance(a.position, b.position, pose, pose)
+                                       < self.config.safety.min_separation_m
+                                       for a, b in zip(points, points[1:])):
+                                    failures.append(f'{name}: departure within minimum separation of parked {obstacle.name}')
                     if (getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False)
                             and self.search_sweep is not None):
                         self.fleet_frame_routes = None
@@ -1097,7 +1130,8 @@ class SwarmOrchestrator:
             hard = ('fleet connection check', 'duplicate vehicle identity', 'bound sysid', 'no telemetry state',
                     'already armed or airborne', 'recovery destination')
             if getattr(self, '_wave_ids', None) is not None:
-                hard += ('parked-aircraft telemetry during fan-in is not proved',)
+                hard += ('parked-aircraft telemetry during fan-in is not proved',
+                         'departure within minimum separation of parked')
             for failure in failures:
                 if not any(term in failure for term in hard):
                     logger.warning("Predictive preflight warning (mission continues): %s", failure)
@@ -3252,11 +3286,12 @@ class SwarmOrchestrator:
                         and all(math.dist(p, q) > 2 for q in hover_points)):
                     spares.append(p)
                     break
-        free_pads.extend(spares)
         current = {name: (self.drones[name].state.local_x_m, self.drones[name].state.local_y_m)
                    for name in order}
         positions = [(name, current[name]) for name in order]
         assignment = plan_recovery_wave(positions, free_pads, separation_m=max(30.0, self.config.safety.min_separation_m))
+        if not assignment:
+            assignment = plan_recovery_wave(positions, spares, separation_m=max(30.0, self.config.safety.min_separation_m))
         wave = []
         for name in order:
             pad = assignment.get(name)
@@ -6223,6 +6258,28 @@ class SwarmOrchestrator:
             if u_id not in deadline_sim_s:
                 return False
             clock.update()
+            if getattr(self, '_wave_ids', None) is not None and self._fanout_search_enabled():
+                identities = {v.name: v for v in self.fleet_identities}
+                names = list(deadline_sim_s)
+                cycle = self.fleet_safety_cfg.recovery_cycle_sim_s
+                speed = fleet_routes['endurance_budget']['cruise_mps']
+                landing = fleet_routes['endurance_budget']['landing_allowance_s']
+                reserve = max(sweep.endurance_reserve_fraction,
+                              self.config.safety.battery.critical_rth_percent / 100.0)
+                recovery = {}
+                for n in names:
+                    state = self.drones[n].state
+                    pos = (state.local_x_m, state.local_y_m)
+                    recovery[n] = math.dist(pos, identities[n].pad) / speed + landing
+                airtimes = {}
+                for n in names:
+                    start = getattr(self, '_fanout_arm_sim_s', {}).get(n)
+                    now = getattr(self.drones[n], 'sim_time_s', None)
+                    if (not isinstance(start, (int, float)) or not isinstance(now, (int, float))
+                            or not math.isfinite(start) or not math.isfinite(now) or now < start):
+                        return True
+                    airtimes[n] = now - start
+                return _wave_recovery_due(airtimes, recovery, endurance_s, reserve, cycle)
             return _endurance_deadline_exceeded(deadline_sim_s, clock.sim_elapsed_s)
 
         async def fly_to(u_id: str, x: float, y: float, alt: float, prev: Tuple[float, float]) -> Optional[str]:
@@ -7245,6 +7302,7 @@ class SwarmOrchestrator:
         original_parked = self.parked_identities
         waves = [fleet[i:i + size] for i in range(0, len(fleet), size)]
         self.safety_timeline['search_waves'] = []
+        self._wave_recovered = set()
         try:
             for wave in waves:
                 ids = [v.name for v in wave]
@@ -7275,11 +7333,14 @@ class SwarmOrchestrator:
                 await self._confirm_fleet_recovery(
                     self.flight_profile.recovery_confirm_wall_s if self.flight_profile else 0.0, ids)
                 record['recovery_status'] = self.safety_timeline.get('recovery_status')
+                if record['recovery_status'] == 'CONFIRMED_LANDED_DISARMED':
+                    self._wave_recovered.update(ids)
                 if (record['recovery_status'] != 'CONFIRMED_LANDED_DISARMED' or
                         self._progress_stopped() or self._termination_reason in PRE_MISSION_ABORTS):
                     break
         finally:
             self._wave_ids = None
+            self._wave_recovered = set()
             self.parked_identities = original_parked
 
     async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:

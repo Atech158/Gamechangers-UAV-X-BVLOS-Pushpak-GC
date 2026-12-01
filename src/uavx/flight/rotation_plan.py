@@ -6,12 +6,12 @@ Rules this is built on (primary sources, see phase_reports/phase_2H/STEP_2H_2_BA
   * UAVSim MANUAL §1: sites appear between 30 s and 30 min of sim time; the LAST ONE ALWAYS APPEARS AT EXACTLY 30 MIN.
   * test/params.yaml: T_MAX_BATTERY 20 min, R_COMM 50 m, R_SAFE 20 m, and "we will modify these at evaluation".
     UPDATE 2026-11-22 (organizer clarifications, user-reported): radio range 100 m; recharging permitted (never
-    instant); POI spawning ends at 30 min and the mission does NOT end then. Multi-sortie missions: mission_campaign.py.
+    instant allowed); POI spawning ends at 30 min and the mission does NOT end then. Multi-sortie missions: mission_campaign.py.
     competition.apply_evaluation_params() writes them into the mission config; this module takes the endurance as an
     input and never reads a constant.
   * NOT stated anywhere available: the mission end time, whether a landed UAV may be recharged or swapped, and when.
     Hence: horizon = last_site_s + late_target_window_s (explicit setting), and replenish = "none" by default
-    (one sortie per vehicle). "recharge" must be enabled explicitly with a stated full-recharge duration.
+    (one sortie per vehicle). "recharge" must be enabled explicitly; its delay may be zero.
 
 Two parts:
   plan_rotation()      offline/CHECK-phase schedule: who flies which slot when, with handover overlap, and an honest
@@ -49,7 +49,7 @@ class RotationConfig:
     handover_overlap_s: float = 30.0        # relief on station this long before the incumbent leaves
     min_useful_on_station_s: float = 60.0   # a sortie shorter than this on station is not worth a launch
     replenish: str = "none"                 # "none": one sortie per vehicle; "recharge": explicit opt-in only
-    recharge_full_s: float = 0.0            # required (> 0) with replenish = recharge; e.g. a real LiPo ~3600 s
+    recharge_full_s: float = 0.0            # full recharge delay; zero means instant on landing
     turnaround_s: float = 120.0             # landed -> ready again (on top of the recharge)
     battery_derate: float = 0.9             # fresh telemetry is trusted to this fraction only
     telemetry_stale_s: float = 5.0
@@ -82,12 +82,10 @@ class RotationConfig:
             problems.append("reserve_fraction must be in [0, 1) and battery_derate in (0, 1]")
         if min(c.landing_reserve_s, c.takeoff_allowance_s, c.late_target_window_s, c.handover_overlap_s,
                c.min_useful_on_station_s, c.turnaround_s, c.withdrawal_spacing_s, c.return_margin_s,
-               c.last_site_s) < 0:
+               c.last_site_s, c.recharge_full_s) < 0:
             problems.append("rotation times must be non-negative")
         if c.replenish not in ("none", "recharge"):
             problems.append("replenish must be 'none' or 'recharge'")
-        if c.replenish == "recharge" and c.recharge_full_s <= 0:
-            problems.append("replenish 'recharge' needs an explicit recharge_full_s > 0 (no instant recharge)")
         if c.max_concurrent_withdrawals < 1:
             problems.append("max_concurrent_withdrawals must be at least 1")
         if c.sortie_usable_s <= 0:
