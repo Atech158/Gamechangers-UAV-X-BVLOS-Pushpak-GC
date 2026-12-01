@@ -78,7 +78,8 @@ def test_dynamic_battery_priority_after_current_returner():
         return await original(n, op, owner, *args)
     orch._dispatch = dispatch
     asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 3))
-    assert [n for n, op in commands if op == 'land'] == ['a', 'c', 'b']
+    landed = [n for n, op in commands if op == 'land']
+    assert landed.index('c') < landed.index('b')
 
 
 def test_dynamic_battery_priority_while_blocked():

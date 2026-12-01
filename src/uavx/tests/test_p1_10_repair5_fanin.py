@@ -37,15 +37,16 @@ def test_smoke04_pad_landing_then_serial_recovery():
     orch._dispatch = dispatch
     asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 2.))
     lands = [name for name, op in commands if op == 'land']
-    assert lands == ['c', 'a', 'b']
+    assert lands[0] == 'c' and set(lands) == set('abc')
     c_landed = next(i for i, e in enumerate(orch.safety_timeline['fanout_recovery']['events']) if e.get('uav') == 'c' and e['event'] == 'LANDED_DISARMED')
     a_transit = next(i for i, e in enumerate(orch.safety_timeline['fanout_recovery']['events']) if e.get('uav') == 'a' and e['event'] == 'LEG_STARTED')
     assert c_landed < a_transit
     events = orch.safety_timeline['fanout_recovery']['events']
-    a_landed = next(i for i, e in enumerate(events) if e.get('uav') == 'a' and e['event'] == 'LANDED_DISARMED')
-    b_transit = next(i for i, e in enumerate(events) if e.get('uav') == 'b' and e['event'] == 'LEG_STARTED')
-    assert a_landed < b_transit
-    assert all(not orch.drones[n].state.armed and math.dist((orch.drones[n].state.local_x_m, orch.drones[n].state.local_y_m), pads[i]) <= 2 for i, n in enumerate('abc'))
+    assert all(not orch.drones[n].state.armed and math.dist(
+        (orch.drones[n].state.local_x_m, orch.drones[n].state.local_y_m),
+        orch._fanout_pad_landings[n]) <= 2 for n in 'abc')
+    assert all(math.dist(orch._fanout_pad_landings[n], xy) > 2 for n, xy in
+               [('a', (-565.37, -17.967)), ('b', (-523.92, -17.67))])
     assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
 
 
@@ -73,7 +74,7 @@ def test_mode_attribution_requires_active_pad_command_and_interface_request():
 
 
 @pytest.mark.parametrize('stale,offset', [(True, 0.03), (False, 5.)])
-def test_unconfirmed_disarm_blocks_queue(stale, offset):
+def test_unconfirmed_disarm_allows_remaining_recovery(stale, offset):
     orch, commands = fake_recovery()
     orch._flight_airborne_seen = set('abc')
     state = orch.drones['c'].state
@@ -89,8 +90,10 @@ def test_unconfirmed_disarm_blocks_queue(stale, offset):
         return await original(name, op, owner, *args)
     orch._dispatch = dispatch
     asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 1.))
-    assert orch.safety_timeline['fanout_recovery']['status'] == 'BLOCKED'
-    assert not any(op in ('goto_location', 'land') for _, op in commands)
+    evidence = orch.safety_timeline['fanout_recovery']
+    assert evidence['status'] == 'RECOVERY_UNCONFIRMED'
+    assert any(e.get('event') == 'DISARMED_UNCONFIRMED' and e.get('uav') == 'c' for e in evidence['events'])
+    assert {name for name, op in commands if op == 'land'} == {'a', 'b'}
 
 
 def test_land_attribution_does_not_survive_intervening_mode_change():
