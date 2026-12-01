@@ -203,11 +203,13 @@ def _ordered_recovery_names(airtimes, recovery_times, endurance_s, reserve_fract
 
 
 def _wave_recovery_due(airtimes, recovery_times, endurance_s, reserve_fraction, cycle_s,
-                       order=None, wave_size=RECOVERY_WAVE_SIZE):
+                       order=None, wave_size=RECOVERY_WAVE_SIZE, fixed_reserve_s=0.0):
     from uavx.flight.fanout_launch import recovery_queue_wait_s
     order = order if order is not None else _ordered_recovery_names(airtimes, recovery_times, endurance_s, reserve_fraction)
     waits = recovery_queue_wait_s(order, cycle_s, wave_size)
-    usable = endurance_s * (1 - reserve_fraction)
+    if not math.isfinite(fixed_reserve_s) or fixed_reserve_s < 0:
+        raise ValueError('invalid fixed endurance reserve')
+    usable = endurance_s * (1 - reserve_fraction) - fixed_reserve_s
     return any(airtimes[n] + recovery_times[n] + waits[n] >= usable for n in order)
 
 
@@ -1290,13 +1292,14 @@ class SwarmOrchestrator:
         reorder aircraft, so the per-vehicle predictions are not a guarantee.
         """
         from uavx.flight.fanout_launch import (ARM_PREFLIGHT_S, CONSERVATIVE_CLIMB_RATE_MPS, LANDING_S,
-                                               SAFETY_SLACK_S, normal_operation_budget, planned_search_budget_s,
+                                               SAFETY_SLACK_S, ENDURANCE_FIXED_RESERVE_S,
+                                               normal_operation_budget, planned_search_budget_s,
                                                recovery_queue_wait_s)
         cfg = self.fleet_safety_cfg
         sweep = getattr(self, "search_sweep", None)
         max_search_sim_s = float(sweep.max_search_sim_s) if sweep is not None else None
         endurance_s = float(self.config.safety.battery.uav_max_flight_time_s)
-        usable_s = endurance_s * .75 - 60.0
+        usable_s = endurance_s * .75 - ENDURANCE_FIXED_RESERVE_S
         recovery_order = [v.name for v in sorted(active, key=lambda v: (self.altitude_plan.altitudes[v.name], v.sysid))]
         # Configured modeled sim seconds per serialized slot; battery priority can reorder.
         cycle_s = cfg.recovery_cycle_sim_s if cfg.departure == 'fanout' else LANDING_S
@@ -6532,7 +6535,12 @@ class SwarmOrchestrator:
                 wave_size = _modeled_landing_concurrency(
                     [identities[n] for n in names], getattr(self, 'parked_identities', ()),
                     cfg, self.config.safety.min_separation_m)
-                due = _wave_recovery_due(airtimes, recovery, endurance_s, reserve, cycle, order, wave_size)
+                from uavx.flight.fanout_launch import ENDURANCE_FIXED_RESERVE_S
+                # Match the additional 60 s reserve used by departure preflight.
+                # The live landing allowance is already 60 s (the preflight's
+                # 30 s landing plus its separate 30 s safety slack).
+                due = _wave_recovery_due(airtimes, recovery, endurance_s, reserve, cycle, order, wave_size,
+                                         fixed_reserve_s=ENDURANCE_FIXED_RESERVE_S)
                 if due:
                     self._live_recovery_order = order
                 return due
@@ -7586,6 +7594,12 @@ class SwarmOrchestrator:
         fleet = sorted((v for v in self.fleet_identities if v.name in self._active_vehicle_ids()),
                        key=lambda v: (v.sysid, v.name))
         original_parked = self.parked_identities
+        # Candidate sizing must see the same fresh fleet telemetry as launch
+        # preflight. Otherwise parked proof suppresses the fan-in plan and its
+        # return/transition costs, causing an optimistic wave to be selected.
+        await self._wait_prearm_link()
+        if self._progress_stopped():
+            return
         # Model each candidate wave with the very same departure and recovery
         # accounting used by preflight, including its pad-based landing concurrency.
         size = min(size, len(fleet)) if fleet else 1
@@ -7600,7 +7614,11 @@ class SwarmOrchestrator:
                     wave = fleet[offset:offset + size]
                     self._wave_ids = {v.name for v in wave}
                     self.parked_identities = list(original_parked) + [v for v in fleet if v not in wave]
-                    self._run_fleet_preflight()
+                    failures = self._run_fleet_preflight()
+                    if any('parked-aircraft telemetry during fan-in is not proved' in f for f in (failures or [])):
+                        self._termination_reason = 'FLEET_NOT_VERIFIED'
+                        logger.error('Cannot size search waves without fresh parked-aircraft telemetry')
+                        return
                     budgets = self.safety_timeline.get('departure_budget', {})
                     if any(v.name not in budgets or budgets[v.name]['search_budget_s'] < 60.0 for v in wave):
                         acceptable = False
@@ -7615,7 +7633,11 @@ class SwarmOrchestrator:
                 wave = fleet[offset:offset + size]
                 self._wave_ids = {v.name for v in wave}
                 self.parked_identities = list(original_parked) + [v for v in fleet if v not in wave]
-                self._run_fleet_preflight()
+                failures = self._run_fleet_preflight()
+                if any('parked-aircraft telemetry during fan-in is not proved' in f for f in (failures or [])):
+                    self._termination_reason = 'FLEET_NOT_VERIFIED'
+                    logger.error('Cannot size search waves without fresh parked-aircraft telemetry')
+                    return
                 budgets = self.safety_timeline.get('departure_budget', {})
                 modeled_queue = max([modeled_queue] + [budgets[v.name]['recovery_queue_s'] for v in wave if v.name in budgets])
         finally:
