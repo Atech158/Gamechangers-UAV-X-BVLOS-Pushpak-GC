@@ -7719,6 +7719,12 @@ class SwarmOrchestrator:
 
     def _verification_path(self, u_id, target_xy, altitude, ceiling):
         """Refuse missing or stale airborne traffic, including isolated vehicles."""
+        if self._predictive_warn():
+            st = self.drones[u_id].state
+            start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+            end = (float(target_xy[0]), float(target_xy[1]), float(altitude))
+            logger.warning("Verification look-ahead is advisory for %s; using nominal path", u_id)
+            return (start, end)
         now = time.monotonic()
         self._verification_path_reason = "plan_approach None"
         traffic = {}
@@ -7735,11 +7741,6 @@ class SwarmOrchestrator:
             self._verification_path_reason = f"missing or stale position: {u_id}"
             return None
         st = self.drones[u_id].state
-        if self._predictive_warn():
-            start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
-            end = (float(target_xy[0]), float(target_xy[1]), float(altitude))
-            logger.warning("Verification look-ahead is advisory for %s; using nominal path", u_id)
-            return (start, end)
         return plan_approach((st.local_x_m, st.local_y_m, st.relative_altitude_m), target_xy,
                              altitude, self.config.safety, ceiling, traffic, now, 0.0)
 

@@ -196,13 +196,21 @@ class KinematicFake(SafeFake):
     def __init__(self, vehicle, uav_id, **kw):
         super().__init__(vehicle, uav_id, **kw)
         self._t0, self._sim0 = time.monotonic(), 100.0
+        self.iface.withhold_companion_heartbeat = False
+        self.iface.renew_companion_lease = self._renew_companion_lease
         self._target, self._alive = None, True
         self.state.yaw_deg = 0.0
         threading.Thread(target=self._integrate, daemon=True).start()
 
     @property
     def sim_time_s(self):
-        return self._sim0 + (time.monotonic() - self._t0) * RTF
+        now = self._sim0 + (time.monotonic() - self._t0) * RTF
+        if self.iface.companion_lease_ok and not self.iface.withhold_companion_heartbeat:
+            self.iface.companion_heartbeats_sent = max(self.iface.companion_heartbeats_sent, int(now - self._sim0) + 1)
+        return now
+
+    def _renew_companion_lease(self):
+        self.iface.companion_lease_ok = True
 
     @sim_time_s.setter
     def sim_time_s(self, value):
