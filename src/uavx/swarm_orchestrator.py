@@ -2842,7 +2842,12 @@ class SwarmOrchestrator:
             measured = math.dist(measured_start, point)
             if measured < self.config.safety.min_separation_m:
                 return f'{mover}/{peer}: measured separation {measured:.2f} m < {self.config.safety.min_separation_m:.2f} m'
-            # This release gate remains hard even in predictive-warning mode.
+            # Serial recovery uses a 3D corridor proof instead of the packing margin.
+            if getattr(self, '_fanout_serial_clearance_mover', None) == mover:
+                clearance = _point_segment(point, start, target)
+                if clearance < 22.0:
+                    return f'{mover}/{peer}: serial corridor clearance {clearance:.2f} m < 22.00 m'
+                continue
             horizontal = _point_segment(point[:2], start[:2], target[:2])
             vertical = (0.0 if min(start[2], target[2]) <= point[2] <= max(start[2], target[2])
                         else min(abs(point[2] - start[2]), abs(point[2] - target[2])))
@@ -3292,6 +3297,8 @@ class SwarmOrchestrator:
                 if distance < best - .05:
                     best = distance
                     progress()
+                if task.done() and not task.result():
+                    return False
                 if task.done() and distance <= 1.0:
                     return bool(task.result())
                 if advisory:
@@ -3341,31 +3348,7 @@ class SwarmOrchestrator:
                 evidence['events'].append({'event': 'ESCAPE_END', 'uav': a})
                 progress()
 
-            # A 30 m horizontal margin is not a measured separation violation.
-            # Split close holders vertically where a strictly separating climb is
-            # feasible; otherwise let guarded wave packing find an outer release.
-            for i, a in enumerate(tier_names):
-                for b in tier_names[i + 1:]:
-                    sa, sb = self.drones[a].state, self.drones[b].state
-                    if (math.hypot(sa.local_x_m - sb.local_x_m, sa.local_y_m - sb.local_y_m) >= 30.0
-                            or abs(sa.relative_altitude_m - sb.relative_altitude_m) >= 24.0):
-                        continue
-                    for mover in sorted((a, b), key=lambda n: (self.drones[n].state.relative_altitude_m,
-                                                                 fleet[n].sysid), reverse=True):
-                        st = self.drones[mover].state
-                        if high - st.relative_altitude_m <= 1.0:
-                            continue
-                        peers = [n for n in tier_names if n != mover and self.drones[n].state.armed]
-                        previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
-                            (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
-                             self.drones[n].state.relative_altitude_m)) for n in peers}
-                        if await clearance_step(mover, (st.local_x_m, st.local_y_m, high),
-                                                peers, previous, advisory=True):
-                            evidence['events'].append({'event': 'HOLDER_LAYER_SPLIT', 'uav': mover})
-                            progress()
-                            break
-                    else:
-                        report(f'{a}/{b}: holder spacing deferred to wave packing')
+
 
 
         await resolve_close_holders()
@@ -3399,6 +3382,7 @@ class SwarmOrchestrator:
             recorded_emergencies.add(name)
         pad_assignments = evidence.setdefault('pad_assignments', [])
         wave_index = 0
+        blocked_rounds = 0
 
         landing_lock = asyncio.Lock()
         touchdown_unconfirmed = asyncio.Event()
@@ -3685,8 +3669,57 @@ class SwarmOrchestrator:
                     if final_wave:
                         break
                 if not final_wave:
-                    await pause(last_reason)
+                    # Recheck a single aircraft against a 22 m 3D corridor.
+                    # The same guard remains active throughout execution.
+                    for name in self._fanout_recovery_order(remaining, fleet):
+                        self._fanout_serial_clearance_mover = name
+                        for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
+                            st = self.drones[name].state
+                            current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+                            holders = sorted(remaining - {name})
+                            for layer in (st.relative_altitude_m, low, high):
+                                route = [(current[0], current[1], layer), (*pad, layer)]
+                                projected = current
+                                for target in route + [(*pad, 0.0)]:
+                                    problem = self._fanout_recovery_leg_guard(name, target, holders, start_override=projected)
+                                    if problem:
+                                        last_reason = problem
+                                        break
+                                    projected = target
+                                else:
+                                    final_wave = [(name, holders, route, pad, bearing)]
+                                    break
+                            if final_wave:
+                                break
+                        if final_wave:
+                            break
+                        self._fanout_serial_clearance_mover = None
+                if not final_wave:
+                    if 'corridor clearance' not in last_reason:
+                        await pause(last_reason)
+                        continue
+                    blocked_rounds += 1
+                    split = False
+                    for mover in reversed(self._fanout_recovery_order(remaining, fleet)):
+                        st = self.drones[mover].state
+                        if high - st.relative_altitude_m <= 1.0:
+                            continue
+                        peers = [n for n in tier_names if n != mover and self.drones[n].state.armed]
+                        previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
+                            (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
+                             self.drones[n].state.relative_altitude_m)) for n in peers}
+                        if await clearance_step(mover, (st.local_x_m, st.local_y_m, high), peers, previous, advisory=True):
+                            evidence['events'].append({'event': 'HOLDER_LAYER_SPLIT', 'uav': mover})
+                            progress()
+                            split = True
+                            break
+                    if not split and blocked_rounds >= 3:
+                        report(f'No safe recovery corridor after {blocked_rounds} attempts: {last_reason}')
+                        raise _FanInTerminalStall()
+                    if not split:
+                        await pause(last_reason)
                     continue
+            blocked_rounds = 0
             # Wave-mates were excluded from each other's holders above (they move
             # together, not held): their mutual packed-route clearance is proved only
             # by plan_recovery_wave's pad-to-pad separation, so flag any shortfall as a
@@ -3713,9 +3746,12 @@ class SwarmOrchestrator:
                         json.dump(pad_assignments, f, indent=2)
                 except OSError:
                     logger.exception('Could not write pad_assignments.json')
-            results = await asyncio.gather(
-                *(execute_leg(name, holders, route, pad) for name, holders, route, pad, _bearing in final_wave),
-                return_exceptions=True)
+            try:
+                results = await asyncio.gather(
+                    *(execute_leg(name, holders, route, pad) for name, holders, route, pad, _bearing in final_wave),
+                    return_exceptions=True)
+            finally:
+                self._fanout_serial_clearance_mover = None
             for (name, *_rest), result in zip(final_wave, results):
                 if isinstance(result, _FanInRecoveryBlocked):
                     return
