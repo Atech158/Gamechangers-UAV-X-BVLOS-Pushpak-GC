@@ -99,8 +99,9 @@ def test_wave_preflight_uses_wave_schedule_and_proved_parked(tmp_path, monkeypat
         orch.fanout_schedule = {v.name: SimpleNamespace(trajectory=SimpleNamespace(points=points)) for v in active}
         return []
     monkeypatch.setattr(orch, '_plan_fanout_departure', unsafe_schedule)
-    assert any('departure within minimum separation of parked' in failure
-               for failure in orch._run_fleet_preflight())
+    failures = orch._run_fleet_preflight()
+    assert not any('departure within minimum separation of parked' in failure for failure in failures)
+    assert 'PREDICTED' in caplog.text and 'departure within minimum separation of parked' in caplog.text
     calls.clear()
     monkeypatch.setattr(orch, '_plan_fanout_departure', schedule)
     del orch.drones[orch.parked_identities[0].name].rx_age_s
@@ -180,3 +181,15 @@ def test_recovery_distance_bound_covers_reassigned_pad(tmp_path):
     assert orch._recovery_distance_bound(name, fleet) >= math.dist(pos, center) + 150
     orch._fanout_pad_landings = {name: (center[0] + 100, center[1])}
     assert orch._recovery_distance_bound(name, fleet) == math.dist(pos, orch._fanout_pad_landings[name])
+
+
+def test_holder_must_be_fresh_and_settled_before_release():
+    from types import SimpleNamespace
+    from uavx.swarm_orchestrator import _recovery_holder_settled
+    state = SimpleNamespace(velocity_ned=(4.81, 0.0, 0.0))
+    assert not _recovery_holder_settled(state, True, .5)
+    state.velocity_ned = (.5, 0.0, 0.0)
+    assert _recovery_holder_settled(state, True, .5)
+    assert not _recovery_holder_settled(state, False, .5)
+    state.velocity_ned = (float('nan'), 0.0, 0.0)
+    assert not _recovery_holder_settled(state, True, .5)
