@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 
 from uavx.flight.fleet_search_plan import endurance_breakdown
@@ -57,6 +58,21 @@ def test_wave_preflight_uses_wave_schedule_and_proved_parked(tmp_path, monkeypat
         return SimpleNamespace(priority_order_safe=True, order=list(schedule), required_m=20,
                                minimum_holder_clearance_m=20, queue_wait_s={})
     monkeypatch.setattr(recovery, 'plan_fanin', fanin)
+    # Initial connection may precede the first position and heartbeat samples.
+    ages = {'ready': False}
+    for identity in orch.parked_identities:
+        orch.drones[identity.name].rx_age_s = lambda key: 0.0 if ages['ready'] else None
+    async def telemetry_arrives():
+        await asyncio.sleep(.01)
+        ages['ready'] = True
+    async def wait_for_telemetry():
+        task = asyncio.create_task(telemetry_arrives())
+        await orch._wait_fanin_parked_proof(.5)
+        await task
+    asyncio.run(wait_for_telemetry())
+    failures = orch._run_fleet_preflight()
+    assert not any('parked-aircraft telemetry' in f for f in failures)
+    calls.clear()
     failures = orch._run_fleet_preflight()
     assert not any('complete fanout schedule required' in f or 'parked-aircraft telemetry' in f for f in failures)
     assert 'complete fanout schedule required' not in caplog.text
@@ -64,6 +80,8 @@ def test_wave_preflight_uses_wave_schedule_and_proved_parked(tmp_path, monkeypat
     assert len(calls) == 1 and set(calls[0][0]) == orch._wave_ids
     assert calls[0][2] == orch.parked_identities
     del orch.drones[orch.parked_identities[0].name].rx_age_s
+    asyncio.run(orch._wait_fanin_parked_proof(.01))
     failures = orch._run_fleet_preflight()
+    assert orch.parked_identities[0].name in caplog.text
     assert any('parked-aircraft telemetry during fan-in is not proved' in f for f in failures)
     assert len(calls) == 1

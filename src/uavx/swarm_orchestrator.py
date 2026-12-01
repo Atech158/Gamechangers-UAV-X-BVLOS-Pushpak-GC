@@ -873,28 +873,65 @@ class SwarmOrchestrator:
         return {name: entry for name, entry in self.fanout_schedule.items()
                 if wave is None or name in wave}
 
+    def _fanin_parked_failures(self) -> Dict[str, List[str]]:
+        failures = {}
+        for identity in self.parked_identities:
+            reasons = []
+            drone = self.drones.get(identity.name)
+            if drone is None:
+                failures[identity.name] = ['missing drone']
+                continue
+            if not self._telemetry_capable(drone):
+                reasons.append('not telemetry capable')
+            state = getattr(drone, 'state', None)
+            if getattr(state, 'armed', None) is not False:
+                reasons.append('armed or disarmed state unconfirmed')
+            try:
+                position = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+                if not all(math.isfinite(x) for x in position):
+                    reasons.append('non-finite position')
+                else:
+                    if abs(position[2]) > .5:
+                        reasons.append(f'altitude exceeds 0.5 m: {position[2]:.2f} m')
+                    distance = math.dist(position[:2], identity.pad)
+                    if distance > self.fleet_safety_cfg.hold_drift_m:
+                        reasons.append(f'off-pad by {distance:.2f} m')
+            except (AttributeError, TypeError, ValueError):
+                reasons.append('non-finite or missing position')
+            for key in ('position', 'heartbeat'):
+                try:
+                    age = drone.rx_age_s(key)
+                    if age is None or not math.isfinite(age) or not 0 <= age <= LINK_FRESH_WALL_S:
+                        reasons.append(f'stale or missing {key} age: {age}')
+                except (AttributeError, TypeError, ValueError):
+                    reasons.append(f'stale or missing {key} age')
+            if reasons:
+                failures[identity.name] = reasons
+        return failures
+
     def _require_fanin_parked_proof(self) -> None:
-        parked = self.parked_identities
-        if not parked:
+        if not self.parked_identities:
             return
         if getattr(self, '_wave_ids', None) is not None:
-            def proved(identity):
-                drone = self.drones.get(identity.name)
-                if drone is None or not self._telemetry_capable(drone):
-                    return False
-                state = drone.state
-                try:
-                    position = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
-                    return (not state.armed and all(math.isfinite(x) for x in position)
-                            and abs(position[2]) <= .5
-                            and math.dist(position[:2], identity.pad) <= self.fleet_safety_cfg.hold_drift_m
-                            and all((age := drone.rx_age_s(key)) is not None and math.isfinite(age)
-                                    and 0 <= age <= LINK_FRESH_WALL_S for key in ('position', 'heartbeat')))
-                except (AttributeError, TypeError, ValueError):
-                    return False
-            if all(proved(identity) for identity in parked):
+            failures = self._fanin_parked_failures()
+            if not failures:
                 return
+            for name, reasons in failures.items():
+                logger.error("[%s] Parked-aircraft proof failed: %s", name, '; '.join(reasons))
         raise ValueError('parked-aircraft telemetry during fan-in is not proved')
+
+    async def _wait_fanin_parked_proof(self, timeout_s: float) -> None:
+        """Allow initial parked telemetry to arrive before the preflight proof."""
+        if getattr(self, '_wave_ids', None) is None or not self.parked_identities:
+            return
+        deadline = time.monotonic() + timeout_s
+        while not self._progress_stopped():
+            if not self._fanin_parked_failures():
+                return
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            await asyncio.sleep(min(self._tick_s(), remaining))
 
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
@@ -2180,6 +2217,9 @@ class SwarmOrchestrator:
         launched vehicle is at its layer and every failed one is on the ground and disarmed.
         """
         cfg = self.fleet_safety_cfg
+        await self._wait_fanin_parked_proof(min(cfg.climb_timeout_wall_s, 5.0))
+        if self._progress_stopped():
+            return
         failures = self._run_fleet_preflight()
         if failures:
             self._termination_reason = "FLEET_PREFLIGHT_FAILED"
