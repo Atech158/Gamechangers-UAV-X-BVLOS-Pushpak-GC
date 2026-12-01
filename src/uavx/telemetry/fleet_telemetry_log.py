@@ -36,10 +36,10 @@ FRESH_WALL_S = 5.0          # ardupilot_async_backend.LINK_FRESH_WALL_S == guard
 BATTERY_FRESH_WALL_S = 30.0  # failsafe_policy.FailsafePolicy.battery_stale_wall_s
 GPS_MIN_FIX = 3             # failsafe_policy.FailsafePolicy.gps_min_fix
 
-AGE_KINDS = ("position", "global_position", "heartbeat", "gps", "battery", "extended_sys_state")
+AGE_KINDS = ("position", "global_position", "heartbeat", "gps", "battery", "extended_sys_state", "attitude")
 ROW_FIELDS = (
     ["utc", "wall_epoch_s", "mono_s", "vehicle", "expected_sysid", "bound_sysid", "identity_ok",
-     "fleet_phase", "vehicle_phase", "lat_deg", "lon_deg", "rel_alt_m", "enu_x_m", "enu_y_m", "ground_speed_mps",
+     "fleet_phase", "vehicle_phase", "lat_deg", "lon_deg", "rel_alt_m", "enu_x_m", "enu_y_m", "ground_speed_mps", "roll_deg", "pitch_deg",
      "armed", "flight_mode", "landed_state_raw", "battery_autopilot_raw", "battery_effective_pct", "gps_fix"]
     + [f"{k}_age_s" for k in AGE_KINDS]
     + ["validity"]
@@ -107,6 +107,7 @@ def sample_vehicle(name: str, expected_sysid: int, backend: Any, fleet_phase: st
         "fleet_phase": fleet_phase, "vehicle_phase": vehicle_phase,
         "lat_deg": _fmt(lat, 7), "lon_deg": _fmt(lon, 7), "rel_alt_m": _fmt(float(st.relative_altitude_m)),
         "enu_x_m": _fmt(float(st.local_x_m)), "enu_y_m": _fmt(float(st.local_y_m)), "ground_speed_mps": _fmt(speed),
+        "roll_deg": _fmt(getattr(st, "roll_deg", None)), "pitch_deg": _fmt(getattr(st, "pitch_deg", None)),
         "armed": int(bool(st.armed)), "flight_mode": st.flight_mode,
         "landed_state_raw": _fmt(getattr(iface, "landed_state_raw", None)),
         "battery_autopilot_raw": _fmt(getattr(iface, "battery_remaining_raw", None)),

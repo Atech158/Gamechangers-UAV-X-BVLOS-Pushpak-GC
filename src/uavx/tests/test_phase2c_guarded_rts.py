@@ -498,3 +498,21 @@ def test_real_adapter_guarded_rts_never_sends_rtl_and_policy_is_bounded():
                                         policy=RtsPolicy(telemetry_recover_s=0.5))
     assert res.outcome == RtsOutcome.TELEMETRY_LOST
     assert sent == [], "with no telemetry nothing at all is sent"
+
+
+def test_repositions_from_edge_before_land():
+    ap = KinematicAutopilot(enu=(SPAWN[0] + 1.99, SPAWN[1], 20.0), rtf=1.0)
+    procedure = ap.make()
+    assert procedure.run().ok
+    assert any(phase == "reposition" and "attempt" in msg for phase, msg in procedure.events)
+    land = next(msg for phase, msg in procedure.events if phase == "land" and "commanding" in msg)
+    assert float(land.rsplit(" ", 2)[-2]) <= 1.0
+
+
+def test_reposition_exhausted_uses_existing_pad_tolerance():
+    ap = KinematicAutopilot(enu=(SPAWN[0] + 1.99, SPAWN[1], 20.0), rtf=1.0)
+    ap.stuck_until_sim = float("inf")
+    procedure = ap.make(policy=RtsPolicy(reposition_attempts=3, reposition_timeout_s=3.0))
+    assert procedure.run().ok
+    assert len([1 for phase, msg in procedure.events if phase == "reposition" and "attempt" in msg]) == 3
+    assert any("horizontal error 1.99 m" in msg for phase, msg in procedure.events if phase == "land")

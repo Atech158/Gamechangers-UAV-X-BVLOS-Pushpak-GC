@@ -1,0 +1,56 @@
+{
+  "phase_id": "P1.8",
+  "workstream": "mission",
+  "verdict": "PARTIAL",
+  "offline_tests": "PASS",
+  "runtime": "NOT_RUN",
+  "acceptance": "NOT_DEMONSTRATED",
+  "ready_for_sim": true,
+  "source_commit": "1651f364a7ec919f59eed0a44af5bf3e3caf0af5",
+  "branch": "dev/p1.8-1km",
+  "timestamp_utc": "2026-11-28T05:53:19Z",
+  "tests": {
+    "p1_8_config_and_acceptance": "6 passed (test_p1_8_1km_config.py incl. new wave/time-bound-budget regression; test_p1_8_acceptance.py, ported test-only from dev/p1-7-8@9a4af29, adapted to this branch's mission_campaign.py API)",
+    "campaign_suite": "33 passed (test_phase2h_4_campaign.py, unchanged)",
+    "merged_related_suites": "109 passed (p1_4/p1_5/p1_6 config, fleet_search_plan/executor, frame_coverage, mount_overlay, preflight_wait, mission_reporting, search_perception)",
+    "targeted_total": "115 passed, 0 failed (see evidence/P1.8_PYTEST.log)",
+    "socket_and_runtime": "NOT_RUN (sandbox has no socket permission; no SITL/Webots in this session)"
+  },
+  "merged_from": [
+    {"branch": "dev/p1.6-1km", "sha": "7c833ce00260c7a60dded94beea3f43180cd5e06", "note": "P1.6 PASSED: marker confirmation at legal search altitude; clean merge, no conflicts"},
+    {"branch": "dev/p1.4-1km", "sha": "ddb9f98", "note": "official 6 m pad clearance; clean merge, no conflicts"}
+  ],
+  "not_merged": [
+    {
+      "sha": "94e512d272fc657e3669f0c0c31f772755e791db",
+      "branch": "dev/p1.7-1km",
+      "reason": "Too tangled with this branch's own P1.8 files: dev/p1.7-1km's own history renames config/p1_8_1km_mission.yaml to p1_7_multihop_1km.yaml and deletes P1.8_RESULT.json/P1_8_CAMPAIGN_REPORT.md content (it diverged from an earlier draft of this phase's files for its own relay work). Merging would require resolving deletions of this phase's own evidence, not a real conflict worth taking on here. P1.7 is still awaiting its own first runtime at that SHA."
+    }
+  ],
+  "missing_dependencies": [
+    "policies/AGENT_CONSTITUTION.md (not found in this repo or in ~/pushpak_grokbot_package/reference_original_kit)",
+    "policies/DECISION_AUTHORITY.md (not found in this repo or in ~/pushpak_grokbot_package/reference_original_kit)",
+    "context/COMPETITION_RULES.md, context/RECENT_2026_11_25_HANDOFF.md, schemas/phase_result.schema.json (exist in ~/pushpak_grokbot_package/reference_original_kit but were never copied into this repo; repo-wide gap, not P1.8-specific; the real schema requires evidence_grade/run_class/blockers fields this and every other phase's RESULT.json do not use)"
+  ],
+  "unresolved": [
+    "Runtime continuity (multi-wave, recharge, late POI, campaign resume) has never been executed against a real sim clock; only pure-logic/offline tests exist",
+    "recharge_full_s=300 remains an unmeasured experimental assumption (owner decision, 2026-11-27), not an organizer-confirmed or measured value; context/COMPETITION_RULES.md (reference kit copy) confirms only that GCS charging is non-instantaneous, no duration",
+    "P1.7 GCS-cutoff / 15 m GCS-facing relay (94e512d) not merged; see not_merged above"
+  ],
+  "closed_this_session": [
+    "Team wave/time-bound termination (max_waves, max_campaign_sim_s) proven, with this phase's real campaign config (max_waves=20, max_campaign_sim_s=3600), to report BUDGET_EXHAUSTED and never COMPLETE while markers remain missing (test_wave_and_time_bounds_cannot_report_an_incomplete_campaign_complete)",
+    "Acceptance-mapping gap for 'correct persistence' closed: resume_campaign() is now exercised (happy path + refusal of an unsafe prior record), not just record-writing",
+    "Acceptance-mapping gap for 'late POI result delivered' closed: a marker that only becomes deliverable after the 1800 s spawn cutoff is now proven to be captured, with the campaign correctly waiting rather than completing early",
+    "Official 6 m pad clearance (ddb9f98) and P1.6 marker confirmation (7c833ce) merged into this branch, cleanly, with no conflicts and no new test failures"
+  ],
+  "sha256": {
+    "config/p1_8_1km_mission.yaml": "0654b28e3f37150a6135b4cad1f1e321f1e5598b4ea787fccddba7df946cb760",
+    "config/p1_8_1km_campaign.yaml": "aafc9576636833cbe8753126d357388b1339f73ba40ae3e591c15a0dd52a3d9a",
+    "src/uavx/tests/test_p1_8_1km_config.py": "1cad4f9924a81f4f993bd136c9651719bb0d740119a9ad71f8cc0dd74cf031f0",
+    "src/uavx/tests/test_p1_8_acceptance.py": "158fe38c51ec8bafc9adff9a05b052408b26f40eebeae99d230bd736a954000a",
+    "src/uavx/mission_campaign.py": "ba3e5c2bbc6ef8bb01147687dc5a5ce58013fb2120dceb6375beb791ec59e9c5",
+    "scripts/run_mission_campaign.py": "8ab3ecb0187b118283d99a60ae11ea15864c86f8304c320f7858783a57a2cdcf",
+    "phase_reports/phase_1/OFFICIAL_P1.8.md": "60852608d164010572f71fefb81190538efc69440b70627e88b80012d60f0b67"
+  },
+  "notes": "mission_campaign.py and all P1.8-owned config/yaml are byte-identical to the prior PARTIAL result (no production code changed this session): only tests, merges of already-reviewed sibling-phase work, and reports changed. ready_for_sim means this phase's software is unblocked for its first offline-sim runtime attempt, not that acceptance is demonstrated; runtime stays NOT_RUN and acceptance NOT_DEMONSTRATED until that attempt happens under a run-specific authorization with a watchdog and pinned binary/config."
+}

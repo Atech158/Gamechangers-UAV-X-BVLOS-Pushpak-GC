@@ -25,6 +25,15 @@ class HopFake(FleetFakeBackend):
 
     def __init__(self, vehicle, uav_id, **kw):
         super().__init__(vehicle, uav_id, **kw)
+        self.state.gps_fix_type = "FIX_3"
+        self.state.battery_percentage = 100.0
+        self.state.roll_deg = self.state.pitch_deg = 0.0
+        self.state.velocity_ned = (0.0, 0.0, 0.0)
+        self.state.flight_mode = "GUIDED"
+        self.iface.companion_heartbeats_sent = 1
+        self.iface.companion_lease_ok = True
+        self.iface.gcs_failsafe_active = False
+        self.iface.renew_companion_lease = lambda: None
         self._sim = 100.0 + int(vehicle.sysid)
         self.return_alt_m = kw.get("return_alt_m")
         self.rts_outcome = None
@@ -32,11 +41,15 @@ class HopFake(FleetFakeBackend):
     @property
     def sim_time_s(self):
         self._sim += 0.5
+        self.iface.companion_heartbeats_sent += 1
         return self._sim
 
     @sim_time_s.setter
     def sim_time_s(self, value):
         pass
+
+    def rx_age_s(self, kind):
+        return 0.1
 
     async def goto_location(self, lat, lon, alt, yaw_deg=0.0):
         self.calls.append(("goto_location", lat, lon, alt))

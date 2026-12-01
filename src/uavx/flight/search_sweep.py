@@ -81,6 +81,8 @@ class SearchSweep:
     relay_safety_margin: float = 0.9        # stations are planned at range x margin
     deadline_wall_s: float = 2400.0
     safety_tick_wall_s: float = 0.5
+    report_carry_timeout_s: float = 120.0
+    report_carry_timeout_wall_s: float = 120.0
     recovery_confirm_wall_s: float = 120.0
     # Phase 1.9 campaign fix: 0 (default) = unchanged single-mission behaviour, where a searcher the endurance
     # budget trims to zero lanes still launches and lands with everyone else (a single mission has no next wave
@@ -108,7 +110,8 @@ class SearchSweep:
         if not 0.0 <= s.overlap < 0.9:
             raise ValueError("search_sweep overlap must be in [0, 0.9)")
         if min(s.cruise_mps, s.max_search_sim_s, s.arrive_tolerance_m, s.min_leg_timeout_wall_s,
-               s.leg_timeout_rtf_floor, s.wait_timeout_wall_s, s.deadline_wall_s, s.safety_tick_wall_s, s.max_lanes) <= 0:
+               s.leg_timeout_rtf_floor, s.wait_timeout_wall_s, s.deadline_wall_s, s.safety_tick_wall_s, s.max_lanes,
+               s.report_carry_timeout_s, s.report_carry_timeout_wall_s) <= 0:
             raise ValueError("search_sweep speeds, budgets, tolerances, timeouts and max_lanes must be positive")
         if not 0.0 <= s.endurance_reserve_fraction < 1.0 or s.revisit not in (0.0, 1.0):
             raise ValueError("search_sweep endurance_reserve_fraction must be in [0, 1) and revisit 0 or 1")

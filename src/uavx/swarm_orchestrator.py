@@ -188,7 +188,11 @@ class SwarmOrchestrator:
         flight_pins: Optional[str] = None,
         m001_weights: Optional[str] = None,
         m001_python: Optional[str] = None,
+        launch_headings: Optional[Dict[str, float]] = None,
+        unverified_candidates: Optional[List[Dict[str, Any]]] = None,
     ):
+        self.unverified_candidates_input = list(unverified_candidates or [])
+        self.launch_headings = dict(launch_headings or {})
         self.flight_pins_path = flight_pins
         # DEMO1 CHUNK1: off unless a weights path is given (env PUSHPAK_M001_WEIGHTS or --m001-weights).
         self.m001_weights = m001_weights or os.environ.get("PUSHPAK_M001_WEIGHTS") or None
@@ -1649,7 +1653,10 @@ class SwarmOrchestrator:
             for u_id in wave:
                 why = results.get(u_id)
                 if why in ("CLIMB_TIMEOUT", "TAKEOFF_FAILED"):
-                    logger.error("[%s] %s (%s)", u_id, why, getattr(self.drones[u_id], "last_error", None))
+                    record = self.command_ledger.last(u_id, "takeoff")
+                    detail = (record.detail if record and record.detail else
+                              getattr(self.drones[u_id], "last_error", None))
+                    logger.error("[%s] %s (%s)", u_id, why, detail)
                     await self._land_and_isolate(u_id, why)
         if not self._active_vehicle_ids():
             self._termination_reason = "TAKEOFF_FAILED"
@@ -1731,6 +1738,188 @@ class SwarmOrchestrator:
                 return False, f"link not fresh (heartbeat age {hb})"
         return True, ""
 
+    PREARM_DEFAULT_PAD_TOLERANCE_M = 2.0  # ShortHop default, metres
+
+    async def _prearm_pad_guard(self, u_id: str) -> Tuple[bool, str]:
+        try:
+            return await self._prearm_pad_guard_check(u_id)
+        except Exception as exc:
+            reason = f"pre-arm guard error: {type(exc).__name__}: {exc}"
+            logger.exception("[%s] %s", u_id, reason)
+            try:
+                now = getattr(self.drones.get(u_id), "sim_time_s", None)
+            except Exception:
+                now = None
+            logger.info("[%s] pre-arm refused sim_s=%s: %s", u_id, now, reason)
+            return False, reason
+
+    async def _prearm_param_check(self, u_id: str) -> bool:
+        expected = getattr(self.config.flight_backend, "expected_params", None)
+        if expected is None:
+            return True
+        allowed = {"MOT_HOVER_LEARN", "MOT_THST_HOVER"}
+        if set(expected) != allowed or any(not isinstance(v, (int, float)) or not math.isfinite(v) for v in expected.values()):
+            raise ValueError("invalid pre-arm expected parameters")
+        drone = self.drones[u_id]
+        iface = drone.iface
+
+        async def read(name):
+            iface.param_values.pop(name, None)
+            iface._conn.mav.param_request_read_send(iface._target_system, iface._target_component, name.encode(), -1)
+            start = drone.sim_time_s
+            wall = time.monotonic()
+            while time.monotonic() - wall < 5.0:
+                now = drone.sim_time_s
+                if now is None or start is None or now < start or now - start >= 2.0:
+                    break
+                if name in iface.param_values:
+                    return iface.param_values[name]
+                await asyncio.sleep(min(self._tick_s(), .2))
+            return None
+
+        values = {}
+        for name, target in expected.items():
+            value = await read(name)
+            if value is not None and not math.isclose(value, target, rel_tol=0, abs_tol=1e-5):
+                # Only a confirmed mismatch is rewritten; the set echo is not readback.
+                from pymavlink import mavutil
+                iface._conn.mav.param_set_send(iface._target_system, iface._target_component, name.encode(), float(target), mavutil.mavlink.MAV_PARAM_TYPE_REAL32)
+                logger.info("PARAM-CHECK uav=%s %s mismatch=%s reset=%s", u_id, name, value, target)
+                value = await read(name)
+            values[name] = value
+        ok = all(values[n] is not None and math.isfinite(values[n]) and math.isclose(values[n], expected[n], rel_tol=0, abs_tol=1e-5) for n in expected)
+        logger.info("PARAM-CHECK uav=%s MOT_HOVER_LEARN=%s MOT_THST_HOVER=%s ok=%s", u_id, values["MOT_HOVER_LEARN"], values["MOT_THST_HOVER"], ok)
+        return ok
+
+    async def _prearm_pad_guard_check(self, u_id: str) -> Tuple[bool, str]:
+        """Require a level, stationary vehicle on its own pad before every launch.
+
+        Five degrees leaves room for normal pad/estimator noise while remaining far below
+        the autopilot crash-angle threshold. All dwell and timeout intervals use sim time;
+        a wall cap also refuses a stalled simulator.
+        """
+        drone = self.drones[u_id]
+        iface = drone.iface
+        tolerance = self.short_hop.rtl_pad_tolerance_m if self.short_hop is not None else self.PREARM_DEFAULT_PAD_TOLERANCE_M
+        if not math.isfinite(tolerance) or not 0.5 <= tolerance <= 5.0:
+            raise ValueError(f"invalid pad tolerance: {tolerance}")
+        vehicle = next((v for v in self.fleet_identities if v.name == u_id), None)
+        if vehicle is None:
+            logger.info("[%s] pre-arm refused sim_s=%s: assigned pad unavailable", u_id, getattr(drone, "sim_time_s", None))
+            return False, "assigned pad unavailable"
+        start = getattr(drone, "sim_time_s", None)
+        wall_start = time.monotonic()
+        stable_since = None
+        reason = "sim clock unavailable"
+        guided_requested = False
+        lease_since = None
+        lease_first_count = None
+        last_reason = None
+        params_confirmed = False
+        while time.monotonic() - wall_start < 60.0:
+            now = getattr(drone, "sim_time_s", None)
+            if start is None and now is not None:
+                start = now
+            st = drone.state
+            age = drone.rx_age_s("attitude")
+            pos_age = drone.rx_age_s("position")
+            vel_age = drone.rx_age_s("velocity")
+            v = getattr(st, "velocity_ned", None)
+            roll, pitch = getattr(st, "roll_deg", None), getattr(st, "pitch_deg", None)
+            distance = math.hypot(st.local_x_m - vehicle.pad[0], st.local_y_m - vehicle.pad[1])
+            lease = (self._lease_task is not None and not self._lease_task.done()
+                     and getattr(iface, "companion_heartbeats_sent", 0) > 0
+                     and getattr(iface, "companion_lease_ok", False)
+                     and not getattr(iface, "withhold_companion_heartbeat", False)
+                     and getattr(iface, "gcs_failsafe_active", None) is not True)
+            needs_lease = self.config.flight_backend.companion_heartbeat_sysid is not None
+            if lease and now is not None:
+                if lease_since is None:
+                    lease_since = now
+                    lease_first_count = iface.companion_heartbeats_sent
+            else:
+                lease_since = None
+                lease_first_count = None
+            lease_ready = (lease and lease_since is not None and now - lease_since >= 10.0
+                           and iface.companion_heartbeats_sent > lease_first_count)
+            if now is None or start is None or now < start:
+                reason = "sim clock unavailable or reset"
+            elif st.armed:
+                reason = "vehicle already armed"
+            elif needs_lease and not lease_ready:
+                reason = "companion heartbeat lease not running or GCS failsafe active"
+            elif any(a is None or not math.isfinite(a) or a < 0 or a > 5 for a in (age, pos_age, vel_age)):
+                reason = "attitude, position or velocity stale"
+            elif not all(isinstance(x, (int, float)) and math.isfinite(x) for x in (roll, pitch, distance)):
+                reason = "non-finite attitude or position"
+            elif abs(roll) > 5 or abs(pitch) > 5:
+                reason = "attitude exceeds 5 degrees"
+            elif not math.isfinite(st.relative_altitude_m) or st.relative_altitude_m > .5:
+                reason = "vehicle not on ground"
+            elif distance > tolerance:
+                reason = "outside assigned pad tolerance"
+            elif not v or not all(math.isfinite(x) for x in v) or math.hypot(v[0], v[1]) > .25 or abs(v[2]) > .2:
+                reason = "vehicle moving"
+            elif st.flight_mode != "GUIDED":
+                reason = "waiting for disarmed GUIDED mode"
+                if not guided_requested:
+                    guided_requested = True
+                    await drone._command("prearm_guided", iface.set_mode, "GUIDED", deadline_s=15.0)
+            else:
+                if stable_since is None:
+                    stable_since = now
+                if now - stable_since >= 3.0 and not params_confirmed and getattr(self.config.flight_backend, "expected_params", None) is not None:
+                    params_confirmed = await self._prearm_param_check(u_id)
+                    reason = "parameter confirmation pending"
+                elif now - stable_since >= 3.0:
+                    reason = "ready"
+                    logger.info("[%s] pre-arm sim_s=%s state=ready", u_id, now)
+                    logger.info("[%s] heartbeat wait sim_s=%s lease_start=%s heartbeats=%s heartbeats_since_start=%s gcs_failsafe=%s result=ready", u_id, now, lease_since, getattr(iface, "companion_heartbeats_sent", 0), (iface.companion_heartbeats_sent - lease_first_count if lease_first_count is not None else 0), getattr(iface, "gcs_failsafe_active", None))
+                    if not hasattr(self, "launch_headings"):
+                        self.launch_headings = {}
+                    yaw = getattr(iface, "attitude_yaw_deg", None)
+                    if isinstance(yaw, (int, float)) and math.isfinite(yaw):
+                        self.launch_headings.setdefault(u_id, yaw % 360.0)
+                    fallback = None
+                    for item in (getattr(getattr(self, "uavsim_manifest", None), "raw_manifest", {}) or {}).get("vehicles", []):
+                        if item.get("name") == u_id:
+                            spawn = item.get("spawn") or {}
+                            fallback = spawn.get("heading_deg")
+                            webots = spawn.get("webots") or {}
+                            if fallback is None and webots.get("frame") == "NWU" and isinstance(webots.get("yaw"), (int, float)):
+                                fallback = -math.degrees(webots["yaw"])
+                            break
+                    iface.land_heading_deg = self.launch_headings.get(u_id, fallback)
+                    self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
+                    return True, reason
+                reason = "settling"
+            if reason != last_reason:
+                logger.info("[%s] pre-arm sim_s=%s state=%s", u_id, now, reason)
+                last_reason = reason
+            if reason not in ("settling", "parameter confirmation pending"):
+                stable_since = None
+                params_confirmed = False
+            if now is not None and start is not None and now - start >= 30.0:
+                break
+            await asyncio.sleep(min(self._tick_s(), .2))
+        logger.info("[%s] heartbeat wait sim_s=%s lease_start=%s heartbeats=%s heartbeats_since_start=%s gcs_failsafe=%s result=timeout", u_id, now, lease_since, getattr(iface, "companion_heartbeats_sent", 0), (iface.companion_heartbeats_sent - lease_first_count if lease_first_count is not None else 0), getattr(iface, "gcs_failsafe_active", None))
+        logger.info("[%s] pre-arm refused sim_s=%s: %s", u_id, now, reason)
+        self._log_prearm_attitude(u_id, drone, vehicle, age, distance, reason)
+        return False, reason
+
+    def _log_prearm_attitude(self, u_id, drone, vehicle, age, distance, reason):
+        st = drone.state
+        line = (f"[{u_id}] PRE-ARM/TAKEOFF roll={getattr(st, 'roll_deg', None)} "
+                f"pitch={getattr(st, 'pitch_deg', None)} yaw={getattr(drone.iface, 'attitude_yaw_deg', None)} "
+                f"attitude_age_s={age} position=({st.local_x_m:.2f},{st.local_y_m:.2f}) "
+                f"pad=({vehicle.pad[0]:.2f},{vehicle.pad[1]:.2f}) pad_distance_m={distance:.2f} "
+                f"mode={st.flight_mode} landed_state={getattr(drone.iface, 'landed_state_raw', None)} result={reason}")
+        logger.info(line)
+        path = getattr(getattr(self, "flight_logger", None), "telemetry_log_path", None)
+        if path is not None:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+
     async def _dispatch(self, u_id: str, op: str, owner: Owner, *args: Any) -> bool:
         """
         Phase 2F-1c-D: the ONLY way the 2-UAV mission path commands a vehicle. Identity, component, link freshness and
@@ -1740,6 +1929,14 @@ class SwarmOrchestrator:
         """
         ledger = self.command_ledger
         drone = self.drones.get(u_id)
+        if op == "takeoff" and isinstance(drone, AsyncArduPilotBackend) and self.altitude_plan is not None:
+            ready, reason = await self._prearm_pad_guard(u_id)
+            if not ready:
+                if u_id not in self.not_launched_vehicle_names:
+                    self.not_launched_vehicle_names.append(u_id)
+                ledger.record(u_id, op, owner, Delivery.FAILED, reason if reason.startswith("pre-arm guard error:") else f"pre-arm refused: {reason}")
+                logger.error("[%s] pre-arm refused on ground: %s", u_id, reason)
+                return False
         if self.altitude_plan is not None:            # fleet (2F) path: the gate is enforced
             ok, why = self._commandable(u_id, need_position=op not in HEARTBEAT_ONLY)
         else:
@@ -2008,6 +2205,12 @@ class SwarmOrchestrator:
                     ok = (not task.cancelled()) and task.exception() is None and task.result() is True
                     if not ok:
                         self.climb_status[u] = "TAKEOFF_FAILED"
+                        if not task.cancelled() and task.exception() is not None:
+                            logger.error("[%s] takeoff task failed: %r", u, task.exception())
+                        else:
+                            record = self.command_ledger.last(u, "takeoff")
+                            logger.error("[%s] takeoff dispatch failed: %s", u,
+                                         record.detail if record else "cancelled without dispatch record")
                     else:
                         st = self.drones[u].state
                         if (self._commandable(u)[0] and st.armed and math.isfinite(st.relative_altitude_m)
@@ -2140,7 +2343,9 @@ class SwarmOrchestrator:
             outcome = getattr(getattr(drone, "rts_outcome", None), "outcome", None)
             reason = ("RECOVERY_TIMEOUT" if ok is None else
                       f"RECOVERY_{getattr(outcome, 'value', 'FAILED')}")
-            sched.mark_blocked(u_id, reason, (st.local_x_m, st.local_y_m))
+            sched.mark_blocked(u_id, reason, (st.local_x_m, st.local_y_m),
+                               landed_off_pad=(reason == "RECOVERY_LANDED_OFF_PAD" and not st.armed
+                                               and st.relative_altitude_m < 0.5))
             logger.critical("[%s] %s; its zone stays protected, the queue continues. OPERATOR ATTENTION.", u_id, reason)
         self.safety_timeline["operator_interventions"] = {u: list(r) for u, r in sched.operator_interventions.items()}
         self.safety_timeline["landing_decisions"] = list(sched.decisions)
@@ -4132,7 +4337,7 @@ class SwarmOrchestrator:
             clock.update()
             return clock.sim_elapsed_s - sweep_start_sim >= sweep.max_search_sim_s
 
-        def verification_budget_ok() -> bool:
+        def verification_budget_ok(timeout_s=None) -> bool:
             clock.update()
             # Reserve a complete visit and climb, plus the configured landing
             # allowance for every airborne participant, including relays.
@@ -4140,9 +4345,12 @@ class SwarmOrchestrator:
                 clock.sim_elapsed_s - sweep_start_sim, sweep.max_search_sim_s,
                 [self.telemetry_map[v.name].battery_percentage for v in active],
                 self.battery_rth_threshold_pct, self.battery_burn_rate_pct_per_s,
-                self.perception_config.verification_timeout_s, sweep.landing_reserve_sim_s)
+                max(self.perception_config.verification_timeout_s, timeout_s or 0), sweep.landing_reserve_sim_s)
 
         self._verification_budget_ok = verification_budget_ok
+        # Register carry-over at search start even if the reserve gate later closes.
+        if self.verification is not None and plans:
+            self._seed_verification_candidates(next(iter(plans)))
 
         endurance_s = sweep.endurance_sim_s or float(self.config.safety.battery.uav_max_flight_time_s)
         trackers = {u: CoverageTracker(p.get("lane_waypoints", p["waypoints"]), p["strip_index"])
@@ -4184,7 +4392,8 @@ class SwarmOrchestrator:
                 return "BUDGET_EXHAUSTED"
             if endurance_deadline_exceeded(u_id):
                 return "ENDURANCE_DEADLINE"
-            if self.verification is not None and u_id in plans and verification_budget_ok():
+            if (self.verification is not None and u_id in plans
+                    and abs(self.drones[u_id].state.relative_altitude_m - alt) <= 1.0):
                 searcher_ids = [v for v in plans if v not in reassign_to]      # relay-reassigned: not a searcher
                 outcome = await self._verification_at_waypoint(u_id, alt, searcher_ids)
                 if outcome:
@@ -4213,6 +4422,32 @@ class SwarmOrchestrator:
                     return "BUDGET_EXHAUSTED"
                 if endurance_deadline_exceeded(u_id):
                     return "ENDURANCE_DEADLINE"
+                # Long survey legs can last longer than the candidate's useful
+                # lifetime. Service the queue while travelling, then resume the
+                # same waypoint; all normal divert and reserve gates still apply.
+                if (fleet_routes is None and self.verification is not None
+                        and any(t.status == "QUEUED" for t in self.verification.queue.tasks.values())
+                        and verification_budget_ok()):
+                    searcher_ids = [v for v in plans if v not in reassign_to]
+                    outcome, attempted = await self._verification_during_leg(u_id, alt, searcher_ids)
+                    if outcome:
+                        return outcome
+                    if attempted:
+                        if withdrawn(u_id):
+                            return withdrawn(u_id)
+                        if self._progress_stopped():
+                            return "STOPPED"
+                        if budget_used():
+                            budget_hit.add(u_id)
+                            return "BUDGET_EXHAUSTED"
+                        if endurance_deadline_exceeded(u_id):
+                            return "ENDURANCE_DEADLINE"
+                        st = drone.state
+                        if not self._reserve_airspace(u_id, ((st.local_x_m, st.local_y_m, st.relative_altitude_m), (x, y, alt))):
+                            return "AIRSPACE_RESERVED"
+                        if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, alt):
+                            return "NOT_SENT"
+                        deadline = time.monotonic() + sweep.leg_timeout_wall_s(math.hypot(st.local_x_m - x, st.local_y_m - y))
                 st = drone.state
                 if math.hypot(st.local_x_m - x, st.local_y_m - y) <= sweep.arrive_tolerance_m:
                     if fleet_routes is not None:
@@ -4523,6 +4758,76 @@ class SwarmOrchestrator:
             self._termination_reason = "SEARCH_PARTIAL"
         logger.info("Search sweep finished: %s %s", self._termination_reason,
                     {u: (v["outcome"], v["coverage_fraction"]) for u, v in res["legs"].items()})
+        if fleet_routes is not None and self._termination_reason == "SEARCH_COMPLETE":
+            await self._carry_reports(ids, relay_ids, alts, sweep)
+
+    async def _carry_reports(self, searchers, relay_ids, alts, sweep):
+        """Carry outstanding evidence towards a reachable relay before recovery."""
+        service = self.reporting
+        if service is None:
+            return
+        for uid in searchers:
+            pending = [p for p in service.link.undelivered_from(uid) if not service.gcs.is_confirmed(p)]
+            if not pending:
+                continue
+            state = self.drones[uid].state
+            battery = lambda: self.telemetry_map[uid].battery_percentage
+            candidates = [self.drones[r].state for r in relay_ids if r in self.drones]
+            if candidates:
+                relay = min(candidates, key=lambda st: math.hypot(st.local_x_m-state.local_x_m, st.local_y_m-state.local_y_m))
+                rx, ry = relay.local_x_m, relay.local_y_m
+                radio_range = service.link.config.max_range_m
+            else:
+                rx, ry = service.link.gcs_position[:2]
+                radio_range = service.link._gcs_limit()
+            distance = math.hypot(rx-state.local_x_m, ry-state.local_y_m)
+            logger.info("Report carry start uav=%s undelivered=%s battery=%.1f distance_to_relay=%.1f", uid, pending, battery(), distance)
+            def gate():
+                pct = battery()
+                return (math.isfinite(pct) and pct > max(self.battery_rth_threshold_pct, 100.0 * sweep.endurance_reserve_fraction) +
+                        self.battery_burn_rate_pct_per_s * (sweep.report_carry_timeout_s + sweep.landing_reserve_sim_s)
+                        and not self._progress_stopped() and uid not in self.vehicle_outcomes
+                        and uid not in getattr(self, "battery_critical_rth_uavs", set())
+                        and not getattr(self.failsafe_supervisors.get(uid), "operator_latched", False)
+                        and uid not in self._hop_recovery_required and uid not in self._guidance_suspended)
+            if not gate():
+                logger.info("Report carry gate-skip uav=%s reason=reserve_or_safety battery=%.1f", uid, battery())
+                continue
+            # Leave a margin for altitude difference, motion and relay range.
+            fraction = max(0.0, 1.0 - 0.7 * radio_range / max(distance, 1e-9))
+            target = (state.local_x_m + (rx-state.local_x_m)*fraction,
+                      state.local_y_m + (ry-state.local_y_m)*fraction, alts[uid])
+            start = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+            if (not self._verification_path(uid, target[:2], target[2], target[2]) or
+                    not self._reserve_airspace(uid, (start, target))):
+                logger.info("Report carry gate-skip uav=%s reason=unsafe_path_or_reservation battery=%.1f", uid, battery())
+                continue
+            start_sim = service.clock.now()
+            if start_sim is None:
+                logger.info("Report carry gate-skip uav=%s reason=clock_unavailable battery=%.1f", uid, battery())
+                self._airspace_reservations.release(uid)
+                continue
+            try:
+                lat, lon = local_xy_to_gps(*target[:2])
+                if not await self._dispatch(uid, "goto_location", Owner.MISSION, lat, lon, target[2]):
+                    logger.info("Report carry gate-skip uav=%s reason=command_rejected battery=%.1f", uid, battery())
+                    continue
+                wall_deadline = time.monotonic() + sweep.report_carry_timeout_wall_s
+                while True:
+                    now = service.clock.now()
+                    if all(service.gcs.is_confirmed(p) or p not in service.link.undelivered_from(uid) for p in pending):
+                        logger.info("Report carry delivered uav=%s ids=%s sim_s=%s battery=%.1f", uid, pending, now, battery())
+                        break
+                    if not gate() or not self._verification_path(uid, target[:2], target[2], target[2]):
+                        logger.info("Report carry gate-abort uav=%s reason=reserve_or_safety battery=%.1f", uid, battery())
+                        break
+                    if (now is not None and now-start_sim >= sweep.report_carry_timeout_s) or time.monotonic() >= wall_deadline:
+                        logger.info("Report carry timeout uav=%s sim_s=%s battery=%.1f", uid, now, battery())
+                        break
+                    await asyncio.sleep(self._tick_s())
+                await self._dispatch(uid, "hold", Owner.MISSION)
+            finally:
+                self._airspace_reservations.release(uid)
 
     async def _hop_wait(self, phase: str, sim_s: float) -> bool:
         self.short_hop_result["phase"] = self._mission_phase = phase
@@ -4928,6 +5233,7 @@ class SwarmOrchestrator:
                                  "outcome": self.vehicle_outcomes.get(u_id, "ACTIVE"), "mavlink_isolation": diag}
         return {
             "vehicles": per_vehicle,
+            "launch_headings": dict(getattr(self, "launch_headings", {})),
             "connection_verified": self.fleet_connection_verified,
             "altitude_layers_m": dict(self.altitude_plan.altitudes) if self.altitude_plan else None,
             "locked_layers_m": dict(self.altitude_plan.locked) if self.altitude_plan else None,
@@ -5592,16 +5898,19 @@ class SwarmOrchestrator:
     def _verification_path(self, u_id, target_xy, altitude, ceiling):
         """Refuse missing or stale airborne traffic, including isolated vehicles."""
         now = time.monotonic()
+        self._verification_path_reason = "plan_approach None"
         traffic = {}
         for other, drone in self.drones.items():
             st = drone.state
             if not (st.armed or st.relative_altitude_m > 0.5):
                 continue
             if not self._positions_fresh([other])[other]:
+                self._verification_path_reason = f"stale position: {other}"
                 return None
             if other != u_id:
                 traffic[other] = TrafficPosition((st.local_x_m, st.local_y_m, st.relative_altitude_m), now)
         if u_id not in self.drones or not self._positions_fresh([u_id])[u_id]:
+            self._verification_path_reason = f"missing or stale position: {u_id}"
             return None
         st = self.drones[u_id].state
         return plan_approach((st.local_x_m, st.local_y_m, st.relative_altitude_m), target_xy,
@@ -5618,12 +5927,14 @@ class SwarmOrchestrator:
         now = time.monotonic()
         # A stale last-known ground state cannot prove that a vehicle is still grounded.
         freshness = self._positions_fresh(list(self.drones))
+        self._reservation_reason = f"stale positions: {[u for u, fresh in freshness.items() if not fresh]}"
         if not all(freshness.values()):
             return False
         airborne = {u: d for u, d in self.drones.items()
                     if d.state.armed or d.state.relative_altitude_m > 0.5}
         fresh = {u: freshness[u] for u in airborne}
         if u_id not in airborne or not all(fresh.values()):
+            self._reservation_reason = f"requester {u_id} not airborne or stale"
             return False
         try:
             for other, drone in airborne.items():
@@ -5638,8 +5949,12 @@ class SwarmOrchestrator:
                     manager.routes[other] = manager.make((pos, previous.points[-1]), now)
             route = manager.make(points, now, verification=verification,
                                  dwell_s=self.perception_config.verification_timeout_s if verification else 0)
-            return manager.grant(u_id, route, fresh, verification=verification)
-        except (ValueError, TypeError, AttributeError):
+            granted = manager.grant(u_id, route, fresh, verification=verification)
+            if not granted:
+                self._reservation_reason = f"route conflict or missing reservation: {[(u, r.points) for u, r in manager.routes.items() if u != u_id]}"
+            return granted
+        except (ValueError, TypeError, AttributeError) as exc:
+            self._reservation_reason = f"invalid reservation: {exc!r}"
             return False
 
     def _set_verification_active_path(self, u_id, path=None):
@@ -5667,6 +5982,13 @@ class SwarmOrchestrator:
             if manager is not None and u_id in manager.routes and manager.routes[u_id].verification:
                 manager.release(u_id)
 
+    async def _verification_during_leg(self, u_id, search_alt, searcher_ids):
+        """Service queued work and report whether the interrupted leg needs resending."""
+        before = {k: t.status for k, t in self.verification.queue.tasks.items()}
+        outcome = await self._verification_at_waypoint(u_id, search_alt, searcher_ids)
+        changed = any(t.status != before.get(k) for k, t in self.verification.queue.tasks.items())
+        return outcome, changed
+
     async def _drain_pending_verifications(self, drain_ids: Sequence[str], alts: Mapping[str, float]) -> int:
         """Phase 1.7 fix: a candidate that is QUEUED or still ASSIGNED when the last search lane is flown must get
         its low-altitude divert BEFORE recovery starts (honest confirm-or-timeout), not be silently abandoned to
@@ -5674,26 +5996,49 @@ class SwarmOrchestrator:
         resolves to COMPLETED or ABANDONED - terminal states, since VerifierQueue.assign() never re-queues an
         ABANDONED task - and _verification_at_waypoint's own verification_timeout_s bounds each attempt, so this
         is bounded even when no safe or free searcher exists for a candidate. Returns the number of rounds run."""
-        if self.verification is None or not drain_ids or self._progress_stopped():
+        if self.verification is None:
             return 0
         queue = self.verification.queue
-
-        def pending_tasks():
-            return [t for t in queue.tasks.values() if t.status in ("QUEUED", "ASSIGNED")]
-
+        logger.info("Verification drain start ids=%s tasks=%s identified=%s", list(drain_ids),
+                    [(t.candidate_id, t.status) for t in queue.tasks.values()],
+                    [(c.candidate_id, c.marker_ids, getattr(queue.tasks.get(c.candidate_id), "status", None))
+                     for c in self.verification.tracker.items if c.marker_ids and c.state != "VERIFIED"])
+        if not drain_ids or self._progress_stopped():
+            return 0
+        start_s = self.reporting.clock.now()
+        if start_s is None:
+            return 0
         rounds = 0
-        while (drain_ids and pending_tasks() and not self._progress_stopped()
+        if not getattr(self, '_verification_budget_ok', lambda: True)():
+            logger.info("Verification drain skipped reason=reserve gate")
+        max_rounds = 5 * len(queue.tasks) + 10
+        while (any(t.status in ("QUEUED", "ASSIGNED") for t in queue.tasks.values())
+               and not self._progress_stopped()
                and getattr(self, '_verification_budget_ok', lambda: True)()
-               and rounds < len(queue.tasks) + 10):
+               and rounds < max_rounds):
+            now = self.reporting.clock.now()
+            if now is None or now - start_s >= 2 * self.perception_config.verification_timeout_s:
+                break
             rounds += 1
-            before = {tid: t.status for tid, t in queue.tasks.items()}
             for u_id in drain_ids:
-                if self._progress_stopped() or not getattr(self, '_verification_budget_ok', lambda: True)():
+                now = self.reporting.clock.now()
+                if (self._progress_stopped() or now is None
+                        or now - start_s >= 2 * self.perception_config.verification_timeout_s
+                        or not getattr(self, '_verification_budget_ok', lambda: True)()):
                     break
                 await self._verification_at_waypoint(u_id, alts[u_id], drain_ids)
-            if len(queue.tasks) == len(before) and all(
-                    queue.tasks[tid].status == st for tid, st in before.items()):
-                break    # a full round with no status change: nothing further is assignable right now
+            # Do not consume rounds while the only queued work is cooling down.
+            cooldown_wall_deadline = time.monotonic() + 5.0
+            while True:
+                now = self.reporting.clock.now()
+                queued = [t for t in queue.tasks.values() if t.status == "QUEUED"]
+                if (not queued or now is None or any(t.refused_until_s <= now for t in queued)
+                        or now - start_s >= 2 * self.perception_config.verification_timeout_s
+                        or time.monotonic() >= cooldown_wall_deadline
+                        or self._progress_stopped()
+                        or not getattr(self, '_verification_budget_ok', lambda: True)()):
+                    break
+                await asyncio.sleep(max(self._tick_s(), 0.2))
         return rounds
 
     def _free_verification_searchers(self, ids: Sequence[str]) -> Dict[str, Tuple[float, float, float]]:
@@ -5713,26 +6058,51 @@ class SwarmOrchestrator:
             out[u] = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
         return out
 
+    def _seed_verification_candidates(self, u_id):
+        stamp = self.reporting.clock.now()
+        if stamp is None:
+            return
+        seeded = getattr(self, "_seeded_verification_ids", set())
+        for seed in getattr(self, "unverified_candidates_input", []):
+            if seed["marker_id"] in getattr(self, "known_reported_marker_ids", []):
+                continue
+            candidate = self.verification.add_candidate(seed["enu"], stamp, u_id,
+                                                        marker_id=seed["marker_id"], priority=100.0)
+            if candidate is not None:
+                seeded.add(candidate.candidate_id)
+        self._seeded_verification_ids = seeded
+        self.unverified_candidates_input = []
+
     async def _verification_at_waypoint_reserved(self, u_id, search_alt, searcher_ids=None):
         coordinator = self.verification
         stamp = self.reporting.clock.now()
         if stamp is None or self._progress_stopped():
             return None
+        self._seed_verification_candidates(u_id)
         ids = list(dict.fromkeys([*(searcher_ids or ()), u_id]))
         free = self._free_verification_searchers(ids)
         if u_id not in free:
+            logger.info("Verification REFUSED_PATH uav=%s reason=searcher unavailable or stale", u_id)
             return None
         divert_alt_m = self.perception_config.verify_divert_alt_m
         altitude = (min(self.perception_config.verify_max_alt_m, search_alt) if divert_alt_m is None
                     else min(divert_alt_m, self.perception_config.verify_max_alt_m, search_alt))
         def is_safe(uid, c):
             return self._verification_path(uid, c.enu, altitude, self.perception_config.verify_max_alt_m) is not None
-        coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
+        assigned = coordinator.queue.assign(coordinator.tracker.items, free, stamp, is_safe=is_safe)
+        # A carried position is an old observation, but its association window must
+        # cover the newly assigned visit. Confirmation still needs a fresh detection.
+        seeded = getattr(self, "_seeded_verification_ids", set())
+        for assigned_task in assigned:
+            if assigned_task.candidate_id in seeded:
+                next(c for c in coordinator.tracker.items if c.candidate_id == assigned_task.candidate_id).last_s = stamp
         task = next((t for t in coordinator.queue.tasks.values()
                      if t.uav_id == u_id and t.status == "ASSIGNED"), None)
         if task is None:
             return None
         candidate = next(c for c in coordinator.tracker.items if c.candidate_id == task.candidate_id)
+        logger.info("[%s] Verification divert %s to (%.1f, %.1f) at %.1f m",
+                    u_id, task.candidate_id, *candidate.enu, altitude)
         st = self.drones[u_id].state
         # Phase 1.7 fix (MULTIHOP-04): bound each divert attempt in SIM seconds (same clock VerifierQueue.expire()
         # already uses via `stamp`), not wall seconds - at RTF 5.538 a wall-bounded 60 s attempt burned ~332 sim-s
@@ -5741,11 +6111,12 @@ class SwarmOrchestrator:
         def sim_now_s() -> float:
             value = self.reporting.clock.now()
             return stamp if value is None else value
-        deadline_sim_s = sim_now_s() + self.perception_config.verification_timeout_s
+        deadline_sim_s = task.assigned_s + (task.timeout_s or self.perception_config.verification_timeout_s)
         async def abort(reason):
             self._set_verification_active_path(u_id, None)
             if task.status != "COMPLETED":
                 task.status = "ABANDONED"
+                logger.info("Verification %s ABANDONED reason=%s", task.candidate_id, reason)
             await self._dispatch(u_id, "hold", Owner.MISSION)
             if reason == "unsafe":
                 self._request_stop("VERIFICATION_UNSAFE", u_id)
@@ -5753,26 +6124,73 @@ class SwarmOrchestrator:
             return "STOPPED" if reason == "stopped" else None
         def safe(xy, alt, ceiling):
             return self._verification_path(u_id, xy, alt, ceiling)
+        def refuse(kind, reason):
+            task.refusal_count += 1
+            logger.info("Verification %s %s reason=%s count=%d", task.candidate_id, kind, reason, task.refusal_count)
+            task.uav_id = task.assigned_s = None
+            if task.refusal_count >= 5:
+                task.status = "ABANDONED"
+                logger.info("Verification %s ABANDONED reason=REFUSED_MAX", task.candidate_id)
+            else:
+                task.status = "QUEUED"
+                task.refused_until_s = sim_now_s() + 3.0
+                logger.info("Verification %s QUEUED reason=%s cooldown_until=%.1f", task.candidate_id, kind, task.refused_until_s)
         if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
-            task.status = "ABANDONED"
+            refuse("REFUSED_PATH", getattr(self, "_verification_path_reason", "path unsafe"))
             return None
         start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
         target = (candidate.enu[0], candidate.enu[1], altitude)
+        path_length = math.dist(start, target)
+        cruise = getattr(getattr(self, "search_sweep", None), "cruise_mps", None)
+        base_timeout = self.perception_config.verification_timeout_s
+        # Preserve the existing short-visit budget; longer transits need their own allowance.
+        transit_s = path_length / cruise if cruise and math.isfinite(cruise) and cruise > 0 else 0.0
+        task.timeout_s = base_timeout if path_length < 50.0 else base_timeout + 1.3 * transit_s
+        deadline_sim_s = task.assigned_s + task.timeout_s
+        budget = getattr(self, '_verification_budget_ok', None)
+        if budget is not None:
+            try:
+                budget_ok = budget(task.timeout_s)
+            except TypeError:  # compatibility with no-argument test/embedding callbacks
+                budget_ok = budget()
+            if not budget_ok:
+                refuse("REFUSED_BUDGET", "reserve gate")
+                return None
         if not self._reserve_airspace(u_id, (start, target, (target[0], target[1], search_alt)), verification=True):
-            task.status = "ABANDONED"
+            refuse("REFUSED_RESERVATION", getattr(self, "_reservation_reason", "reservation denied"))
             return None
+        logger.info("[%s] Verification divert %s start eta_sim_s=%.1f path_length_m=%.1f task_timeout_s=%.1f",
+                    u_id, task.candidate_id, sim_now_s() + transit_s, path_length, task.timeout_s)
         self._set_verification_active_path(u_id, (candidate.enu, altitude, self.perception_config.verify_max_alt_m))
         lat, lon = local_xy_to_gps(*candidate.enu)
         if not await self._dispatch(u_id, "goto_location", Owner.MISSION, lat, lon, altitude):
             return await abort("unsafe")
+        arrived = False
         while task.status == "ASSIGNED" and sim_now_s() < deadline_sim_s:
+            state = self.drones[u_id].state
+            remaining = math.dist((state.local_x_m, state.local_y_m, state.relative_altitude_m), target)
+            if not arrived and remaining <= 2.0:
+                arrived = True
+                logger.info("[%s] Verification divert %s arrival sim_s=%.1f remaining_m=%.1f",
+                            u_id, task.candidate_id, sim_now_s(), remaining)
             if self._progress_stopped():
                 return await abort("stopped")
-            if not getattr(self, '_verification_budget_ok', lambda: True)():
-                return await abort("budget")
+            if budget is not None:
+                try:
+                    budget_ok = budget(max(0.0, deadline_sim_s - sim_now_s()))
+                except TypeError:
+                    budget_ok = budget()
+                if not budget_ok:
+                    return await abort("budget")
             if not safe(candidate.enu, altitude, self.perception_config.verify_max_alt_m):
                 return await abort("unsafe")
             await asyncio.sleep(self._tick_s())
+        if task.status == "ASSIGNED" and sim_now_s() >= deadline_sim_s:
+            state = self.drones[u_id].state
+            remaining = math.dist((state.local_x_m, state.local_y_m, state.relative_altitude_m), target)
+            task.status = "ABANDONED"
+            logger.info("Verification %s EXPIRED; ABANDONED reason=timeout elapsed=%.1f remaining_m=%.1f",
+                        task.candidate_id, sim_now_s() - task.assigned_s, remaining)
         if not await self._dispatch(u_id, "hold", Owner.MISSION):
             return await abort("unsafe")
         st = self.drones[u_id].state
@@ -5794,6 +6212,9 @@ class SwarmOrchestrator:
         self._set_verification_active_path(u_id, None)
         if task.status == "ASSIGNED":
             task.status = "ABANDONED"
+            logger.info("Verification %s EXPIRED; ABANDONED reason=timeout", task.candidate_id)
+        logger.info("[%s] Verification divert %s finished: %s; restored %.1f m layer",
+                    u_id, task.candidate_id, task.status, search_alt)
         return None
 
     def _reporting_positions(self) -> Dict[str, Tuple[float, float, float]]:

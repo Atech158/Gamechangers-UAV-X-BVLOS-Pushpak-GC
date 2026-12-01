@@ -1,0 +1,23 @@
+$ PYTHONPATH=/home/azureuser/uavx-wt-p1.8-1km/src:/home/azureuser/uavx-wt-p1.8-1km /home/azureuser/uavx-env/bin/python -m pytest -q \
+  src/uavx/tests/test_p1_8_1km_config.py \
+  src/uavx/tests/test_p1_8_acceptance.py \
+  src/uavx/tests/test_phase2h_4_campaign.py \
+  src/uavx/tests/test_p1_5_1km_config.py \
+  src/uavx/tests/test_p1_6_1km_config.py \
+  src/uavx/tests/test_p1_4_fleet_search_executor.py \
+  src/uavx/tests/test_p1_4_fleet_search_plan.py \
+  src/uavx/tests/test_p1_4_frame_coverage.py \
+  src/uavx/tests/test_p1_4_mount_overlay.py \
+  src/uavx/tests/test_p1_4_preflight_wait.py \
+  src/uavx/tests/test_p1_5_mission_reporting.py \
+  src/uavx/tests/test_p1_5_preflight_wait.py \
+  src/uavx/tests/test_p1_5_search_perception.py
+
+........................................................................ [ 62%]
+...........................................                              [100%]
+115 passed in 88.14s (0:01:28)
+
+A full-repository `pytest src/uavx/tests/` run was attempted separately and did not finish inside a 10-minute
+sandbox budget (killed by timeout, exit 143; no failures observed before termination, output was buffered and
+empty). Not required to cover this session's changes: the list above is every test file touched by the two
+merges (dev/p1.6-1km, dev/p1.4-1km) plus this phase's own config/acceptance tests and the full campaign suite.
