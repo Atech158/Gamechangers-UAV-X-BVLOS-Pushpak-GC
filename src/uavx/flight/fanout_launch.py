@@ -263,7 +263,8 @@ def plan_fanout_launch(fleet: Sequence[VehicleIdentity], roles: Mapping[str, str
                        active: Sequence[Trajectory] = (), start_s_step: float = 2.0,
                        max_delay_steps: int = 10, curve_offset_m: float = 10.0,
                        physical_horizontal_m: float = 2.7, physical_vertical_m: float = 3.0,
-                       custom_routes: Optional[Mapping[str, Sequence[Sequence[Point]]]] = None
+                       custom_routes: Optional[Mapping[str, Sequence[Sequence[Point]]]] = None,
+                       recovered_pads: Sequence[XY] = ()
                        ) -> FanoutLaunchPlan:
     """Schedule a fan-out launch across already-verified, real official pads.
 
@@ -323,6 +324,28 @@ def plan_fanout_launch(fleet: Sequence[VehicleIdentity], roles: Mapping[str, str
             start_s = attempt * start_s_step
             options = candidates(v.name, roles.get(v.name, ""), (*v.pad, 0.0), destinations[v.name],
                                  speed_mps=speed_mps, start_s=start_s, curve_offset_m=curve_offset_m, custom=custom)
+            if recovered_pads:
+                from uavx.flight.fanout_recovery import _segment_distance
+                clearance = r_safe_m + position_error_m
+                def clears_parked(path):
+                    return all(_segment_distance(a.position, b.position, (*pad, 0.0), (*pad, 0.0)) >= clearance
+                               for pad in recovered_pads for a, b in zip(path.points, path.points[1:]))
+                # Try doglegs in all directions, with a first leg pointing away
+                # from each nearby recovered aircraft. All vertices stay at transit altitude.
+                top = (v.pad[0], v.pad[1], destinations[v.name][2])
+                extra = []
+                for obstacle in recovered_pads:
+                    bearing = math.atan2(v.pad[1] - obstacle[1], v.pad[0] - obstacle[0])
+                    for step in range(16):
+                        angle = bearing + (step - 8) * math.pi / 16
+                        for distance in (clearance * 2, clearance * 4, curve_offset_m):
+                            bend = (top[0] + distance * math.cos(angle), top[1] + distance * math.sin(angle), top[2])
+                            extra.extend(candidates(v.name, roles.get(v.name, ''), (*v.pad, 0.0), destinations[v.name],
+                                                    speed_mps=speed_mps, start_s=start_s,
+                                                    curve_offset_m=curve_offset_m, custom=((bend,),))[-1:])
+                safe = [p for p in (*options, *extra) if clears_parked(p)]
+                if safe:
+                    options = tuple(safe)
             fallback.extend(p for p in options if not any(_too_close_to_grounded(p, g.pad, physical_horizontal_m, physical_vertical_m) for g in grounded) and select_route([p], [], required_m=required_m, fence=fence, min_alt_m=min_alt_m, max_alt_m=max_alt_m) is not None)
             candidate = select_route(options, chosen, required_m=required_m, fence=fence,
                                      min_alt_m=min_alt_m, max_alt_m=max_alt_m)
