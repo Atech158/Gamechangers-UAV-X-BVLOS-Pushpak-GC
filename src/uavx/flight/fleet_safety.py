@@ -484,6 +484,7 @@ class _Rec:
     state: RecoveryState = RecoveryState.QUEUED
     zone: Optional[XY] = None       # protected zone centre while recovering, blocked or in emergency
     reason: str = ""
+    landed_off_pad: bool = False
 
 
 class LandingScheduler:
@@ -645,9 +646,18 @@ class LandingScheduler:
         # vehicles stay exempt (LANDED is skipped below). Never lower R_SAFE.
         h = max(self.cfg.required_horizontal_separation_m,
                 20.0 + 2.0 * self.cfg.position_error_m)
-        for z in self._zones(name):
+        for other, blocked in self.recs.items():
+            z = blocked.zone
+            if other == name or z is None or blocked.state not in (RecoveryState.RECOVERING, RecoveryState.BLOCKED, RecoveryState.EMERGENCY):
+                continue
             if _dist(z, rec.identity.pad) < h:
                 return False, f"pad inside protected zone at ({z[0]:.1f}, {z[1]:.1f})"
+            if blocked.landed_off_pad:
+                if name not in positions:
+                    return False, "approach position unavailable for landed off-pad vehicle"
+                start = positions[name][:2]
+                if _segment_distance(start, rec.identity.pad, z, z) < h:
+                    return False, f"approach inside protected zone at ({z[0]:.1f}, {z[1]:.1f})"
         for other, (x, y, alt) in positions.items():
             o = self.recs.get(other)
             if other == name or (o is not None and o.state == RecoveryState.LANDED):
@@ -738,9 +748,11 @@ class LandingScheduler:
             raise ValueError(f"{name!r}: a zone is released only after landing AND disarming")
         self._transition(name, RecoveryState.LANDED, "LANDED_DISARMED", zone=None)
 
-    def mark_blocked(self, name: str, reason: str, position: Optional[XY] = None) -> None:
+    def mark_blocked(self, name: str, reason: str, position: Optional[XY] = None,
+                     landed_off_pad: bool = False) -> None:
         """Timeout, comms loss during descent, cannot reach pad: protect where it is (or its pad) and move on."""
         rec = self.recs[name]
+        rec.landed_off_pad = landed_off_pad and position is not None
         self._transition(name, RecoveryState.BLOCKED, reason,
                          zone=position if position is not None else (rec.zone or rec.identity.pad))
 

@@ -1,0 +1,26 @@
+# Phase 2H-4 mission campaign settings (src/uavx/mission_campaign.py). IMPLEMENTED / UNTESTED, never flown.
+# Organizer clarifications (user-reported 2026-11-22): POI spawning ends at 30 min (1800 s); the mission does NOT end at
+# 30 min; recharging is permitted (never instant). Endurance always comes from the mission (T_MAX_BATTERY).
+campaign:
+  marker_ids: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]   # UAVSim MANUAL §1: one ArUco id per site
+  last_poi_spawn_s: 1800.0      # completion needs every marker delivered AND sim time >= this
+  max_campaign_sim_s: 3600.0    # TEAM safety bound (no official end time); raise deliberately if needed - UNCHANGED
+  # max_waves was 6, a team planner default (mission_campaign.py docstring + CampaignConfig field comment both call
+  # max_waves/max_campaign_sim_s together "a TEAM safety bound: no official end time exists" - not an organizer or
+  # acceptance rule). Diagnostic (2026-11-27, ~/grokbot_runs/evidence/p15_offline_t85/STATUS.md Attempt 1): with the
+  # harness's full_campaign scenario (wave_size forced to min(6, fleet)=6 there, outside this file), all 6 waves ran
+  # back-to-back and hit max_waves at sim t~2540s on every one of seeds 1-5, while max_campaign_sim_s=3600s (the real
+  # safety stop, kept as-is above) still had ~1060s of unused budget - i.e. max_waves was cutting the campaign off
+  # before its own actual safety bound did. Raised to 20 so max_campaign_sim_s is the binding stop, not this count;
+  # no flight-safety gate (separation, single-descent recovery, endurance, landing reserve) changes with this value.
+  max_waves: 20
+
+  wave_size: 2                  # vehicles per wave; waves never overlap
+  min_sortie_usable_s: 300.0    # do not launch a vehicle with less usable airtime than this
+  # EXPERIMENTAL_ASSUMPTION (owner decision via ChatGPT, 2026-11-27, experimental only): recharge_full_s = 300 s.
+  # This is NOT an official competition parameter and NOT a measured LiPo recharge time - it is a placeholder so
+  # full_campaign can model recharge instead of FLEET_EXHAUSTED (see phase_reports/phase_1/HARNESS_HANDOFF_P1_9.md).
+  # Replace with the real full-charge time (sim s) once known; e.g. a typical LiPo ~3600 s. Never 0 < x < realistic.
+  recharge_full_s: 300.0
+  turnaround_s: 120.0           # landed -> ready overhead (sim s)
+  max_wait_sim_s: 7200.0

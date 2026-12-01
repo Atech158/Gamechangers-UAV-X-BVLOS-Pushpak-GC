@@ -77,6 +77,20 @@ def test_interface_ignores_extended_sys_state_from_another_sysid(monkeypatch):
     assert iface.landed_state_raw is None and iface.rx_age_s("extended_sys_state") is None
 
 
+def test_attitude_records_roll_pitch_and_rejects_non_autopilot_component():
+    conn = _Conn(heartbeats=[_hb(1)])
+    iface = ArduPilotFlightInterface(uav_id="v1", sysid=1, mavlink_endpoint="udp:127.0.0.1:14650")
+    iface._conn = conn
+    conn.msgs = [_msg(1, 2, "ATTITUDE", roll=1.0, pitch=1.0, yaw=0.0, time_boot_ms=1000)]
+    iface.poll_telemetry(timeout_s=0.2)
+    assert iface.rx_age_s("attitude") is None
+    conn.msgs = [_msg(1, 1, "ATTITUDE", roll=0.1, pitch=-0.2, yaw=0.3, time_boot_ms=2000)]
+    iface.poll_telemetry(timeout_s=0.2)
+    assert iface.telemetry.roll_deg == pytest.approx(math.degrees(0.1))
+    assert iface.telemetry.pitch_deg == pytest.approx(math.degrees(-0.2))
+    assert iface.rx_age_s("attitude") is not None
+
+
 # =============================================================================== one row from one backend
 
 class RowBackend:

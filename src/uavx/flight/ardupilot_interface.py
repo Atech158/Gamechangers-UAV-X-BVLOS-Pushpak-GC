@@ -43,10 +43,12 @@ LOCATION_SCALING_M = 0.011131884502145034     # metres per 1e-7 degree (ArduPilo
 MAX_EKF_ORIGIN_M = 5000.0                     # an origin farther from the world origin is a different world
 SECONDARY_FAILSAFE_TEXTS = ("Radio Failsafe", "Radio + Battery Failsafe", "Battery Failsafe", "EKF Failsafe",
                             "Dead Reckoning started", "Crash:")
-COMPANION_HEARTBEAT_WALL_S = 1.0   # far inside FS_GCS_TIMEOUT, which the autopilot counts in simulated seconds
+COMPANION_HEARTBEAT_WALL_S = 1.0   # fallback when simulated time is unavailable or stopped
+COMPANION_HEARTBEAT_SIM_S = 1.0    # FS_GCS_TIMEOUT is measured in simulated seconds
+COMPANION_POLL_WALL_S = 0.05      # at 10x, at most 0.5 simulated seconds between polls
 AUTOPILOT_COMPONENT_ID = 1           # MAV_COMP_ID_AUTOPILOT1: only this component of the bound sysid is a valid target
-AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT")
-# 2F-1c-D / D4: health and command evidence must originate at the autopilot component.
+# Health, command, and attitude evidence must originate at the autopilot component.
+AUTOPILOT_ONLY_TYPES = ("HEARTBEAT", "COMMAND_ACK", "LOCAL_POSITION_NED", "GPS_RAW_INT", "EKF_STATUS_REPORT", "ATTITUDE")
 SPEED_TYPE_GROUNDSPEED = 1         # MAV_CMD_DO_CHANGE_SPEED param1
 TAKEOFF_LINK_STALL_WALL_S = 30.0   # abandon the climb wait after this long without a position message
 
@@ -143,6 +145,7 @@ class ArduPilotFlightInterface:
         # Phase 2D-FIX: inert until enable_companion_heartbeat() is called (legacy callers never do).
         self._companion_sysid: Optional[int] = None
         self._companion_hb_last = -math.inf
+        self._companion_hb_last_sim: Optional[float] = None
         self.companion_heartbeats_sent = 0
         # E-D1: None = not gated (legacy). Otherwise heartbeats are sent only until this monotonic time.
         self._companion_lease_until: Optional[float] = None
@@ -188,8 +191,16 @@ class ArduPilotFlightInterface:
 
     def _sleep(self, seconds: float) -> None:
         """Loop sleep that returns early and raises FlightOperationAborted once an abort is requested."""
-        if self._abort_event.wait(seconds):
-            raise FlightOperationAborted(f"[{self.uav_id}] blocking flight operation aborted")
+        deadline = time.monotonic() + seconds
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            interval = min(remaining, COMPANION_POLL_WALL_S) if self._companion_sysid is not None else remaining
+            if self._abort_event.wait(interval):
+                raise FlightOperationAborted(f"[{self.uav_id}] blocking flight operation aborted")
+            if self._companion_sysid is not None:
+                self.poll_telemetry(timeout_s=COMPANION_POLL_WALL_S)
 
     def rx_age_s(self, kind: str) -> Optional[float]:
         """Monotonic seconds since a 'position', 'heartbeat', 'gps' or 'battery' message; None if never."""
@@ -334,8 +345,13 @@ class ArduPilotFlightInterface:
                                 "link failsafe will act.", self.uav_id)
             return
         now = time.monotonic()
-        if now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
+        sim = self.autopilot_time_s
+        sim_due = sim is not None and (self._companion_hb_last_sim is None
+                    or sim < self._companion_hb_last_sim
+                    or sim - self._companion_hb_last_sim >= COMPANION_HEARTBEAT_SIM_S)
+        if sim_due or now - self._companion_hb_last >= COMPANION_HEARTBEAT_WALL_S:
             self._companion_hb_last = now
+            self._companion_hb_last_sim = sim
             self.companion_heartbeats_sent += 1
             self._conn.mav.heartbeat_send(mavutil.mavlink.MAV_TYPE_ONBOARD_CONTROLLER,
                                           mavutil.mavlink.MAV_AUTOPILOT_INVALID, 0, 0, 0)
@@ -684,6 +700,7 @@ class ArduPilotFlightInterface:
             boot_ms = getattr(msg, "time_boot_ms", None)
             if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE"):
                 self.autopilot_time_s = boot_ms / 1000.0
+                self._maybe_send_companion_heartbeat()
 
             if mtype == "HEARTBEAT":
                 self._last_heartbeat_time = now
@@ -757,8 +774,12 @@ class ArduPilotFlightInterface:
                 self._rx_monotonic["global_position"] = time.monotonic()   # 2F-1c-A: freshness of lat/lon
 
             elif mtype == "ATTITUDE":
+                self._telemetry.roll_deg = math.degrees(msg.roll)
+                self._telemetry.pitch_deg = math.degrees(msg.pitch)
                 self._telemetry.yaw_deg = math.degrees(msg.yaw) % 360.0
+                self.attitude_yaw_deg = self._telemetry.yaw_deg
                 self._telemetry.last_update_s = now
+                self._rx_monotonic["attitude"] = time.monotonic()
 
             elif mtype == "SYS_STATUS":
                 self.battery_remaining_raw = int(msg.battery_remaining)    # 2F-1c-A: -1 kept visible as UNKNOWN
@@ -941,7 +962,7 @@ class ArduPilotFlightInterface:
             21196 if force else 0,  # force disarm magic
             0, 0, 0, 0, 0,
         )
-        time.sleep(0.5)
+        self._sleep(0.5)
         self.poll_telemetry()
         return not self._telemetry.armed
 
@@ -981,7 +1002,7 @@ class ArduPilotFlightInterface:
             self._target_component,
             mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
             0,
-            0, 0, 0, 0, 0, 0,
+            0, 0, 0, float("nan"), 0, 0,
             target_altitude_m,
         )
 
@@ -1017,7 +1038,7 @@ class ArduPilotFlightInterface:
                     self._target_component,
                     mavutil.mavlink.MAV_CMD_NAV_TAKEOFF,
                     0,
-                    0, 0, 0, 0, 0, 0,
+                    0, 0, 0, float("nan"), 0, 0,
                     target_altitude_m,
                 )
                 last_takeoff_send = time.time()

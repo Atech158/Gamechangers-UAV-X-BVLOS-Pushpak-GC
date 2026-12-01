@@ -37,8 +37,9 @@ class ClimbFake(HopFake):
     def __init__(self, vehicle, uav_id, **kw):
         super().__init__(vehicle, uav_id, **kw)
         self.aborted = False
-        self.iface = SimpleNamespace(_target_system=int(vehicle.sysid), sysid=int(vehicle.sysid),
-                                     battery_remaining_raw=90, landed_state_raw=1)
+        # Keep HopFake's clock, companion lease and heartbeat evidence for pre-arm.
+        self.iface.battery_remaining_raw = 90
+        self.iface.landed_state_raw = 1
         if ClimbFake.cooperative:
             self.iface.request_abort = self._request_abort
         self.state.gps_fix_type, self.state.flight_mode = "FIX_3", "GUIDED"

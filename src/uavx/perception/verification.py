@@ -5,10 +5,13 @@ revalidate before and during movement. Missing or stale traffic is unsafe.
 """
 from dataclasses import dataclass
 import math
+import logging
 from typing import Mapping, Optional, Tuple
 
 from uavx.perception.camera_pipeline import NADIR_TOLERANCE_DEG, camera_off_nadir_deg
 from uavx.perception.candidates import CandidateTracker
+
+logger = logging.getLogger(__name__)
 
 # A formal confirm has to be taken from a pose near the marker (about the
 # short-side half-footprint at 15 m, ~17.5 m, plus a little margin). A
@@ -24,6 +27,9 @@ class Task:
     status: str = "QUEUED"
     uav_id: Optional[str] = None
     assigned_s: Optional[float] = None
+    refusal_count: int = 0
+    refused_until_s: float = 0.0
+    timeout_s: Optional[float] = None
 
 
 class VerifierQueue:
@@ -46,8 +52,9 @@ class VerifierQueue:
 
     def expire(self, now_s: float):
         for task in self.tasks.values():
-            if task.status == "ASSIGNED" and now_s - task.assigned_s >= self.timeout_s:
+            if task.status == "ASSIGNED" and now_s - task.assigned_s >= (task.timeout_s or self.timeout_s):
                 task.status = "ABANDONED"
+                logger.info("Verification %s EXPIRED; ABANDONED reason=timeout elapsed=%.1f remaining=unknown", task.candidate_id, now_s - task.assigned_s)
 
     def assign(self, candidates, free_positions: Mapping[str, Tuple[float, float, float]], now_s: float,
                is_safe=None):
@@ -60,15 +67,16 @@ class VerifierQueue:
         assigned = []
         for task in sorted(self.tasks.values(), key=lambda t: (-t.priority, t.created_s, t.candidate_id)):
             c = by_id.get(task.candidate_id)
-            if task.status != "QUEUED" or c is None or c.state == "VERIFIED":
+            if task.status != "QUEUED" or now_s < task.refused_until_s or c is None or c.state == "VERIFIED":
                 continue
             choices = [(0 if is_safe is None or is_safe(uid, c) else 1, math.dist(p[:2], c.enu), uid)
                        for uid, p in free_positions.items()
                        if uid not in busy and len(p) == 3 and all(math.isfinite(x) for x in p)]
             if choices:
                 _, _, task.uav_id = min(choices)
-                task.status, task.assigned_s = "ASSIGNED", now_s
+                task.status, task.assigned_s, task.timeout_s = "ASSIGNED", now_s, None
                 busy.add(task.uav_id)
+                logger.info("Verification %s ASSIGNED uav=%s", task.candidate_id, task.uav_id)
                 assigned.append(task)
         return assigned
 
@@ -126,10 +134,10 @@ class AssociationGate:
         self.events = []
         self.last_status = None
 
-    def matches(self, detection):
+    def matches(self, detection, task_windows=None):
         stamp = detection.details["frame_stamp_s"]
         eligible = [c for c in self.tracker.items if c.state != "VERIFIED"
-                   and 0 <= stamp - c.last_s <= self.max_age_s
+                   and 0 <= stamp - c.last_s <= max(self.max_age_s, (task_windows or {}).get(c.candidate_id, 0))
                    and math.dist(c.enu, detection.estimated_enu) <= self.distance_m]
         identified = [c for c in eligible if detection.marker_id in c.marker_ids]
         if any(detection.marker_id in c.marker_ids for c in self.tracker.items):
@@ -138,7 +146,7 @@ class AssociationGate:
 
     def __call__(self, detection, observation, pose):
         stamp = detection.details["frame_stamp_s"]
-        matches = self.matches(detection)
+        matches = self.matches(detection, getattr(self, "task_windows", None))
         if len(matches) != 1:
             self.last_status = "AMBIGUOUS" if len(matches) > 1 else "UNMATCHED"
             for c in matches:
@@ -233,7 +241,12 @@ class VerificationCoordinator:
                     self.in_place_candidates.add((candidate.candidate_id, uav_id, marker_id))
 
     def assigned_or_in_place_confirmation(self, detection, observation, pose):
-        eligible = self.gate.matches(detection)
+        self.gate.task_windows = {t.candidate_id: t.timeout_s for t in self.queue.tasks.values()
+                                  if t.status == "ASSIGNED" and t.timeout_s is not None
+                                  and any(c.candidate_id == t.candidate_id and c.last_s >= t.assigned_s
+                                          for c in self.tracker.items)
+                                  and t.assigned_s <= detection.details["frame_stamp_s"] < t.assigned_s + t.timeout_s}
+        eligible = self.gate.matches(detection, self.gate.task_windows)
         if len(eligible) != 1:
             if len(eligible) > 1:
                 self.gate(detection, observation, pose)
@@ -256,4 +269,5 @@ class VerificationCoordinator:
         task = self.queue.tasks.get(detection.details['candidate_id'])
         if task is not None:
             task.status = 'COMPLETED'
+            logger.info("Verification %s COMPLETED", task.candidate_id)
         return True

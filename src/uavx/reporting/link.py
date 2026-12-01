@@ -110,6 +110,10 @@ class ReportLink:
         self.ack_max_hop_m = 0.0
         self.ack_store_and_carry_ticks = 0
 
+    def undelivered_from(self, source: str) -> List[str]:
+        """Packet IDs retained at this source pending acknowledgement."""
+        return [pid for pid, (_, _, origin) in self._packets.items() if origin == source]
+
     # ------------------------------------------------------------------ geometry
     def _positions(self) -> Dict[str, Position]:
         nodes = dict(self.positions())

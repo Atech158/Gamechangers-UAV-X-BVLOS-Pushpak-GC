@@ -1,0 +1,32 @@
+P1.8 offline summary — PARTIAL, ready_for_sim=true (software unblocked for its first runtime check; runtime
+itself remains NOT_RUN, acceptance NOT_DEMONSTRATED).
+
+Configuration: 1 km fence (-650..520 x, -520..520 y), 20 m separation, 1200 s battery, plan-budget enforcement.
+Geometry from manifest ROI. Two t166u preflight gates disabled in this phase's mission YAML only; code defaults
+(FleetSafetyConfig) remain enabled. fleet_frame_routes stays off (not set); it is refused together with
+low_alt_verification in swarm_orchestrator.py (not weakened).
+
+Merged this session (clean, no conflicts, no new failures):
+  - dev/p1.6-1km @ 7c833ce00260c7a60dded94beea3f43180cd5e06 (P1.6 PASSED: marker confirmation at legal altitude)
+  - dev/p1.4-1km @ ddb9f98 (official 6 m pad clearance)
+Not merged: dev/p1.7-1km @ 94e512d272fc657e3669f0c0c31f772755e791db (too tangled: renames/deletes this phase's
+own files on that branch's history). See P1.8_RESULT.json.not_merged.
+
+Closed this session (tests only, no production code changed):
+  - test_wave_and_time_bounds_cannot_report_an_incomplete_campaign_complete: this phase's real campaign config
+    (max_waves=20, max_campaign_sim_s=3600) cannot be mistaken for success when markers are still missing.
+  - test_p1_8_acceptance.py (ported, test-only, from dev/p1-7-8@9a4af29, adapted to this branch's API):
+    resume_campaign() persistence (happy path + unsafe-record refusal), and late-POI delivery after the 1800 s
+    spawn cutoff without early COMPLETE.
+
+Still unresolved:
+  - No runtime execution of any kind in this session (offline only, per instruction).
+  - recharge_full_s=300 s is an unmeasured experimental assumption; no organizer number exists to replace it.
+  - policies/AGENT_CONSTITUTION.md and policies/DECISION_AUTHORITY.md: absent everywhere checked (this repo and
+    ~/pushpak_grokbot_package/reference_original_kit). context/COMPETITION_RULES.md, RECENT_2026_11_25_HANDOFF.md
+    and schemas/phase_result.schema.json exist in that reference kit but were never copied into this repo
+    (repo-wide gap, not specific to P1.8).
+  - Two pre-existing camera tests cannot bind a socket in this sandbox (unrelated, unchanged).
+
+Targeted tests: 115 passed, 0 failed (see P1.8_PYTEST.log). A full-repo run did not finish inside a 10-minute
+sandbox budget and was abandoned as unnecessary for the files this session touched.
