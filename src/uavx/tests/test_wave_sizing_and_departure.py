@@ -19,6 +19,10 @@ def _run_sizing(monkeypatch, caplog, fixed):
     orch.config = NS(safety=NS(battery=NS(uav_max_flight_time_s=1200, critical_rth_percent=20)))
     orch.safety_timeline = {}
     orch._active_vehicle_ids = lambda: [v.name for v in fleet]
+    async def wait_prearm_link():
+        pass
+    orch._wait_prearm_link = wait_prearm_link
+    orch._progress_stopped = lambda: False
     def preflight():
         from uavx.flight.fanout_launch import recovery_queue_wait_s
         names = sorted(orch._wave_ids)
@@ -102,14 +106,16 @@ def test_real_m001_forest_wave_model_matches_positive_departure_budget(tmp_path)
     config.write_text(source.replace('extent: [-560.0, -340.0, -30.0, 30.0]',
                                      'extent: [-500.0, 500.0, -500.0, 500.0]'))
     orch = make_plan(str(config), 10, tmp_path)
+    ready = False
     for identity in orch.fleet_identities:
         drone = orch.drones[identity.name]
         drone.state.local_x_m, drone.state.local_y_m = identity.pad
         drone.state.relative_altitude_m = 0.0
-        drone.rx_age_s = lambda kind: .01
+        drone.rx_age_s = lambda kind: .01 if ready else None
     recorded = {}
     original = orch._run_fleet_preflight
     def preflight():
+        assert ready, 'wave sizing started before fleet telemetry arrived'
         result = original()
         key = frozenset(orch._wave_ids or [])
         recorded[key] = copy.deepcopy(orch.safety_timeline['departure_budget'])
@@ -124,8 +130,20 @@ def test_real_m001_forest_wave_model_matches_positive_departure_budget(tmp_path)
         assert all(live[n]['search_budget_s'] >= 60 and live[n]['planned_search_s'] >= 60 for n in ids)
         raise RuntimeError('preflight checked')
     orch.takeoff_fleet = takeoff
+    async def run_after_telemetry_arrives():
+        nonlocal ready
+        async def refresh():
+            nonlocal ready
+            await asyncio.sleep(.01)
+            ready = True
+        task = asyncio.create_task(refresh())
+        try:
+            await orch._run_search_waves()
+        finally:
+            await task
     with pytest.raises(RuntimeError, match='preflight checked'):
-        asyncio.run(orch._run_search_waves())
+        asyncio.run(run_after_telemetry_arrives())
+    assert ready
 
 
 def test_live_deadline_uses_search_start_clock_and_never_invents_time():
@@ -133,3 +151,66 @@ def test_live_deadline_uses_search_start_clock_and_never_invents_time():
     assert _fanout_search_deadline(300, 120, 20) == 400
     assert _fanout_search_deadline(300, 0, 20) == 300
     assert _fanout_search_deadline(300, 10, 20) == 300
+
+
+def test_ai06_wave_sizing_waits_for_telemetry_and_shrinks_on_real_negative_budget():
+    from uavx.flight.fanout_launch import recovery_queue_wait_s
+    import pytest
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    fleet = [NS(name=str(i), sysid=i, pad=(i * 30, 0)) for i in range(10)]
+    orch.fleet_identities, orch.parked_identities = fleet, []
+    orch._wave_ids = None
+    orch.search_sweep = NS(endurance_sim_s=1200, landing_reserve_sim_s=60,
+                           takeoff_allowance_sim_s=30, endurance_reserve_fraction=.25)
+    orch.fleet_safety_cfg = NS(recovery_cycle_sim_s=130)
+    orch.config = NS(safety=NS(battery=NS(uav_max_flight_time_s=1200, critical_rth_percent=20)))
+    orch.safety_timeline = {}
+    orch._active_vehicle_ids = lambda: [v.name for v in fleet]
+    orch._progress_stopped = lambda: False
+    ready = False
+    async def wait_prearm_link():
+        nonlocal ready
+        await asyncio.sleep(0)
+        ready = True
+    orch._wait_prearm_link = wait_prearm_link
+    tested = []
+    def preflight():
+        assert ready, 'sizing must not use the telemetry-incomplete plan'
+        names = sorted(orch._wave_ids, key=int)
+        waits = recovery_queue_wait_s(names, 130, 2)
+        # AI-06 UAV6: usable=840, fixed=516, K=7 queue=390 => -66 s.
+        orch.safety_timeline['departure_budget'] = {
+            n: {'search_budget_s': 840 - 516 - waits[n], 'recovery_queue_s': waits[n]} for n in names}
+        tested.append((len(names), min(x['search_budget_s'] for x in orch.safety_timeline['departure_budget'].values())))
+        return []
+    orch._run_fleet_preflight = preflight
+    async def takeoff(ids):
+        raise RuntimeError('takeoff intercepted')
+    orch.takeoff_fleet = takeoff
+    with pytest.raises(RuntimeError, match='takeoff intercepted'):
+        asyncio.run(orch._run_search_waves())
+    assert (7, -66) in tested
+    assert len(orch.safety_timeline['search_waves'][0]['vehicles']) == 6
+    assert any(size == 6 and budget == 64 for size, budget in tested)
+
+
+def test_wave_sizing_refuses_unverified_parked_telemetry():
+    orch = SwarmOrchestrator.__new__(SwarmOrchestrator)
+    fleet = [NS(name=str(i), sysid=i, pad=(i * 30, 0)) for i in range(2)]
+    orch.fleet_identities, orch.parked_identities, orch._wave_ids = fleet, [], None
+    orch.search_sweep = NS(endurance_sim_s=1200, landing_reserve_sim_s=60,
+                           takeoff_allowance_sim_s=30, endurance_reserve_fraction=.25)
+    orch.fleet_safety_cfg = NS(recovery_cycle_sim_s=130)
+    orch.config = NS(safety=NS(battery=NS(uav_max_flight_time_s=1200, critical_rth_percent=20)))
+    orch.safety_timeline = {}
+    orch._active_vehicle_ids = lambda: [v.name for v in fleet]
+    orch._progress_stopped = lambda: False
+    async def wait_prearm_link():
+        return None
+    orch._wait_prearm_link = wait_prearm_link
+    orch._run_fleet_preflight = lambda: ['fan-in: parked-aircraft telemetry during fan-in is not proved']
+    async def takeoff(ids):
+        raise AssertionError('must not launch after failed parked proof')
+    orch.takeoff_fleet = takeoff
+    asyncio.run(orch._run_search_waves())
+    assert orch._termination_reason == 'FLEET_NOT_VERIFIED'

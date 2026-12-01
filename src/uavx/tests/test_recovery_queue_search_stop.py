@@ -382,3 +382,23 @@ def test_supervisor_cancellation_records_fault_and_cancels_worker():
     assert orch.safety_timeline['recovery_supervisor']['status'] == 'FAULT'
     assert orch._fanout_verification_blocked
     assert ('a', 'hold') in commands and orch.drones['a'].state.armed
+
+
+def test_ai06_measured_recovery_queue_triggers_fixed_preflight_reserve():
+    # AI-06 pre-arm autopilot seconds and approximate return bounds reconstructed
+    # from the 02:01:50 telemetry positions at 4.8 m/s, including 60 s landing.
+    starts = {'0': 372.270, '3': 404.227, '6': 435.522, '5': 441.032,
+              '1': 470.020, '4': 502.273, '2': 536.023}
+    bounds = {'0': 266.9, '3': 256.5, '6': 281.0, '5': 281.5,
+              '1': 256.2, '4': 267.4, '2': 249.9}
+    order = ['0', '3', '6', '5', '1', '4', '2']
+    # Counterfactual at the same recorded positions 60 s earlier: the old
+    # 900 s threshold misses UAV2 (846.9 s), while the 840 s budget stops.
+    airtimes = {n: 743.0 - starts[n] for n in starts}
+    assert not _wave_recovery_due(airtimes, bounds, 1200, .25, 130, order, 2)
+    assert _wave_recovery_due(airtimes, bounds, 1200, .25, 130, order, 2, fixed_reserve_s=60)
+    # At the actual ~803 s stop, UAV2 accounts for about 906.9 s and triggers
+    # even the former 900 s limit; these are not coverage-fraction seconds.
+    airtimes = {n: 803.0 - starts[n] for n in starts}
+    assert airtimes['2'] + bounds['2'] + 390 == pytest.approx(906.877)
+    assert _wave_recovery_due(airtimes, bounds, 1200, .25, 130, order, 2)

@@ -15,6 +15,8 @@ from uavx.flight.staged_departure import StoppingBudget
 
 logger = logging.getLogger(__name__)
 
+ENDURANCE_FIXED_RESERVE_S = 60.0
+
 Point = tuple[float, float, float]
 XY = tuple[float, float]
 
@@ -165,7 +167,7 @@ def normal_operation_budget(*, arm_preflight_s: float, climb_s: float, departure
     if (not all(math.isfinite(x) and x >= 0 for x in terms.values()) or
             not math.isfinite(endurance_s) or endurance_s <= 0):
         raise ValueError('invalid normal operation budget')
-    usable = endurance_s * .75 - 60.0
+    usable = endurance_s * .75 - ENDURANCE_FIXED_RESERVE_S
     total = sum(terms.values())
     limiting = max(terms, key=terms.get) if total > usable and not math.isclose(total, usable, rel_tol=0.0, abs_tol=1e-9) else None
     return terms, usable, limiting
