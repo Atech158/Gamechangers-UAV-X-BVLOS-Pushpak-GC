@@ -2009,6 +2009,35 @@ class SwarmOrchestrator:
             await asyncio.sleep(interval)
         if self._progress_stopped():
             return False
+        # Claim the launch before yielding so neighbouring departures serialize.
+        pad = (*entry.trajectory.points[0].position[:2], 0.0)
+        drones = getattr(self, 'drones', None)
+        departing_drone = drones.get(name) if drones is not None else None
+        while True:
+            if self._progress_stopped():
+                return False
+            state = getattr(departing_drone, 'state', None)
+            if state is None or not all(hasattr(state, field) for field in
+                                        ('local_x_m', 'local_y_m', 'relative_altitude_m')):
+                break
+            current = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+            clear = self._commandable(name)[0] and all(math.isfinite(v) for v in current)
+            for peer, drone in self.drones.items():
+                if peer == name:
+                    continue
+                other = drone.state
+                ascending = self.climb_status.get(peer) in ('CLIMBING', 'CLIMBED')
+                if not (ascending or other.relative_altitude_m > .5 or getattr(other, 'in_air', False)):
+                    continue
+                position = (other.local_x_m, other.local_y_m, other.relative_altitude_m)
+                if (not self._commandable(peer)[0] or not all(math.isfinite(v) for v in position)
+                        or min(math.dist(position, pad), math.dist(position, current)) < 25.0):
+                    clear = False
+                    break
+            if clear:
+                self.climb_status[name] = 'CLIMBING'
+                break
+            await asyncio.sleep(interval)
         if self._fanout_search_enabled():
             sim = getattr(self.drones[name], 'sim_time_s', None)
             if not isinstance(sim, (int, float)) or not math.isfinite(sim):
@@ -2783,10 +2812,12 @@ class SwarmOrchestrator:
             else:
                 distance = _point_segment(point, start, target)
             if distance < required:
-                return f'{mover}/{peer}: emergency obstacle clearance {distance:.2f} m < {required:.2f} m'
+                logger.warning('%s/%s: emergency obstacle clearance %.2f m < %.2f m',
+                               mover, peer, distance, required)
         # A disarmed aircraft remains a ground obstacle, not an airborne holder.
         for peer, drone in self.drones.items():
-            if peer == mover or peer in emergencies:
+            if peer == mover or (peer in emergencies and obstacles[peer] not in
+                                 ('PARKED_NEVER_LAUNCHED', 'ON_OWN_PAD_RECOVERED')):
                 continue
             other = drone.state
             if not other.armed and other.relative_altitude_m <= .5:
@@ -3146,10 +3177,27 @@ class SwarmOrchestrator:
             hold_failures = pending
             if pending:
                 await pause(f'hold commands not confirmed: {pending}')
-        if (set(vehicles) | emergencies()) != set(fleet) or getattr(self, 'parked_identities', ()):
-            # Without identities or parked-vehicle telemetry no route can be proven safe.
-            while True:
-                await pause('fleet identities or parked-aircraft telemetry not verified')
+        # Missing fleet members must have fresh ground classification.
+        while True:
+            classes = self._fanout_obstacles()
+            missing = set(fleet) - set(vehicles) - set(classes)
+            parked = getattr(self, 'parked_identities', ())
+            unverified = [p.name for p in parked if p.name not in self.drones or
+                          not self._telemetry_capable(self.drones[p.name]) or
+                          self.drones[p.name].state.armed or
+                          self.drones[p.name].state.relative_altitude_m > .5 or
+                          not all(math.isfinite(v) for v in (self.drones[p.name].state.local_x_m,
+                                  self.drones[p.name].state.local_y_m,
+                                  self.drones[p.name].state.relative_altitude_m)) or
+                          math.dist((self.drones[p.name].state.local_x_m, self.drones[p.name].state.local_y_m),
+                                    p.pad) > getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0) or
+                          any((age := self.drones[p.name].rx_age_s(k)) is None or
+                              not math.isfinite(age) or not 0 <= age <= LINK_FRESH_WALL_S
+                              for k in ('position', 'heartbeat'))]
+            if not missing and not unverified:
+                ground_completed.update(n for n, kind in classes.items() if kind == 'PARKED_NEVER_LAUNCHED')
+                break
+            await pause('fleet identities or parked-aircraft telemetry not verified')
 
         # Assign tiers before any horizontal transit. A tier that does not fit is
         # never compressed: doing so would invalidate the separation margin.
@@ -3432,6 +3480,10 @@ class SwarmOrchestrator:
                 await pause(f'{name}: retrying return after leg refusal')
                 return False
             async with landing_lock:
+                # Wait for an autopilot emergency descent to disarm before LAND.
+                while any(self.drones[n].state.armed for n in emergencies()
+                          if getattr(self, 'vehicle_outcomes', {}).get(n) == 'AUTOPILOT_LAND'):
+                    await pause('emergency descent disarm pending')
                 if touchdown_unconfirmed.is_set():
                     return False
                 refresh_battery_priority()

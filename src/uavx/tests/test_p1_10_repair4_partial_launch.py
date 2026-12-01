@@ -207,8 +207,8 @@ async def _smoke03_fanin(off_pad):
             assert orch._fanout_obstacles()['b'] == 'ON_OWN_PAD_RECOVERED'
             assert sorted(name for name, op in commands if op == 'land') == ['a', 'c']
             assert all(not orch.drones[n].state.armed and
-                       math.dist((orch.drones[n].state.local_x_m, orch.drones[n].state.local_y_m), pads[i]) < .01
-                       for n, i in [('a', 0), ('c', 2)])
+                       math.dist((orch.drones[n].state.local_x_m, orch.drones[n].state.local_y_m),
+                                 orch._fanout_pad_landings[n]) < .01 for n in 'ac')
         assert not any(name == 'b' for name, _ in commands)
     finally:
         if not task.done():
