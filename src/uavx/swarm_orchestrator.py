@@ -2358,7 +2358,7 @@ class SwarmOrchestrator:
 
         Five degrees leaves room for normal pad/estimator noise while remaining far below
         the autopilot crash-angle threshold. All dwell and timeout intervals use sim time;
-        a wall cap also refuses a stalled simulator.
+        wall watchdogs also refuse a stalled simulator or companion heartbeat.
         """
         drone = self.drones[u_id]
         iface = drone.iface
@@ -2370,7 +2370,11 @@ class SwarmOrchestrator:
             logger.info("[%s] pre-arm refused sim_s=%s: assigned pad unavailable", u_id, getattr(drone, "sim_time_s", None))
             return False, "assigned pad unavailable"
         start = getattr(drone, "sim_time_s", None)
-        wall_start = time.monotonic()
+        progress_wall = time.monotonic()
+        heartbeat_wall = progress_wall
+        lease_wall = progress_wall
+        last_sim = start
+        last_heartbeat_count = getattr(iface, "companion_heartbeats_sent", 0)
         stable_since = None
         reason = "sim clock unavailable"
         guided_requested = False
@@ -2378,8 +2382,19 @@ class SwarmOrchestrator:
         lease_first_count = None
         last_reason = None
         params_confirmed = False
-        while time.monotonic() - wall_start < 60.0:
+        while True:
             now = getattr(drone, "sim_time_s", None)
+            wall_now = time.monotonic()
+            clock_stalled = wall_now - progress_wall > LINK_FRESH_WALL_S
+            heartbeat_stalled = wall_now - heartbeat_wall > LINK_FRESH_WALL_S
+            lease_stalled = wall_now - lease_wall > LINK_FRESH_WALL_S
+            if now is not None and (last_sim is None or now > last_sim):
+                progress_wall = wall_now
+            last_sim = now
+            count = getattr(iface, "companion_heartbeats_sent", 0)
+            if count > last_heartbeat_count:
+                heartbeat_wall = wall_now
+            last_heartbeat_count = count
             if start is None and now is not None:
                 start = now
             st = drone.state
@@ -2395,6 +2410,14 @@ class SwarmOrchestrator:
                      and not getattr(iface, "withhold_companion_heartbeat", False)
                      and getattr(iface, "gcs_failsafe_active", None) is not True)
             needs_lease = self.config.flight_backend.companion_heartbeat_sysid is not None
+            if lease:
+                lease_wall = wall_now
+            if clock_stalled:
+                reason = "sim clock stalled"
+                break
+            if needs_lease and (heartbeat_stalled or lease_stalled):
+                reason = "companion heartbeat lease liveness stalled"
+                break
             if lease and now is not None:
                 if lease_since is None:
                     lease_since = now
