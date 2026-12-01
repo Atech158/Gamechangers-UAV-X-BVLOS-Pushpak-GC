@@ -278,6 +278,7 @@ class PerceptionConfig:
     object_model_sha256: Tuple[str, ...] = ()
     object_conf: float = 0.25
     object_survivor_conf: Optional[float] = None
+    object_imgsz: int = 640
     object_iou: float = 0.7
     object_threads: int = 2
     object_timeout_s: float = 1.0
@@ -293,6 +294,12 @@ class PerceptionConfig:
     # verify_max_alt_m and search_alt so misconfiguration can never divert above the confirmation ceiling.
     verify_divert_alt_m: Optional[float] = None
     low_alt_verification: bool = False
+    # P1.5-1UAV-DETECTOR-05 fix: an object candidate verifies and reports on class-confidence + multi-frame
+    # consistency alone, independent of any ArUco marker. Off by default: existing missions are unaffected.
+    object_report_enabled: bool = False
+    object_report_min_observations: int = 3           # distinct frames of the majority class required
+    object_report_min_class_share: float = 0.6        # majority class's share of confidence-weighted votes
+    object_report_min_mean_confidence: float = 0.3    # majority class's own mean confidence
     # Per-divert-attempt budget in MISSION/SIM seconds (SwarmOrchestrator._verification_at_waypoint_reserved reads
     # self.reporting.clock.now(), the same sim clock VerifierQueue.expire() already uses - never time.monotonic()).
     # Phase 1.7 fix (MULTIHOP-04): the old code bounded this in WALL seconds, so at the measured RTF 5.538 a 60 s
@@ -312,6 +319,36 @@ class PerceptionConfig:
     coverage_min_altitude_m: float = 15.0   # official UAVSim manual: search at 15–25 m
     coverage_max_altitude_m: float = 25.0
     coverage_extent: Optional[Tuple[float, float, float, float]] = None   # default: the manifest's search area
+    # P1.5 DETECTOR-04 diagnosis: per-frame raw-frame + raw-proposal + gate-state logging, OFF by default (never
+    # changes a detection decision; see perception/diag.py). Written under <mission log dir>/perception_diag/.
+    diag_frame_log_enabled: bool = False
+    diag_frame_log_every_n: int = 1
+    diag_frame_log_max_frames: int = 8000
+    diag_frame_log_max_bytes: int = 1_500_000_000
+    diag_frame_log_low_conf: float = 0.001
+
+
+def _diag_frame_log_kwargs(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """perception.diag_frame_log.* -> PerceptionConfig.diag_frame_log_* kwargs. Absent -> every default off."""
+    d = PerceptionConfig
+    return {
+        "diag_frame_log_enabled": raw.get("enabled", d.diag_frame_log_enabled) is True,
+        "diag_frame_log_every_n": int(raw.get("every_n", d.diag_frame_log_every_n)),
+        "diag_frame_log_max_frames": int(raw.get("max_frames", d.diag_frame_log_max_frames)),
+        "diag_frame_log_max_bytes": int(raw.get("max_bytes", d.diag_frame_log_max_bytes)),
+        "diag_frame_log_low_conf": float(raw.get("low_conf", d.diag_frame_log_low_conf)),
+    }
+
+
+def _object_report_kwargs(raw: Dict[str, Any]) -> Dict[str, Any]:
+    """perception.object_report.* -> PerceptionConfig.object_report_* kwargs. Absent -> off, defaults unchanged."""
+    d = PerceptionConfig
+    return {
+        "object_report_enabled": raw.get("enabled", d.object_report_enabled) is True,
+        "object_report_min_observations": int(raw.get("min_observations", d.object_report_min_observations)),
+        "object_report_min_class_share": float(raw.get("min_class_share", d.object_report_min_class_share)),
+        "object_report_min_mean_confidence": float(raw.get("min_mean_confidence", d.object_report_min_mean_confidence)),
+    }
 
 
 @dataclass
@@ -596,6 +633,7 @@ def load_mission_config(
             object_model_sha256=tuple(str(h) for h in perc.get("object_model_sha256", ())),
             object_conf=float(perc.get("object_conf", 0.25)),
             object_survivor_conf=float(perc["object_survivor_conf"]) if perc.get("object_survivor_conf") is not None else None,
+            object_imgsz=int(perc.get("object_imgsz", 640)),
             object_iou=float(perc.get("object_iou", 0.7)),
             object_threads=int(perc.get("object_threads", 2)),
             object_timeout_s=float(perc.get("object_timeout_s", 1.0)),
@@ -607,6 +645,8 @@ def load_mission_config(
             verification_association_m=float(perc.get("verification_association_m", 8.0)),
             verification_candidate_max_age_s=float(perc.get("verification_candidate_max_age_s", 120.0)),
             coverage_extent=tuple(float(v) for v in perc["coverage_extent"]) if perc.get("coverage_extent") else None,
+            **_diag_frame_log_kwargs(perc.get("diag_frame_log") or {}),
+            **_object_report_kwargs(perc.get("object_report") or {}),
         )
 
     # Logical Mesh (Optional Phase 1)

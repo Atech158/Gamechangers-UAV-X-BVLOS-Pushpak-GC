@@ -44,6 +44,9 @@ class FrameRef:
     height: int
     pose: Any = None               # PoseSample at the frame, or None: then no ground position is claimed
     camera_topic: Optional[str] = None
+    # P1.5 DETECTOR-04 diagnosis (perception/diag.py): ask the detector to also return its raw, pre-filter
+    # proposals for THIS frame. False (the default) is the production path: identical cost, identical output.
+    diag_requested: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,6 +68,10 @@ class ObjectDetectionResult:
     model_id: Optional[str] = None
     model_sha256: Optional[str] = None
     unknown_classes: int = 0
+    # P1.5 DETECTOR-04 diagnosis: raw (low-floor, pre-production-filter) proposals and sidecar timing/geometry,
+    # present only when FrameRef.diag_requested was True and the sidecar was started with a diag floor. Never
+    # read by anything that affects a detection decision.
+    diag_raw: Optional[Dict[str, Any]] = None
 
     def event(self) -> Dict[str, Any]:
         f = self.frame
@@ -90,6 +97,28 @@ def parse_boxes(raw: Any, width: int, height: int) -> Tuple[ObjectBox, ...]:
             raise ValueError(f"box outside the frame {box}")
         out.append(ObjectBox(int(c), CLASS_NAMES[int(c)], conf, box))
     return tuple(out)
+
+
+_DIAG_RAW_BOX_CAP = 200   # diagnostic only: bounds a malformed or very noisy low-floor pass, never affects flight
+
+
+def _sanitize_diag_raw(raw: Any) -> Optional[Dict[str, Any]]:
+    """Best-effort, size-bounded copy of the sidecar's diag payload. Never raises: a malformed diag block is
+    dropped (None), not a detection failure."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        out: Dict[str, Any] = {}
+        for key in ("nms_on", "nms_off"):
+            boxes = raw.get(key)
+            if isinstance(boxes, list):
+                out[key] = boxes[:_DIAG_RAW_BOX_CAP]
+        for key in ("low_conf", "imgsz", "orig_shape", "letterbox", "latency_ms"):
+            if key in raw:
+                out[key] = raw[key]
+        return out
+    except Exception:  # noqa: BLE001
+        return None
 
 
 class MockObjectDetector:
@@ -118,12 +147,22 @@ class SidecarObjectDetector:
 
     def __init__(self, python: str, weights: str, sha256_allowlist: Sequence[str], conf: float = 0.25, iou: float = 0.7,
                  threads: int = 2, timeout_s: float = 1.0, start_timeout_s: float = 90.0, script: str = str(SIDECAR),
-                 survivor_conf: Optional[float] = None):
+                 survivor_conf: Optional[float] = None, diag_low_conf: Optional[float] = None, imgsz: int = 640,
+                 diag_output: Optional[str] = None):
         if not 0 < conf <= 1 or (survivor_conf is not None and not 0 < survivor_conf <= conf):
             raise ValueError("invalid object confidence threshold")
+        if diag_low_conf is not None and not 0 < diag_low_conf <= conf:
+            raise ValueError("invalid diagnostic confidence floor")
+        if isinstance(imgsz, bool) or not isinstance(imgsz, int) or imgsz < 32 or imgsz % 32:
+            raise ValueError("object image size must be a positive multiple of 32")
+        self.imgsz = imgsz
         self.python, self.weights, self.allow = python, weights, tuple(sha256_allowlist)
         self.conf, self.iou, self.threads, self.timeout_s = conf, iou, threads, timeout_s
         self.survivor_conf = survivor_conf
+        # P1.5 DETECTOR-04 diagnosis: None (default) starts the sidecar exactly as before, with no diag code
+        # path reachable even if a caller sets FrameRef.diag_requested. Not None adds one sidecar CLI flag.
+        self.diag_low_conf = diag_low_conf
+        self.diag_output = diag_output
         self.start_timeout_s, self.script = start_timeout_s, script
         self._proc: Optional[subprocess.Popen] = None
         self._buf = b""
@@ -135,11 +174,17 @@ class SidecarObjectDetector:
         if h not in self.allow:
             raise ObjectDetectorError("CHECKSUM_MISMATCH", h)
         try:
+            args = [self.python, "-I", self.script, "--weights", self.weights, "--sha256", h, "--conf", str(self.conf),
+                    "--iou", str(self.iou), "--threads", str(self.threads), "--survivor-conf",
+                    str(self.survivor_conf if self.survivor_conf is not None else self.conf)]
+            if self.imgsz != 640:
+                args += ["--imgsz", str(self.imgsz)]
+            if self.diag_low_conf is not None:
+                args += ["--diag-low-conf", str(self.diag_low_conf)]
+                if self.diag_output:
+                    args += ["--diag-output", self.diag_output]
             self._proc = subprocess.Popen(
-                [self.python, "-I", self.script, "--weights", self.weights, "--sha256", h, "--conf", str(self.conf),
-                 "--iou", str(self.iou), "--threads", str(self.threads), "--survivor-conf",
-                 str(self.survivor_conf if self.survivor_conf is not None else self.conf)],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
+                args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError as exc:
             raise ObjectDetectorError("BACKEND_UNAVAILABLE", str(exc))
         for pipe in (self._proc.stdin, self._proc.stdout):
@@ -179,11 +224,17 @@ class SidecarObjectDetector:
     def detect(self, image: np.ndarray, frame: FrameRef) -> ObjectDetectionResult:
         if self._proc is None or self._proc.poll() is not None:
             raise ObjectDetectorError("BACKEND_UNAVAILABLE", "detector process is not running")
+        # Diagnostic work is queued separately and does not extend the production timeout.
+        diag = bool(frame.diag_requested) and self.diag_low_conf is not None
+        limit_s = self.timeout_s
         t0 = time.monotonic()
-        head = json.dumps({"id": frame.observation_id, "w": frame.width, "h": frame.height}).encode() + b"\n"
+        head_obj = {"id": frame.observation_id, "w": frame.width, "h": frame.height}
+        if diag:
+            head_obj["diag"] = True
+        head = json.dumps(head_obj).encode() + b"\n"
         try:
-            self._write(head + image.tobytes(), self.timeout_s)
-            ans = json.loads(self._readline(max(0.01, self.timeout_s - (time.monotonic() - t0))))
+            self._write(head + image.tobytes(), limit_s)
+            ans = json.loads(self._readline(max(0.01, limit_s - (time.monotonic() - t0))))
             if ans.get("id") != frame.observation_id:
                 raise ValueError("answer for another frame")
             if ans.get("error"):
@@ -197,11 +248,13 @@ class SidecarObjectDetector:
                 else:
                     known.append(item)
             boxes = parse_boxes(known, frame.width, frame.height)
+            diag_raw = {"queue": ans.get("diag_queue")} if diag else None
         except Exception as exc:  # noqa: BLE001   the stream may be out of step: end this process, never guess
             self.shutdown()
             status = "TIMEOUT" if isinstance(exc, TimeoutError) else "ERROR"
             return ObjectDetectionResult(frame, status, error=repr(exc)[:200])
-        return ObjectDetectionResult(frame, "OK" if boxes else "EMPTY", boxes, round((time.monotonic() - t0) * 1e3, 1), unknown_classes=unknown)
+        return ObjectDetectionResult(frame, "OK" if boxes else "EMPTY", boxes, round((time.monotonic() - t0) * 1e3, 1),
+                                     unknown_classes=unknown, diag_raw=diag_raw)
 
     def interrupt(self) -> None:
         """From any thread: end the process. Never closes a pipe: the worker may hold its descriptor, and a reused
