@@ -714,6 +714,7 @@ class HeartbeatConn(d.FakeConn):
         self.heartbeats = 0
         self.mav.heartbeat_send = self._hb
         self.mav.command_long_send = self._cmd
+        self.mav.request_data_stream_send = lambda *args: None
         self.commands = []
 
     def _hb(self, *a):

@@ -650,21 +650,23 @@ class ArduPilotFlightInterface:
             self._telemetry.flight_mode = self._conn.flightmode
             self._telemetry.armed = bool(self._conn.motors_armed())
 
-            # Request EXTENDED_SYS_STATE at 1 Hz from the bound autopilot.
-            self._conn.mav.command_long_send(
+            # The ALL stream is a fallback for stacks that ignore individual intervals.
+            self._conn.mav.request_data_stream_send(
                 self._target_system, self._target_component,
-                mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0, 245, 1000000, 0, 0, 0, 0, 0)
+                mavutil.mavlink.MAV_DATA_STREAM_ALL, 4, 1)
             # Request actual gimbal telemetry; the mount command alone is not
             # evidence of its attitude and must never be used as a substitute.
             # Official UAVSim §5.2 uses the MAVLink mount (DO_MOUNT_CONTROL), which
             # reports MOUNT_ORIENTATION (158). Also request the gimbal-device status.
-            for msg_id in (
-                    getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_MOUNT_ORIENTATION', 158),
-                    getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285)):
+            for msg_id, interval_us in (
+                    (33, 200000), (24, 500000), (30, 200000), (32, 200000),
+                    (1, 1000000), (245, 1000000),
+                    (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_MOUNT_ORIENTATION', 158), 200000),
+                    (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285), 200000)):
                 self._conn.mav.command_long_send(
                     self._target_system, self._target_component,
                     mavutil.mavlink.MAV_CMD_SET_MESSAGE_INTERVAL, 0,
-                    msg_id, 200000, 0, 0, 0, 0, 0)
+                    msg_id, interval_us, 0, 0, 0, 0, 0)
 
             # Update initial telemetry from incoming stream
             self.poll_telemetry(timeout_s=1.0)
