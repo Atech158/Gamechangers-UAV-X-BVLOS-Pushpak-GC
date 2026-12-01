@@ -1,0 +1,138 @@
+# Blind scored configuration; not cleared for simulation. No harness or scene data.
+# 960 full-frame validation: wreckage 14/14, tent 11/11 at 0.25.
+mission:
+  name: Phase1_5_OneUAV_Detector_Search_V2
+  # allotted_time_s is OUR mission flight-clock cap (same rule as P1.4): raise it to
+  # T_MAX_BATTERY 1200 s so the clock is not below the reserve-adjusted endurance budget.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25).
+  rth_deadline_s: 900.0
+  time_step_s: 0.1
+flight_backend:
+  backend: ardupilot
+  uavsim_manifest_path: /tmp/uavsim/rescue/manifest.json
+  uavsim_vehicle: null
+  uavsim_vehicles: "1"             # the 1 lowest manifest index (sysid 1)
+  connect_timeout_s: 30.0
+  local_frame: manifest_origin    # EKF3: the autopilot's local origin is its own pad, not the world origin
+  return_alt_m: 20.0
+  max_altitude_m: 40.0
+  speed_command_margin_mps: 0.2
+  sim_stall_abort_wall_s: 120.0
+  fleet_safety:
+    base_layer_alt_m: 20.0
+    layer_spacing_m: 5.0
+    max_layer_alt_m: 40.0
+    climb_timeout_wall_s: 240.0
+    recovery_timeout_wall_s: 900.0
+    min_takeoff_battery_pct: 60.0
+    max_concurrent_descents: 1
+    enforce_min_separation: true    # safety.min_separation_m (20 m): in-flight enforcement remains on (for multi-UAV reuse)
+    prearm_enforce_min_separation: false
+    abort_on_pre_takeoff_telemetry_stale: false
+  search_sweep:                    # no `extent:` key here on purpose: SearchSweep.area() falls back to
+                                    # the manifest's roi.mission_extent_enu, whatever size the live world is.
+    overlap: 0.2
+    cruise_mps: 5.0
+    # DETECTOR-05 root cause (TASK 2): with endurance_sim_s 0 (-> 1200 s), endurance_reserve_fraction 0.25 and
+    # landing_reserve_sim_s 60, the existing reserve math already caps the usable search window at about
+    # 1200*0.75 - 60 = 840 s of flight time (~810 s of search, after the 30 s takeoff_allowance_sim_s). This
+    # 600.0 was a SEPARATE, tighter cap well below that safe ceiling -- not a battery, geofence or reserve
+    # limit -- and was the sole reason the flown mission covered only 8.75% (140/1600 cells) of a 1 km x 1 km
+    # area needing ~5693 sim-s at 5 m/s (see the "27 lanes ... about 5693 sim-s" log line). 800.0 removes most
+    # of that slack while keeping a 10 s margin under the ~810 s endurance-safe ceiling; no battery, geofence or
+    # reserve-fraction parameter changed. Expected effect: ~1.33x more search time -> ~11-12% coverage, still
+    # far from complete (full single-UAV coverage of this area needs ~9.5x more time than T_MAX_BATTERY allows
+    # at all); P1.5's pass criterion is 5/5 classes + ArUco 8/8 reported, not full coverage.
+    max_search_sim_s: 800.0
+    hold_sim_s: 5.0
+    arrive_tolerance_m: 3.0
+    min_leg_timeout_wall_s: 60.0
+    leg_timeout_rtf_floor: 0.25
+    wait_timeout_wall_s: 300.0
+    geofence_margin_m: 10.0
+    deadline_wall_s: 1800.0
+    revisit: 0
+    min_revisit_interval_sim_s: 120.0
+    endurance_sim_s: 0.0           # 0 = safety.battery.uav_max_flight_time_s (1200 s)
+    endurance_reserve_fraction: 0.25
+    landing_reserve_sim_s: 60.0
+    takeoff_allowance_sim_s: 30.0
+    max_revisit_rounds: 20.0
+gcs:
+  id: GCS_0
+  latitude_deg: 47.397742
+  longitude_deg: 8.5407589
+  altitude_m: 489.5
+  local_x_m: -615.0
+  local_y_m: 0.0
+  local_z_m: 1.5
+  comm_range_m: 100.0
+safety:
+  min_separation_m: 20.0
+  max_flight_speed_mps: 5.0
+  speed_noise_tolerance_mps: 0.1
+  max_poi_reporting_latency_s: 10.0
+  geofence:                         # 1 km campaign fence (same as first_autonomous_10uav.yaml on dev/world-1km)
+    min_x: -650.0
+    max_x: 520.0
+    min_y: -520.0
+    max_y: 520.0
+    min_alt_m: 0.0
+    max_alt_m: 40.0
+    min_lat: 47.39
+    max_lat: 47.41
+    min_lon: 8.535
+    max_lon: 8.57
+  battery:
+    uav_max_flight_time_s: 1200.0
+    warning_percent: 25.0
+    critical_rth_percent: 20.0
+    discharge_rate_per_min: 5.0
+comms:
+  default_nominal_range_m: 100.0
+  max_range_m: 100.0
+  packet_size_bytes: 1024
+  failure_consecutive_ticks: 5
+  recovery_timeout_s: 15.0
+points_of_interest: []
+fleet: []
+logging:
+  output_dir: logs
+  summary_file: mission_metrics.json
+  telemetry_rate_hz: 5
+planner:
+  enforce_plan_budget: true
+perception:
+  camera_pipeline_enabled: true    # live RGB frames feed FrameCoverage and the object-detection worker
+  camera_frame_port: 15800
+  confirm_frames: 2
+  # no `coverage_extent:` key here on purpose: the frame-coverage grid extent is
+  # search_sweep.area(roi) intersected with safety.geofence (see swarm_orchestrator._start_detection_reporting).
+  object_detection_enabled: true
+  object_python: /home/azureuser/webots-v1/p12/venv-demo/bin/python
+  object_model_path: /home/azureuser/uavx-artifacts/models/m001/best.pt
+  object_model_sha256:
+    - c847a45dec3212c382ca36f8efb15749584d3abb518d7d09f3e955dbf8f80586
+  object_conf: 0.25
+  # Validation-only calibration: all five classes use 0.25 at 960.
+  object_survivor_conf: 0.25
+  object_imgsz: 960
+  object_iou: 0.7
+  object_threads: 2
+  object_timeout_s: 1.0
+  object_frame_stride: 1
+  # P1.5-1UAV-DETECTOR-05 fix: object classes verify and report on their own class-confidence + multi-frame
+  # consistency, independent of any ArUco marker. See src/uavx/perception/candidates.py object_verification_ready.
+  object_report:
+    enabled: true
+    min_observations: 3        # distinct frames of the majority class
+    min_class_share: 0.6       # majority class's share of confidence-weighted votes at this site
+    min_mean_confidence: 0.3   # majority class's own mean confidence (detector floor here is 0.25)
+  # Instrumentation remains incomplete; this configuration is not cleared for flight.
+  diag_frame_log:
+    enabled: true
+    every_n: 3
+    max_frames: 8000
+    max_bytes: 1500000000
+    low_conf: 0.001

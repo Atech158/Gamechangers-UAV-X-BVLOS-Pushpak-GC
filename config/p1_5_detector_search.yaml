@@ -10,8 +10,11 @@
 # Revisit the two disabled preflight gates after Phase 1; live safety protections remain enabled.
 mission:
   name: Phase1_5_OneUAV_Detector_Search
-  allotted_time_s: 300.0
-  rth_deadline_s: 240.0
+  # allotted_time_s is OUR mission flight-clock cap (same rule as P1.4): raise it to
+  # T_MAX_BATTERY 1200 s so the clock is not below the reserve-adjusted endurance budget.
+  allotted_time_s: 1200.0
+  # 75% of allotted_time_s, matching search_sweep.endurance_reserve_fraction (0.25).
+  rth_deadline_s: 900.0
   time_step_s: 0.1
 flight_backend:
   backend: ardupilot
@@ -110,7 +113,19 @@ perception:
   object_model_sha256:
     - c847a45dec3212c382ca36f8efb15749584d3abb518d7d09f3e955dbf8f80586
   object_conf: 0.25
+  # A visible survivor in DETECTOR-03 scored 0.014. Low-confidence candidates require later verification.
+  object_survivor_conf: 0.01
   object_iou: 0.7
   object_threads: 2
   object_timeout_s: 1.0
   object_frame_stride: 1
+  # DETECTOR-04 (tent/wreckage: zero boxes despite being inside the footprint at closest approach): instrumentation
+  # only (perception/diag.py). The detection OUTPUT above is byte-for-byte unchanged with this on; it additionally
+  # saves the raw frame and the detector's raw (0.001-floor) proposals for 1 in 3 processed frames, plus the
+  # submission-time gate state for every processed frame, under <mission log dir>/perception_diag/.
+  diag_frame_log:
+    enabled: true
+    every_n: 3
+    max_frames: 8000
+    max_bytes: 1500000000
+    low_conf: 0.001

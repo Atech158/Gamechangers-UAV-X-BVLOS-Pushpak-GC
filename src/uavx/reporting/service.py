@@ -9,14 +9,15 @@ import json
 import logging
 import math
 import time
+from collections import deque
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterable, Optional, Tuple
+from typing import Any, Callable, Deque, Dict, Iterable, Optional, Tuple
 
 from uavx.competition import OFFICIAL_LIMITS
 from uavx.perception.aruco_detector import ArUcoDetector
 from uavx.perception.camera_pipeline import CAMERA_HFOV_RAD, POSE_MAX_AGE_S, CameraPipeline, PoseHistory, PoseSample, RawCameraFrame, SimClockTracker, project_pixel_to_ground
-from uavx.perception.candidates import CandidateTracker
+from uavx.perception.candidates import CandidateTracker, object_marker_id
 from uavx.perception.objects import FrameRef, ObjectDetectionWorker, with_ground
 from uavx.planner.target_registry import CoverageGrid, ReportingState, TargetRegistry, footprint_half_extents
 from uavx.relay.relay_manager import RelayManager
@@ -29,15 +30,33 @@ logger = logging.getLogger(__name__)
 
 
 class DetectionReportingService:
+    # Bounded cache of recently-submitted object frames, keyed by observation_id, so the confirming frame's image
+    # is still available when a candidate crosses the object-report threshold (which happens on a later tick,
+    # after the worker's async round trip). Only populated when object_report_enabled is True.
+    _OBJECT_FRAME_CACHE_MAX = 64
+
     def __init__(self, relay: RelayManager, positions: Callable[[], Dict[str, Position]], gcs_position: Position,
                  output_dir: str | Path, search_extent: Tuple[float, float, float, float],
                  link_config: Optional[ReportLinkConfig] = None, hfov_rad: float = CAMERA_HFOV_RAD,
                  deadline_s: float = OFFICIAL_LIMITS.reporting_deadline_s, detector: Optional[Any] = None,
                  confirm_frames: int = 2, message_filter: Optional[Callable] = None, coverage_cell_m: float = 25.0,
                  known_reported_marker_ids: Iterable[int] = (), object_worker: Optional[ObjectDetectionWorker] = None,
-                 verify_max_alt_m: Optional[float] = None, pose_max_age_s: float = POSE_MAX_AGE_S):
+                 verify_max_alt_m: Optional[float] = None, pose_max_age_s: float = POSE_MAX_AGE_S,
+                 object_report_enabled: bool = False, object_report_min_observations: int = 3,
+                 object_report_min_class_share: float = 0.6, object_report_min_mean_confidence: float = 0.3):
         self.candidates = CandidateTracker() if object_worker is not None or verify_max_alt_m is not None else None
         self.object_worker, self.object_errors, self.object_counts = object_worker, 0, {}
+        # P1.5-1UAV-DETECTOR-05 fix: object classes verify and report independent of any ArUco marker. Default
+        # OFF: with this False, nothing below in this class ever runs, so existing behaviour is unchanged byte
+        # for byte. ON (config/p1_5_detector_search_v2.yaml): class-confidence + multi-frame consistency is the
+        # verification basis, not altitude -- verify_max_alt_m only ever gated ArUco markers.
+        self.object_report_enabled = bool(object_report_enabled)
+        self.object_report_min_observations = max(1, int(object_report_min_observations))
+        self.object_report_min_class_share = float(object_report_min_class_share)
+        self.object_report_min_mean_confidence = float(object_report_min_mean_confidence)
+        self._object_reported_candidates: set[str] = set()
+        self._object_frame_cache: Dict[str, Any] = {}
+        self._object_frame_order: Deque[str] = deque()
         self.reference = ClockSource.WORLD_SIM
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
@@ -99,15 +118,27 @@ class DetectionReportingService:
         if self.object_worker is None:
             return
         try:
+            if getattr(self, "object_report_enabled", False):
+                self._cache_object_frame(result.observation.observation_id, result.frame_bgr)
             self.object_worker.submit(result.frame_bgr, FrameRef(
                 result.observation.observation_id, frame.uav_id, frame.seq, frame.stamp_s, frame.width, frame.height, pose))
         except Exception:  # noqa: BLE001
             self.object_errors += 1
 
+    def _cache_object_frame(self, observation_id: str, frame_bgr: Any) -> None:
+        if frame_bgr is None:
+            return
+        self._object_frame_cache[observation_id] = frame_bgr.copy()
+        self._object_frame_order.append(observation_id)
+        while len(self._object_frame_order) > self._OBJECT_FRAME_CACHE_MAX:
+            self._object_frame_cache.pop(self._object_frame_order.popleft(), None)
+
     def _drain_objects(self) -> None:
         if self.object_worker is None:
             return
         try:
+            if getattr(self, "object_report_enabled", False):
+                self.candidates.merge_same_class()
             for r in self.object_worker.drain():
                 r = with_ground(r, lambda u, v, w, h, p: project_pixel_to_ground(u, v, w, h, p, self.hfov_rad))
                 for b in r.boxes:
@@ -115,14 +146,48 @@ class DetectionReportingService:
                     c = self.candidates.add(b.ground_enu, r.frame.stamp_s, r.frame.uav_id, b.class_name, b.confidence)
                     if c is not None and c.observations == 1:
                         self._log_event("CandidateFound", c.as_dict())
+                    if c is not None:
+                        self._consider_object_report(c, r.frame.uav_id, r.frame.frame_seq, r.frame.stamp_s,
+                                                     r.frame.camera_topic, r.frame.observation_id)
                 self._log_event("ObjectDetection", r.event())
         except Exception:  # noqa: BLE001
             self.object_errors += 1
 
+    def _consider_object_report(self, candidate: Any, uav_id: str, frame_seq: int, stamp_s: float,
+                                topic: Optional[str], observation_id: str) -> None:
+        """Object-class verification and reporting, independent of any ArUco marker (P1.5-1UAV-DETECTOR-05)."""
+        if not getattr(self, "object_report_enabled", False) or candidate.candidate_id in self._object_reported_candidates:
+            return
+        ready = self.candidates.object_verification_ready(
+            candidate, getattr(self, "object_report_min_observations", 3),
+            getattr(self, "object_report_min_class_share", 0.6),
+            getattr(self, "object_report_min_mean_confidence", 0.3))
+        if ready is None:
+            return
+        image = self._object_frame_cache.pop(observation_id, None)
+        if image is None:
+            return  # the confirming frame's buffer aged out of the cache; retried on the next qualifying frame
+        class_name, mean_confidence = ready
+        marker_id = object_marker_id(candidate.candidate_id)
+        detection_id = f"DET_OBJ_{candidate.candidate_id}_{uav_id}_{frame_seq:07d}"
+        detection = TargetDetection(
+            detection_id=detection_id, observation_id=observation_id, uav_id=uav_id, marker_id=marker_id,
+            detected_at=SimStamp(stamp_s, self.reference, uav_id), estimated_enu=candidate.enu,
+            confidence=mean_confidence,
+            details={"object_class": class_name, "candidate_id": candidate.candidate_id, "topic": topic,
+                     "frame_seq": frame_seq, "source": "OBJECT_DETECTOR",
+                     "observations": candidate.class_obs.get(class_name, 0)})
+        if candidate.state != "VERIFIED":
+            self.candidates.verify_object(candidate, detection_id)
+            self._log_event("CandidateVerified", candidate.as_dict())
+        self._object_reported_candidates.add(candidate.candidate_id)
+        self._handle_object_detection(detection, image)
+
     def _handle_detection(self, detection: TargetDetection, image: Any, frame: RawCameraFrame) -> None:
         self._log_event("TargetDetection", detection)
+        c = None
         if self.candidates is not None:
-            c = self.candidates.verify(detection.estimated_enu, detection.detection_id)
+            c = self.candidates.verify(detection.estimated_enu, detection.detection_id, marker_id=detection.marker_id)
             if c is not None:
                 self._log_event("CandidateVerified", c.as_dict())
         target, is_new = self.registry.add_detection(detection.marker_id, detection.detection_id, detection.uav_id,
@@ -139,6 +204,42 @@ class DetectionReportingService:
                                              {"uav_id": detection.uav_id, "marker_id": detection.marker_id,
                                               "frame_seq": frame.seq, "frame_stamp_s": frame.stamp_s,
                                               "topic": frame.topic, "estimated_enu": list(detection.estimated_enu),
+                                              "confidence": detection.confidence, "details": detection.details})
+        self._log_event("EvidenceReference", reference)
+        now = max(self.clock.now() or detection.detected_at.seconds, detection.detected_at.seconds)
+        created = ReportPacketCreated(f"RPT_{detection.detection_id}", detection.detection_id, reference.evidence_id,
+                                      SimStamp(now, self.reference, detection.uav_id), detection.uav_id)
+        self.link.submit(ReportPacket(created, detection, reference), blob, now)
+        self.registry.update_reporting_state(detection.marker_id, ReportingState.REPORT_SENT)
+        if c is not None and self.object_report_enabled:
+            self._cache_object_frame(detection.observation_id, image)
+            self._consider_object_report(c, detection.uav_id, frame.seq, detection.detected_at.seconds,
+                                         frame.topic, detection.observation_id)
+
+    def _handle_object_detection(self, detection: TargetDetection, image: Any) -> None:
+        """Object-only verification path (P1.5-1UAV-DETECTOR-05): the SAME report pipeline as `_handle_detection`,
+        keyed by a synthetic negative marker_id so it never collides with a real ArUco detection. Called at most
+        once per candidate: `candidates.verify_object` already flipped its state to VERIFIED, and `registry.
+        add_detection` is itself idempotent per marker_id as a second safety net."""
+        self._log_event("TargetDetection", detection)
+        target, is_new = self.registry.add_detection(detection.marker_id, detection.detection_id, detection.uav_id,
+                                                     detection.detected_at.seconds, detection.estimated_enu,
+                                                     detection.confidence, self.coverage,
+                                                     bool(detection.details.get("position_steady", True)))
+        if not is_new:
+            return
+        logger.warning("[Reporting] Object %s (class %s) verified by %s at (%.1f, %.1f), confidence %.2f, sim t=%.2fs%s",
+                       detection.details.get("candidate_id"), detection.details.get("object_class"), detection.uav_id,
+                       detection.estimated_enu[0], detection.estimated_enu[1], detection.confidence,
+                       detection.detected_at.seconds,
+                       " (area already surveyed: it appeared later)" if target.area_previously_surveyed else "")
+        reference, blob = self.evidence.save(detection.detection_id, detection.observation_id, image,
+                                             {"uav_id": detection.uav_id, "object_class": detection.details.get("object_class"),
+                                              "candidate_id": detection.details.get("candidate_id"),
+                                              "frame_seq": detection.details.get("frame_seq"),
+                                              "frame_stamp_s": detection.detected_at.seconds,
+                                              "topic": detection.details.get("topic"),
+                                              "estimated_enu": list(detection.estimated_enu),
                                               "confidence": detection.confidence, "details": detection.details})
         self._log_event("EvidenceReference", reference)
         now = max(self.clock.now() or detection.detected_at.seconds, detection.detected_at.seconds)
