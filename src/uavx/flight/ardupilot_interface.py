@@ -126,6 +126,8 @@ class ArduPilotFlightInterface:
         self.position_received = False
         # Phase 2D: monotonic receive times for link health, independent of the simulation clock.
         self._rx_monotonic: Dict[str, float] = {}
+        self._cadence_boot_s: Dict[str, float] = {}
+        self._boot_advanced_monotonic: Optional[float] = None
         # PROVISIONAL — pending organizer written confirmation. Read-only,
         # bounded snapshots preserve individual position messages for timing.
         self.position_samples: deque = deque(maxlen=4096)
@@ -206,9 +208,27 @@ class ArduPilotFlightInterface:
                 self.poll_telemetry(timeout_s=COMPANION_POLL_WALL_S)
 
     def rx_age_s(self, kind: str) -> Optional[float]:
-        """Monotonic seconds since a 'position', 'heartbeat', 'gps' or 'battery' message; None if never."""
+        """Return freshness age, using boot cadence for slow status streams.
+
+        Position and motion streams retain their wall age. Missing or stalled
+        boot time falls back to wall age. No incoming autopilot packet is ever allowed
+        to be older than five wall seconds when using boot time.
+        """
         stamp = self._rx_monotonic.get(kind)
-        return None if stamp is None else time.monotonic() - stamp
+        if stamp is None:
+            return None
+        now = time.monotonic()
+        wall_age = now - stamp
+        if kind not in ("heartbeat", "gps", "ekf", "extended_sys_state"):
+            return wall_age
+        live = self._rx_monotonic.get("autopilot_packet")
+        advanced = self._boot_advanced_monotonic
+        boot = self.autopilot_time_s
+        baseline = self._cadence_boot_s.get(kind)
+        if (live is None or advanced is None or boot is None or baseline is None
+                or not 0 <= now - advanced <= 5.0 or boot < baseline):
+            return wall_age
+        return max(boot - baseline, now - live)
 
     # ------------------------------------------------------------------ Phase 1.2 world frame
     def enable_world_frame(self, latitude_deg: float, longitude_deg: float) -> None:
@@ -660,7 +680,7 @@ class ArduPilotFlightInterface:
             # reports MOUNT_ORIENTATION (158). Also request the gimbal-device status.
             for msg_id, interval_us in (
                     (33, 200000), (24, 500000), (30, 200000), (32, 200000),
-                    (1, 1000000), (245, 1000000),
+                    (0, 1000000), (1, 1000000), (245, 1000000),
                     (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_MOUNT_ORIENTATION', 158), 200000),
                     (getattr(mavutil.mavlink, 'MAVLINK_MSG_ID_GIMBAL_DEVICE_ATTITUDE_STATUS', 285), 200000)):
                 self._conn.mav.command_long_send(
@@ -717,10 +737,31 @@ class ArduPilotFlightInterface:
                     self._note_foreign(src, comp, str(mtype), "OWN_SYSID_OTHER_COMPONENT")
                     continue
             now = time.time()
+            # Only accepted packets from this vehicle's autopilot prove liveness.
+            if src == self.sysid and comp == AUTOPILOT_COMPONENT_ID and mtype != "BAD_DATA":
+                self._rx_monotonic["autopilot_packet"] = time.monotonic()
             boot_ms = getattr(msg, "time_boot_ms", None)
             if boot_ms is not None and mtype in ("LOCAL_POSITION_NED", "GLOBAL_POSITION_INT", "ATTITUDE", "SYSTEM_TIME"):
-                self.autopilot_time_s = boot_ms / 1000.0
+                boot = boot_ms / 1000.0
+                previous = self.autopilot_time_s
+                if previous is None or boot < previous:
+                    self._boot_advanced_monotonic = None
+                    self._cadence_boot_s.clear()
+                elif boot > previous:
+                    self._boot_advanced_monotonic = time.monotonic()
+                self.autopilot_time_s = boot
+                # Bootstrap only while the original wall gate still accepts the
+                # heartbeat; never resurrect an already stale report.
+                hb = self._rx_monotonic.get("heartbeat")
+                if ("heartbeat" not in self._cadence_boot_s and hb is not None
+                        and 0 <= time.monotonic() - hb <= 5.0):
+                    self._cadence_boot_s["heartbeat"] = boot
                 self._maybe_send_companion_heartbeat()
+
+            cadence_kind = {"HEARTBEAT": "heartbeat", "GPS_RAW_INT": "gps",
+                            "EKF_STATUS_REPORT": "ekf", "EXTENDED_SYS_STATE": "extended_sys_state"}.get(mtype)
+            if cadence_kind and self.autopilot_time_s is not None:
+                self._cadence_boot_s[cadence_kind] = self.autopilot_time_s
 
             if mtype == "HEARTBEAT":
                 self._last_heartbeat_time = now
