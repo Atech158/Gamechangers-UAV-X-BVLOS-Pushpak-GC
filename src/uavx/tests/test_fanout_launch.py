@@ -373,7 +373,7 @@ def test_staged_holds_ten_uav_preflight_also_passes_the_dynamic_search_budget():
 
 
 def test_tiny_usable_endurance_still_refuses_honestly_despite_a_huge_search_cap(caplog):
-    """A tiny predicted budget warns and retains a positive search window."""
+    """A tiny predicted budget warns without inventing a search window."""
     orch = _f10_orchestrator()
     orch.config.safety.battery.uav_max_flight_time_s = 100.0   # usable = 100*0.75-60 = 15 s: can't even arm+climb
     orch.search_sweep.max_search_sim_s = 1e9
@@ -381,7 +381,7 @@ def test_tiny_usable_endurance_still_refuses_honestly_despite_a_huge_search_cap(
     assert len(orch.fanout_schedule) == 10
     assert not [f for f in failures if 'departure budget' in f]
     budgets = orch.safety_timeline['departure_budget']
-    assert all(b['planned_search_s'] > 0 and b['search_budget_s'] <= 0 for b in budgets.values())
+    assert all(b['planned_search_s'] == 0 and b['search_budget_s'] <= 0 for b in budgets.values())
     _assert_predicted_departure_warnings(budgets, caplog)
 
 

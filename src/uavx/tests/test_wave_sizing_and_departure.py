@@ -70,3 +70,66 @@ def test_dogleg_clears_recovered_aircraft():
     assert len(points) >= 4
     assert all(_segment_distance(a.position, b.position, (50, 0, 0), (50, 0, 0)) >= 21
                for a, b in zip(points, points[1:]))
+
+
+def test_real_departure_queue_and_negative_search_budget():
+    from uavx.tests.test_fanout_launch import _f10_orchestrator
+    from uavx.flight.fanout_launch import recovery_queue_wait_s
+    from uavx.flight.fanout_recovery import plan_recovery_wave
+    from uavx.swarm_orchestrator import _landing_wave_size
+    orch = _f10_orchestrator()
+    orch.config.safety.battery.uav_max_flight_time_s = 100
+    orch._run_fleet_preflight()
+    active = orch.fleet_identities
+    order = [v.name for v in sorted(active, key=lambda v: (orch.altitude_plan.altitudes[v.name], v.sysid))]
+    pads = sorted({tuple(v.pad) for v in active})
+    count = min(2, max(1, len(plan_recovery_wave([(v.name, tuple(v.pad)) for v in active], pads,
+                            separation_m=max(30.0, orch.config.safety.min_separation_m)))))
+    cfg = orch.fleet_safety_cfg
+    clear = orch.config.safety.min_separation_m + 2 * cfg.position_error_m + cfg.hold_drift_m
+    waits = recovery_queue_wait_s(order, cfg.recovery_cycle_sim_s, _landing_wave_size(pads, clear, count))
+    budgets = orch.safety_timeline['departure_budget']
+    assert all(budgets[n]['recovery_queue_s'] == waits[n] for n in order)
+    assert all(b['search_budget_s'] < 0 and b['planned_search_s'] == 0 for b in budgets.values())
+
+
+def test_real_m001_forest_wave_model_matches_positive_departure_budget(tmp_path):
+    import copy
+    import pytest
+    from uavx.tests.test_p1_10_fanout_planning import make_plan
+    source = open('config/uavsim_10uav_m001.yaml').read()
+    config = tmp_path / 'm001_forest.yaml'
+    config.write_text(source.replace('extent: [-560.0, -340.0, -30.0, 30.0]',
+                                     'extent: [-500.0, 500.0, -500.0, 500.0]'))
+    orch = make_plan(str(config), 10, tmp_path)
+    for identity in orch.fleet_identities:
+        drone = orch.drones[identity.name]
+        drone.state.local_x_m, drone.state.local_y_m = identity.pad
+        drone.state.relative_altitude_m = 0.0
+        drone.rx_age_s = lambda kind: .01
+    recorded = {}
+    original = orch._run_fleet_preflight
+    def preflight():
+        result = original()
+        key = frozenset(orch._wave_ids or [])
+        recorded[key] = copy.deepcopy(orch.safety_timeline['departure_budget'])
+        return result
+    orch._run_fleet_preflight = preflight
+    async def takeoff(ids):
+        key = frozenset(ids)
+        sized = recorded[key]
+        original()
+        live = orch.safety_timeline['departure_budget']
+        assert all(sized[n]['recovery_queue_s'] == live[n]['recovery_queue_s'] for n in ids)
+        assert all(live[n]['search_budget_s'] >= 60 and live[n]['planned_search_s'] >= 60 for n in ids)
+        raise RuntimeError('preflight checked')
+    orch.takeoff_fleet = takeoff
+    with pytest.raises(RuntimeError, match='preflight checked'):
+        asyncio.run(orch._run_search_waves())
+
+
+def test_live_deadline_uses_search_start_clock_and_never_invents_time():
+    from uavx.swarm_orchestrator import _fanout_search_deadline
+    assert _fanout_search_deadline(300, 120, 20) == 400
+    assert _fanout_search_deadline(300, 0, 20) == 300
+    assert _fanout_search_deadline(300, 10, 20) == 300

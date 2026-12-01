@@ -73,3 +73,75 @@ def test_crash_text_is_detected_even_after_disarm():
     orch._autopilot_failsafe_tick()
     assert events == [('u', 'AUTOPILOT_CRASH', True)]
     assert stops == ['SAFETY_RECOVERY_REQUIRED']
+
+@pytest.mark.parametrize('assigned', [False, True])
+def test_recovered_on_pad_is_not_unexpected_in_later_recovery(assigned):
+    orch, drone, events, stops = monitor('RECOVERY')
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(0, 0))]
+    orch._flight_integrity_tick()
+    drone.state.armed = False
+    drone.state.relative_altitude_m = 0
+    drone.iface.landed_state_raw = 1
+    if assigned:
+        drone.state.local_x_m = 50
+        orch._recovery_assigned_pads = {'u': (50, 0)}
+    orch._wave_recovered = {'u'}
+    orch._flight_integrity_tick()
+    assert not events and not stops
+
+
+def test_midair_disarm_in_recovery_still_stops():
+    orch, drone, events, stops = monitor('RECOVERY')
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(0, 0))]
+    orch._flight_integrity_tick()
+    drone.state.armed = False
+    orch._flight_integrity_tick()
+    assert events == [('u', 'UNEXPECTED_DISARM', True)]
+    assert stops == ['SAFETY_RECOVERY_REQUIRED']
+
+
+def test_ground_classification_requires_fresh_telemetry_and_assigned_pad():
+    orch, drone, _, _ = monitor('RECOVERY')
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(0, 0))]
+    orch._recovery_assigned_pads = {'u': (50, 0)}
+    drone.state.armed = False
+    drone.state.relative_altitude_m = 0
+    drone.state.local_x_m = 50
+    assert orch._recovery_ground_status('u') == 'ON_PAD'
+    drone.state.local_x_m = 70
+    assert orch._recovery_ground_status('u') == 'OFF_PAD'
+    drone.rx_age_s = lambda kind: 1000
+    assert orch._recovery_ground_status('u') is None
+
+
+def test_ground_message_does_not_hide_midair_disarm():
+    orch, drone, events, stops = monitor('RECOVERY')
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(0, 0))]
+    orch._flight_integrity_tick()
+    drone.iface.landed_state_raw = 1
+    drone.state.armed = False
+    orch._flight_integrity_tick()
+    assert events == [('u', 'UNEXPECTED_DISARM', True)]
+    assert stops == ['SAFETY_RECOVERY_REQUIRED']
+
+
+def test_unknown_arm_state_does_not_prove_recovery():
+    orch, drone, _, _ = monitor('RECOVERY')
+    orch.fleet_identities = [SimpleNamespace(name='u', pad=(0, 0))]
+    drone.state.armed = None
+    drone.state.relative_altitude_m = 0
+    assert orch._recovery_ground_status('u') is None
+
+
+def test_stale_scheduler_landed_state_does_not_hide_disarm():
+    from uavx.flight.fleet_safety import RecoveryState
+    orch, drone, events, stops = monitor('RECOVERY')
+    orch._flight_integrity_tick()
+    orch.landing_scheduler = SimpleNamespace(recs={'u': SimpleNamespace(
+        state=RecoveryState.LANDED, identity=SimpleNamespace(pad=(0, 0)))})
+    drone.state.armed = False
+    drone.state.relative_altitude_m = 0
+    drone.rx_age_s = lambda kind: 1000
+    orch._flight_integrity_tick()
+    assert events == [('u', 'UNEXPECTED_DISARM', True)]
+    assert stops == ['SAFETY_RECOVERY_REQUIRED']
