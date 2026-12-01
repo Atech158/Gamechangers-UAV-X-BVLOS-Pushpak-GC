@@ -1,4 +1,6 @@
 import asyncio
+
+import pytest
 from types import SimpleNamespace
 
 from uavx.flight.fleet_search_plan import endurance_breakdown
@@ -193,3 +195,190 @@ def test_holder_must_be_fresh_and_settled_before_release():
     assert not _recovery_holder_settled(state, False, .5)
     state.velocity_ned = (float('nan'), 0.0, 0.0)
     assert not _recovery_holder_settled(state, True, .5)
+
+
+def test_fanin_finishes_with_parked_aircraft_on_assigned_pad():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, _ = fake_recovery()
+    orch.parked_identities = list(orch.fleet_identities)
+    orch._recovery_assigned_pads = {}
+    for identity in orch.fleet_identities:
+        state = orch.drones[identity.name].state
+        state.armed = False
+        state.relative_altitude_m = 0
+        state.local_x_m, state.local_y_m = identity.pad[0] + 50, identity.pad[1]
+        orch._recovery_assigned_pads[identity.name] = (state.local_x_m, state.local_y_m)
+    asyncio.run(asyncio.wait_for(orch._recover_fanout_search([]), 2))
+    assert not any(e.get('reason') == 'fleet identities or parked-aircraft telemetry not verified'
+                   for e in orch.safety_timeline['fanout_recovery']['events'])
+
+
+def test_fanin_all_ground_off_pad_exits_without_claiming_recovery():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, _ = fake_recovery()
+    orch.parked_identities = list(orch.fleet_identities)
+    for identity in orch.fleet_identities:
+        state = orch.drones[identity.name].state
+        state.armed = False
+        state.relative_altitude_m = 0
+        state.local_x_m, state.local_y_m = identity.pad[0] + 50, identity.pad[1]
+    asyncio.run(asyncio.wait_for(orch._recover_fanout_search([]), 2))
+    assert orch.safety_timeline['fanout_recovery']['status'] == 'SAFETY'
+    assert set(orch.safety_timeline['operator_interventions']) == set('abc')
+
+
+@pytest.mark.parametrize("signal_name", ["SIGINT", "SIGTERM"])
+def test_fanin_verification_signal_transitions_without_abandoning_airborne_aircraft(signal_name):
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    from uavx.swarm_orchestrator import _FanInVerificationBlocked
+    import pytest
+    orch, commands = fake_recovery()
+    orch.parked_identities = orch.fleet_identities[1:]
+    orch._mission_phase = 'RECOVERY'
+    orch._stop_signals_received = 0
+    orch.safety_timeline['signals'] = []
+    orch._on_stop_signal(signal_name)
+    orch.drones['b'].rx_age_s = lambda kind: None
+    async def run():
+        with pytest.raises(_FanInVerificationBlocked):
+            await asyncio.wait_for(orch._recover_fanout_search(['a']), 1)
+    asyncio.run(run())
+    assert ('a', 'hold') in commands and orch.drones['a'].state.armed
+    assert orch._fanout_verification_blocked
+    assert '_fleet_verification' in orch.safety_timeline['operator_interventions']
+
+
+@pytest.mark.parametrize("failure", ["stale", "missing"])
+def test_fanin_verification_permanently_stale_is_bounded(failure):
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    from uavx.swarm_orchestrator import _FanInVerificationBlocked
+    import pytest
+    orch, commands = fake_recovery()
+    orch.parked_identities = orch.fleet_identities[1:]
+    if failure == 'stale':
+        orch.drones['b'].rx_age_s = lambda kind: None
+    else:
+        del orch.drones['b']
+    async def run():
+        with pytest.raises(_FanInVerificationBlocked):
+            await asyncio.wait_for(orch._recover_fanout_search(['a']), 1)
+    asyncio.run(run())
+    assert ('a', 'hold') in commands and orch.drones['a'].state.armed
+    assert orch._fanout_verification_blocked
+
+
+def test_fanin_verification_cancellation_marks_fault_and_keeps_hold():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, commands = fake_recovery()
+    orch.parked_identities = orch.fleet_identities[1:]
+    orch.drones['b'].rx_age_s = lambda kind: None
+    async def run():
+        task = asyncio.create_task(orch._recover_fanout_search(['a']))
+        await asyncio.sleep(.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(run())
+    assert orch._fanout_verification_blocked
+    assert ('a', 'hold') in commands and orch.drones['a'].state.armed
+    assert '_fleet_verification' in orch.safety_timeline['operator_interventions']
+
+
+def test_fanin_recovers_airborne_wave_with_previous_wave_on_assigned_pads():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, commands = fake_recovery()
+    orch.parked_identities = orch.fleet_identities[1:]
+    orch._wave_recovered = {'b', 'c'}
+    orch._flight_airborne_seen = {'a', 'b', 'c'}
+    orch._recovery_assigned_pads = {}
+    for identity in orch.parked_identities:
+        state = orch.drones[identity.name].state
+        state.armed = False
+        state.relative_altitude_m = 0
+        state.local_x_m, state.local_y_m = identity.pad[0], identity.pad[1] + 50
+        orch._recovery_assigned_pads[identity.name] = (state.local_x_m, state.local_y_m)
+    asyncio.run(asyncio.wait_for(orch._recover_fanout_search(['a']), 2))
+    assert ('a', 'land') in commands
+    assert not orch.drones['a'].state.armed
+
+
+def test_verification_fault_reaches_supervisor_and_retains_airborne_hold():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, commands = fake_recovery()
+    orch.parked_identities = orch.fleet_identities[1:]
+    orch.drones['b'].rx_age_s = lambda kind: None
+    orch.landing_scheduler = None
+    orch._recover_fleet_staggered = orch._recover_fanout_search
+    asyncio.run(asyncio.wait_for(orch._supervised_recovery(['a']), 1))
+    assert orch.safety_timeline['recovery_supervisor']['status'] == 'FAULT'
+    assert orch._fanout_verification_blocked
+    assert ('a', 'hold') in commands and orch.drones['a'].state.armed
+
+
+def test_blocked_supervision_does_not_release_airborne_aircraft():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, _ = fake_recovery()
+    orch.failsafe_supervisors = {}
+    for identity in orch.fleet_identities[1:]:
+        state = orch.drones[identity.name].state
+        state.armed = False
+        state.relative_altitude_m = 0
+        state.local_x_m, state.local_y_m = identity.pad
+    async def run():
+        task = asyncio.create_task(orch._supervise_blocked_fleet())
+        await asyncio.sleep(.02)
+        assert not task.done()
+        state = orch.drones['a'].state
+        state.armed = False
+        state.relative_altitude_m = 0
+        await asyncio.wait_for(task, 1)
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('case,expected', [('assigned', 'CONFIRMED_LANDED_DISARMED'),
+                                            ('off_pad', 'LANDED_DISARMED_OPERATOR_INTERVENTION_REQUIRED'),
+                                            ('missing', 'BLOCKED')])
+def test_fanin_final_confirmation_requires_entire_fleet_and_valid_pad(case, expected):
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, _ = fake_recovery()
+    orch._fanout_search_entered = True
+    orch._termination_reason = None
+    orch.short_hop_result = {}
+    orch.search_result = {}
+    orch.landing_scheduler = None
+    orch.recovery_watch = SimpleNamespace(healthy=True)
+    orch._judge_return = lambda: None
+    orch._judge_camera = lambda: None
+    orch._judge_rtf = lambda: None
+    orch._recovery_assigned_pads = {}
+    for identity in orch.fleet_identities:
+        state = orch.drones[identity.name].state
+        state.armed = False
+        state.relative_altitude_m = 0
+        state.local_x_m, state.local_y_m = identity.pad[0] + 50, identity.pad[1]
+        orch._recovery_assigned_pads[identity.name] = (state.local_x_m, state.local_y_m)
+    if case == 'off_pad':
+        del orch._recovery_assigned_pads['b']
+    if case == 'missing':
+        del orch.drones['b']
+    asyncio.run(orch._confirm_fleet_recovery(0))
+    assert orch.safety_timeline['recovery_status'] == expected
+    if case == 'missing':
+        assert 'b' in orch.safety_timeline['airborne_after_recovery']
+
+
+def test_supervisor_cancellation_records_fault_and_cancels_worker():
+    from uavx.tests.test_p1_10_serial_recovery import fake_recovery
+    orch, commands = fake_recovery()
+    orch.parked_identities = orch.fleet_identities[1:]
+    orch.drones['b'].rx_age_s = lambda kind: None
+    orch.landing_scheduler = None
+    orch._recover_fleet_staggered = orch._recover_fanout_search
+    async def run():
+        task = asyncio.create_task(orch._supervised_recovery(['a']))
+        await asyncio.sleep(.01)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(run())
+    assert orch.safety_timeline['recovery_supervisor']['status'] == 'FAULT'
+    assert orch._fanout_verification_blocked
+    assert ('a', 'hold') in commands and orch.drones['a'].state.armed
