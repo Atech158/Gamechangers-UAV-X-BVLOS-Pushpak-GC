@@ -137,7 +137,7 @@ def apply_evaluation_params(params: EvaluationParams, mission: Any) -> List[str]
 # the OfficialLimits sense: an evaluation file still configures its run; these only produce findings when it differs.
 CLARIFIED_RADIO_RANGE_M = 100.0
 CLARIFIED_LAST_POI_SPAWN_S = 1800.0     # dynamic POI spawning ends at 30 min; the mission does NOT end then
-CLARIFIED_RECHARGE_PERMITTED = True     # never instant (see mission_campaign / rotation_plan recharge settings)
+CLARIFIED_RECHARGE_PERMITTED = True     # instant on landing/disarm is permitted
 
 # Direct GCS<->UAV Euclidean radius, REPORTED from the same 2026-11-22 organizer meeting. This is distinct from
 # CLARIFIED_RADIO_RANGE_M (inter-UAV R_COMM): no known evaluation-file field configures it, so it is not enforced by

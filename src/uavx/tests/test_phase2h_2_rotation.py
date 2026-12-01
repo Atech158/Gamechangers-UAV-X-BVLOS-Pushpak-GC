@@ -30,8 +30,12 @@ def test_defaults_and_horizon():
     assert CFG.horizon_s == 1920.0 and CFG.sortie_usable_s == 840.0 and CFG.replenish == "none"
 
 
-@pytest.mark.parametrize("bad", [{"nonsense": 1}, {"replenish": "swap"}, {"replenish": "recharge"},
-                                 {"replenish": "recharge", "recharge_full_s": 0}, {"reserve_fraction": 1.0},
+def test_instant_recharge_configuration_is_allowed():
+    c = RotationConfig.from_dict({"replenish": "recharge", "recharge_full_s": 0, "turnaround_s": 0})
+    assert c.recharge_full_s == c.turnaround_s == 0
+
+
+@pytest.mark.parametrize("bad", [{"nonsense": 1}, {"replenish": "swap"}, {"recharge_full_s": -1}, {"reserve_fraction": 1.0},
                                  {"battery_derate": 0}, {"max_concurrent_withdrawals": 0}, {"endurance_s": 60},
                                  {"handover_overlap_s": -1}])
 def test_bad_settings_are_refused(bad):

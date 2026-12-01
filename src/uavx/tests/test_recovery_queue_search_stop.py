@@ -2,7 +2,7 @@ import asyncio
 from types import SimpleNamespace
 
 from uavx.flight.fleet_search_plan import endurance_breakdown
-from uavx.swarm_orchestrator import SwarmOrchestrator, _endurance_deadline_exceeded, max_airborne_for_reserve
+from uavx.swarm_orchestrator import SwarmOrchestrator, _endurance_deadline_exceeded, max_airborne_for_reserve, _wave_recovery_due
 
 
 def test_reserve_wave_capacity_and_assignment():
@@ -12,6 +12,14 @@ def test_reserve_wave_capacity_and_assignment():
     assert sorted(u for wave in waves for u in wave) == list(range(10))
     assert all(30 + (len(wave) - 1) * 130 + 60 <= 1200 * .75 for wave in waves)
     assert max_airborne_for_reserve(1200, .25, 20, 130, 60, 30, 120) == 6
+
+
+def test_wave_search_window_is_independent_of_unflown_forest_cost():
+    # Seven serial recoveries, each needing 60 seconds, with a 130-second slot.
+    # The remaining forest can take thousands of seconds; only actual airtime counts.
+    recovery = {str(i): 60 for i in range(7)}
+    assert not _wave_recovery_due({n: 30 for n in recovery}, recovery, 1200, .25, 130)
+    assert _wave_recovery_due({n: 60 for n in recovery}, recovery, 1200, .25, 130)
 
 
 def test_warn_fanout_enforces_earliest_fleet_deadline():
@@ -43,6 +51,10 @@ def test_wave_preflight_uses_wave_schedule_and_proved_parked(tmp_path, monkeypat
         drone.state.local_x_m, drone.state.local_y_m = identity.pad
         drone.state.relative_altitude_m = 0.0
         drone.rx_age_s = lambda key: 0.0
+    recovered = orch.parked_identities[0]
+    orch._wave_recovered = {recovered.name}
+    orch.drones[recovered.name].state.local_x_m += 45
+    assert not orch._fanin_parked_failures()
     def schedule(active, holding, speed, failures):
         orch.fanout_schedule = {v.name: object() for v in orch.fleet_identities}
         orch.staged_holding_points = holding
@@ -79,9 +91,21 @@ def test_wave_preflight_uses_wave_schedule_and_proved_parked(tmp_path, monkeypat
     assert 'parked-aircraft telemetry during fan-in is not proved' not in caplog.text
     assert len(calls) == 1 and set(calls[0][0]) == orch._wave_ids
     assert calls[0][2] == orch.parked_identities
+    assert calls[0][2][0].pad[0] == recovered.pad[0] + 45
+    pose = calls[0][2][0].pad
+    def unsafe_schedule(active, holding, speed, failures):
+        points = [SimpleNamespace(position=(pose[0] - 25, pose[1], 0)),
+                  SimpleNamespace(position=(pose[0] + 25, pose[1], 0))]
+        orch.fanout_schedule = {v.name: SimpleNamespace(trajectory=SimpleNamespace(points=points)) for v in active}
+        return []
+    monkeypatch.setattr(orch, '_plan_fanout_departure', unsafe_schedule)
+    assert any('departure within minimum separation of parked' in failure
+               for failure in orch._run_fleet_preflight())
+    calls.clear()
+    monkeypatch.setattr(orch, '_plan_fanout_departure', schedule)
     del orch.drones[orch.parked_identities[0].name].rx_age_s
     asyncio.run(orch._wait_fanin_parked_proof(.01))
     failures = orch._run_fleet_preflight()
     assert orch.parked_identities[0].name in caplog.text
     assert any('parked-aircraft telemetry during fan-in is not proved' in f for f in failures)
-    assert len(calls) == 1
+    assert len(calls) == 0
