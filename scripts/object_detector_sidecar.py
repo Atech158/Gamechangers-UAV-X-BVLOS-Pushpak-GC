@@ -36,11 +36,11 @@ def _boxes_with_scores(result):
     return [[int(c), float(s), [float(v) for v in x]] for c, s, x in zip(b.cls.tolist(), b.conf.tolist(), b.xyxy.tolist())]
 
 
-def diag_raw_proposals(model, img, diag_low_conf, iou, imgsz=640):
+def diag_raw_proposals(model, img, diag_low_conf, iou, imgsz=640, device="cpu"):
     """Read the five-class model head before NMS in the diagnostic process."""
     t0 = time.monotonic()
     import torch
-    model.predict(img, imgsz=imgsz, conf=diag_low_conf, iou=iou, device="cpu", verbose=False)
+    model.predict(img, imgsz=imgsz, conf=diag_low_conf, iou=iou, device=device, verbose=False)
     predictor = model.predictor
     tensor = predictor.preprocess([img])
     with torch.inference_mode():
@@ -67,7 +67,7 @@ def diag_raw_proposals(model, img, diag_low_conf, iou, imgsz=640):
     }
 
 
-def _diag_worker(q, path, weights, floor, iou, imgsz):
+def _diag_worker(q, path, weights, floor, iou, imgsz, device):
     # The detector owner terminates the sidecar on shutdown. Do not leave an
     # orphaned inference process competing with subsequent flights.
     parent = os.getppid()
@@ -89,7 +89,7 @@ def _diag_worker(q, path, weights, floor, iou, imgsz):
             frame_id, w, h, data = item
             try:
                 img = np.frombuffer(data, np.uint8).reshape(h, w, 3)
-                record = {"frame_id": frame_id, "raw": diag_raw_proposals(model, img, floor, iou, imgsz)}
+                record = {"frame_id": frame_id, "raw": diag_raw_proposals(model, img, floor, iou, imgsz, device)}
             except Exception as exc:
                 record = {"frame_id": frame_id, "error": repr(exc)}
             out.write(json.dumps(record) + "\n")
@@ -104,8 +104,8 @@ def offer_diag(q, item, dropped):
         return dropped + 1
 
 
-def process_frame(model, img, header, data, conf, survivor_conf, iou, imgsz, diag_queue, dropped):
-    result = model.predict(img, imgsz=imgsz, conf=survivor_conf, iou=iou, device="cpu", verbose=False)[0]
+def process_frame(model, img, header, data, conf, survivor_conf, iou, imgsz, diag_queue, dropped, device="cpu"):
+    result = model.predict(img, imgsz=imgsz, conf=survivor_conf, iou=iou, device=device, verbose=False)[0]
     ans = {"id": header["id"], "boxes": retain_boxes(_boxes_with_scores(result), conf, survivor_conf)}
     if header.get("diag"):
         before = dropped
@@ -126,6 +126,7 @@ def main():
         ap.add_argument("--" + a, type=t, required=True)
     ap.add_argument("--survivor-conf", type=float, default=None)
     ap.add_argument("--imgsz", type=int, default=640)
+    ap.add_argument("--device", type=str.lower, choices=("cpu", "cuda"), default="cpu")
     # P1.5 DETECTOR-04 diagnosis only (perception/diag.py); None (default) never runs the extra passes below,
     # even if a request line asks for them.
     ap.add_argument("--diag-low-conf", type=float, default=None)
@@ -145,7 +146,7 @@ def main():
     torch.set_num_threads(a.threads)
     from ultralytics import YOLO
     model = YOLO(a.weights, task="detect")
-    model.predict(np.zeros((480, 640, 3), np.uint8), imgsz=a.imgsz, conf=a.survivor_conf, iou=a.iou, device="cpu", verbose=False)
+    model.predict(np.zeros((480, 640, 3), np.uint8), imgsz=a.imgsz, conf=a.survivor_conf, iou=a.iou, device=a.device, verbose=False)
     reply.write(json.dumps({"names": {str(k): v for k, v in model.names.items()}}) + "\n")
     diag_queue = None
     dropped = 0
@@ -154,7 +155,7 @@ def main():
             ctx = multiprocessing.get_context("spawn")
             diag_queue = ctx.Queue(maxsize=2)
             worker = ctx.Process(target=_diag_worker, args=(diag_queue, a.diag_output, a.weights,
-                                 a.diag_low_conf, a.iou, a.imgsz), daemon=True)
+                                 a.diag_low_conf, a.iou, a.imgsz, a.device), daemon=True)
             worker.start()
         except Exception as exc:  # diagnostics must not prevent production startup
             print(f"diagnostic worker unavailable: {exc!r}", file=sys.stderr)
@@ -171,7 +172,7 @@ def main():
         try:
             img = np.frombuffer(data, np.uint8).reshape(h["h"], h["w"], 3)
             ans, dropped = process_frame(model, img, h, data, a.conf, a.survivor_conf,
-                                         a.iou, a.imgsz, diag_queue, dropped)
+                                         a.iou, a.imgsz, diag_queue, dropped, a.device)
         except Exception as exc:  # noqa: BLE001
             ans = {"id": h["id"], "error": repr(exc)}
         reply.write(json.dumps(ans) + "\n")

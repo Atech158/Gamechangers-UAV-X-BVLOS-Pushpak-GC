@@ -148,7 +148,10 @@ class SidecarObjectDetector:
     def __init__(self, python: str, weights: str, sha256_allowlist: Sequence[str], conf: float = 0.25, iou: float = 0.7,
                  threads: int = 2, timeout_s: float = 1.0, start_timeout_s: float = 90.0, script: str = str(SIDECAR),
                  survivor_conf: Optional[float] = None, diag_low_conf: Optional[float] = None, imgsz: int = 640,
-                 diag_output: Optional[str] = None):
+                 diag_output: Optional[str] = None, device: str = "cpu"):
+        if not isinstance(device, str) or device.lower() not in {"cpu", "cuda"}:
+            raise ValueError("object device must be cpu or cuda")
+        self.device = device.lower()
         if not 0 < conf <= 1 or (survivor_conf is not None and not 0 < survivor_conf <= conf):
             raise ValueError("invalid object confidence threshold")
         if diag_low_conf is not None and not 0 < diag_low_conf <= conf:
@@ -175,7 +178,7 @@ class SidecarObjectDetector:
             raise ObjectDetectorError("CHECKSUM_MISMATCH", h)
         try:
             args = [self.python, "-I", self.script, "--weights", self.weights, "--sha256", h, "--conf", str(self.conf),
-                    "--iou", str(self.iou), "--threads", str(self.threads), "--survivor-conf",
+                    "--iou", str(self.iou), "--threads", str(self.threads), "--device", self.device, "--survivor-conf",
                     str(self.survivor_conf if self.survivor_conf is not None else self.conf)]
             if self.imgsz != 640:
                 args += ["--imgsz", str(self.imgsz)]
