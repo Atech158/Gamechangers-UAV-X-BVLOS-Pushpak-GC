@@ -22,6 +22,17 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
+
+def max_airborne_for_reserve(endurance_s, reserve_fraction, critical_rth_percent,
+                             recovery_cycle_sim_s, landing_allowance_s, takeoff_allowance_s,
+                             min_search_s=0.0) -> int:
+    """Maximum serial-recovery fleet within the usable endurance budget."""
+    usable = endurance_s * (1 - max(reserve_fraction, critical_rth_percent / 100.0))
+    remaining = usable - takeoff_allowance_s - min_search_s - landing_allowance_s
+    if recovery_cycle_sim_s <= 0:
+        raise ValueError("recovery cycle must be positive")
+    return max(1, 1 + math.floor(remaining / recovery_cycle_sim_s))
+
 from uavx.config import (
     MissionConfig,
     PointOfInterest,
@@ -120,6 +131,11 @@ from uavx.mesh import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def _endurance_deadline_exceeded(deadlines, elapsed_s):
+    """Recovery starts after all search tasks finish, so honor the earliest deadline fleet-wide."""
+    return bool(deadlines) and elapsed_s >= min(deadlines.values())
 
 
 def _verification_reserve_ok(elapsed, budget, batteries, critical, burn_rate, timeout, landing_reserve):
@@ -845,11 +861,40 @@ class SwarmOrchestrator:
         logger.warning("[%s] Vehicle isolated from the mission: %s", u_id, reason)
 
     def _active_vehicle_ids(self) -> List[str]:
-        return [u for u in self.drones if u not in self.vehicle_outcomes]
+        return [u for u in self.drones if u not in self.vehicle_outcomes
+                and (getattr(self, "_wave_ids", None) is None or u in self._wave_ids)]
 
     # ------------------------------------------------------------------ Phase 2F-1b: multi-UAV launch and recovery
     def _predictive_warn(self) -> bool:
         return getattr(self.config.safety, "predictive_checks_mode", "enforce") == "warn"
+
+    def _wave_fanout_schedule(self) -> Dict[str, Any]:
+        wave = getattr(self, '_wave_ids', None)
+        return {name: entry for name, entry in self.fanout_schedule.items()
+                if wave is None or name in wave}
+
+    def _require_fanin_parked_proof(self) -> None:
+        parked = self.parked_identities
+        if not parked:
+            return
+        if getattr(self, '_wave_ids', None) is not None:
+            def proved(identity):
+                drone = self.drones.get(identity.name)
+                if drone is None or not self._telemetry_capable(drone):
+                    return False
+                state = drone.state
+                try:
+                    position = (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+                    return (not state.armed and all(math.isfinite(x) for x in position)
+                            and abs(position[2]) <= .5
+                            and math.dist(position[:2], identity.pad) <= self.fleet_safety_cfg.hold_drift_m
+                            and all((age := drone.rx_age_s(key)) is not None and math.isfinite(age)
+                                    and 0 <= age <= LINK_FRESH_WALL_S for key in ('position', 'heartbeat')))
+                except (AttributeError, TypeError, ValueError):
+                    return False
+            if all(proved(identity) for identity in parked):
+                return
+        raise ValueError('parked-aircraft telemetry during fan-in is not proved')
 
     def _run_fleet_preflight(self) -> List[str]:
         active = [v for v in self.fleet_identities if v.name in self._active_vehicle_ids()]
@@ -914,7 +959,8 @@ class SwarmOrchestrator:
                     if (getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False)
                             and self.search_sweep is not None):
                         self.fleet_frame_routes = None
-                        if not fanout_failures and set(self.fanout_schedule) == {v.name for v in active}:
+                        wave_schedule = self._wave_fanout_schedule()
+                        if not fanout_failures and set(wave_schedule) == {v.name for v in active}:
                             try:
                                 self.fleet_frame_routes = self._plan_fleet_frame_routes(
                                     self.config, self.config.flight_backend, starts=holding, fleet=active)
@@ -942,12 +988,11 @@ class SwarmOrchestrator:
                         if self.fleet_frame_routes is not None:
                             from uavx.flight.fanout_recovery import plan_fanin, validate_return_to_holds
                             try:
-                                if self.parked_identities:
-                                    raise ValueError('parked-aircraft telemetry during fan-in is not proved')
+                                self._require_fanin_parked_proof()
                                 validate_return_to_holds(self.fleet_frame_routes['routes'],
                                                          self.config.safety.min_separation_m + 2 * cfg.position_error_m)
                                 self.fanin_plan = plan_fanin(
-                                    self.fanout_schedule, active, self.parked_identities, self.config.safety.geofence,
+                                    wave_schedule, active, self.parked_identities, self.config.safety.geofence,
                                     speed_mps=speed, r_safe_m=self.config.safety.min_separation_m,
                                     position_error_m=cfg.position_error_m, budget=budget,
                                     telemetry_age_s=cfg.telemetry_age_max_s, hold_drift_m=cfg.hold_drift_m)
@@ -1014,6 +1059,8 @@ class SwarmOrchestrator:
         if self._predictive_warn():
             hard = ('fleet connection check', 'duplicate vehicle identity', 'bound sysid', 'no telemetry state',
                     'already armed or airborne', 'recovery destination')
+            if getattr(self, '_wave_ids', None) is not None:
+                hard += ('parked-aircraft telemetry during fan-in is not proved',)
             for failure in failures:
                 if not any(term in failure for term in hard):
                     logger.warning("Predictive preflight warning (mission continues): %s", failure)
@@ -1044,7 +1091,7 @@ class SwarmOrchestrator:
         destinations = {v.name: (*holding[v.name], self.altitude_plan.altitudes[v.name]) for v in active}
         roles = {v.name: "search" for v in active}
         sweep = getattr(self, "search_sweep", None)
-        n_relays = int((sweep.relays if sweep is not None else 0) or 0)
+        n_relays = 0 if getattr(self, "_wave_ids", None) is not None else int((sweep.relays if sweep is not None else 0) or 0)
         if n_relays > 0:
             g = self.config.gcs
             relays, _ = assign_roles(active, n_relays, (float(g.local_x_m), float(g.local_y_m)))
@@ -1947,7 +1994,7 @@ class SwarmOrchestrator:
         clear here. _takeoff_safety_tick (climb check, failsafe supervisor, separation) still supervises
         every vehicle exactly as it does in the non-staged multi-UAV path.
         """
-        schedule = dict(self.fanout_schedule)
+        schedule = self._wave_fanout_schedule()
         t0 = time.monotonic()
         results = await asyncio.gather(
             *(self._fly_fanout_vehicle(name, entry, t0) for name, entry in schedule.items()),
@@ -1970,7 +2017,9 @@ class SwarmOrchestrator:
         problem = self._staged_live_guard()
         if problem:
             return problem
-        for name in (self.fanin_plan.order if self.fanin_plan else self.fanout_schedule):
+        wave_schedule = self._wave_fanout_schedule()
+        for name in (n for n in (self.fanin_plan.order if self.fanin_plan else wave_schedule)
+                     if n in wave_schedule):
             drone = self.drones.get(name)
             if drone is None or not self._commandable(name)[0]:
                 return f'{name}: commandable telemetry required'
@@ -2150,7 +2199,7 @@ class SwarmOrchestrator:
             return
         if cfg.staged_departure and cfg.departure == 'fanout':
             # Match the existing pre-takeoff telemetry startup allowance (see _climb_wave_supervised).
-            if not await self._wait_fanout_readiness(list(self.fanout_schedule), min(cfg.climb_timeout_wall_s, 5.0)):
+            if not await self._wait_fanout_readiness(list(self._wave_fanout_schedule()), min(cfg.climb_timeout_wall_s, 5.0)):
                 return
         logger.info("Fleet preflight passed. Launch waves %s, layers %s", self.launch_waves, self.altitude_plan.altitudes)
         self._mission_phase = "TAKEOFF"      # 2F-1c-B: whoever calls takeoff, the phase reflects the climb
@@ -4520,7 +4569,7 @@ class SwarmOrchestrator:
         climb_alt = base_alt + 15.0
         return min(climb_alt, 96.0)
 
-    async def takeoff_fleet(self, target_alt_m: float = 20.0) -> None:
+    async def takeoff_fleet(self, target_alt_m: float = 20.0, ids: Optional[Sequence[str]] = None) -> None:
         """Command simultaneous or staged takeoff of all active swarm assets."""
         real_vehicles = self.sim_mode == "sitl" and self.flight_backend == FLIGHT_BACKEND_ARDUPILOT
         if real_vehicles and not self.fleet_connection_verified:
@@ -4537,6 +4586,8 @@ class SwarmOrchestrator:
 
         for uav_cfg in self.config.fleet:
             u_id = uav_cfg.id
+            if ids is not None and u_id not in ids:
+                continue
             if real_vehicles and (u_id in self.vehicle_outcomes or u_id not in self.drones):
                 continue  # isolated vehicle: no command and no simulated "airborne" telemetry
             if self.fleet_safety_cfg is not None and self.fleet_safety_cfg.staged_departure:
@@ -5597,7 +5648,7 @@ class SwarmOrchestrator:
                 raise ValueError('holding points must cover the entire fleet')
             planning_fleet = [replace(v, pad=tuple(starts[v.name])) for v in physical_fleet]
         search_fleet = planning_fleet
-        if sweep.relays:
+        if sweep.relays and getattr(self, "_wave_ids", None) is None:
             from uavx.flight.relay_plan import plan_relays
             g = config.gcs
             relay_alt = alt + sep + 2 * err
@@ -6090,6 +6141,16 @@ class SwarmOrchestrator:
             deadline_sim_s = {n: endurance_s - _b["launch"][n] - _b["queue_s"][n] - _b["reserve_s"]
                               for n in fleet_routes["recovery_order"]}
             if self._fanout_search_enabled():
+                # Fan-in prioritizes live battery rather than the planning order. Any aircraft can
+                # therefore be last, and the measured serial slot may exceed the geometry estimate.
+                cycle = self.fleet_safety_cfg.recovery_cycle_sim_s
+                slots = max(0, len(deadline_sim_s) - 1)
+                previous_queue = 0.0
+                for n in fleet_routes["recovery_order"]:
+                    own_recovery = _b["queue_s"][n] - previous_queue
+                    previous_queue = _b["queue_s"][n]
+                    deadline_sim_s[n] = min(deadline_sim_s[n],
+                        endurance_s - _b["launch"][n] - slots * cycle - own_recovery - _b["reserve_s"])
                 for n in deadline_sim_s:
                     budget = self.safety_timeline.get('departure_budget', {}).get(n)
                     if budget is None:
@@ -6111,27 +6172,18 @@ class SwarmOrchestrator:
                     excess = max(0.0, now_sim - start_sim - predicted)
                     if budget.get('warning') and budget['search_budget_s'] <= 0:
                         # This estimate cannot consume the minimum search window before SEARCH begins.
-                        deadline_sim_s[n] = sweep_start_sim + budget['planned_search_s']
+                        deadline_sim_s[n] = min(deadline_sim_s[n], sweep_start_sim + budget['planned_search_s'])
                     else:
                         deadline_sim_s[n] = min(deadline_sim_s[n], max(0.0, budget['planned_search_s'] - excess))
-
-        endurance_warnings: Set[str] = set()
 
         def endurance_deadline_exceeded(u_id: str) -> bool:
             # clock.sim_elapsed_s is measured from this profile's CHECK-phase start (mission_clock.start(),
             # before HOLD and SEARCH), the same reference point `launch` and `queue_s` assume; unlike
             # `budget_used()` it is deliberately NOT offset by `sweep_start_sim`.
-            d = deadline_sim_s.get(u_id)
-            if (self._predictive_warn() or self._fanout_search_enabled()) and d is not None:
-                clock.update()
-                if clock.sim_elapsed_s >= d and u_id not in endurance_warnings:
-                    endurance_warnings.add(u_id)
-                    logger.warning("Predictive endurance deadline exceeded for %s; mission continues", u_id)
-                return False
-            if d is None:
+            if u_id not in deadline_sim_s:
                 return False
             clock.update()
-            return clock.sim_elapsed_s >= d
+            return _endurance_deadline_exceeded(deadline_sim_s, clock.sim_elapsed_s)
 
         async def fly_to(u_id: str, x: float, y: float, alt: float, prev: Tuple[float, float]) -> Optional[str]:
             """One gated goto and wait. None on arrival, else the reason this vehicle's search ends."""
@@ -6860,11 +6912,12 @@ class SwarmOrchestrator:
             self._isolate_vehicle(u_id, "FAILSAFE_FORCED_LANDING" if getattr(drone, "forced_land_requested", False)
                                   else "FAILSAFE_LANDED_OPEN_GROUND")
 
-    async def _confirm_fleet_recovery(self, wait_wall_s: float) -> None:
+    async def _confirm_fleet_recovery(self, wait_wall_s: float, ids: Optional[Sequence[str]] = None) -> None:
         """Shutdown never reports success while any vehicle is armed or airborne (isolated ones included)."""
         def airborne() -> List[str]:
             # 2F-1c-E: landed only on fresh, finite, consistent evidence; stale or contradictory state is not landed
-            return [u for u, a in self._final_assessments().items() if not a.confirmed]
+            return [u for u, a in self._final_assessments().items()
+                    if (ids is None or u in ids) and not a.confirmed]
         deadline = time.monotonic() + wait_wall_s
         left = airborne()
         while left and time.monotonic() < deadline:
@@ -7134,6 +7187,61 @@ class SwarmOrchestrator:
             logger.critical("Mission fault: recovery status %s", self.safety_timeline.get("recovery_status"))
         return summary
 
+    async def _run_search_waves(self) -> None:
+        """Fly independently planned store-and-carry waves; parked aircraft remain obstacles."""
+        sweep, cfg = self.search_sweep, self.fleet_safety_cfg
+        endurance = sweep.endurance_sim_s or self.config.safety.battery.uav_max_flight_time_s
+        landing = sweep.landing_reserve_sim_s or 60.0
+        takeoff = sweep.takeoff_allowance_sim_s or 30.0
+        reserve = max(sweep.endurance_reserve_fraction, self.config.safety.battery.critical_rth_percent / 100.0)
+        if takeoff + landing > endurance * (1 - reserve):
+            self._termination_reason = "WAVE_ENDURANCE_INSUFFICIENT"
+            return
+        size = max_airborne_for_reserve(endurance, sweep.endurance_reserve_fraction,
+                                       self.config.safety.battery.critical_rth_percent,
+                                       cfg.recovery_cycle_sim_s, landing, takeoff)
+        fleet = sorted((v for v in self.fleet_identities if v.name in self._active_vehicle_ids()),
+                       key=lambda v: (v.sysid, v.name))
+        original_parked = self.parked_identities
+        waves = [fleet[i:i + size] for i in range(0, len(fleet), size)]
+        self.safety_timeline['search_waves'] = []
+        try:
+            for wave in waves:
+                ids = [v.name for v in wave]
+                self._wave_ids = set(ids) if len(waves) > 1 else None
+                self.parked_identities = list(original_parked) + [v for v in fleet if v.name not in ids]
+                record = {'vehicles': ids, 'relay_mode': 'store_and_carry' if self._wave_ids is not None else 'configured'}
+                self.safety_timeline['search_waves'].append(record)
+                await self.takeoff_fleet(ids=ids)
+                self.mission_clock = self._build_mission_clock()
+                self.mission_clock.start()
+                self._start_hop_safety()
+                if self._termination_reason not in PRE_MISSION_ABORTS and not self._progress_stopped():
+                    problem = self._fanout_holding_gate()
+                    record['holding_gate'] = problem or 'passed'
+                    self.safety_timeline['fanout_search_gate'] = {'passed': problem is None, 'reason': problem}
+                    if problem:
+                        self._request_stop('FANOUT_SEARCH_GATE_REFUSED', problem)
+                    else:
+                        self._fanout_search_entered = True
+                        await self._point_cameras()
+                        await self._run_search_sweep()
+                self._mission_phase = "RECOVERY"
+                queue = [u for u in ids if u in self.drones and
+                         (self.drones[u].state.in_air or self.drones[u].state.relative_altitude_m > 0.5
+                          or self.drones[u].rts_requested)]
+                if queue:
+                    await self._supervised_recovery(queue)
+                await self._confirm_fleet_recovery(
+                    self.flight_profile.recovery_confirm_wall_s if self.flight_profile else 0.0, ids)
+                record['recovery_status'] = self.safety_timeline.get('recovery_status')
+                if (record['recovery_status'] != 'CONFIRMED_LANDED_DISARMED' or
+                        self._progress_stopped() or self._termination_reason in PRE_MISSION_ABORTS):
+                    break
+        finally:
+            self._wave_ids = None
+            self.parked_identities = original_parked
+
     async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:
         if not await self.initialize():
             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
@@ -7149,6 +7257,10 @@ class SwarmOrchestrator:
         if self._progress_stopped():
             self._termination_reason = self._stop_request  # deadline or signal before any takeoff command
             logger.error("Mission stopped before takeoff (%s); no takeoff command sent.", self._stop_request)
+            return await self.shutdown()
+        if (self.fleet_safety_cfg is not None and self.fleet_safety_cfg.staged_departure
+                and self._fanout_search_enabled() and self.search_sweep is not None):
+            await self._run_search_waves()
             return await self.shutdown()
         if self.altitude_plan is not None:
             self._mission_phase = "TAKEOFF"
