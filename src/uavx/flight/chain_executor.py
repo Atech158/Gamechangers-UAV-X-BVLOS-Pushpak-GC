@@ -111,6 +111,8 @@ class ChainExecutor:
         self._lane_target = None
         self._launch_lane_targets = {}
         self._initial_launch = False
+        self._deadline_deferred = set()
+        self._deferred_on_pad = set()
         self._events_path = pathlib.Path(orch.config.logging.output_dir) / 'l_chain_events.jsonl'
         self._events_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -206,6 +208,7 @@ class ChainExecutor:
         while not self.orch._progress_stopped() and not self.finishing:
             if (self._initial_launch and self.active and min(self._rotation_choice(
                     self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0):
+                self._deadline_deferred.add(name)
                 self._event('launch_deferred', vehicle=name, reason='individual_deadline')
                 return False
             if time.monotonic() >= deadline:
@@ -437,7 +440,26 @@ class ChainExecutor:
                 self.failure = 'RECOVERY_UNCONFIRMED'
                 return
             self.active.remove(name)
-            ordered = sorted(self.active + [name], key=self.order.index)
+            self._deadline_deferred.discard(name)
+            if name in self._deferred_on_pad:
+                self.launched.discard(name)
+                self._deferred_on_pad.discard(name)
+            # Once the urgent vehicle is down, clear interrupted airborne
+            # launches before opening the replacement lane.
+            for interrupted in list(self.active):
+                if interrupted not in self._deadline_deferred:
+                    continue
+                await self.orch._recover_fanout_search([interrupted])
+                if not await self._confirm([interrupted]):
+                    self.failure = 'RECOVERY_UNCONFIRMED'
+                    return
+                self.active.remove(interrupted)
+                self._deadline_deferred.discard(interrupted)
+                if interrupted in self._deferred_on_pad:
+                    self.launched.discard(interrupted)
+                    self._deferred_on_pad.discard(interrupted)
+            replacement = next((n for n in self.order if n not in self.launched), name)
+            ordered = sorted(self.active + [replacement], key=self.order.index)
             self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
             vehicle = self.campaign[name]
             now = self.orch.mission_clock.sim_elapsed_s
@@ -445,7 +467,7 @@ class ChainExecutor:
             vehicle.flown_since_charge_s += max(0.0, now - self.starts[name])
             vehicle.ready_at_sim_s = now + self.campaign_cfg.turnaround_s + self.campaign_cfg.recharge_full_s
             self._event('landed', vehicle=name, ready_at_sim_s=vehicle.ready_at_sim_s)
-            while not self.finishing and not self.orch._progress_stopped() and not self.failure:
+            while replacement == name and not self.finishing and not self.orch._progress_stopped() and not self.failure:
                 now = self.orch.mission_clock.sim_elapsed_s
                 refresh_charge(self.campaign_cfg, vehicle, now)
                 if vehicle.flown_since_charge_s == 0:
@@ -463,8 +485,9 @@ class ChainExecutor:
             if self.finishing or self.orch._progress_stopped() or self.failure:
                 return
             index = self.order.index(name)
-            target = self._rejoin_slots[name]
-            if not await self._launch_one(name, target):
+            target = self._rejoin_slots[replacement]
+            self.in_transit = replacement
+            if not await self._launch_one(replacement, target):
                 self.failure = 'CHAIN_RELAUNCH_FAILED'
             self.cycle_s = max(self.cycle_s, self.orch.mission_clock.sim_elapsed_s - started)
             self.next_index = (index + 1) % len(self.order)
@@ -564,7 +587,12 @@ class ChainExecutor:
                 return None
         dt = 1.0 if self._last_tick is None else max(0.0, now - self._last_tick)
         self._last_tick = now
-        await self._move_chain(dt, deadline=deadline)
+        if self._deadline_deferred:
+            # Interrupted aircraft hold their measured positions until the
+            # deadline rotation can recover them; do not assign chain slots.
+            await self._hold_separation()
+        else:
+            await self._move_chain(dt, deadline=deadline)
         if self.failure:
             return self.failure
         if time.monotonic() >= deadline:
@@ -678,12 +706,14 @@ class ChainExecutor:
         try:
             slots = self._slots(len(self.order))
             tasks = []
+            task_names = {}
             self._initial_launch = True
             for name, target in zip(self.order, slots):
                 if self.orch._progress_stopped():
                     reason = self.orch._stop_request or 'STOPPED'
                     break
-                if any(t.done() and (t.cancelled() or t.exception() is not None or t.result() is not True)
+                if any(t.done() and (t.cancelled() or t.exception() is not None or
+                                     (t.result() is not True and task_names[t] not in self._deadline_deferred))
                        for t in tasks):
                     reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
                     break
@@ -695,31 +725,58 @@ class ChainExecutor:
                 self._climb_releases[name] = release
                 task = asyncio.create_task(self._launch_one(name, target))
                 tasks.append(task)
+                task_names[task] = name
                 while not release.is_set() and not task.done():
                     pending = [t for t in tasks if not t.done()]
                     climbed = asyncio.create_task(release.wait())
                     await asyncio.wait([*pending, climbed], return_when=asyncio.FIRST_COMPLETED)
                     climbed.cancel()
                     await asyncio.gather(climbed, return_exceptions=True)
-                    if any(t.done() and (t.cancelled() or t.exception() is not None or t.result() is not True)
+                    if any(t.done() and (t.cancelled() or t.exception() is not None or
+                                         (t.result() is not True and task_names[t] not in self._deadline_deferred))
                            for t in tasks):
                         reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
                         break
                 self._climb_releases.pop(name, None)
-                if reason != 'COMPLETED':
+                if reason != 'COMPLETED' or self._deadline_deferred:
                     break
             if tasks:
                 results = await asyncio.gather(*tasks, return_exceptions=True)
-                if any(result is not True for result in results):
+                if any(isinstance(result, BaseException) or
+                       (result is not True and task_names[task] not in self._deadline_deferred)
+                       for task, result in zip(tasks, results)):
                     reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
             self._initial_launch = False
+            # Recover interrupted airborne legs to their own pads. A vehicle
+            # deferred before arming remains eligible for a later launch.
+            from uavx.flight.command_delivery import Owner
+            for name in self.order:
+                if name not in self._deadline_deferred:
+                    continue
+                state = self.orch.drones[name].state
+                if state.armed or state.in_air or state.relative_altitude_m > .5:
+                    if not state.in_air and state.relative_altitude_m <= .5:
+                        self._deferred_on_pad.add(name)
+                    if not await self.orch._dispatch(name, 'hold', Owner.MISSION):
+                        reason = 'CHAIN_COMMAND_FAILED'
+                    if name not in self.active:
+                        self.active.append(name)
+                else:
+                    self.launched.discard(name)
+                    self.starts.pop(name, None)
+                    self._deadline_deferred.discard(name)
+            self.active.sort(key=self.order.index)
+            search_start = self.orch.mission_clock.sim_elapsed_s
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             last_tick = -math.inf
             while (self.active or self.rotation_task is not None) and reason == 'COMPLETED':
                 self.orch.mission_clock.update()
                 now = self.orch.mission_clock.sim_elapsed_s
-                if now >= self.orch.search_sweep.max_search_sim_s:
+                if (now - search_start >= self.orch.search_sweep.max_search_sim_s
+                        and (self.orch.search_sweep.max_search_sim_s <= 0
+                             or (len(self.launched) == len(self.order)
+                                 and self.rotation_task is None))):
                     break
                 if now - last_tick >= 1.0:
                     last_tick = now

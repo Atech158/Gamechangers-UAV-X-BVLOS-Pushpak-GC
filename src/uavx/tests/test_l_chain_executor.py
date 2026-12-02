@@ -880,6 +880,15 @@ def test_blocked_launch_deadline_reaches_recovery(chain_fake):
     from unittest.mock import AsyncMock, Mock
     ex, orch = chain_fake
     ex._recover_all = AsyncMock(return_value=True)
+    orch.drones['u2'].state.armed = orch.drones['u2'].state.in_air = False
+    orch.drones['u2'].state.relative_altitude_m = 0.
+    seen = []
+    async def tick(now):
+        seen.append(ex._rotation_choice(now).reason)
+        orch.mission_clock.sim_elapsed_s += 11
+    ex._tick = AsyncMock(side_effect=tick)
+    # The fake advances past the cutoff after proving the deadline reaches tick.
+    ex.launched.add('u2')
     ex._slots = Mock(return_value=[(-520., 0., 25.), (-470., -70., 25.)])
     ex._leg_clear = Mock(return_value=(False, 'u1'))
     async def safety_tick():
@@ -888,14 +897,92 @@ def test_blocked_launch_deadline_reaches_recovery(chain_fake):
     async def launch(name, target):
         if name == 'u1':
             ex.active.append(name)
+            ex.launched.add(name)
             ex.starts[name] = 0.
             ex._climb_releases[name].set()
             return True
         return await ex._wait_leg_clear(name, target)
     ex._launch_one = AsyncMock(side_effect=launch)
-    assert asyncio.run(ex.run()) == 'CHAIN_LAUNCH_FAILED'
+    # This fake marks u2 as previously launched so the search window can end.
+    async def finish_tick(now):
+        await tick(now)
+        ex.launched.add('u2')
+    ex._tick.side_effect = finish_tick
+    assert asyncio.run(ex.run()) == 'COMPLETED'
+    assert seen == ['individual_deadline']
     ex._recover_all.assert_awaited_once()
     assert 'individual_deadline' in ex._events_path.read_text()
+
+
+def test_deadline_rotation_recovers_due_then_launches_parked_replacement(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex.active = ['u1']
+    ex.launched = {'u1'}
+    ex.starts['u1'] = 0.
+    orch.mission_clock.sim_elapsed_s = 10000.
+    orch.drones['u1'].state.armed = orch.drones['u1'].state.in_air = False
+    ex._slots = Mock(return_value=[(-470., -70., 25.)])
+    ex._launch_one = AsyncMock(return_value=True)
+    assert ex._rotation_choice(10000.).reason == 'individual_deadline'
+    asyncio.run(ex._rotate_one('u1'))
+    orch._recover_fanout_search.assert_awaited_once_with(['u1'])
+    ex._launch_one.assert_awaited_once_with('u2', (-470., -70., 25.))
+    assert ex.campaign['u1'].sorties == 1
+
+
+def test_interrupted_aircraft_are_tracked_and_recovered_after_due_vehicle(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock, call
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    ex.launched = {'u1', 'u2'}
+    ex.starts = {'u1': 0., 'u2': 9000.}
+    ex._deadline_deferred = {'u2'}
+    orch.mission_clock.sim_elapsed_s = 10000.
+    ex._confirm = AsyncMock(return_value=True)
+    ex.finishing = True  # Stop after the confirmed recoveries.
+    asyncio.run(ex._rotate_one('u1'))
+    assert orch._recover_fanout_search.await_args_list == [call(['u1']), call(['u2'])]
+    assert ex.active == []
+    assert not ex._deadline_deferred
+
+
+def test_airborne_deferred_launch_is_held_and_tracked(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex._recover_all = AsyncMock(return_value=True)
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-470., -70., 25.)])
+    async def launch(name, target):
+        ex.launched.add(name)
+        ex.starts[name] = 0. if name == 'u1' else 9999.
+        if name == 'u1':
+            ex.active.append(name)
+            ex._climb_releases[name].set()
+            orch.mission_clock.sim_elapsed_s = 10000.
+            return True
+        return await ex._wait_leg_clear(name, target)
+    # Make the deadline arise while u2 is already launching.
+    async def first_launch(name, target):
+        if name == 'u1':
+            ex.launched.add(name)
+            ex.starts[name] = 0.
+            ex.active.append(name)
+            ex._climb_releases[name].set()
+            return True
+        orch.mission_clock.sim_elapsed_s = 10000.
+        return await launch(name, target)
+    ex._launch_one = AsyncMock(side_effect=first_launch)
+    async def tick(now):
+        assert ex.active == ['u1', 'u2']
+        assert ex._deadline_deferred == {'u2'}
+        assert any(c.args[:2] == ('u2', 'hold') for c in orch._dispatch.await_args_list)
+        orch.mission_clock.sim_elapsed_s += 11
+    ex._tick = AsyncMock(side_effect=tick)
+    assert asyncio.run(ex.run()) == 'COMPLETED'
+    ex._tick.assert_awaited_once()
 
 
 def test_initial_launch_discards_adjacent_pad_fanout_vertices(chain_fake):
