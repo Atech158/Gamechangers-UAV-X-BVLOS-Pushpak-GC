@@ -7698,6 +7698,8 @@ class SwarmOrchestrator:
             self.parked_identities = original_parked
 
     async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:
+        if self.config.strategy.name == "l_chain":
+            raise RuntimeError("l_chain flight execution is not implemented; refusing mission before initialization")
         if not await self.initialize():
             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
             return await self.shutdown()

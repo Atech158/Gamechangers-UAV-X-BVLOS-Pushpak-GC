@@ -51,3 +51,9 @@ Status key: **VERIFIED** means read in code; **UNKNOWN** means not established b
 ## 11. Known pre-existing test failure
 
 **UNKNOWN** User reports `src/uavx/tests/test_phase2g_1_search_sweep.py::test_two_vehicle_search_each_flies_only_its_own_strip_at_its_own_layer` as the one failure in a 28-pass/1-fail run. This review did not rerun it or independently verify the result.
+
+## Integration status
+
+**VERIFIED** The `l_chain` registry entry exposes pure opening-polyline and conservative recovery-deadline primitives. Selecting it for a mission fails before initialization: there is no chain flight executor. The closest production configuration specifies a 20 m direct GCS range and a GCS local altitude of 1.5 m, which cannot reach a 25 m AGL chain slot directly. The geometry primitive rejects this mismatch.
+
+**UNKNOWN** Safe moving handovers, continuous connectivity during transitions, ordered pad recharge and redeployment, and full integrated mission performance. The primitives do not constitute a flight-ready integration; see `CHAIN_INTEGRATION_REPORT.md`.
