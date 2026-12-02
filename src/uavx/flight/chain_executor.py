@@ -899,7 +899,7 @@ class ChainExecutor:
                     self.starts.pop(name, None)
                     self._deadline_deferred.discard(name)
             self.active.sort(key=self.order.index)
-            search_start = self.orch.mission_clock.sim_elapsed_s
+            search_start = None
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             coverage = getattr(self.orch, 'frame_coverage', None)
@@ -911,10 +911,12 @@ class ChainExecutor:
                 now = self.orch.mission_clock.sim_elapsed_s
                 if coverage_total and len(coverage.last) >= coverage_total:
                     break
-                if (now - search_start >= self.orch.search_sweep.max_search_sim_s
-                        and (self.orch.search_sweep.max_search_sim_s <= 0
-                             or (len(self.launched) == len(self.order)
-                                 and (self.rotation_task is None or self.rotation_task.done())))):
+                if (search_start is None and len(self.launched) == len(self.order)
+                        and (self.rotation_task is None or self.rotation_task.done())):
+                    search_start = now
+                if (self.orch.search_sweep.max_search_sim_s <= 0
+                        or (search_start is not None
+                            and now - search_start >= self.orch.search_sweep.max_search_sim_s)):
                     if coverage is not None and coverage.stats()['fraction_observed'] < 1.0:
                         reason = 'COVERAGE_INCOMPLETE'
                     break
