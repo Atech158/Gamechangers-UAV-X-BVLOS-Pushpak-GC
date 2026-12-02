@@ -263,7 +263,10 @@ class ChainExecutor:
         if entry is None:
             self._event('launch_refused', vehicle=name, reason='missing fanout route')
             return False
-        points = list(entry.trajectory.points)
+        # Fanout point zero identifies the takeoff pad; all later points are
+        # commanded after the climb. Build the chain route from that pad rather
+        # than retaining fanout vertices that can lead back across other pads.
+        points = [entry.trajectory.points[0]]
         destinations = []
         if self.in_transit == name and name not in self.active:
             # The long lane parallels the western chain leg. Its entrance and
@@ -278,8 +281,7 @@ class ChainExecutor:
             destinations.extend([(lane_x, points[-1].position[1], self.cfg.altitude_m),
                                  (lane_x, target[1], self.cfg.altitude_m)])
             self._lane_target = destinations[-1]
-        elif (abs(target[0] - min(self.geometry.bounds[0] + 30., self.geometry.bounds[1])) < 1e-6
-              or (abs(target[1] - self.sweep_y) < 1e-6 and target[0] > self.geometry.bounds[0] + 30.)):
+        else:
             west = min(self.geometry.bounds[0] + 30., self.geometry.bounds[1])
             offset = self.orch.config.safety.min_separation_m + 5.
             fence = self.orch.config.safety.geofence
@@ -290,12 +292,12 @@ class ChainExecutor:
             destinations.append((lane_x, points[-1].position[1], self.cfg.altitude_m))
             if abs(target[0] - west) < 1e-6:
                 destinations.append((lane_x, target[1], self.cfg.altitude_m))
-            else:
+            elif abs(target[1] - self.sweep_y) < 1e-6:
                 direction = -1. if self.sweep_y < self.geometry.root[1] else 1.
                 lane_y = self.sweep_y + direction * offset
                 destinations.extend([(lane_x, lane_y, self.cfg.altitude_m),
                                      (target[0], lane_y, self.cfg.altitude_m)])
-            self._launch_lane_targets[name] = tuple(destinations[1:])
+            self._launch_lane_targets[name] = tuple(destinations)
         destinations.append(target)
         for destination in destinations:
             if points[-1].position == destination:
