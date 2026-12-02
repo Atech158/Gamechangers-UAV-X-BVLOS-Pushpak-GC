@@ -2,9 +2,9 @@
 
 ## Status
 
-**Incomplete; not flight-ready.** `SwarmOrchestrator._run_mission` still refuses `l_chain` before initialization. The requested `ChainExecutor` class, mission wiring, live flight loop and handover machinery are not implemented. `src/uavx/flight/chain_executor.py` currently contains offline decision helpers only. No simulator, SITL, Webots, or mission was run.
+**Incomplete; UNVALIDATED IN SITL.** `SwarmOrchestrator._run_mission` still refuses `l_chain` before initialization. The requested `ChainExecutor` class, mission wiring, live flight loop and handover machinery are not implemented. `src/uavx/flight/chain_executor.py` currently contains offline decision helpers only. No simulator, SITL, Webots, or mission was run. The owner has specified that a later, owner-budgeted SITL run is the flight validation; it is not a prerequisite for implementing the executor.
 
-There is an additional configuration conflict requiring resolution: the GCS is at (-615, 0, 1.5), and the search extent is [-500, 500] in x and y. The nearest point in that extent at 25 m AGL is approximately 117.4 m from the GCS, beyond the 100 m GCS range and 95 m target link. Therefore no first chain target can simultaneously be inside this extent and connected to the GCS. A geofenced transit corridor or a changed extent is needed if the target-extent restriction is retained. The geofence includes that corridor, but the request also requires targets to be inside the extent.
+The owner authorizes the legal geofenced corridor and apron between the GCS and search extent. `ChainGeometry.slots` now routes via `(xmin + 30, gcs_y)` and accepts a pose validator for the actual geofence. Without a validator, it continues to restrict targets to the search extent. The 14-vehicle offline test checks all targets with `SafetyMonitor.check_geofence` using the configured local and GPS limits; the first slot is in the corridor and within the 95 m link budget. This validates sampled poses, not the flight paths between them.
 
 ## Owner decisions and implemented work
 
@@ -26,13 +26,13 @@ The radio, pad, coordinate and recharge assumptions in the prior readiness docum
 
 ## Tests
 
-`timeout 900 python3 -m pytest src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py src/uavx/tests/test_phase2f_multi_uav.py -q -p no:cacheprovider -k 'chain or binding or invalid_selections or multi_selection'`: **23 passed, 54 deselected**. These are offline tests, not flight verification.
+`timeout 900 python3 -m pytest src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py -q -p no:cacheprovider`: **18 passed**. These are offline tests, not flight verification.
 
 A wider run of the same three files before correcting a stale binding-limit assertion reported **62 passed, 15 failed**. Five failures were the stale assertion, since corrected. A subsequent run of `src/uavx/tests/test_phase2f_multi_uav.py` reported **50 passed, 10 failed**. Those failures involve mock connection/pre-arm interfaces (including missing mock `mav` or `rx_age_s`); their baseline status has not been independently verified.
 
 ## Proposed 14-UAV command
 
-This is a proposal only; do not run until the missing executor, geometry conflict, and flight readiness are resolved:
+This is a proposal only; the executor is still missing:
 
 ```sh
 python3 scripts/run_swarm_mission.py --config config/l_chain_14uav.yaml --sim-mode sitl --flight-backend ardupilot --num-uavs 14 --uavsim-manifest /tmp/uavsim/rescue/manifest.json --uavsim-vehicles 1,2,3,4,5,6,7,8,9,10,11,12,13,14 --duration 2700

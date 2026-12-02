@@ -72,3 +72,33 @@ def test_cycle_estimate_is_positive(tmp_path):
     path.write_text(yaml.safe_dump(raw))
     with pytest.raises(ValueError, match='unsafe l_chain'):
         load_mission_config(path)
+
+
+def test_fourteen_slots_include_geofenced_corridor_root():
+    import math
+    from uavx.coordinates import local_xy_to_gps
+    from uavx.flight.mavsdk_interface import UAVTelemetryState
+    from uavx.safety.safety_monitor import SafetyMonitor
+    from uavx.strategy.l_chain import ChainGeometry
+
+    cfg = load_mission_config('config/l_chain_14uav.yaml')
+    monitor = SafetyMonitor(cfg.safety)
+
+    def allowed(p):
+        lat, lon = local_xy_to_gps(p[0], p[1])
+        state = UAVTelemetryState('test', in_air=True, latitude_deg=lat, longitude_deg=lon,
+                                  local_x_m=p[0], local_y_m=p[1], relative_altitude_m=p[2])
+        return monitor.check_geofence(state) is None
+
+    root = (cfg.gcs.local_x_m, cfg.gcs.local_y_m, cfg.gcs.local_z_m)
+    geometry = ChainGeometry(root, (-500, 500, -500, 500), cfg.l_chain.altitude_m,
+                             cfg.l_chain.link_target_m, cfg.gcs.comm_range_m,
+                             cfg.safety.min_separation_m, allowed)
+    points = geometry.slots(14, -475)
+    assert points[0][0] < -500
+    assert all(allowed(p) for p in points)
+    assert math.dist(root, points[0]) <= 95 + 1e-8
+    assert all(math.dist(a, b) <= 95 + 1e-8 for a, b in zip(points, points[1:]))
+    assert all(math.dist(a, b) >= 20 for i, a in enumerate(points) for b in points[i + 1:])
+    with pytest.raises(ValueError, match='outside bounds'):
+        ChainGeometry(root, geometry.bounds, 25, 95, 100).slots(14, -475)
