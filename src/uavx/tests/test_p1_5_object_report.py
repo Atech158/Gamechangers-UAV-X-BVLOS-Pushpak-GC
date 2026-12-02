@@ -307,3 +307,24 @@ def test_marker_first_preserves_object_threshold_and_deduplicates(tmp_path):
         assert len(object_packets(svc)) == (0 if i == 2 else 1)
     assert c.verified_by == detection.detection_id
     assert len(marker_packets(svc)) == 1
+
+
+@pytest.mark.parametrize('service_type', [DetectionReportingService, pytest.param(
+    __import__('uavx.perception.mission_reporting', fromlist=['MissionReportingService']).MissionReportingService,
+    id='mission')])
+def test_skipped_object_frame_is_not_copied(service_type):
+    from unittest.mock import Mock
+    svc = service_type.__new__(service_type)
+    svc.object_worker = SimpleNamespace(submit=Mock(side_effect=[False, True]))
+    svc.object_report_enabled = True
+    svc._cache_object_frame = Mock()
+    svc.observation_gate = None
+    svc.diag = None
+    svc.camera_topics = {'u': '/u'}
+    svc.object_errors = 0
+    result = SimpleNamespace(observation=SimpleNamespace(observation_id='obs'), frame_bgr=IMG)
+    frame = SimpleNamespace(uav_id='u', seq=1, stamp_s=1., width=4, height=4)
+    svc._submit_objects(result, frame, None)
+    svc._cache_object_frame.assert_not_called()
+    svc._submit_objects(result, frame, None)
+    svc._cache_object_frame.assert_called_once_with('obs', IMG)

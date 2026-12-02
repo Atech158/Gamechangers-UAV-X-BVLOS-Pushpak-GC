@@ -154,3 +154,23 @@ def test_fanout_stop_request_halts_further_commands():
 
     asyncio.run(orch._takeoff_fanout())
     assert commands == [("a", "takeoff")]      # stopped before any goto_location was sent
+
+
+def test_blocked_launch_clearance_times_out_without_takeoff():
+    import time
+    from unittest.mock import AsyncMock
+    from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
+    fleet = [VehicleIdentity('a', 1, (0., 0.))]
+    orch = _bare_orchestrator(fleet, {'a': 20.})
+    orch.fleet_safety_cfg.climb_timeout_wall_s = .005
+    orch._tick_s = lambda: .001
+    orch.drones = {'a': NS(state=NS(local_x_m=0., local_y_m=0., relative_altitude_m=0.))}
+    orch._commandable = lambda name: (False, 'stale')
+    stops = []
+    orch._request_stop = lambda *args: stops.append(args)
+    orch._dispatch = AsyncMock()
+    trajectory = Trajectory('a', 'search', 'test', (TimedPoint(0., (0., 0., 20.)), TimedPoint(1., (0., 0., 21.))))
+    entry = ScheduledLaunch(0, 'search', trajectory, 0.)
+    assert not asyncio.run(orch._fly_fanout_vehicle('a', entry, time.monotonic()))
+    assert stops == [('FANOUT_TIMEOUT', 'a: launch clearance')]
+    orch._dispatch.assert_not_awaited()

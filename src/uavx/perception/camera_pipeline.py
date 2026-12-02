@@ -55,8 +55,8 @@ class RawCameraFrame:
     frame_id: str = ""
 
 
-def decode_frame(raw: RawCameraFrame) -> np.ndarray:
-    """Validate the buffer and return a BGR (or single-channel) image. Raises FrameRejected."""
+def validate_frame(raw: RawCameraFrame) -> Tuple[int, int, int]:
+    """Validate image metadata and buffer without converting pixels."""
     channels = SUPPORTED_ENCODINGS.get(raw.encoding)
     if channels is None:
         raise FrameRejected("UNSUPPORTED_ENCODING", raw.encoding)
@@ -68,6 +68,12 @@ def decode_frame(raw: RawCameraFrame) -> np.ndarray:
     step = raw.step or row
     if step < row or len(raw.data) < step * raw.height:
         raise FrameRejected("TRUNCATED_BUFFER", f"{len(raw.data)} bytes for {raw.width}x{raw.height} step {step}")
+    return channels, row, step
+
+
+def decode_frame(raw: RawCameraFrame) -> np.ndarray:
+    """Validate the buffer and return a BGR (or single-channel) image. Raises FrameRejected."""
+    channels, row, step = validate_frame(raw)
     buffer = np.frombuffer(raw.data, dtype=np.uint8, count=step * raw.height).reshape(raw.height, step)
     image = buffer[:, :row].reshape(raw.height, raw.width, channels) if channels > 1 else buffer[:, :row]
     if raw.encoding == "rgb8":

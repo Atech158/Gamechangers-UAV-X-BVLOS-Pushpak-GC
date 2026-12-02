@@ -87,9 +87,9 @@ class MissionReportingService(DetectionReportingService):
             fref = FrameRef(result.observation.observation_id, frame.uav_id, frame.seq, frame.stamp_s, frame.width,
                             frame.height, pose, camera_topic=self.camera_topics.get(frame.uav_id),
                             diag_requested=want_detail)
-            if getattr(self, "object_report_enabled", False):
+            submitted = self.object_worker.submit(result.frame_bgr, fref)
+            if submitted is not False and getattr(self, "object_report_enabled", False):
                 self._cache_object_frame(fref.observation_id, result.frame_bgr)
-            self.object_worker.submit(result.frame_bgr, fref)
             if want_detail and diag is not None:
                 diag.save_frame(fref.observation_id, result.frame_bgr)
         except Exception:  # noqa: BLE001  (same contract as the base: marker reporting never waits or fails here)
