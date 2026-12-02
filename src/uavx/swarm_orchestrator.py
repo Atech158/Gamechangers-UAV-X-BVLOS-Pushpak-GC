@@ -1203,7 +1203,8 @@ class SwarmOrchestrator:
                         self.safety_timeline["FANOUT_ROUTE_PLAN_UNAVAILABLE_WARNING"] = str(exc)
             # PROVISIONAL — pending organizer written confirmation. Chunk 3 remains mandatory: a real,
             # geometry-and-speed-derived normal-operation budget for whichever departure is planned above.
-            if getattr(getattr(self.config, "planner", None), "enforce_plan_budget", True):
+            if (getattr(getattr(self.config, "planner", None), "enforce_plan_budget", True)
+                    and getattr(getattr(self.config, 'strategy', None), 'name', None) != 'l_chain'):
                 self._departure_budget_failures(active, speed)
         if self._predictive_warn():
             hard = ('fleet connection check', 'duplicate vehicle identity', 'bound sysid', 'no telemetry state',
@@ -2240,7 +2241,7 @@ class SwarmOrchestrator:
             await asyncio.sleep(min(self._tick_s(), .2))
         return False
 
-    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float) -> bool:
+    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None) -> bool:
         """One vehicle's share of _takeoff_fanout: wait for its schedule start_s, climb, then GUIDED through
         every remaining vertex of its planned trajectory. False (never an exception) on any refusal; the
         caller requests the mission stop. Reuses the same climb-task/safety-tick/interrupt machinery as the
@@ -2319,6 +2320,8 @@ class SwarmOrchestrator:
                 return False
         for point in trajectory.points[1:]:
             if self._progress_stopped():
+                return False
+            if leg_guard is not None and not await leg_guard(name, point.position):
                 return False
             lat, lon = local_xy_to_gps(point.position[0], point.position[1])
             task = asyncio.create_task(self._dispatch(name, "goto_location", Owner.CLIMB, lat, lon, point.position[2]))
@@ -3242,6 +3245,11 @@ class SwarmOrchestrator:
     def _fanout_recovery_leg_guard(self, mover: str, target: tuple, holders: Sequence[str], *, start_override=None) -> Optional[str]:
         """Validate fresh telemetry, live prediction and the whole straight leg against held aircraft."""
         from uavx.flight.staged_geometry import _point_segment
+        if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
+            # A one-vehicle recovery queue still has the rest of the chain in flight.
+            holders = sorted(set(holders) | {
+                name for name, drone in self.drones.items()
+                if name != mover and (drone.state.armed or drone.state.in_air)})
         obstacles = self._fanout_obstacles()
         emergencies = set(obstacles)
         if mover in emergencies:
@@ -7699,7 +7707,50 @@ class SwarmOrchestrator:
 
     async def _run_mission(self, max_duration_s: Optional[float], wall_clock_timeout_s: Optional[float]) -> SwarmMetricsSummary:
         if getattr(getattr(getattr(self, "config", None), "strategy", None), "name", None) == "l_chain":
-            raise RuntimeError("l_chain flight execution is not implemented; refusing mission before initialization")
+            if not await self.initialize():
+                return await self.shutdown()
+            self._start_perf = time.perf_counter()
+            self._evidence_clock = self._build_mission_clock()
+            self._evidence_clock.start()
+            self.mission_clock = self._build_mission_clock()
+            self.mission_clock.start()
+            self._start_fleet_telemetry_log()
+            self._start_liveness()
+            self._start_detection_reporting()
+            await self._point_cameras()
+            cfg = self.fleet_safety_cfg
+            await self._wait_fanin_parked_proof(min(cfg.climb_timeout_wall_s, 5.0))
+            if self._progress_stopped():
+                self._termination_reason = self._stop_request or 'STOPPED'
+                return await self.shutdown()
+            failures = self._run_fleet_preflight()
+            if not failures and (cfg.strict_prearm or self._predictive_warn()):
+                await self._wait_prearm_link()
+            if not failures and not self._progress_stopped():
+                failures = await self._strict_prearm_failures()
+            if failures:
+                self.preflight_failures = failures
+                self._termination_reason = 'FLEET_PREFLIGHT_FAILED'
+                return await self.shutdown()
+            if self._progress_stopped():
+                self._termination_reason = self._stop_request or 'STOPPED'
+                return await self.shutdown()
+            if not await self._wait_fanout_readiness(list(self._wave_fanout_schedule()),
+                                                      min(cfg.climb_timeout_wall_s, 5.0)):
+                self._termination_reason = self._stop_request or 'FLEET_NOT_VERIFIED'
+                return await self.shutdown()
+            from uavx.flight.chain_executor import ChainExecutor
+            from uavx.strategy.l_chain import ChainGeometry
+            g, c = self.config.gcs, self.config.l_chain
+            roi = getattr(self.uavsim_manifest, 'roi', None)
+            geometry = ChainGeometry((g.local_x_m, g.local_y_m, g.local_z_m),
+                                     self.search_sweep.area(roi), c.altitude_m,
+                                     min(c.link_target_m, self.config.comms.max_range_m),
+                                     g.comm_range_m, self.config.safety.min_separation_m)
+            self._fanout_search_entered = True
+            self._start_hop_safety()
+            self._termination_reason = await ChainExecutor(self, geometry, c).run()
+            return await self.shutdown()
         if not await self.initialize():
             logger.error("Initialization failed (%s); mission aborted before takeoff.", self._termination_reason)
             return await self.shutdown()
