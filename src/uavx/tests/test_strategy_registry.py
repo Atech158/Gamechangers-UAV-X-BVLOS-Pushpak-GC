@@ -14,7 +14,7 @@ def test_registry():
     r = StrategyRegistry()
     r.register_strategy('custom', LawnmowerStrategy)
     assert isinstance(r.get_strategy('custom'), LawnmowerStrategy)
-    assert r.list_strategies() == ('custom', 'lawnmower')
+    assert r.list_strategies() == ('custom', 'l_chain', 'lawnmower')
     with pytest.raises(ValueError, match='unknown strategy'):
         r.get_strategy('missing')
     assert 'lawnmower' in list_strategies()
