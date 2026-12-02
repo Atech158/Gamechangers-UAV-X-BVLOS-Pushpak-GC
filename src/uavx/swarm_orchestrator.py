@@ -3792,6 +3792,11 @@ class SwarmOrchestrator:
                 logger.critical('%s; held aircraft remain under supervision', reason)
                 raise _FanInVerificationBlocked(reason)
             try:
+                now = time.monotonic()
+                if now - last_retry_log.get('fleet_verification_details', float('-inf')) >= 5.0:
+                    last_retry_log['fleet_verification_details'] = now
+                    logger.warning('Fleet recovery verification waiting: missing=%s unverified=%s',
+                                   sorted(missing), unverified)
                 await pause('fleet identities or parked-aircraft telemetry not verified')
             except _FanInTerminalStall as exc:
                 self._fanout_verification_blocked = True
