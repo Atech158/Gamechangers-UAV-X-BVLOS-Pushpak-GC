@@ -273,6 +273,12 @@ class _FanInRecoveryBlocked(Exception):
     pass
 
 
+def _staged_altitude_plan(config, fleet_cfg, identities, ceiling):
+    """Choose the shared staged layer before the fanout plan is built."""
+    altitude = config.l_chain.altitude_m if config.strategy.name == 'l_chain' else fleet_cfg.base_layer_alt_m
+    return AltitudePlan.shared(fleet_cfg, identities, ceiling, altitude)
+
+
 class SwarmOrchestrator:
     """
     Coordinates multi-UAV mission execution across flight, comms, DTN, and safety layers.
@@ -420,8 +426,8 @@ class SwarmOrchestrator:
                 if self.fleet_safety_cfg.staged_departure:
                     # PROVISIONAL — pending organizer written confirmation. Shared altitude
                     # is valid only after the staged geometry gate has passed.
-                    self.altitude_plan = AltitudePlan.shared(self.fleet_safety_cfg, self.fleet_identities,
-                        self._altitude_ceiling(config), self.fleet_safety_cfg.base_layer_alt_m)
+                    self.altitude_plan = _staged_altitude_plan(config, self.fleet_safety_cfg, self.fleet_identities,
+                        self._altitude_ceiling(config))
                 elif len(self.uavsim_vehicles) > 6 or fleet_route_search:
                     # Shared altitude is permitted only after the complete horizontal tracks validate.
                     from uavx.flight.fleet_transition_plan import Vehicle, make_plan
@@ -3409,6 +3415,16 @@ class SwarmOrchestrator:
                     {tuple(p.pad) for p in getattr(self, 'parked_identities', ())})
         occupied |= {(self.drones[n].state.local_x_m, self.drones[n].state.local_y_m)
                      for n in ground_completed if n in self.drones}
+        if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
+            # L-chain recovers serially. Preserve the owner's pad; all live
+            # corridor, obstacle and landing gates still apply to this choice.
+            name = order[0]
+            pad = tuple(fleet[name].pad)
+            if pad in occupied:
+                return []
+            st = self.drones[name].state
+            bearing = math.degrees(math.atan2(pad[1] - st.local_y_m, pad[0] - st.local_x_m)) % 360.0
+            return [(name, pad, bearing)]
         fence = getattr(self.config.safety, 'geofence', None)
         spacing = max(30.0, self.config.safety.min_separation_m)
         later = [p for p in getattr(self, 'parked_identities', ())
@@ -3486,8 +3502,12 @@ class SwarmOrchestrator:
 
     async def _recover_fanout_search(self, vehicles: List[str]) -> None:
         try:
-            await self._recover_fanout_search_tiered(vehicles)
-        except _FanInTerminalStall:
+            if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
+                await asyncio.wait_for(self._recover_fanout_search_tiered(vehicles),
+                                       timeout=max(1.0, float(self.fleet_safety_cfg.recovery_timeout_wall_s)))
+            else:
+                await self._recover_fanout_search_tiered(vehicles)
+        except (_FanInTerminalStall, asyncio.TimeoutError):
             evidence = self.safety_timeline['fanout_recovery']
             evidence.update(status='SAFETY', reason='fan-in stalled after escalation')
             self._termination_reason = 'SAFETY_RECOVERY_STALLED'
@@ -3521,6 +3541,7 @@ class SwarmOrchestrator:
         interval = min(self._tick_s(), .2)
         report_interval = max(float(cfg.recovery_timeout_wall_s), 0.1)
         last_report = time.monotonic()
+        recovery_deadline = last_report + max(1.0, float(cfg.recovery_timeout_wall_s))
         last_retry_log = {}
         ground_completed = set()
         def sim_now():
@@ -3601,6 +3622,9 @@ class SwarmOrchestrator:
 
         async def pause(reason):
             nonlocal last_report, last_progress, last_progress_wall, escalated
+            if (getattr(getattr(self.config, "strategy", None), "name", None) == "l_chain"
+                    and time.monotonic() >= recovery_deadline):
+                raise _FanInTerminalStall()
             refresh_battery_priority()
             now_sim = sim_now()
             for vehicle in vehicles:

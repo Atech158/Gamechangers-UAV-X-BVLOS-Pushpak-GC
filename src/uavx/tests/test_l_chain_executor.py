@@ -131,7 +131,7 @@ def chain_fake(tmp_path):
               _hop_safety_tick=AsyncMock(), _staged_live_guard=Mock(return_value=None),
               _progress_stopped=Mock(return_value=False), _stop_request=None,
               _commandable=Mock(return_value=(True, '')), _reporting_tick=Mock(), _reporting_task=None,
-              route_dtn_packets_and_process_acks=Mock(), _recover_fanout_search_tiered=AsyncMock(),
+              route_dtn_packets_and_process_acks=Mock(), _recover_fanout_search_tiered=AsyncMock(), _recover_fanout_search=AsyncMock(),
               _confirm_fleet_recovery=AsyncMock(), _recovery_ground_status=Mock(return_value='ON_PAD'),
               altitude_plan=NS(altitude=Mock(return_value=25.)),
               fleet_safety_cfg=NS(climb_timeout_wall_s=1.), flight_profile=None,
@@ -206,7 +206,7 @@ def test_chain_rotation_confirms_before_recharge_and_uses_own_pad(chain_fake):
     orch.mission_clock.sim_elapsed_s = 100.
     with patch('uavx.mission_campaign.refresh_charge') as refresh:
         asyncio.run(ex._rotate_one('u1'))
-    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u1'])
+    orch._recover_fanout_search.assert_awaited_once_with(['u1'])
     orch._confirm_fleet_recovery.assert_awaited_once()
     refresh.assert_not_called()
     assert ex.failure == 'RECOVERY_UNCONFIRMED'
@@ -251,11 +251,11 @@ def test_chain_final_recovery_requires_ground_confirmation(chain_fake):
     ex, orch = chain_fake
     ex.launched = {'u1', 'u2'}
     assert not asyncio.run(ex._recover_all())
-    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u2'])
+    orch._recover_fanout_search.assert_awaited_once_with(['u2'])
     for drone in orch.drones.values():
         drone.state.armed = drone.state.in_air = False
     assert asyncio.run(ex._recover_all())
-    assert [c.args[0] for c in orch._recover_fanout_search_tiered.await_args_list] == [['u2'], ['u2'], ['u1']]
+    assert [c.args[0] for c in orch._recover_fanout_search.await_args_list] == [['u2'], ['u2'], ['u1']]
 
 
 @pytest.mark.parametrize('starts,cycle,expected', [({'u1': 0., 'u2': 0.}, 1000., 'u1'),
@@ -268,14 +268,17 @@ def test_chain_rotation_order_and_individual_override(chain_fake, starts, cycle,
     ex.starts = starts
     ex.cycle_s = cycle
     ex._move_chain = AsyncMock(return_value=True)
-    ex._rotate_one = AsyncMock()
-
     async def exercise():
+        release = asyncio.Event()
+        async def rotate(_name):
+            await release.wait()
+        ex._rotate_one = AsyncMock(side_effect=rotate)
         await ex._tick(0.)
         assert ex.rotation_task is not None
         first = ex.rotation_task
         await ex._tick(1.)
         assert ex.rotation_task is first
+        release.set()
         await first
 
     asyncio.run(exercise())
@@ -293,7 +296,7 @@ def test_chain_run_reports_unconfirmed_recovery_and_excludes_failed_launch(chain
     result = asyncio.run(ex.run())
     assert result == 'RECOVERY_UNCONFIRMED'
     assert ex.active == ['u2']
-    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u2'])
+    orch._recover_fanout_search.assert_awaited_once_with(['u2'])
     assert orch._confirm_fleet_recovery.await_count == 2
 
 
@@ -469,3 +472,131 @@ def test_side_lane_stays_clear_of_occupied_polyline(chain_fake):
     ex._active_slots = Mock(side_effect=lambda: [ex._position('u1'), ex._position('u2')])
     assert ex._side_lane_clear((-572., -100., 25.), (-572., 100., 25.))
     assert not ex._side_lane_clear((-520., -100., 25.), (-520., 100., 25.))
+
+
+def test_lchain_recovery_uses_own_pad(chain_fake):
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    ex, orch = chain_fake
+    orch._fanout_recovery_order = lambda remaining, fleet: sorted(remaining)
+    orch.parked_identities = []
+    orch._fanout_pad_landings = {}
+    fleet = ex.identities
+    result = SwarmOrchestrator._plan_recovery_release_wave(orch, {'u1'}, fleet, set())
+    assert result[0][1] == fleet['u1'].pad
+
+
+def test_lchain_recovery_timeout_escalates_to_hold(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    ex, orch = chain_fake
+    orch.fleet_safety_cfg.recovery_timeout_wall_s = .01
+    orch.safety_timeline = {'fanout_recovery': {}}
+    orch._fanout_obstacles = lambda: {}
+    async def stuck(_):
+        await asyncio.sleep(10)
+    orch._recover_fanout_search_tiered = stuck
+    asyncio.run(SwarmOrchestrator._recover_fanout_search(orch, ['u1']))
+    assert orch._termination_reason == 'SAFETY_RECOVERY_STALLED'
+    orch._dispatch.assert_awaited_once()
+
+
+def test_fourteen_vehicle_tick_budget_and_responsiveness(tmp_path):
+    import asyncio
+    import time
+    from scripts.diag.profile_l_chain import build
+    from uavx.flight.chain_executor import TICK_BUDGET_S
+    ex = build(tmp_path)
+    points = ex._slots(14)
+    ex.active = list(ex.order)
+    ex.starts = {name: 0 for name in ex.order}
+    for name, point in zip(ex.order, points):
+        state = ex.orch.drones[name].state
+        state.local_x_m, state.local_y_m, state.relative_altitude_m = point
+        state.armed = state.in_air = True
+    async def exercise():
+        ran = asyncio.Event()
+        async def observer():
+            await asyncio.sleep(0)
+            ran.set()
+        observer_task = asyncio.create_task(observer())
+        started = time.monotonic()
+        result = await ex._tick(0)
+        elapsed = time.monotonic() - started
+        assert ran.is_set()
+        assert result is None
+        assert elapsed < TICK_BUDGET_S
+        if ex.rotation_task:
+            ex.rotation_task.cancel()
+            await asyncio.gather(ex.rotation_task, return_exceptions=True)
+        await observer_task
+    asyncio.run(exercise())
+
+
+def test_tick_budget_stops_before_later_move(chain_fake, monkeypatch):
+    import asyncio
+    import time
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    ex.starts = {'u1': 0, 'u2': 0}
+    monkeypatch.setattr('uavx.flight.chain_executor.TICK_BUDGET_S', .001)
+    original = ex._allowed
+    def slow_allowed(point):
+        time.sleep(.002)
+        return original(point)
+    ex._allowed = slow_allowed
+    assert asyncio.run(ex._tick(0)) == 'CHAIN_TICK_BUDGET_EXCEEDED'
+    orch._dispatch.assert_not_awaited()
+
+
+def test_config_altitude_flows_to_plan_takeoff_and_monitor():
+    import asyncio
+    import time
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock
+    from uavx.flight.fleet_safety import FleetSafetyConfig, VehicleIdentity
+    from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
+    from uavx.swarm_orchestrator import SwarmOrchestrator, _staged_altitude_plan
+    from uavx.tests.test_fanout_executor import _bare_orchestrator
+
+    cfg = load_mission_config('config/l_chain_14uav.yaml')
+    fc = FleetSafetyConfig.from_dict(cfg.flight_backend.fleet_safety)
+    identity = VehicleIdentity('u', 1, (-606., -15.))
+    plan = _staged_altitude_plan(cfg, fc, [identity], 40.)
+    assert plan.altitude('u') == cfg.l_chain.altitude_m == 25.
+    assert fc.layer_tolerance_m == 1.5
+    orch = _bare_orchestrator([identity], {'u': 15.})
+    orch.altitude_plan = plan
+    orch.fleet_safety_cfg = fc
+    orch._fanout_search_enabled = lambda: False
+    orch._dispatch = AsyncMock(return_value=True)
+    trajectory = Trajectory('u', 'search', 'test', (TimedPoint(0., (-606., -15., 25.)), TimedPoint(1., (-605., -15., 25.))))
+    entry = ScheduledLaunch(0, 'search', trajectory, 0.)
+    assert asyncio.run(orch._fly_fanout_vehicle('u', entry, time.monotonic()))
+    assert orch._dispatch.await_args_list[0].args[3] == 25.
+
+    state = NS(armed=True, relative_altitude_m=26.51)
+    orch.drones = {'u': NS(state=state)}
+    orch._commandable = lambda name: (True, '')
+    orch._telemetry_capable = lambda drone: False
+    orch._deadline_check = Mock()
+    orch._link_protection_tick = Mock()
+    orch._autopilot_failsafe_tick = Mock()
+    orch._flight_integrity_tick = Mock()
+    orch._launched_vehicles = set()
+    orch._flight_armed_seen = set()
+    orch._flight_airborne_seen = set()
+    orch._comms_now_s = 0.
+    orch._separation_tick = Mock()
+    orch._separation_guard_tick = AsyncMock()
+    orch._supervisor_sim_s = lambda: 0.
+    orch.launch_waves = [['u']]
+    orch.vehicle_outcomes = {}
+    orch.failsafe_supervisors = {}
+    orch._hop_safety_event = Mock()
+    orch._interrupt_climbs = AsyncMock()
+    asyncio.run(SwarmOrchestrator._takeoff_safety_tick(orch, {}))
+    event = orch._hop_safety_event.call_args
+    assert event.args[1] == 'CLIMB_ALTITUDE_OVERSHOOT'
+    assert 'layer 25.0 + 1.5' in event.args[2]
+    assert orch._interrupt_climbs.await_args.args[0][0][2] == 'ALTITUDE_OVERSHOOT'

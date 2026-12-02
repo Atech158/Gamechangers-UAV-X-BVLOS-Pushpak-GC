@@ -75,6 +75,7 @@ def test_mission_strategy_wiring(strategy, initialized):
         assert calls == ['initialize', 'run', 'shutdown']
         assert fake._termination_reason == 'CHAIN_TEST_DONE'
         executor.assert_called_once()
+        assert executor.call_args.args[1].altitude == cfg.l_chain.altitude_m == 25.0
         fake._run_fleet_preflight.assert_called_once()
         fake._strict_prearm_failures.assert_awaited_once()
     elif strategy == 'lawnmower' and initialized:
