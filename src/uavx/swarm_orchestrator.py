@@ -2251,7 +2251,7 @@ class SwarmOrchestrator:
             await asyncio.sleep(min(self._tick_s(), .2))
         return False
 
-    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None, climb_complete=None) -> bool:
+    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None, climb_complete=None, clearance_timeout=None) -> bool:
         """One vehicle's share of _takeoff_fanout: wait for its schedule start_s, climb, then GUIDED through
         every remaining vertex of its planned trajectory. False (never an exception) on any refusal; the
         caller requests the mission stop. Reuses the same climb-task/safety-tick/interrupt machinery as the
@@ -2275,7 +2275,10 @@ class SwarmOrchestrator:
             if self._progress_stopped():
                 return False
             if time.monotonic() >= clearance_deadline:
-                self._request_stop('FANOUT_TIMEOUT', f'{name}: launch clearance')
+                if clearance_timeout is None:
+                    self._request_stop('FANOUT_TIMEOUT', f'{name}: launch clearance')
+                else:
+                    clearance_timeout()
                 return False
             state = getattr(departing_drone, 'state', None)
             if state is None or not all(hasattr(state, field) for field in
