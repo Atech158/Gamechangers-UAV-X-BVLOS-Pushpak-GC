@@ -54,6 +54,4 @@ Status key: **VERIFIED** means read in code; **UNKNOWN** means not established b
 
 ## Integration status
 
-**VERIFIED** The `l_chain` registry entry exposes pure opening-polyline and conservative recovery-deadline primitives. Selecting it for a mission fails before initialization: there is no chain flight executor. The closest production configuration specifies a 20 m direct GCS range and a GCS local altitude of 1.5 m, which cannot reach a 25 m AGL chain slot directly. The geometry primitive rejects this mismatch.
-
-**UNKNOWN** Safe moving handovers, continuous connectivity during transitions, ordered pad recharge and redeployment, and full integrated mission performance. The primitives do not constitute a flight-ready integration; see `CHAIN_INTEGRATION_REPORT.md`.
+**INCOMPLETE** The `l_chain` registry entry and pure geometry/deadline primitives exist, and the configuration and conservative ordered queue decision are available offline. Mission execution still refuses `l_chain` before initialization. The UAVSim binding rejects more than ten vehicles. The base 130-second recovery cycle makes the 14-aircraft queue infeasible under the required 1.35 inflation and reserve. The owner has supplied the radio, coordinate and recharge assumptions; none proves moving-flight safety. See `CHAIN_INTEGRATION_REPORT.md` for the outstanding adapter, recovery and validation work.
