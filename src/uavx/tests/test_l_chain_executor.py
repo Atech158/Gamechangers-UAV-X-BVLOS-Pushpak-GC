@@ -335,7 +335,7 @@ def test_rejoin_side_lane_and_arrival_before_release(chain_fake):
     assert asyncio.run(ex._launch_one('u1', target))
     trajectory = orch._fly_fanout_vehicle.await_args.args[1].trajectory
     lane = [p.position for p in trajectory.points if p.position[0] == -572.]
-    assert len(lane) == 2
+    assert len(lane) == 1
     assert (-470. - lane[0][0]) >= orch.config.safety.min_separation_m + 5.
     assert lane[-1][1] == target[1]
     assert orch._fly_fanout_vehicle.await_args.kwargs['leg_guard'] == ex._wait_leg_clear
@@ -867,3 +867,37 @@ def test_blocked_launch_deadline_reaches_recovery(chain_fake):
     assert asyncio.run(ex.run()) == 'CHAIN_LAUNCH_FAILED'
     ex._recover_all.assert_awaited_once()
     assert 'individual_deadline' in ex._events_path.read_text()
+
+
+def test_initial_launch_discards_adjacent_pad_fanout_vertices(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
+    ex, orch = chain_fake
+    pad = (-606., -9., 0.)
+    adjacent = (-606., -15., 25.)
+    trajectory = Trajectory('u1', 'search', 'test', (TimedPoint(0., pad),
+                            TimedPoint(1., adjacent)))
+    orch._wave_fanout_schedule.return_value = {'u1': ScheduledLaunch(0, 'search', trajectory, 0.)}
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    assert asyncio.run(ex._launch_one('u1', (-470., -300., 25.)))
+    points = [p.position for p in orch._fly_fanout_vehicle.await_args.args[1].trajectory.points]
+    assert points[0] == pad
+    assert adjacent not in points
+    assert points[1] == (-572., -9., 25.)
+    assert orch._fly_fanout_vehicle.await_args.kwargs['leg_guard'] == ex._wait_leg_clear
+    ex._wait_leg_clear.assert_awaited_once_with('u1', (-606., -9., 25.))
+
+
+def test_adjacent_airborne_pad_blocks_climb_clearance(chain_fake):
+    import asyncio
+    ex, orch = chain_fake
+    ex.active = ['u2']
+    ex._active_slots = lambda: [(-606., -15., 25.)]
+    orch.drones['u1'].state.local_x_m = -606.
+    orch.drones['u1'].state.local_y_m = -9.
+    orch.drones['u2'].state.local_x_m = -606.
+    orch.drones['u2'].state.local_y_m = -15.
+    orch.fleet_safety_cfg.climb_timeout_wall_s = .01
+    assert not asyncio.run(ex._wait_leg_clear('u1', (-606., -9., 25.)))
+    assert 'leg_wait' in ex._events_path.read_text()
