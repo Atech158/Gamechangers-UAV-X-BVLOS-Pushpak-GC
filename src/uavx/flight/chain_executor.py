@@ -105,6 +105,10 @@ class ChainExecutor:
         self.launched = set()
         self._leg_reservations = {}
         self._climb_releases = {}
+        self.launching = set()
+        self._launch_worker = None
+        self._launch_tasks = set()
+        self._last_launch_capped = {}
         self._launch_targets = {}
         self._formation_complete = False
         self.starts = {}
@@ -216,7 +220,7 @@ class ChainExecutor:
         while not self.orch._progress_stopped() and not self.finishing:
             margins = (dict(zip(self.active, self._rotation_choice(
                 self.orch.mission_clock.sim_elapsed_s).individual_margins_s))
-                if self._initial_launch and self.active else {})
+                if (self._initial_launch or self.launching) and self.active else {})
             if margins and min(margins.values()) <= 0:
                 self._deadline_deferred.add(name)
                 self._event('launch_deferred', vehicle=name, reason='individual_deadline',
@@ -224,7 +228,7 @@ class ChainExecutor:
                 return False
             if time.monotonic() >= deadline:
                 self._event('leg_refused', vehicle=name, reason='clearance timeout', target=target)
-                if self._initial_launch:
+                if self._initial_launch or name in self.launching:
                     self._deadline_deferred.add(name)
                 return False
             if previous is not None and math.dist(self._position(name), previous[1]) > self.cfg.slot_tolerance_m:
@@ -268,7 +272,7 @@ class ChainExecutor:
             st = self.orch.drones[self.in_transit].state
             if st.armed or st.in_air:
                 names.append(self.in_transit)
-        if self._initial_launch:
+        if self._initial_launch or self.launching:
             for name in self.order:
                 if name in self.launched and name not in names:
                     st = self.orch.drones[name].state
@@ -532,15 +536,11 @@ class ChainExecutor:
                 return
             if self.finishing or self.orch._progress_stopped() or self.failure:
                 return
-            replacement = self._ready_parked(now)
             index = self.order.index(name)
             self.cycle_s = max(self.cycle_s, self.orch.mission_clock.sim_elapsed_s - started)
             self.next_index = (index + 1) % len(self.order)
-            if replacement is not None:
-                await self._fill_parked(replacement)
         finally:
             self._lane_target = None
-            self._rejoin_slots = None
             self.in_transit = None
 
     def _ready_parked(self, now):
@@ -548,10 +548,10 @@ class ChainExecutor:
         from uavx.mission_campaign import refresh_charge
         from uavx.flight.ardupilot_async_backend import LINK_FRESH_WALL_S
         for name in self.order:
-            if name not in self.active and name not in self.launched:
+            if name not in self.active and name not in self.launched and name not in self.launching:
                 return name
         for name in self.order:
-            if name in self.active:
+            if name in self.active or name in self.launching:
                 continue
             vehicle = self.campaign[name]
             refresh_charge(self.campaign_cfg, vehicle, now)
@@ -568,66 +568,70 @@ class ChainExecutor:
                 return name
         return None
 
-    async def _fill_parked(self, name):
-        """Fill a vacant slot without waiting for another rotation."""
-        import asyncio
-        from uavx.flight.command_delivery import Owner
-        ordered = sorted(self.active + [name], key=self.order.index)
-        slots = dict(zip(ordered, self._slots(len(ordered))))
-        now = self.orch.mission_clock.sim_elapsed_s
-        slack = self._return_slack(now, (name, now, slots[name]))
-        if slack < self.cfg.rotation_lead_s:
+    def _launch_capped(self, name, now, slack):
+        if now - self._last_launch_capped.get(name, -math.inf) >= 30:
+            self._last_launch_capped[name] = now
             self._event('launch_capped', vehicle=name, slack_s=slack)
-            return
-        self.in_transit = name
-        self._rejoin_slots = slots
+
+    async def _fill_parked(self, name, target):
+        from uavx.flight.command_delivery import Owner
         try:
-            if self.finishing or self.orch._progress_stopped():
-                return
-            # An insertion before a holder changes its slot; settle first so
-            # a previous command cannot leave the newly checked envelope.
-            if any(self.order.index(n) > self.order.index(name) for n in self.active):
-                while self.active and not self.finishing and not self.orch._progress_stopped():
-                    if min(self._rotation_choice(self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0:
-                        return
-                    if (not await self._hold_separation() and all(
-                            math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
-                            for n in self.active)):
-                        break
-                    await asyncio.sleep(min(self.orch._tick_s(), .2))
-                if self.finishing or self.orch._progress_stopped():
-                    return
-            # Recheck after any wait for holders to settle.
-            now = self.orch.mission_clock.sim_elapsed_s
-            slack = self._return_slack(now, (name, now, self._rejoin_slots[name]))
-            if slack < self.cfg.rotation_lead_s:
-                self._event('launch_capped', vehicle=name, slack_s=slack)
-                return
-            # Appending preserves holder slots; launch guards check their
-            # current-to-slot motion envelopes before every leg.
-            self._initial_launch = True
-            try:
-                ok = await self._launch_one(name, self._rejoin_slots[name])
-            finally:
-                self._initial_launch = False
+            ok = await self._launch_one(name, target)
             if not ok:
                 if name not in self._deadline_deferred:
                     self.failure = 'CHAIN_RELAUNCH_FAILED'
-                    return
-                state = self.orch.drones[name].state
-                if state.armed or state.in_air or state.relative_altitude_m > .5:
-                    await self.orch._dispatch(name, 'hold', Owner.MISSION)
-                    if name not in self.active:
-                        self.active.append(name)
-                        self.active.sort(key=self.order.index)
                 else:
-                    self.launched.discard(name)
-                    self.starts.pop(name, None)
-                    self._deadline_deferred.discard(name)
+                    state = self.orch.drones[name].state
+                    if state.armed or state.in_air or state.relative_altitude_m > .5:
+                        await self.orch._dispatch(name, 'hold', Owner.MISSION)
+                        if name not in self.active:
+                            self.active.append(name)
+                            self.active.sort(key=self.order.index)
+                    else:
+                        self.launched.discard(name)
+                        self.starts.pop(name, None)
+                        self._deadline_deferred.discard(name)
         finally:
-            self._rejoin_slots = None
-            self._lane_target = None
-            self.in_transit = None
+            self.launching.discard(name)
+            self._launch_targets.pop(name, None)
+            self._climb_releases.pop(name, None)
+            ordered = sorted(self.active + list(self.launching), key=self.order.index)
+            self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered)))) if self.launching else None
+
+    async def _run_launch_worker(self):
+        import asyncio
+        while not self.finishing and not self.orch._progress_stopped() and not self.failure:
+            now = self.orch.mission_clock.sim_elapsed_s
+            name = self._ready_parked(now)
+            if name is None or len(self.active) + len(self.launching) >= len(self.order):
+                await asyncio.sleep(min(self.orch._tick_s(), .2))
+                continue
+            ordered = sorted(self.active + list(self.launching) + [name], key=self.order.index)
+            slots = dict(zip(ordered, self._slots(len(ordered))))
+            slack = self._return_slack(now, (name, now, slots[name]))
+            if slack < self.cfg.rotation_lead_s:
+                self._launch_capped(name, now, slack)
+                await asyncio.sleep(min(self.orch._tick_s(), .2))
+                continue
+            self.launching.add(name)
+            self._rejoin_slots = slots
+            self._launch_targets[name] = slots[name]
+            release = self._climb_releases[name] = asyncio.Event()
+            self._event('launch_queued', vehicle=name)
+            task = asyncio.create_task(self._fill_parked(name, slots[name]))
+            self._launch_tasks.add(task)
+            def finished(completed):
+                self._launch_tasks.discard(completed)
+                if not completed.cancelled() and completed.exception() is not None:
+                    self.failure = 'CHAIN_RELAUNCH_FAILED'
+                    self._event('launch_error', error=repr(completed.exception()))
+            task.add_done_callback(finished)
+            waiter = asyncio.create_task(release.wait())
+            try:
+                await asyncio.wait((task, waiter), return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                waiter.cancel()
+                await asyncio.gather(waiter, return_exceptions=True)
 
     def _verification_gate(self, name, target_xy, altitude):
         """Prove the straight leg against live chain neighbors and traffic."""
@@ -770,6 +774,10 @@ class ChainExecutor:
             return self.failure
         if time.monotonic() >= deadline:
             return 'CHAIN_TICK_BUDGET_EXCEEDED'
+        if self._launch_worker is None or self._launch_worker.done():
+            if self._launch_worker is not None:
+                await self._launch_worker
+            self._launch_worker = asyncio.create_task(self._run_launch_worker())
         if self.rotation_task is not None and self.rotation_task.done():
             await self.rotation_task
             self.rotation_task = None
@@ -791,8 +799,6 @@ class ChainExecutor:
                 self.in_transit = self.active[choice.index]
                 self.rotation_task = asyncio.create_task(self._rotate_one(self.in_transit))
                 self._event('rotation', vehicle=self.in_transit, reason=choice.reason)
-            elif (parked := self._ready_parked(now)) is not None:
-                self.rotation_task = asyncio.create_task(self._fill_parked(parked))
             elif (getattr(self.orch, 'verification', None) is not None
                   and any(t.status == 'QUEUED' and t.refused_until_s <= now
                           for t in self.orch.verification.queue.tasks.values())
@@ -911,7 +917,7 @@ class ChainExecutor:
                     now = self.orch.mission_clock.sim_elapsed_s
                     slack = self._return_slack(now, (name, now, target))
                     if slack < self.cfg.rotation_lead_s:
-                        self._event('launch_capped', vehicle=name, slack_s=slack)
+                        self._launch_capped(name, now, slack)
                         break
                     self._climb_releases[name] = asyncio.Event()
                     self._launch_targets[name] = target
@@ -994,6 +1000,12 @@ class ChainExecutor:
             self._event('execution_error', error=repr(exc))
         finally:
             self.finishing = True
+            if self._launch_worker is not None:
+                self._launch_worker.cancel()
+                await asyncio.gather(self._launch_worker, return_exceptions=True)
+            for task in self._launch_tasks:
+                task.cancel()
+            await asyncio.gather(*self._launch_tasks, return_exceptions=True)
             if self.verification_task is not None:
                 self.verification_task.cancel()
                 try:
