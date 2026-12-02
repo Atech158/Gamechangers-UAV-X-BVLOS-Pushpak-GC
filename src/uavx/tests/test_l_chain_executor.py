@@ -626,53 +626,32 @@ def test_initial_failed_launch_stops_before_next_vehicle(chain_fake):
     ex._launch_one.assert_awaited_once()
 
 
-def test_launch_climbs_are_serial_and_reserved_cruises_overlap(chain_fake):
+def test_launches_are_serial_until_previous_route_finishes(chain_fake):
     import asyncio
-    from unittest.mock import AsyncMock
-
+    from unittest.mock import AsyncMock, Mock
     ex, orch = chain_fake
-    orch.search_sweep.max_search_sim_s = 0.
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-500., 0., 25.)])
     ex._recover_all = AsyncMock(return_value=True)
-    ex._contract = AsyncMock()
-    events = []
+    orch.search_sweep.max_search_sim_s = 0.
 
     async def exercise():
-        first_climb = asyncio.Event()
-        release_climb = asyncio.Event()
-        both_cruising = asyncio.Event()
-
-        async def fly(name, entry, t0, *, leg_guard, climb_complete):
-            events.append((name, 'prearm'))
+        first_started, finish_first = asyncio.Event(), asyncio.Event()
+        calls = []
+        async def launch(name, target):
+            calls.append(name)
             if name == 'u1':
-                first_climb.set()
-                await release_climb.wait()
-            events.append((name, 'climbed'))
-            climb_complete()
-            # Separate corridors must be reservable at the same time.
-            y = 0. if name == 'u1' else 100.
-            assert await leg_guard(name, (0., y, 25.))
-            events.append((name, 'cruise'))
-            if name == 'u2':
-                assert 'u1' in ex._leg_reservations
-                both_cruising.set()
-            await both_cruising.wait()
+                first_started.set()
+                await finish_first.wait()
+            ex.launched.add(name)
             return True
-
-        orch._fly_fanout_vehicle.side_effect = fly
-        # Model aircraft starting on separate horizontal corridors.
-        for name, y in [('u1', 0.), ('u2', 100.)]:
-            state = orch.drones[name].state
-            state.local_x_m, state.local_y_m, state.relative_altitude_m = -100., y, 25.
-        ex._allowed = lambda point: True
-        run = asyncio.create_task(ex.run())
-        await first_climb.wait()
-        await asyncio.sleep(0)
-        assert ('u2', 'prearm') not in events
-        release_climb.set()
-        assert await asyncio.wait_for(run, 2.) == 'COMPLETED'
-        assert events.index(('u1', 'climbed')) < events.index(('u2', 'prearm'))
-        assert events.index(('u1', 'cruise')) < events.index(('u2', 'cruise'))
-
+        ex._launch_one = AsyncMock(side_effect=launch)
+        task = asyncio.create_task(ex.run())
+        await asyncio.wait_for(first_started.wait(), .5)
+        await asyncio.sleep(.01)
+        assert calls == ['u1']
+        finish_first.set()
+        await asyncio.wait_for(task, .5)
+        assert calls == ['u1', 'u2']
     asyncio.run(exercise())
 
 
@@ -944,7 +923,7 @@ def test_interrupted_aircraft_are_tracked_and_recovered_after_due_vehicle(chain_
     ex._confirm = AsyncMock(return_value=True)
     ex.finishing = True  # Stop after the confirmed recoveries.
     asyncio.run(ex._rotate_one('u1'))
-    assert orch._recover_fanout_search.await_args_list == [call(['u1']), call(['u2'])]
+    assert orch._recover_fanout_search.await_args_list == [call(['u2']), call(['u1'])]
     assert ex.active == []
     assert not ex._deadline_deferred
 
@@ -1017,3 +996,33 @@ def test_adjacent_airborne_pad_blocks_climb_clearance(chain_fake):
     orch.fleet_safety_cfg.climb_timeout_wall_s = .01
     assert not asyncio.run(ex._wait_leg_clear('u1', (-606., -9., 25.)))
     assert 'leg_wait' in ex._events_path.read_text()
+
+
+def test_previous_reservation_wait_checks_deadlines(chain_fake):
+    import asyncio
+    import json
+    ex, orch = chain_fake
+    ex.active = ['u2']
+    ex.starts['u2'] = 0.
+    ex._initial_launch = True
+    ex._leg_reservations['u1'] = ((0., 0., 25.), (100., 100., 25.))
+    async def tick():
+        orch.mission_clock.sim_elapsed_s = 10000.
+    orch._hop_safety_tick.side_effect = tick
+    assert not asyncio.run(asyncio.wait_for(ex._wait_leg_clear('u1', (-500., 0., 25.)), 1.))
+    events = [json.loads(line) for line in ex._events_path.read_text().splitlines()]
+    assert any(e['event'] == 'leg_wait' and 'u2' in e['margins_s'] for e in events)
+    assert any(e['event'] == 'launch_deferred' and e['margins_s']['u2'] <= 0 for e in events)
+
+
+def test_initial_clearance_timeout_is_deferred(chain_fake):
+    import asyncio
+    from unittest.mock import Mock
+    ex, orch = chain_fake
+    ex._initial_launch = True
+    orch.fleet_safety_cfg.climb_timeout_wall_s = .005
+    ex._leg_clear = Mock(return_value=(False, 'u2'))
+    ex._allowed = Mock(return_value=True)
+    assert not asyncio.run(asyncio.wait_for(ex._wait_leg_clear('u1', (-500., 0., 25.)), 1.))
+    assert 'u1' in ex._deadline_deferred
+    assert 'clearance timeout' in ex._events_path.read_text()
