@@ -7,7 +7,8 @@ from .base import StrategyPlugin
 class StrategyRegistry:
     def __init__(self) -> None:
         from .lawnmower import LawnmowerStrategy
-        self._factories: Dict[str, Callable[..., StrategyPlugin]] = {"lawnmower": LawnmowerStrategy}
+        from .l_chain import LChainStrategy
+        self._factories: Dict[str, Callable[..., StrategyPlugin]] = {"lawnmower": LawnmowerStrategy, "l_chain": LChainStrategy}
 
     def register_strategy(self, name: str, factory_or_class: Callable[..., StrategyPlugin]) -> None:
         if not isinstance(name, str) or not name.strip() or not callable(factory_or_class):
