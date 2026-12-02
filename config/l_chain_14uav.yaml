@@ -57,7 +57,7 @@ flight_backend:
     leg_timeout_rtf_floor: 0.25
     wait_timeout_wall_s: 300.0
     geofence_margin_m: 10.0
-    deadline_wall_s: 1800.0
+    deadline_wall_s: 5400.0
     revisit: 0
     min_revisit_interval_sim_s: 120.0
     endurance_sim_s: 0.0          # 0 = safety.battery.uav_max_flight_time_s (1200 s)

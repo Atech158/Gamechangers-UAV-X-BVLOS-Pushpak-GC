@@ -1248,3 +1248,13 @@ def test_link_loss_during_flight_suspends_guidance_and_is_reported(tmp_path, sim
     orch, summary, backend = run_sim_mission(tmp_path, max_duration=4.0)
     assert "LINK_LOST" in summary.failsafe_events
     assert summary.completed_pois == 0
+
+
+def test_operator_latch_clears_only_after_confirmed_own_pad_landing():
+    supervisor = FailsafeSupervisor()
+    assert supervisor.evaluate(inputs(mode='LOITER')).action == FailsafeAction.OPERATOR_TAKEOVER
+    supervisor.evaluate(inputs(armed=False, airborne=False))
+    assert supervisor.operator_latched
+    supervisor.evaluate(inputs(armed=False, airborne=False, confirmed_own_pad_landing=True))
+    assert not supervisor.operator_latched
+    assert supervisor.evaluate(inputs()).action == FailsafeAction.CONTINUE

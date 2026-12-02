@@ -47,7 +47,7 @@ def child(endpoint: str, sysid: int, out: str, conflict: bool = False, drill: bo
     i = ArduPilotFlightInterface("verify", sysid=sysid, mavlink_endpoint=endpoint)
     i.enable_companion_heartbeat(COMPANION)
     i.renew_companion_lease()
-    if not i.connect(30.0) or i.telemetry.armed:
+    if not i.connect(30.0, request_streams=False) or i.telemetry.armed:
         return 3
     i.renew_companion_lease(30.0)
     params = i.read_params(AUDIT_PARAMS)

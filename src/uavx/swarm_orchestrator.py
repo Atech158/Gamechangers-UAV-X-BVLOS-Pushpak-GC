@@ -1629,6 +1629,22 @@ class SwarmOrchestrator:
             return 'ON_PAD'
         return 'OFF_PAD'
 
+    def _confirmed_own_pad_landing(self, u_id: str) -> bool:
+        pad = getattr(self, '_commanded_own_pad_landings', {}).get(u_id)
+        drone = self.drones[u_id]
+        st = drone.state
+        identity = next((v for v in getattr(self, 'fleet_identities', ()) if v.name == u_id), None)
+        if (pad is None or identity is None or tuple(pad) != tuple(identity.pad)
+                or st.armed not in (True, False) or not self._telemetry_capable(drone)):
+            return False
+        ages = [drone.rx_age_s(k) for k in ('position', 'heartbeat', 'extended_sys_state')]
+        return (all(a is not None and math.isfinite(a) and 0 <= a <= LINK_FRESH_WALL_S for a in ages)
+                and getattr(drone.iface, 'landed_state_raw', None) == 1
+                and all(math.isfinite(v) for v in (st.relative_altitude_m, st.local_x_m, st.local_y_m))
+                and st.relative_altitude_m <= .5
+                and math.hypot(st.local_x_m - pad[0], st.local_y_m - pad[1]) <=
+                    getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0))
+
     def _flight_integrity_tick(self) -> None:
         """Detect an unexpected landing or disarm of a previously airborne vehicle."""
         if self._mission_phase not in ("TAKEOFF", "CLIMB", "HOLD", "LEG", "DWELL", "EXIT", "RETURN", "RECOVERY", "SEARCH"):
@@ -1643,6 +1659,8 @@ class SwarmOrchestrator:
             raw = getattr(iface, "landed_state_raw", None)
             age = drone.rx_age_s("extended_sys_state") if self._telemetry_capable(drone) else None
             raw_fresh = age is not None and age <= LINK_FRESH_WALL_S
+            if self._confirmed_own_pad_landing(u):
+                continue
             if st.relative_altitude_m > 0.5 or (raw_fresh and raw == 2):
                 self._flight_airborne_seen.add(u)
             if (self._mission_phase == 'TAKEOFF' and getattr(self, 'fleet_safety_cfg', None) is not None
@@ -1651,14 +1669,14 @@ class SwarmOrchestrator:
                     self._launched_vehicles = set()
                 self._launched_vehicles.update(self._flight_armed_seen | self._flight_airborne_seen)
                 self._fanout_launch_started = True
-            if ((self._mission_phase == 'RECOVERY' or u in getattr(self, '_wave_recovered', set()))
+            if (u in getattr(self, '_wave_recovered', set())
                     and self._recovery_ground_status(u) == 'ON_PAD'):
                 continue
             rec = self.landing_scheduler.recs.get(u) if self.landing_scheduler is not None else None
             if rec is not None:
                 if rec.state == RecoveryState.EMERGENCY:
                     continue
-                if rec.state == RecoveryState.LANDED and self._recovery_ground_status(u) == 'ON_PAD':
+                if rec.state in (RecoveryState.LANDED, RecoveryState.RECOVERING) and raw_fresh and raw == 1 and self._recovery_ground_status(u) == 'ON_PAD':
                     continue
                 if rec.state == RecoveryState.RECOVERING and st.armed:
                     pad = rec.identity.pad
@@ -1669,7 +1687,9 @@ class SwarmOrchestrator:
                     if fresh and near_pad and st.relative_altitude_m <= 2.0:
                         continue  # commanded approach; disarm still requires fresh pad proof
             pad_landing = getattr(self, '_fanout_pad_landings', {}).get(u)
-            if (pad_landing is not None and st.relative_altitude_m <= .5
+            if (pad_landing is not None and u in getattr(self, '_fanout_active_pad_landings', ())
+                    and getattr(self, '_commanded_own_pad_landings', {}).get(u) == tuple(pad_landing)
+                    and st.armed and st.relative_altitude_m <= .5
                     and math.hypot(st.local_x_m - pad_landing[0], st.local_y_m - pad_landing[1]) <= getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
                     and self._telemetry_capable(drone)
                     and all((a := drone.rx_age_s(k)) is not None and 0 <= a <= LINK_FRESH_WALL_S
@@ -2794,6 +2814,18 @@ class SwarmOrchestrator:
             ledger.record(u_id, op, owner, Delivery.FAILED, f"not dispatched: {why}")
             logger.critical("[%s] %s (%s) NOT SENT: %s", u_id, op, owner.value, why)
             return False
+        if op == 'takeoff':
+            if self._confirmed_own_pad_landing(u_id) and drone.state.armed is False:
+                getattr(self, '_flight_armed_seen', set()).discard(u_id)
+                getattr(self, '_flight_airborne_seen', set()).discard(u_id)
+            getattr(self, '_commanded_own_pad_landings', {}).pop(u_id, None)
+        if op == 'land' and owner == Owner.SCHEDULER and u_id in getattr(self, '_fanout_active_pad_landings', ()):
+            pad = getattr(self, '_fanout_pad_landings', {}).get(u_id)
+            identity = next((v for v in self.fleet_identities if v.name == u_id), None)
+            if pad is not None and identity is not None and tuple(pad) == tuple(identity.pad):
+                if not hasattr(self, '_commanded_own_pad_landings'):
+                    self._commanded_own_pad_landings = {}
+                self._commanded_own_pad_landings[u_id] = tuple(pad)
         # Emergency LAND may block until touchdown. Register it before awaiting delivery,
         # so the serialized return cannot release it as a mover in the meantime.
         if (op in ("land_if_open_ground", "forced_land") and owner == Owner.EMERGENCY
@@ -2814,6 +2846,8 @@ class SwarmOrchestrator:
             if owner == Owner.EMERGENCY:
                 ledger.claim(u_id, owner)
             raise
+        if op == 'land' and result is False:
+            getattr(self, '_commanded_own_pad_landings', {}).pop(u_id, None)
         after, why_after = self._commandable(u_id, need_position=op not in HEARTBEAT_ONLY)
         status = classify(op, bool(result), after, raised=False)
         ledger.record(u_id, op, owner, status, "" if after else f"link after the call: {why_after}")
@@ -3513,6 +3547,28 @@ class SwarmOrchestrator:
         return [(n, assigned[n], math.degrees(math.atan2(assigned[n][1]-pos[1], assigned[n][0]-pos[0])) % 360)
                 for n, pos in positions if n in assigned]
 
+    def _fanin_descent_progress(self, name, previous):
+        """Recognize measured descent only during our active, fresh own-pad LAND."""
+        if name not in getattr(self, '_fanout_active_pad_landings', set()):
+            return None
+        pad = getattr(self, '_fanout_pad_landings', {}).get(name)
+        identity = next((v for v in self.fleet_identities if v.name == name), None)
+        drone = self.drones[name]
+        st = drone.state
+        if (pad is None or identity is None or tuple(pad) != tuple(identity.pad)
+                or not st.armed or getattr(st, 'flight_mode', None) != 'LAND'
+                or not getattr(getattr(drone, 'iface', None), '_mission_land_mode_requested', False)
+                or not self._telemetry_capable(drone)
+                or any((age := drone.rx_age_s(k)) is None or not math.isfinite(age)
+                       or not 0 <= age <= LINK_FRESH_WALL_S for k in ('position', 'heartbeat'))
+                or math.hypot(st.local_x_m-pad[0], st.local_y_m-pad[1]) >
+                   getattr(getattr(self, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)):
+            return None
+        alt = st.relative_altitude_m
+        if not math.isfinite(alt):
+            return None
+        return alt if previous is None or alt < previous - 0.05 else None
+
     async def _recover_fanout_search(self, vehicles: List[str]) -> None:
         try:
             if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
@@ -3598,6 +3654,7 @@ class SwarmOrchestrator:
         last_progress = sim_now()
         last_progress_wall = time.monotonic()
         escalated = False
+        descent_altitudes = {}
 
         def progress():
             nonlocal last_progress, last_progress_wall
@@ -3640,6 +3697,12 @@ class SwarmOrchestrator:
                 raise _FanInTerminalStall()
             refresh_battery_priority()
             now_sim = sim_now()
+            for name in getattr(self, '_fanout_active_pad_landings', ()):
+                altitude = self._fanin_descent_progress(name, descent_altitudes.get(name))
+                if altitude is not None:
+                    if name in descent_altitudes:
+                        progress()
+                    descent_altitudes[name] = altitude
             for vehicle in vehicles:
                 self._record_zero_charge(vehicle, self.drones[vehicle].state, now_sim)
             stall_timeout = current_stall_timeout()
@@ -5138,6 +5201,7 @@ class SwarmOrchestrator:
             heartbeat_age_wall_s=drone.rx_age_s("heartbeat"),
             position_valid=all(math.isfinite(c) for c in (t.local_x_m, t.local_y_m, t.relative_altitude_m)),
             target_xy=None if target is None else (float(target[0]), float(target[1])),
+            confirmed_own_pad_landing=any(self._confirmed_own_pad_landing(name) for name, d in self.drones.items() if d is drone) and not t.armed,
             mission_pad_land=pad_landing and bool(getattr(getattr(drone, 'iface', None), '_mission_land_mode_requested', False)),
         )
 
@@ -5972,7 +6036,7 @@ class SwarmOrchestrator:
                 if self._progress_stopped():
                     return "STOPPED"
                 st = drone.state
-                if not st.armed:
+                if not st.armed and not self._confirmed_own_pad_landing(u_id):
                     self._hop_safety_event(u_id, "UNEXPECTED_DISARM", "disarmed during leg", True)
                     return "STOPPED"
                 if math.hypot(st.local_x_m - x, st.local_y_m - y) <= hop.arrive_tolerance_m:
@@ -7252,6 +7316,11 @@ class SwarmOrchestrator:
                 {"uav": u_id, "kind": kind, "detail": detail, "phase": self._mission_phase,
                  "autopilot_s": getattr(self.drones.get(u_id), "sim_time_s", None), "epoch_s": round(time.time(), 3), "needs_recovery": needs_recovery})
             logger.error("[%s] SAFETY %s in phase %s: %s", u_id, kind, self._mission_phase, detail)
+        chain = getattr(self, '_active_chain_executor', None)
+        if (kind == "BATTERY_RTH_REQUESTED" and self._mission_phase == "SEARCH"
+                and chain is not None and u_id in chain.active):
+            chain.battery_rotation_requests.add(u_id)
+            return
         self._guidance_suspended.add(u_id)   # any safety event stops further mission guidance for THIS vehicle
         if needs_recovery and self._mission_phase not in ("RECOVERY", "DONE"):
             self._hop_recovery_required.setdefault(u_id, kind)
@@ -7282,6 +7351,12 @@ class SwarmOrchestrator:
                 self._request_stop("VERIFICATION_UNSAFE", u_id)
         sched = self.landing_scheduler if recovering else None
         for u_id, drone in list(self.drones.items()):
+            if self._confirmed_own_pad_landing(u_id) and not drone.state.armed:
+                supervisor = self.failsafe_supervisors.get(u_id)
+                if supervisor is not None:
+                    supervisor.evaluate(self._failsafe_inputs(drone, self._supervisor_sim_s(), wall))
+                if self.vehicle_outcomes.get(u_id) == 'OPERATOR_TAKEOVER':
+                    self.vehicle_outcomes.pop(u_id, None)
             if u_id in self.vehicle_outcomes:
                 continue
             t = drone.state

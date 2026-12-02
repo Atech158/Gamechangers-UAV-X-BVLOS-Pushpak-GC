@@ -388,7 +388,12 @@ class ChainExecutor:
             self.sweep_y = proposed
             slots = self._slots(len(names))
         # Root-first dispatch supports re-spacing after a member leaves.
-        for name, pos, target in zip(names, positions, slots):
+        moves = list(zip(names, positions, slots))
+        # Opening a slot for an earlier rejoin shifts later holders outwards.
+        # Move the tail first, so a holder does not fly into its successor.
+        if self._rejoin_slots is not None and self.in_transit not in names:
+            moves.reverse()
+        for name, pos, target in moves:
             # Yield between vehicles. Never issue another movement after the
             # tick budget expires or a concurrent safety task requests stop.
             await asyncio.sleep(0)
@@ -413,6 +418,23 @@ class ChainExecutor:
                 self._event('target_refused', vehicle=name, target=target)
                 return False
             if distance > self.cfg.slot_tolerance_m:
+                # Check the entire commanded step against measured peer positions.
+                # The extra two metres reserve room for tracking error and sampling.
+                delta = tuple(b - a for a, b in zip(pos, next_pose))
+                length2 = sum(v * v for v in delta)
+                clearance = self.orch.config.safety.min_separation_m + 2.0
+                blocked = False
+                for peer, peer_pos in zip(names, positions):
+                    if peer == name:
+                        continue
+                    fraction = (max(0.0, min(1.0, sum((p - a) * d for p, a, d in
+                                zip(peer_pos, pos, delta)) / length2)) if length2 else 0.0)
+                    closest = tuple(a + fraction * d for a, d in zip(pos, delta))
+                    if math.dist(closest, peer_pos) < clearance:
+                        blocked = True
+                        break
+                if blocked:
+                    continue
                 if root_first:
                     index = names.index(name)
                     before = self.geometry.root if index == 0 else positions[index - 1]
@@ -468,6 +490,7 @@ class ChainExecutor:
                 self.failure = 'RECOVERY_UNCONFIRMED'
                 return
             self.active.remove(name)
+            getattr(self, 'battery_rotation_requests', set()).discard(name)
             getattr(self.orch, 'climb_status', {})[name] = 'LANDED'
             self._deadline_deferred.discard(name)
             if name in self._deferred_on_pad:
@@ -482,17 +505,23 @@ class ChainExecutor:
             # Give overdue holders priority over another long launch.
             if self.active and min(self._rotation_choice(now).individual_margins_s) <= 0:
                 return
-            replacement = next((n for n in self.order if n not in self.launched), name)
-            ordered = sorted(self.active + [replacement], key=self.order.index)
-            self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
+            if self.finishing or self.orch._progress_stopped() or self.failure:
+                return
+            replacement = self._ready_parked(now)
+            if replacement is None:
+                replacement = name
             while replacement == name and not self.finishing and not self.orch._progress_stopped() and not self.failure:
                 now = self.orch.mission_clock.sim_elapsed_s
                 refresh_charge(self.campaign_cfg, vehicle, now)
-                if vehicle.flown_since_charge_s == 0:
+                ready = self._ready_parked(now)
+                if ready is not None:
+                    replacement = ready
                     break
                 await asyncio.sleep(min(self.orch._tick_s(), .2))
             if self.finishing or self.orch._progress_stopped() or self.failure:
                 return
+            ordered = sorted(self.active + [replacement], key=self.order.index)
+            self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
             # Inserting ahead of a holder changes its slot, so wait for its
             # earlier movement to finish before proving the new envelope.
             if any(self.order.index(n) > self.order.index(replacement) for n in self.active):
@@ -535,6 +564,31 @@ class ChainExecutor:
             self._lane_target = None
             self._rejoin_slots = None
             self.in_transit = None
+
+    def _ready_parked(self, now):
+        """Prefer unused aircraft, then those with confirmed completed recharge."""
+        from uavx.mission_campaign import refresh_charge
+        from uavx.flight.ardupilot_async_backend import LINK_FRESH_WALL_S
+        for name in self.order:
+            if name not in self.active and name not in self.launched:
+                return name
+        for name in self.order:
+            if name in self.active:
+                continue
+            vehicle = self.campaign[name]
+            refresh_charge(self.campaign_cfg, vehicle, now)
+            state = self.orch.drones[name].state
+            battery = getattr(state, 'battery_percentage', None)
+            age = getattr(self.orch.drones[name], 'rx_age_s', lambda _: None)('battery')
+            pad = self.identities[name].pad
+            tolerance = getattr(getattr(self.orch, 'short_hop', None), 'rtl_pad_tolerance_m', 2.0)
+            if (vehicle.sorties and vehicle.flown_since_charge_s == 0 and not state.armed
+                    and not state.in_air and self.orch._recovery_ground_status(name) == 'ON_PAD'
+                    and math.hypot(state.local_x_m - pad[0], state.local_y_m - pad[1]) <= tolerance
+                    and age is not None and math.isfinite(age) and 0 <= age <= LINK_FRESH_WALL_S
+                    and battery is not None and battery >= 99.0):
+                return name
+        return None
 
     async def _fill_parked(self, name):
         """Fill a vacant slot without waiting for another rotation."""
@@ -646,6 +700,14 @@ class ChainExecutor:
                                  reserve_fraction=max(.25, sweep.endurance_reserve_fraction),
                                  critical_fraction=max(.20, battery.critical_rth_percent / 100),
                                  inflation=self.cfg.recovery_inflation, next_index=preferred)
+        requests = getattr(self, 'battery_rotation_requests', set())
+        forced = [i for i, name in enumerate(self.active) if name in requests]
+        if forced:
+            margins = list(choice.individual_margins_s)
+            for i in forced:
+                margins[i] = min(0.0, margins[i])
+            index = min(forced, key=lambda i: margins[i])
+            return RotationChoice(index, 'individual_deadline', choice.worst_margin_s, tuple(margins))
         return choice
 
     async def _tick(self, now):
@@ -688,15 +750,14 @@ class ChainExecutor:
         if self.rotation_task is not None and self.rotation_task.done():
             await self.rotation_task
             self.rotation_task = None
-        if self.active and self.rotation_task is None:
-            choice = self._rotation_choice(now)
-            if choice.index is not None:
+        if self.rotation_task is None:
+            choice = self._rotation_choice(now) if self.active else None
+            if choice is not None and choice.index is not None:
                 import asyncio
                 self.in_transit = self.active[choice.index]
                 self.rotation_task = asyncio.create_task(self._rotate_one(self.in_transit))
                 self._event('rotation', vehicle=self.in_transit, reason=choice.reason)
-            elif any(n not in self.launched and n not in self.active for n in self.order):
-                parked = next(n for n in self.order if n not in self.launched and n not in self.active)
+            elif (parked := self._ready_parked(now)) is not None:
                 self.rotation_task = asyncio.create_task(self._fill_parked(parked))
             elif (getattr(self.orch, 'verification', None) is not None
                   and any(t.status == 'QUEUED' and t.refused_until_s <= now
@@ -779,21 +840,24 @@ class ChainExecutor:
             except Exception as exc:
                 self._event('recovery_error', vehicles=names, error=repr(exc))
                 confirmed = False
-            if confirmed:
-                self.active = [name for name in self.active if name not in names]
         if names:
             try:
-                if not await self._confirm(list(reversed(names))):
-                    confirmed = False
+                # A later fresh confirmation supersedes an earlier timeout.
+                # Never infer recovery from the landing command itself.
+                confirmed = await self._confirm(list(reversed(names)))
             except Exception as exc:
                 self._event('confirmation_error', error=repr(exc))
                 confirmed = False
+        if confirmed:
+            self.active = [name for name in self.active if name not in names]
         return confirmed
 
     async def run(self) -> str:
         import asyncio
         reason = 'COMPLETED'
         self.orch._mission_phase = 'SEARCH'
+        self.battery_rotation_requests = set()
+        self.orch._active_chain_executor = self
         try:
             slots = self._slots(len(self.order))
             self._initial_launch = True
@@ -838,14 +902,21 @@ class ChainExecutor:
             search_start = self.orch.mission_clock.sim_elapsed_s
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
+            coverage = getattr(self.orch, 'frame_coverage', None)
+            coverage_total = (coverage.stats()['cells_total'] if coverage is not None
+                              and hasattr(coverage, 'last') else None)
             last_tick = -math.inf
-            while (self.active or self.rotation_task is not None) and reason == 'COMPLETED':
+            while reason == 'COMPLETED':
                 self.orch.mission_clock.update()
                 now = self.orch.mission_clock.sim_elapsed_s
+                if coverage_total and len(coverage.last) >= coverage_total:
+                    break
                 if (now - search_start >= self.orch.search_sweep.max_search_sim_s
                         and (self.orch.search_sweep.max_search_sim_s <= 0
                              or (len(self.launched) == len(self.order)
-                                 and self.rotation_task is None))):
+                                 and (self.rotation_task is None or self.rotation_task.done())))):
+                    if coverage is not None and coverage.stats()['fraction_observed'] < 1.0:
+                        reason = 'COVERAGE_INCOMPLETE'
                     break
                 if now - last_tick >= 1.0:
                     last_tick = now
@@ -872,6 +943,7 @@ class ChainExecutor:
             if self.failure:
                 reason = self.failure
             self.orch._mission_phase = 'RECOVERY'
+            self.orch._active_chain_executor = None
             if not await self._recover_all():
                 reason = 'RECOVERY_UNCONFIRMED'
             elif self.failure and reason == 'COMPLETED':
