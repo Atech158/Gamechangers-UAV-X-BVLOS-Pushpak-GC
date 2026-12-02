@@ -504,6 +504,7 @@ class ChainExecutor:
             for interrupted in list(self.active):
                 if interrupted == name or interrupted not in self._deadline_deferred:
                     continue
+                getattr(self.orch, 'climb_status', {})[interrupted] = 'RETURNING'
                 await self.orch._recover_fanout_search([interrupted])
                 if not await self._confirm([interrupted]):
                     self.failure = 'RECOVERY_UNCONFIRMED'
@@ -514,6 +515,9 @@ class ChainExecutor:
                 if interrupted in self._deferred_on_pad:
                     self.launched.discard(interrupted)
                     self._deferred_on_pad.discard(interrupted)
+            # Recovery may use an altitude above the launch layer. Claim the
+            # transition before yielding to concurrent takeoff safety ticks.
+            getattr(self.orch, 'climb_status', {})[name] = 'RETURNING'
             await self.orch._recover_fanout_search([name])
             if not await self._confirm([name]):
                 self.failure = 'RECOVERY_UNCONFIRMED'
