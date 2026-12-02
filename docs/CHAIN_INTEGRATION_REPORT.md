@@ -1,41 +1,33 @@
 # L-chain integration report
 
-## Status
+## Status and design
 
-**Implemented; UNVALIDATED IN SITL.** The `l_chain` mission branch now runs fleet preflight and `ChainExecutor`, including guarded per-leg clearance, a side-lane rejoin, root-first contraction, and distal-first own-pad recovery with confirmation. Offline tests exercise these paths; no simulator or SITL run was performed. Remaining risks include unvalidated live telemetry and timing, routes that may wait indefinitely for clearance, and contraction stopping early when further movement would violate separation or link limits. A later owner-budgeted multi-UAV SITL run is required for flight validation.
+**UNVALIDATED IN SITL.** `SwarmOrchestrator._run_mission` initializes the fleet, runs preflight and readiness checks, constructs `ChainGeometry`, and runs `ChainExecutor` for `l_chain`. The executor launches aircraft individually, moves the chain through the search area, rotates aircraft through recovery and recharge, and contracts before final recovery. It records events in `l_chain_events.jsonl`. No simulator was run for this report.
 
-The owner authorizes the legal geofenced corridor and apron between the GCS and search extent. `ChainGeometry.slots` now routes via `(xmin + 30, gcs_y)` and accepts a pose validator for the actual geofence. Without a validator, it continues to restrict targets to the search extent. The 14-vehicle offline test checks all targets with `SafetyMonitor.check_geofence` using the configured local and GPS limits; the first slot is in the corridor and within the 95 m link budget. This validates sampled poses, not the flight paths between them.
+## Safety-gate mapping
 
-## Owner decisions and implemented work
+- `src/uavx/swarm_orchestrator.py:SwarmOrchestrator._run_mission` invokes fleet preflight, strict pre-arm checks and fanout readiness before starting the executor and hop safety supervision.
+- `src/uavx/flight/chain_executor.py:ChainExecutor._allowed` checks finite targets, altitude below 40 m and the configured geofence; `_slots` applies that check to chain geometry. This checks poses, not entire paths.
+- `src/uavx/flight/chain_executor.py:ChainExecutor._wait_leg_clear` checks each launch leg against armed or airborne peers, checks the side lane when applicable, and runs safety and reporting ticks while waiting. `_launch_one` uses the existing fanout launch path with this leg guard.
+- `src/uavx/flight/chain_executor.py:ChainExecutor._hold_separation` commands holds for commandable members of a measured separation violation. `_tick` runs the hop safety tick and staged live guard. `_move_chain` limits movement steps to `min(5.0, max_speed_mps)` per second, checks target and next pose, and dispatches movement commands.
+- `src/uavx/flight/chain_executor.py:select_rotation` prioritizes individual recovery deadlines over the preferred order. `_tick` starts one rotation task; `_rotate_one` uses tiered recovery, confirms landing and disarm, waits for campaign recharge, and relaunches via a guarded side lane. It updates the in-memory cycle estimate to the maximum of its current value and measured rotation duration.
+- `src/uavx/flight/chain_executor.py:ChainExecutor._contract` moves root-first subject to link and separation constraints. `_recover_all` recovers launched aircraft in reverse order, one at a time, stopping further release on unconfirmed recovery. `_confirm` requires on-pad, landed and disarmed status.
+- `src/uavx/flight/chain_executor.py:ChainExecutor._report` runs DTN routing and reporting; `_tick` and leg waits continue safety supervision. Existing battery and RTH failsafes retain authority.
 
-The following sections document the earlier pre-executor state and historical test results; their statements that the executor or mission wiring are missing are superseded by the status above.
+## Owner decisions and remaining risks
 
-1. The owner directs per-aircraft launch through the existing guarded arm/link/EKF/takeoff path and own-pad recovery through existing guarded recovery, with landed and disarmed confirmation; minimal equivalent guard-preserving steps may be written where reuse is insufficient. This is not yet integrated. `takeoff_fleet(ids=...)` does not filter its real multi-aircraft path; `_fly_fanout_vehicle` uses `_dispatch`, but also relies on fanout schedules, safety supervision and state. `_recover_fanout_search_tiered` is guarded but requires integration that keeps other airborne aircraft as obstacles.
-2. The owner makes order preferred, with individual deadlines and existing critical battery/RTH failsafes overriding order. A negative strict-order estimate is advisory, not a launch veto. The sweep should pause for rotation, with root-first re-spacing or shortening, and the cycle estimate must be the maximum of configured and measured landing-to-rejoin durations. `select_rotation` implements the offline choice only; it does not initiate or supervise a return, rejoin, or immediate override. `l_chain.rotation_cycle_estimate_s` defaults to 130 seconds and is validated positive. No runtime measurement or run-summary estimate exists yet.
-3. The owner sets the competition binding maximum to 14; `uavsim_binding.MAX_FLEET_VEHICLES` is now 14. Selection still rejects more than 14, repeated/unknown selectors and duplicate identities. The unrelated `fleet_transition_plan` limit remains unchanged. The requested chain path does not yet exist, so its avoidance of that planner has not been established for all configurations.
+The owner authorized the geofenced corridor and apron, individual guarded launch and own-pad recovery, and a maximum binding of 14 vehicles. Rotation order is preferred; individual deadlines and existing critical battery/RTH failsafes override it, and a negative strict-order estimate is advisory rather than a launch veto.
 
-The prior strict 14-vehicle queue estimate remains negative: 13 × 130 × 1.35 = 2,281.5 seconds of inflated queue delay versus 840 seconds after the configured reserve and fixed 60 seconds, before recovery or live airborne time. This observation must not become a new launch refusal under the owner's decision.
+For 14 vehicles, the strict-order queue estimate is 13 × 130 × 1.35 = **2,281.5 s**, versus **840 s** after the configured reserve and fixed 60 s, before recovery or live airborne time. Individual-deadline overrides and existing battery failsafes will likely govern rotation. Aircraft launched within a few minutes of one another will reach their individual deadlines close together. `SwarmOrchestrator._run_fleet_preflight` skips the departure-budget wave check for `l_chain`.
 
-## Safety mapping and remaining work
-
-- `chain_executor.measured_separation_holds` identifies all members of measured separation violations; it does not send holds or freeze a sweep.
-- `chain_executor.root_can_reach_extent` performs the static reachability check above. It does not validate paths or connectivity during motion.
-- `chain_executor.select_rotation` uses `ordered_rotation_decision` and individual `recovery_deadline` margins. It surfaces an individual deadline even during a handover; conflict resolution, physical release and the authoritative existing failsafes remain to be integrated.
-- `SwarmOrchestrator._dispatch`, `_hop_safety_tick`, `_fanout_recovery_leg_guard`, `_recover_fanout_search_tiered`, `_confirm_fleet_recovery`, `_reporting_tick`, and `route_dtn_packets_and_process_acks` are existing integration points, not connected to an L-chain loop. Reporting and YOLO/ArUco behavior are unchanged.
-- No speed clipping, geofence/altitude command gate, sim-time sweep, structured run log, campaign recharge, one-at-a-time final recovery, or measured landing-to-rejoin cycle update has been implemented in the new module.
-
-The radio, pad, coordinate and recharge assumptions in the prior readiness document remain assumptions, not moving-flight evidence. The existing predictive checks are configured as `warn`; no safety gate or threshold was weakened in this change. Fourteen-vehicle launch and recovery planning, manifest identity/pads, live separation and timebase behavior remain unvalidated.
-
-## Tests
-
-`timeout 900 python3 -m pytest src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py -q -p no:cacheprovider`: **18 passed**. These are offline tests, not flight verification.
-
-A wider run of the same three files before correcting a stale binding-limit assertion reported **62 passed, 15 failed**. Five failures were the stale assertion, since corrected. A subsequent run of `src/uavx/tests/test_phase2f_multi_uav.py` reported **50 passed, 10 failed**. Those failures involve mock connection/pre-arm interfaces (including missing mock `mav` or `rx_age_s`); their baseline status has not been independently verified.
+The configured `rotation_cycle_estimate_s` initializes the executor's in-memory estimate; completed rotations update that estimate from measured duration, but do not update the configuration. Live telemetry, timing, movement paths, recharge and recovery remain unvalidated in SITL. Leg clearance can wait until stopped; contraction can stop when separation or link constraints prevent further movement. The 14-vehicle manifest, pad identities and world remain unvalidated.
 
 ## Proposed 14-UAV command
-
-This is a proposal only; the executor is still missing:
 
 ```sh
 python3 scripts/run_swarm_mission.py --config config/l_chain_14uav.yaml --sim-mode sitl --flight-backend ardupilot --num-uavs 14 --uavsim-manifest /tmp/uavsim/rescue/manifest.json --uavsim-vehicles 1,2,3,4,5,6,7,8,9,10,11,12,13,14 --duration 2700
 ```
+
+## Tests
+
+`timeout 300 python3 -m pytest src/uavx/tests/test_strategy_registry.py src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py -q -p no:cacheprovider`: **43 passed** (offline).
