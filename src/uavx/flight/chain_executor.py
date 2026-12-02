@@ -74,6 +74,9 @@ def root_can_reach_extent(root: tuple[float, float, float],
     return math.dist(root, (x, y, altitude_m)) <= range_m
 
 
+TICK_BUDGET_S = 0.05  # Wall-time budget at cooperative boundaries; safety checks always run.
+
+
 class ChainExecutor:
     """Execute an L-chain using the orchestrator's flight gates. UNVALIDATED IN SITL."""
 
@@ -274,7 +277,9 @@ class ChainExecutor:
         self._event('launch', vehicle=name, success=bool(ok))
         return bool(ok)
 
-    async def _move_chain(self, dt=1.0, advance=True, targets=None, root_first=False):
+    async def _move_chain(self, dt=1.0, advance=True, targets=None, root_first=False, deadline=None):
+        import asyncio
+        import time
         from uavx.coordinates import local_xy_to_gps
         from uavx.flight.command_delivery import Owner
         names = list(self.active)
@@ -298,6 +303,18 @@ class ChainExecutor:
             slots = self._slots(len(names))
         # Root-first dispatch supports re-spacing after a member leaves.
         for name, pos, target in zip(names, positions, slots):
+            # Yield between vehicles. Never issue another movement after the
+            # tick budget expires or a concurrent safety task requests stop.
+            await asyncio.sleep(0)
+            if deadline is not None and time.monotonic() >= deadline:
+                self.failure = 'CHAIN_TICK_BUDGET_EXCEEDED'
+                return False
+            if self.orch._progress_stopped():
+                return False
+            if await self._hold_separation():
+                return False
+            positions = [self._position(n) for n in names]
+            pos = self._position(name)
             if not self.orch._commandable(name)[0]:
                 self.failure = 'CHAIN_VEHICLE_UNCOMMANDABLE'
                 return False
@@ -320,6 +337,9 @@ class ChainExecutor:
                         self._contraction_blocked = True
                         self._event('contraction_stopped', reason='link would exceed budget', vehicle=name)
                         return False
+                if deadline is not None and time.monotonic() >= deadline:
+                    self.failure = 'CHAIN_TICK_BUDGET_EXCEEDED'
+                    return False
                 lat, lon = local_xy_to_gps(*next_pose[:2])
                 if not await self.orch._dispatch(name, 'goto_location', Owner.CLIMB, lat, lon, next_pose[2]):
                     self.failure = 'CHAIN_COMMAND_FAILED'
@@ -342,7 +362,7 @@ class ChainExecutor:
         started = self.orch.mission_clock.sim_elapsed_s
         self.in_transit = name
         try:
-            await self.orch._recover_fanout_search_tiered([name])
+            await self.orch._recover_fanout_search([name])
             if not await self._confirm([name]):
                 self.failure = 'RECOVERY_UNCONFIRMED'
                 return
@@ -384,6 +404,10 @@ class ChainExecutor:
             self.in_transit = None
 
     async def _tick(self, now):
+        import asyncio
+        import time
+        deadline = time.monotonic() + TICK_BUDGET_S
+        await asyncio.sleep(0)
         await self.orch._hop_safety_tick()
         self._report(now)
         if self.orch._progress_stopped():
@@ -394,11 +418,15 @@ class ChainExecutor:
             await self._move_chain(0.0, advance=False)
             self._event('live_guard', reason=str(problem))
             return 'CHAIN_LIVE_GUARD'
+        if time.monotonic() >= deadline:
+            return 'CHAIN_TICK_BUDGET_EXCEEDED'
         dt = 1.0 if self._last_tick is None else max(0.0, now - self._last_tick)
         self._last_tick = now
-        await self._move_chain(dt)
+        await self._move_chain(dt, deadline=deadline)
         if self.failure:
             return self.failure
+        if time.monotonic() >= deadline:
+            return 'CHAIN_TICK_BUDGET_EXCEEDED'
         if self.rotation_task is not None and self.rotation_task.done():
             await self.rotation_task
             self.rotation_task = None
@@ -476,7 +504,7 @@ class ChainExecutor:
         confirmed = True
         for name in names:
             try:
-                await self.orch._recover_fanout_search_tiered([name])
+                await self.orch._recover_fanout_search([name])
                 landed = await self._confirm([name])
             except Exception as exc:
                 self._event('recovery_error', vehicle=name, error=repr(exc))
