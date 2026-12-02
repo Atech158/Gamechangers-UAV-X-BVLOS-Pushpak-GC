@@ -2251,7 +2251,7 @@ class SwarmOrchestrator:
             await asyncio.sleep(min(self._tick_s(), .2))
         return False
 
-    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None) -> bool:
+    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None, climb_complete=None) -> bool:
         """One vehicle's share of _takeoff_fanout: wait for its schedule start_s, climb, then GUIDED through
         every remaining vertex of its planned trajectory. False (never an exception) on any refusal; the
         caller requests the mission stop. Reuses the same climb-task/safety-tick/interrupt machinery as the
@@ -2326,12 +2326,14 @@ class SwarmOrchestrator:
             self._request_stop("FANOUT_COMMAND_FAILED", f"{name}: takeoff")
             return False
         self.climb_status[name] = "CLIMBED"
-        if self._fanout_search_enabled():
+        if self._fanout_search_enabled() or climb_complete is not None:
             pad_top = (trajectory.points[0].position[0], trajectory.points[0].position[1],
                        self.altitude_plan.altitude(name))
             if not await self._fanout_wait_at(name, pad_top, cfg.climb_timeout_wall_s, taking_off=True):
                 self._request_stop('FANOUT_ARRIVAL_UNCONFIRMED', f'{name}: climb')
                 return False
+        if climb_complete is not None:
+            climb_complete()
         for point in trajectory.points[1:]:
             if self._progress_stopped():
                 return False

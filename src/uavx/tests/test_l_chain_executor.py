@@ -626,6 +626,56 @@ def test_initial_failed_launch_stops_before_next_vehicle(chain_fake):
     ex._launch_one.assert_awaited_once()
 
 
+def test_launch_climbs_are_serial_and_reserved_cruises_overlap(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    ex, orch = chain_fake
+    orch.search_sweep.max_search_sim_s = 0.
+    ex._recover_all = AsyncMock(return_value=True)
+    ex._contract = AsyncMock()
+    events = []
+
+    async def exercise():
+        first_climb = asyncio.Event()
+        release_climb = asyncio.Event()
+        both_cruising = asyncio.Event()
+
+        async def fly(name, entry, t0, *, leg_guard, climb_complete):
+            events.append((name, 'prearm'))
+            if name == 'u1':
+                first_climb.set()
+                await release_climb.wait()
+            events.append((name, 'climbed'))
+            climb_complete()
+            # Separate corridors must be reservable at the same time.
+            y = 0. if name == 'u1' else 100.
+            assert await leg_guard(name, (0., y, 25.))
+            events.append((name, 'cruise'))
+            if name == 'u2':
+                assert 'u1' in ex._leg_reservations
+                both_cruising.set()
+            await both_cruising.wait()
+            return True
+
+        orch._fly_fanout_vehicle.side_effect = fly
+        # Model aircraft starting on separate horizontal corridors.
+        for name, y in [('u1', 0.), ('u2', 100.)]:
+            state = orch.drones[name].state
+            state.local_x_m, state.local_y_m, state.relative_altitude_m = -100., y, 25.
+        ex._allowed = lambda point: True
+        run = asyncio.create_task(ex.run())
+        await first_climb.wait()
+        await asyncio.sleep(0)
+        assert ('u2', 'prearm') not in events
+        release_climb.set()
+        assert await asyncio.wait_for(run, 2.) == 'COMPLETED'
+        assert events.index(('u1', 'climbed')) < events.index(('u2', 'prearm'))
+        assert events.index(('u1', 'cruise')) < events.index(('u2', 'cruise'))
+
+    asyncio.run(exercise())
+
+
 def test_reserved_unarmed_departure_blocks_crossing_leg(chain_fake):
     ex, _ = chain_fake
     ex._leg_reservations['u2'] = ((0., -30., 25.), (0., 30., 25.))
