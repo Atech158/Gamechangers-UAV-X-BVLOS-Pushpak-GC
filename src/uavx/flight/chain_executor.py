@@ -915,7 +915,7 @@ class ChainExecutor:
             search_start = None
             if not self.active and not self.opening_sweep_done:
                 self.opening_sweep_done = True
-                self._event(opening_sweep_complete, sweep_y=self.sweep_y)
+                self._event('opening_sweep_complete', sweep_y=self.sweep_y)
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             coverage = getattr(self.orch, 'frame_coverage', None)
