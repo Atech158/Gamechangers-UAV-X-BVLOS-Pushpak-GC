@@ -13,7 +13,9 @@ def test_chain_config_loads():
     assert len(cfg.flight_backend.uavsim_vehicles.split(',')) == 14
     assert cfg.l_chain.recovery_inflation == 1.35
     from uavx.flight.search_sweep import SearchSweep
-    assert SearchSweep.from_dict(cfg.flight_backend.search_sweep).deadline_wall_s == 5400.0
+    sweep = SearchSweep.from_dict(cfg.flight_backend.search_sweep)
+    assert sweep.deadline_wall_s == 5400.0
+    assert sweep.max_search_sim_s == 3600.0
 
 
 @pytest.mark.parametrize('section,key,value', [
@@ -675,6 +677,46 @@ def test_search_budget_does_not_report_incomplete_coverage_as_completed(chain_fa
     assert asyncio.run(ex.run()) == 'COVERAGE_INCOMPLETE'
 
 
+def test_search_budget_starts_after_deferred_launch_finishes(chain_fake):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-500., 0., 25.)])
+    ex._recover_all = AsyncMock(return_value=True)
+    orch.search_sweep.max_search_sim_s = 10.
+    orch.frame_coverage = SimpleNamespace(stats=lambda: {'fraction_observed': .25})
+    ticks = []
+
+    async def launch(name, target):
+        if name == 'u2':
+            return False
+        ex.active.append(name)
+        ex.launched.add(name)
+        ex.starts[name] = 0.
+        ex._deadline_deferred.add('u2')
+        return True
+
+    async def tick(now):
+        ticks.append(now)
+        if now == 20:
+            ex.launched.add('u2')
+        return None
+
+    ex._launch_one = AsyncMock(side_effect=launch)
+    ex._tick = AsyncMock(side_effect=tick)
+    orch.drones['u2'].state.armed = False
+    orch.drones['u2'].state.in_air = False
+    orch.drones['u2'].state.relative_altitude_m = 0.
+    def advance():
+        orch.mission_clock.sim_elapsed_s += 1
+        assert orch.mission_clock.sim_elapsed_s <= 40
+    orch.mission_clock.update.side_effect = advance
+    assert asyncio.run(ex.run()) == 'COVERAGE_INCOMPLETE'
+    assert ticks[-1] == 30
+    assert orch.mission_clock.sim_elapsed_s == 31
+
+
 def test_reserved_unarmed_departure_blocks_crossing_leg(chain_fake):
     ex, _ = chain_fake
     ex._leg_reservations['u2'] = ((0., -30., 25.), (0., 30., 25.))
@@ -908,7 +950,7 @@ def test_blocked_launch_deadline_reaches_recovery(chain_fake):
         ex.launched.add('u2')
     ex._tick.side_effect = finish_tick
     assert asyncio.run(ex.run()) == 'COMPLETED'
-    assert seen == ['individual_deadline']
+    assert seen == ['individual_deadline', 'individual_deadline']
     ex._recover_all.assert_awaited_once()
     assert 'individual_deadline' in ex._events_path.read_text()
 
