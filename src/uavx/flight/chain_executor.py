@@ -100,6 +100,9 @@ class ChainExecutor:
         self.campaign_cfg = CampaignConfig()
         self.campaign = {v.name: CampaignVehicle(v.name, v.sysid) for v in identities}
         self._last_tick = None
+        self._rejoin_slots = None
+        self._contraction_blocked = False
+        self._lane_target = None
         self._events_path = pathlib.Path(orch.config.logging.output_dir) / 'l_chain_events.jsonl'
         self._events_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -112,6 +115,12 @@ class ChainExecutor:
     def _position(self, name):
         state = self.orch.drones[name].state
         return (state.local_x_m, state.local_y_m, state.relative_altitude_m)
+
+    def _report(self, now):
+        self.orch._comms_now_s = now
+        self.orch.route_dtn_packets_and_process_acks(now)
+        if getattr(self.orch, '_reporting_task', None) is None:
+            self.orch._reporting_tick()
 
     def _allowed(self, point):
         from uavx.coordinates import local_xy_to_gps
@@ -129,6 +138,87 @@ class ChainExecutor:
         from dataclasses import replace
         return replace(self.geometry, pose_allowed=self._allowed).slots(count, self.sweep_y)
 
+    def _active_slots(self):
+        if self._rejoin_slots is not None:
+            return tuple(self._rejoin_slots[n] for n in self.active)
+        return self._slots(len(self.active))
+
+    def _leg_clear(self, name, start, end):
+        """Conservatively check the horizontal leg against peer motion envelopes."""
+        from uavx.flight.fleet_safety import _segment_distance
+        slots = dict(zip(self.active, self._active_slots())) if self.active else {}
+        separation = self.orch.config.safety.min_separation_m
+        for peer, drone in self.orch.drones.items():
+            if peer == name:
+                continue
+            state = drone.state
+            if not (getattr(state, 'armed', False) or getattr(state, 'in_air', False)):
+                continue
+            position = self._position(peer)
+            if not all(math.isfinite(v) for v in position):
+                return False, peer
+            slot = slots.get(peer, position)
+            if _segment_distance(start[:2], end[:2], position[:2], slot[:2]) < separation:
+                return False, peer
+        return True, None
+
+    def _side_lane_clear(self, start, end):
+        from uavx.flight.fleet_safety import _segment_distance
+        if not self.active:
+            return True
+        required = self.orch.config.safety.min_separation_m + 5.0
+        positions = [self._position(n) for n in self.active]
+        slots = list(self._active_slots())
+        for points in (positions, slots):
+            edges = list(zip(points, points[1:])) or [(points[0], points[0])]
+            if any(_segment_distance(start[:2], end[:2], a[:2], b[:2]) < required for a, b in edges):
+                return False
+        return True
+
+    async def _wait_leg_clear(self, name, target):
+        import asyncio
+        while not self.orch._progress_stopped() and not self.finishing:
+            start = self._position(name)
+            if not all(math.isfinite(v) for v in start):
+                self._event('leg_refused', vehicle=name, reason='invalid position')
+                return False
+            clear, peer = self._leg_clear(name, start, target)
+            if clear and self._lane_target == target and not self._side_lane_clear(start, target):
+                clear, peer = False, 'chain polyline'
+            if clear and self._allowed(target):
+                return True
+            if not self._allowed(target):
+                self._event('leg_refused', vehicle=name, target=target)
+                return False
+            self._event('leg_wait', vehicle=name, peer=peer, target=target)
+            await self.orch._hop_safety_tick()
+            if self.orch._staged_live_guard():
+                return False
+            await self._hold_separation()
+            now = self.orch.mission_clock.sim_elapsed_s
+            self._report(now)
+            await asyncio.sleep(min(self.orch._tick_s(), .2))
+        return False
+
+    async def _hold_separation(self):
+        from uavx.flight.command_delivery import Owner
+        names = list(self.active)
+        if self.in_transit and self.in_transit not in names:
+            st = self.orch.drones[self.in_transit].state
+            if st.armed or st.in_air:
+                names.append(self.in_transit)
+        if not names:
+            return False
+        holds, closest = measured_separation_holds([self._position(n) for n in names],
+                                                   self.orch.config.safety.min_separation_m)
+        if not holds:
+            return False
+        for index in sorted(holds):
+            if self.orch._commandable(names[index])[0]:
+                await self.orch._dispatch(names[index], 'hold', Owner.MISSION)
+        self._event('separation_hold', vehicles=[names[i] for i in sorted(holds)], distance_m=closest)
+        return True
+
     async def _launch_one(self, name, target):
         import time
         from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
@@ -139,15 +229,40 @@ class ChainExecutor:
             self._event('launch_refused', vehicle=name, reason='missing fanout route')
             return False
         points = list(entry.trajectory.points)
-        if points[-1].position != target:
+        destinations = []
+        if self.in_transit == name and name not in self.active:
+            # The long lane parallels the western chain leg. Its entrance and
+            # final connector are separately guarded against all occupied slots.
+            fence = self.orch.config.safety.geofence
+            west = min(self.geometry.bounds[0] + 30., self.geometry.bounds[1])
+            offset = self.orch.config.safety.min_separation_m + 5.
+            lane_x = max(fence.min_x_m, min(self.geometry.root[0] + 43., west - offset))
+            if west - lane_x < offset:
+                self._event('launch_refused', vehicle=name, reason='no side lane')
+                return False
+            destinations.extend([(lane_x, points[-1].position[1], self.cfg.altitude_m),
+                                 (lane_x, target[1], self.cfg.altitude_m)])
+            self._lane_target = destinations[-1]
+        destinations.append(target)
+        for destination in destinations:
+            if points[-1].position == destination:
+                continue
+            if not self._allowed(destination):
+                self._event('launch_refused', vehicle=name, reason='route outside fence')
+                return False
             end = points[-1]
-            points.append(TimedPoint(end.time_s + max(1.0, math.dist(end.position, target) /
-                                                      min(5.0, self.cfg.max_speed_mps)), target))
+            points.append(TimedPoint(end.time_s + max(1.0, math.dist(end.position, destination) /
+                                                      min(5.0, self.cfg.max_speed_mps)), destination))
         trajectory = Trajectory(name, entry.role, entry.trajectory.kind, tuple(points))
         single = ScheduledLaunch(entry.order, entry.role, trajectory, 0.0)
+        # Check the climb column before releasing takeoff; each subsequent leg
+        # is checked again immediately before the fanout executor releases it.
+        climb = (*points[0].position[:2], self.orch.altitude_plan.altitude(name))
+        if not await self._wait_leg_clear(name, climb):
+            return False
         self.launched.add(name)  # a failed launch may still be airborne
         self.orch._fanout_launch_started = True
-        ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic())
+        ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic(), leg_guard=self._wait_leg_clear)
         if ok:
             ok = await self.orch._fanout_wait_at(name, target, self.orch.fleet_safety_cfg.climb_timeout_wall_s,
                                                  tolerance_m=self.cfg.slot_tolerance_m)
@@ -159,23 +274,18 @@ class ChainExecutor:
         self._event('launch', vehicle=name, success=bool(ok))
         return bool(ok)
 
-    async def _move_chain(self, dt=1.0, advance=True):
+    async def _move_chain(self, dt=1.0, advance=True, targets=None, root_first=False):
         from uavx.coordinates import local_xy_to_gps
         from uavx.flight.command_delivery import Owner
         names = list(self.active)
         if not names:
             return False
         positions = [self._position(n) for n in names]
-        holds, closest = measured_separation_holds(positions, self.orch.config.safety.min_separation_m)
-        if holds:
-            for index in sorted(holds):
-                if self.orch._commandable(names[index])[0]:
-                    await self.orch._dispatch(names[index], 'hold', Owner.MISSION)
-            self._event('separation_hold', vehicles=[names[i] for i in sorted(holds)], distance_m=closest)
+        if await self._hold_separation():
             return False
         if self.in_transit in names:
             return False
-        slots = self._slots(len(names))
+        slots = targets if targets is not None else self._active_slots()
         settled = all(math.dist(p, t) <= self.cfg.slot_tolerance_m for p, t in zip(positions, slots))
         if advance and settled and self.in_transit is None:
             ymin, ymax = self.geometry.bounds[2:]
@@ -200,11 +310,21 @@ class ChainExecutor:
                 self._event('target_refused', vehicle=name, target=target)
                 return False
             if distance > self.cfg.slot_tolerance_m:
+                if root_first:
+                    index = names.index(name)
+                    before = self.geometry.root if index == 0 else positions[index - 1]
+                    after = positions[index + 1] if index + 1 < len(names) else None
+                    root_limit = min(self.geometry.root_range, self.geometry.link_budget)
+                    if (math.dist(before, next_pose) > (root_limit if index == 0 else self.geometry.link_budget) + 1e-8
+                            or (after is not None and math.dist(next_pose, after) > self.geometry.link_budget + 1e-8)):
+                        self._contraction_blocked = True
+                        self._event('contraction_stopped', reason='link would exceed budget', vehicle=name)
+                        return False
                 lat, lon = local_xy_to_gps(*next_pose[:2])
                 if not await self.orch._dispatch(name, 'goto_location', Owner.CLIMB, lat, lon, next_pose[2]):
                     self.failure = 'CHAIN_COMMAND_FAILED'
                     return False
-                if self.in_transit is not None:
+                if self.in_transit is not None or root_first:
                     break
         return settled
 
@@ -227,6 +347,8 @@ class ChainExecutor:
                 self.failure = 'RECOVERY_UNCONFIRMED'
                 return
             self.active.remove(name)
+            ordered = sorted(self.active + [name], key=self.order.index)
+            self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
             vehicle = self.campaign[name]
             now = self.orch.mission_clock.sim_elapsed_s
             vehicle.sorties += 1
@@ -241,21 +363,29 @@ class ChainExecutor:
                 await asyncio.sleep(min(self.orch._tick_s(), .2))
             if self.finishing or self.orch._progress_stopped() or self.failure:
                 return
+            # Reserve the returning member's slot before opening the lane.
+            while self.active and not self.finishing and not self.orch._progress_stopped() and not self.failure:
+                if (not await self._hold_separation() and all(
+                        math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
+                        for n in self.active)):
+                    break
+                await asyncio.sleep(min(self.orch._tick_s(), .2))
+            if self.finishing or self.orch._progress_stopped() or self.failure:
+                return
             index = self.order.index(name)
-            target = self._slots(len(self.active) + 1)[sum(self.order.index(n) < index for n in self.active)]
+            target = self._rejoin_slots[name]
             if not await self._launch_one(name, target):
                 self.failure = 'CHAIN_RELAUNCH_FAILED'
             self.cycle_s = max(self.cycle_s, self.orch.mission_clock.sim_elapsed_s - started)
             self.next_index = (index + 1) % len(self.order)
         finally:
+            self._lane_target = None
+            self._rejoin_slots = None
             self.in_transit = None
 
     async def _tick(self, now):
         await self.orch._hop_safety_tick()
-        self.orch._comms_now_s = now
-        self.orch.route_dtn_packets_and_process_acks(now)
-        if getattr(self.orch, '_reporting_task', None) is None:
-            self.orch._reporting_tick()
+        self._report(now)
         if self.orch._progress_stopped():
             return self.orch._stop_request or 'STOPPED'
         problem = self.orch._staged_live_guard()
@@ -293,13 +423,77 @@ class ChainExecutor:
                 self._event('rotation', vehicle=self.in_transit, reason=choice.reason)
         return None
 
+    async def _contract(self):
+        """Contract in guarded, root-first steps to the closest separated layout."""
+        import asyncio
+        import time
+        from dataclasses import replace
+        if not self.active or self.orch._progress_stopped():
+            return
+        budget = self.geometry.link_budget
+        self._contraction_blocked = False
+        # A zero-length chain would violate pairwise separation and the root's
+        # altitude difference; stop at the smallest safe geometry instead.
+        minimum = max(self.geometry.separation + 2 * self.cfg.slot_tolerance_m + 4,
+                      abs(self.geometry.altitude - self.geometry.root[2]) + 1)
+        deadline = time.monotonic() + self.orch.fleet_safety_cfg.climb_timeout_wall_s
+        while budget > minimum and time.monotonic() < deadline and not self.orch._progress_stopped():
+            candidate = max(minimum, budget - min(5., self.cfg.max_speed_mps))
+            try:
+                geometry = replace(self.geometry, link_budget=candidate, pose_allowed=self._allowed)
+                targets = geometry.slots(len(self.active), self.sweep_y)
+            except ValueError:
+                self._event('contraction_limit', link_budget_m=budget)
+                return
+            last = -math.inf
+            while time.monotonic() < deadline and not self.orch._progress_stopped():
+                self.orch.mission_clock.update()
+                now = self.orch.mission_clock.sim_elapsed_s
+                if now - last >= 1.0:
+                    last = now
+                    await self.orch._hop_safety_tick()
+                    self._report(now)
+                    if self.orch._staged_live_guard():
+                        self._event('contraction_stopped', reason='live guard')
+                        return
+                    if await self._move_chain(1., advance=False, targets=targets, root_first=True):
+                        break
+                    if self.failure or self._contraction_blocked:
+                        return
+                await asyncio.sleep(min(self.orch._tick_s(), .2))
+            else:
+                return
+            budget = candidate
+            self._event('contraction', link_budget_m=budget)
+
     async def _recover_all(self):
-        names = [n for n in self.order if n in self.launched]
+        names = [n for n in reversed(self.order) if n in self.launched]
+        try:
+            await self._contract()
+        except Exception as exc:
+            self._event('contraction_error', error=repr(exc))
+            self.failure = 'CHAIN_EXECUTION_FAILED'
+        confirmed = True
+        for name in names:
+            try:
+                await self.orch._recover_fanout_search_tiered([name])
+                landed = await self._confirm([name])
+            except Exception as exc:
+                self._event('recovery_error', vehicle=name, error=repr(exc))
+                landed = False
+            if not landed:
+                confirmed = False
+                break  # do not release another aircraft past an unconfirmed recovery
+            if name in self.active:
+                self.active.remove(name)
         if names:
-            await self.orch._recover_fanout_search_tiered(names)
-            if not await self._confirm(names):
-                return False
-        return True
+            try:
+                if not await self._confirm(list(reversed(names))):
+                    confirmed = False
+            except Exception as exc:
+                self._event('confirmation_error', error=repr(exc))
+                confirmed = False
+        return confirmed
 
     async def run(self) -> str:
         import asyncio
@@ -341,5 +535,7 @@ class ChainExecutor:
             self.orch._mission_phase = 'RECOVERY'
             if not await self._recover_all():
                 reason = 'RECOVERY_UNCONFIRMED'
+            elif self.failure and reason == 'COMPLETED':
+                reason = self.failure
             self._event('termination', reason=reason)
         return reason

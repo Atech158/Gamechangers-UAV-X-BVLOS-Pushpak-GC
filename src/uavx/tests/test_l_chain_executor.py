@@ -133,6 +133,7 @@ def chain_fake(tmp_path):
               _commandable=Mock(return_value=(True, '')), _reporting_tick=Mock(), _reporting_task=None,
               route_dtn_packets_and_process_acks=Mock(), _recover_fanout_search_tiered=AsyncMock(),
               _confirm_fleet_recovery=AsyncMock(), _recovery_ground_status=Mock(return_value='ON_PAD'),
+              altitude_plan=NS(altitude=Mock(return_value=25.)),
               fleet_safety_cfg=NS(climb_timeout_wall_s=1.), flight_profile=None,
               search_sweep=NS(endurance_reserve_fraction=.25, max_search_sim_s=10.),
               _tick_s=Mock(return_value=.001))
@@ -143,7 +144,9 @@ def chain_fake(tmp_path):
 
 def test_chain_launch_uses_existing_fanout_and_arrival(chain_fake):
     import asyncio
+    from unittest.mock import AsyncMock
     ex, orch = chain_fake
+    ex._wait_leg_clear = AsyncMock(return_value=True)
     target = (-520., 0., 25.)
     assert asyncio.run(ex._launch_one('u1', target))
     args = orch._fly_fanout_vehicle.await_args.args
@@ -248,10 +251,11 @@ def test_chain_final_recovery_requires_ground_confirmation(chain_fake):
     ex, orch = chain_fake
     ex.launched = {'u1', 'u2'}
     assert not asyncio.run(ex._recover_all())
-    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u1', 'u2'])
+    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u2'])
     for drone in orch.drones.values():
         drone.state.armed = drone.state.in_air = False
     assert asyncio.run(ex._recover_all())
+    assert [c.args[0] for c in orch._recover_fanout_search_tiered.await_args_list] == [['u2'], ['u2'], ['u1']]
 
 
 @pytest.mark.parametrize('starts,cycle,expected', [({'u1': 0., 'u2': 0.}, 1000., 'u1'),
@@ -280,11 +284,188 @@ def test_chain_rotation_order_and_individual_override(chain_fake, starts, cycle,
 
 def test_chain_run_reports_unconfirmed_recovery_and_excludes_failed_launch(chain_fake):
     import asyncio
+    from unittest.mock import AsyncMock
     ex, orch = chain_fake
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    ex._contract = AsyncMock()
     orch.search_sweep.max_search_sim_s = 0.
     orch._fly_fanout_vehicle.side_effect = [False, True]
     result = asyncio.run(ex.run())
     assert result == 'RECOVERY_UNCONFIRMED'
     assert ex.active == ['u2']
-    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u1', 'u2'])
-    orch._confirm_fleet_recovery.assert_awaited_once()
+    orch._recover_fanout_search_tiered.assert_awaited_once_with(['u2'])
+    assert orch._confirm_fleet_recovery.await_count == 2
+
+
+def test_launch_leg_waits_until_peer_and_slot_clear(chain_fake):
+    import asyncio
+    from unittest.mock import Mock
+    ex, orch = chain_fake
+    ex.active = ['u2']
+    state = orch.drones['u1'].state
+    state.local_x_m, state.local_y_m = -600., 0.
+    peer = orch.drones['u2'].state
+    peer.local_x_m, peer.local_y_m = -500., 0.
+    ex._active_slots = Mock(side_effect=lambda: [ex._position('u2')])
+
+    async def exercise():
+        task = asyncio.create_task(ex._wait_leg_clear('u1', (-400., 0., 25.)))
+        for _ in range(20):
+            if orch._hop_safety_tick.await_count:
+                break
+            await asyncio.sleep(.001)
+        assert not task.done()
+        assert orch._hop_safety_tick.await_count
+        peer.local_y_m = 100.
+        assert await asyncio.wait_for(task, .5)
+    asyncio.run(exercise())
+    assert 'leg_wait' in ex._events_path.read_text()
+
+
+def test_rejoin_side_lane_and_arrival_before_release(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, orch = chain_fake
+    ex.in_transit = 'u1'
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    target = (-470., -100., 25.)
+    assert asyncio.run(ex._launch_one('u1', target))
+    trajectory = orch._fly_fanout_vehicle.await_args.args[1].trajectory
+    lane = [p.position for p in trajectory.points if p.position[0] == -572.]
+    assert len(lane) == 2
+    assert (-470. - lane[0][0]) >= orch.config.safety.min_separation_m + 5.
+    assert lane[-1][1] == target[1]
+    assert orch._fly_fanout_vehicle.await_args.kwargs['leg_guard'] == ex._wait_leg_clear
+    orch._fanout_wait_at.assert_awaited_once()
+    assert 'u1' in ex.active
+
+
+def test_separation_hold_includes_rejoining_aircraft(chain_fake):
+    import asyncio
+    ex, orch = chain_fake
+    ex.active = ['u2']
+    ex.in_transit = 'u1'
+    a, b = orch.drones['u1'].state, orch.drones['u2'].state
+    b.local_x_m, b.local_y_m = a.local_x_m + 10., a.local_y_m
+    assert asyncio.run(ex._hold_separation())
+    assert {call.args[0] for call in orch._dispatch.await_args_list} == {'u1', 'u2'}
+
+
+def test_contraction_moves_root_first_with_clipped_steps(chain_fake):
+    import asyncio
+    import math
+    from uavx.coordinates import gps_to_local_xy
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    positions = ex._slots(2)
+    for name, position in zip(ex.active, positions):
+        s = orch.drones[name].state
+        s.local_x_m, s.local_y_m, s.relative_altitude_m = position
+    targets = [(positions[0][0] - 15., positions[0][1], 25.),
+               (positions[1][0] - 15., positions[1][1], 25.)]
+    assert not asyncio.run(ex._move_chain(1., advance=False, targets=targets, root_first=True))
+    orch._dispatch.assert_awaited_once()
+    call = orch._dispatch.await_args.args
+    assert call[0] == 'u1'
+    assert math.dist(positions[0], (*gps_to_local_xy(call[3], call[4]), call[5])) == pytest.approx(5.)
+
+
+def test_contraction_reduces_link_budget(chain_fake):
+    import asyncio
+    import json
+    from uavx.coordinates import gps_to_local_xy
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    for name, point in zip(ex.active, ex._slots(2)):
+        state = orch.drones[name].state
+        state.local_x_m, state.local_y_m, state.relative_altitude_m = point
+    def tick():
+        orch.mission_clock.sim_elapsed_s += 1.
+    async def dispatch(name, operation, owner, *args):
+        if operation == 'goto_location':
+            state = orch.drones[name].state
+            state.local_x_m, state.local_y_m = gps_to_local_xy(args[0], args[1])
+            state.relative_altitude_m = args[2]
+        return True
+    orch.mission_clock.update.side_effect = tick
+    orch._dispatch.side_effect = dispatch
+    asyncio.run(ex._contract())
+    events = [json.loads(line) for line in ex._events_path.read_text().splitlines()]
+    budgets = [e['link_budget_m'] for e in events if e['event'] == 'contraction']
+    assert budgets and budgets[0] < ex.geometry.link_budget
+    assert budgets == sorted(budgets, reverse=True)
+
+
+def test_single_recovery_leg_checks_other_chain_members(chain_fake):
+    from unittest.mock import Mock
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    ex, orch = chain_fake
+    a, b = orch.drones['u1'].state, orch.drones['u2'].state
+    a.local_x_m, a.local_y_m, a.relative_altitude_m = -600., -100., 25.
+    b.local_x_m, b.local_y_m, b.relative_altitude_m = -500., -100., 25.
+    a.velocity_ned = b.velocity_ned = (0., 0., 0.)
+    orch._fanout_obstacles = Mock(return_value={})
+    orch.fleet_safety_cfg.position_error_m = 1.
+    orch.fleet_safety_cfg.hold_speed_max_mps = .5
+    problem = SwarmOrchestrator._fanout_recovery_leg_guard(orch, 'u1', (-400., -100., 25.), [])
+    assert 'u1/u2' in problem and 'corridor clearance' in problem
+
+
+def test_rejoining_aircraft_not_active_until_arrival_confirmed(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, orch = chain_fake
+    ex.in_transit = 'u1'
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    target = (-470., -100., 25.)
+
+    async def exercise():
+        arrival = asyncio.Event()
+        async def wait_at(*args, **kwargs):
+            await arrival.wait()
+            return True
+        orch._fanout_wait_at.side_effect = wait_at
+        task = asyncio.create_task(ex._launch_one('u1', target))
+        for _ in range(20):
+            if orch._fanout_wait_at.await_count:
+                break
+            await asyncio.sleep(.001)
+        assert 'u1' not in ex.active
+        assert not task.done()
+        arrival.set()
+        assert await task
+        assert 'u1' in ex.active
+    asyncio.run(exercise())
+
+
+def test_fanout_checks_each_leg_immediately_before_dispatch():
+    import asyncio
+    import time
+    from uavx.flight.fleet_safety import VehicleIdentity
+    from uavx.tests.test_fanout_executor import _bare_orchestrator, _planned_schedule
+    fleet = [VehicleIdentity('a', 1, (0., 0.))]
+    schedule = _planned_schedule(fleet, {'a': (100., 0., 20.)})
+    orch = _bare_orchestrator(fleet, {'a': 20.})
+    orch.fleet_safety_cfg.staged_departure = False
+    calls = []
+    async def dispatch(name, op, owner, *args):
+        calls.append(op)
+        return True
+    async def guard(name, target):
+        calls.append('guard')
+        return False
+    orch._dispatch = dispatch
+    assert not asyncio.run(orch._fly_fanout_vehicle('a', schedule['a'], time.monotonic(), leg_guard=guard))
+    assert calls == ['takeoff', 'guard']
+
+
+def test_side_lane_stays_clear_of_occupied_polyline(chain_fake):
+    from unittest.mock import Mock
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    a, b = orch.drones['u1'].state, orch.drones['u2'].state
+    a.local_x_m, a.local_y_m = -500., -100.
+    b.local_x_m, b.local_y_m = -500., 100.
+    ex._active_slots = Mock(side_effect=lambda: [ex._position('u1'), ex._position('u2')])
+    assert ex._side_lane_clear((-572., -100., 25.), (-572., 100., 25.))
+    assert not ex._side_lane_clear((-520., -100., 25.), (-520., 100., 25.))
