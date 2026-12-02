@@ -3860,6 +3860,14 @@ class SwarmOrchestrator:
                 if any('ekf variance' in str(item).lower() for item in
                        (getattr(getattr(drone, 'iface', None), 'failsafe_log', ()) or ())):
                     return False
+            # Ground aircraft occupy their measured position, not a vertical column.
+            from uavx.flight.staged_geometry import _point_segment
+            for name, drone in self.drones.items():
+                other = drone.state
+                if name != mover and not other.armed and other.relative_altitude_m <= .5:
+                    if _point_segment((other.local_x_m, other.local_y_m, other.relative_altitude_m),
+                                      start, target) < 2.0:
+                        return False
             for peer in peers:
                 other = self.drones[peer].state
                 if math.hypot(*other.velocity_ned) > cfg.hold_speed_max_mps:
@@ -4363,16 +4371,20 @@ class SwarmOrchestrator:
                     split = False
                     for mover in reversed(self._fanout_recovery_order(remaining, fleet)):
                         st = self.drones[mover].state
-                        if high - st.relative_altitude_m <= 1.0:
-                            continue
                         peers = [n for n in tier_names if n != mover and self.drones[n].state.armed]
-                        previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
-                            (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
-                             self.drones[n].state.relative_altitude_m)) for n in peers}
-                        if await clearance_step(mover, (st.local_x_m, st.local_y_m, high), peers, previous, advisory=True):
-                            evidence['events'].append({'event': 'HOLDER_LAYER_SPLIT', 'uav': mover})
-                            progress()
-                            split = True
+                        # The shared layer may already be the highest available tier.
+                        for altitude in (high, max(low, min_alt + 2.5)):
+                            if abs(altitude - st.relative_altitude_m) <= 1.0:
+                                continue
+                            previous = {n: math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m),
+                                (self.drones[n].state.local_x_m, self.drones[n].state.local_y_m,
+                                 self.drones[n].state.relative_altitude_m)) for n in peers}
+                            if await clearance_step(mover, (st.local_x_m, st.local_y_m, altitude), peers, previous, advisory=True):
+                                evidence['events'].append({'event': 'HOLDER_LAYER_SPLIT', 'uav': mover})
+                                progress()
+                                split = True
+                                break
+                        if split:
                             break
                     if not split and blocked_rounds >= 3:
                         report(f'No safe recovery corridor after {blocked_rounds} attempts: {last_reason}')

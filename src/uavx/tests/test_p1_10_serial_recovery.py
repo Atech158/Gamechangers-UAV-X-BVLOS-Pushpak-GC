@@ -217,3 +217,44 @@ def test_disarmed_emergency_without_fresh_position_remains_an_obstacle():
     orch.drones['a'].state.velocity_ned = (0., 0., 0.)
     orch.drones['c'].rx_age_s = lambda kind: 100. if kind == 'position' else .01
     assert 'c: emergency stale position' in orch._fanout_recovery_leg_guard('a', (0., 0., 15.), ['b'])
+
+
+def test_shared_layer_corridor_recovery_splits_down_and_lands_on_own_pads():
+    orch, commands = fake_recovery()
+    orch._staged_live_guard = lambda: None
+    a, b = orch.drones['a'].state, orch.drones['b'].state
+    a.local_x_m, a.local_y_m, a.relative_altitude_m = 0., 0., 25.
+    b.local_x_m, b.local_y_m, b.relative_altitude_m = 50., 28.24, 25.
+    b.velocity_ned = (0., 0., 0.)
+    reason = orch._fanout_recovery_leg_guard('a', (100., 0., 25.), ['b'])
+    assert '28.24 m < 30.00 m' in reason and 'vertical split 0.00 m' in reason
+    b.local_y_m = 17.94
+    orch._fanout_serial_clearance_mover = 'a'
+    reason = orch._fanout_recovery_leg_guard('a', (100., 0., 25.), ['b'])
+    assert 'serial corridor clearance 17.94 m < 22.00 m' in reason
+    orch._fanout_serial_clearance_mover = None
+    # A parked aircraft is a ground point, not a 25 m tall obstacle.
+    parked = orch.drones['c'].state
+    parked.armed = False
+    parked.local_x_m, parked.local_y_m, parked.relative_altitude_m = 50., 0., 0.
+    assert orch._fanout_recovery_leg_guard('a', (100., 0., 25.), []) is None
+    assert 'ground obstacle' in orch._fanout_recovery_leg_guard('a', (50., 0., 0.), [])
+    parked.armed = True
+
+    # Force the shared high tier, then require the recovery loop to split a holder.
+    orch.fleet_safety_cfg.recovery_tier_base_m = 0.
+    orch.fleet_safety_cfg.max_layer_alt_m = 25.5
+    for i, n in enumerate('abc'):
+        st = orch.drones[n].state
+        st.local_x_m, st.local_y_m, st.relative_altitude_m = i * 100., 30., 25.
+        st.velocity_ned = (0., 0., 0.)
+    original = orch._fanout_recovery_leg_guard
+    def blocked_until_split(*args, **kwargs):
+        if all(orch.drones[n].state.relative_altitude_m > 20 for n in 'abc'):
+            return 'a/b: serial corridor clearance 17.94 m < 22.00 m'
+        return original(*args, **kwargs)
+    orch._fanout_recovery_leg_guard = blocked_until_split
+    asyncio.run(asyncio.wait_for(orch._recover_fanout_search(list('abc')), 2))
+    assert any(e['event'] == 'HOLDER_LAYER_SPLIT' for e in orch.safety_timeline['fanout_recovery']['events'])
+    assert [n for n, op in commands if op == 'land'] == list('abc')
+    assert orch.safety_timeline['fanout_recovery']['status'] == 'COMPLETED'
