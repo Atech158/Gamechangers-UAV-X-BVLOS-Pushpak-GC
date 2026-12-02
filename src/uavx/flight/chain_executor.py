@@ -109,6 +109,8 @@ class ChainExecutor:
         self._rejoin_slots = None
         self._contraction_blocked = False
         self._lane_target = None
+        self._launch_lane_targets = {}
+        self._initial_launch = False
         self._events_path = pathlib.Path(orch.config.logging.output_dir) / 'l_chain_events.jsonl'
         self._events_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -202,6 +204,10 @@ class ChainExecutor:
                     tolerance_m=self.cfg.slot_tolerance_m):
                 return False
         while not self.orch._progress_stopped() and not self.finishing:
+            if (self._initial_launch and self.active and min(self._rotation_choice(
+                    self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0):
+                self._event('launch_deferred', vehicle=name, reason='individual_deadline')
+                return False
             if time.monotonic() >= deadline:
                 self._event('leg_refused', vehicle=name, reason='clearance timeout', target=target)
                 return False
@@ -210,7 +216,7 @@ class ChainExecutor:
                 self._event('leg_refused', vehicle=name, reason='invalid position')
                 return False
             clear, peer = self._leg_clear(name, start, target)
-            if clear and self._lane_target == target and not self._side_lane_clear(start, target):
+            if clear and (self._lane_target == target or target in self._launch_lane_targets.get(name, ())) and not self._side_lane_clear(start, target):
                 clear, peer = False, 'chain polyline'
             if clear and self._allowed(target):
                 # The proof and reservation are atomic between cooperative yields.
@@ -272,6 +278,24 @@ class ChainExecutor:
             destinations.extend([(lane_x, points[-1].position[1], self.cfg.altitude_m),
                                  (lane_x, target[1], self.cfg.altitude_m)])
             self._lane_target = destinations[-1]
+        elif (abs(target[0] - min(self.geometry.bounds[0] + 30., self.geometry.bounds[1])) < 1e-6
+              or (abs(target[1] - self.sweep_y) < 1e-6 and target[0] > self.geometry.bounds[0] + 30.)):
+            west = min(self.geometry.bounds[0] + 30., self.geometry.bounds[1])
+            offset = self.orch.config.safety.min_separation_m + 5.
+            fence = self.orch.config.safety.geofence
+            lane_x = max(fence.min_x_m, min(self.geometry.root[0] + 43., west - offset))
+            if west - lane_x < offset:
+                self._event('launch_refused', vehicle=name, reason='no side lane')
+                return False
+            destinations.append((lane_x, points[-1].position[1], self.cfg.altitude_m))
+            if abs(target[0] - west) < 1e-6:
+                destinations.append((lane_x, target[1], self.cfg.altitude_m))
+            else:
+                direction = -1. if self.sweep_y < self.geometry.root[1] else 1.
+                lane_y = self.sweep_y + direction * offset
+                destinations.extend([(lane_x, lane_y, self.cfg.altitude_m),
+                                     (target[0], lane_y, self.cfg.altitude_m)])
+            self._launch_lane_targets[name] = tuple(destinations[1:])
         destinations.append(target)
         for destination in destinations:
             if points[-1].position == destination:
@@ -289,6 +313,7 @@ class ChainExecutor:
         climb = (*points[0].position[:2], self.orch.altitude_plan.altitude(name))
         if not await self._wait_leg_clear(name, climb):
             return False
+        self.starts[name] = self.orch.mission_clock.sim_elapsed_s
         self.launched.add(name)  # a failed launch may still be airborne
         self.orch._fanout_launch_started = True
         try:
@@ -304,11 +329,11 @@ class ChainExecutor:
                                                      tolerance_m=self.cfg.slot_tolerance_m)
         finally:
             self._leg_reservations.pop(name, None)
+            self._launch_lane_targets.pop(name, None)
         if ok:
             if name not in self.active:
                 self.active.append(name)
                 self.active.sort(key=self.order.index)
-            self.starts[name] = self.orch.mission_clock.sim_elapsed_s
         self._event('launch', vehicle=name, success=bool(ok))
         return bool(ok)
 
@@ -486,6 +511,22 @@ class ChainExecutor:
         finally:
             self.orch._chain_verification_gate = None
 
+    def _rotation_choice(self, now):
+        ages = [max(0.0, now - self.starts[n]) for n in self.active]
+        speed = min(5.0, self.cfg.max_speed_mps)
+        recovery = [math.dist(self._position(n), (*self.identities[n].pad, 0.0)) / speed + 60.0
+                    for n in self.active]
+        preferred = next((i for i, n in enumerate(self.active)
+                          if self.order.index(n) >= self.next_index), 0)
+        battery = self.orch.config.safety.battery
+        sweep = self.orch.search_sweep
+        choice = select_rotation(ages, recovery, cycle_s=self.cycle_s,
+                                 endurance_s=battery.uav_max_flight_time_s,
+                                 reserve_fraction=max(.25, sweep.endurance_reserve_fraction),
+                                 critical_fraction=max(.20, battery.critical_rth_percent / 100),
+                                 inflation=self.cfg.recovery_inflation, next_index=preferred)
+        return choice
+
     async def _tick(self, now):
         import asyncio
         import time
@@ -522,19 +563,7 @@ class ChainExecutor:
             await self.rotation_task
             self.rotation_task = None
         if self.active and self.rotation_task is None:
-            ages = [max(0.0, now - self.starts[n]) for n in self.active]
-            speed = min(5.0, self.cfg.max_speed_mps)
-            recovery = [math.dist(self._position(n), (*self.identities[n].pad, 0.0)) / speed + 60.0
-                        for n in self.active]
-            preferred = next((i for i, n in enumerate(self.active)
-                              if self.order.index(n) >= self.next_index), 0)
-            battery = self.orch.config.safety.battery
-            sweep = self.orch.search_sweep
-            choice = select_rotation(ages, recovery, cycle_s=self.cycle_s,
-                                     endurance_s=battery.uav_max_flight_time_s,
-                                     reserve_fraction=max(.25, sweep.endurance_reserve_fraction),
-                                     critical_fraction=max(.20, battery.critical_rth_percent / 100),
-                                     inflation=self.cfg.recovery_inflation, next_index=preferred)
+            choice = self._rotation_choice(now)
             if choice.index is not None:
                 import asyncio
                 self.in_transit = self.active[choice.index]
@@ -639,6 +668,7 @@ class ChainExecutor:
         try:
             slots = self._slots(len(self.order))
             tasks = []
+            self._initial_launch = True
             for name, target in zip(self.order, slots):
                 if self.orch._progress_stopped():
                     reason = self.orch._stop_request or 'STOPPED'
@@ -646,6 +676,10 @@ class ChainExecutor:
                 if any(t.done() and (t.cancelled() or t.exception() is not None or t.result() is not True)
                        for t in tasks):
                     reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
+                    break
+                if self.active and min(self._rotation_choice(
+                        self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0:
+                    self._event('launch_deferred', reason='individual_deadline')
                     break
                 release = asyncio.Event()
                 self._climb_releases[name] = release
@@ -668,6 +702,7 @@ class ChainExecutor:
                 results = await asyncio.gather(*tasks, return_exceptions=True)
                 if any(result is not True for result in results):
                     reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
+            self._initial_launch = False
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             last_tick = -math.inf
