@@ -649,3 +649,57 @@ def test_chain_verification_path_checks_links_and_separation():
     assert executor._verification_gate('a', (50, 0), 15)
     assert not executor._verification_gate('a', (120, 0), 15)  # root link
     assert not executor._verification_gate('a', (90, 0), 15)  # peer separation
+
+
+def test_chain_orchestrator_accepts_verification_with_fleet_routes(tmp_path):
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    from uavx.tests.test_p1_10_official_geometry import official_manifest
+
+    cfg = load_mission_config('config/l_chain_14uav.yaml')
+    cfg.logging.output_dir = str(tmp_path / 'metrics')
+    orch = SwarmOrchestrator(cfg, sim_mode='sitl', is_smoke_test=True,
+                             custom_log_dir=str(tmp_path / 'run'), uavsim_manifest=official_manifest(14))
+    assert orch.config.strategy.name == 'l_chain'
+    assert orch.fleet_frame_routes is None
+
+
+def test_non_chain_fanout_still_rejects_verification_with_fleet_routes(tmp_path):
+    from uavx.swarm_orchestrator import SwarmOrchestrator
+    from uavx.tests.test_p1_10_official_geometry import official_manifest
+
+    cfg = load_mission_config('config/l_chain_14uav.yaml')
+    cfg.strategy.name = 'lawnmower'
+    cfg.logging.output_dir = str(tmp_path / 'metrics')
+    with pytest.raises(ValueError, match='fleet_frame_routes with perception.low_alt_verification'):
+        SwarmOrchestrator(cfg, sim_mode='sitl', is_smoke_test=True,
+                          custom_log_dir=str(tmp_path / 'run'), uavsim_manifest=official_manifest(14))
+
+
+def test_chain_hands_queued_sighting_to_verification(chain_fake):
+    import asyncio
+    from types import SimpleNamespace as NS
+    from unittest.mock import AsyncMock, Mock
+
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    ex.starts = {'u1': 0, 'u2': 0}
+    ex._move_chain = AsyncMock()
+    ex._report = Mock()
+    ex._active_slots = lambda: [ex._position(n) for n in ex.active]
+    ex._verification_gate = Mock(return_value=True)
+    candidate = NS(candidate_id='sighting', enu=ex._position('u1')[:2])
+    task = NS(status='QUEUED', refused_until_s=0, candidate_id='sighting')
+    orch.verification = NS(queue=NS(tasks={'sighting': task}), tracker=NS(items=[candidate]))
+    orch.perception_config = orch.config.perception
+    orch._verification_at_waypoint = AsyncMock()
+    ex.cycle_s = 1
+
+    async def run():
+        assert await ex._tick(1) is None
+        assert ex.verification_task is not None
+        await ex.verification_task
+
+    asyncio.run(run())
+    orch._verification_at_waypoint.assert_awaited_once_with('u1', ex.cfg.altitude_m, ['u1'])
+    assert orch._dispatch.await_count == 2
+    assert orch._chain_verification_gate is None

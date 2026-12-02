@@ -401,12 +401,14 @@ class SwarmOrchestrator:
                 # trip the unvalidated fleet_frame_routes + low_alt_verification gate.
                 # P1.7 is 1 searcher + 1 hover relay with low-alt verification: keep
                 # layered altitudes, serial waves, and in-flight separation instead.
-                # An explicit search.fleet_frame_routes: true still refuses as before.
+                # Explicit fleet routes still refuse verification for other strategies; l_chain
+                # uses ChainExecutor for its own routes and verification handoff.
                 low_alt_verification = bool(getattr(getattr(config, "perception", None), "low_alt_verification", False))
                 # Staged departure bypasses _plan_fleet_frame_routes during construction.  Preserve its
                 # low-altitude verification refusal for an explicitly requested fan-out fleet route too.
                 if (self.fleet_safety_cfg.departure == "fanout" and fleet_routes_on
-                        and low_alt_verification):
+                        and low_alt_verification
+                        and getattr(getattr(config, "strategy", None), "name", None) != "l_chain"):
                     raise ValueError("search.fleet_frame_routes with perception.low_alt_verification is not validated yet")
                 if (self.fleet_safety_cfg.departure == "fanout" and fleet_routes_on
                         and not self.fleet_safety_cfg.staged_departure):
@@ -1106,6 +1108,7 @@ class SwarmOrchestrator:
                                        for a, b in zip(points, points[1:])):
                                     logger.warning('PREDICTED %s: departure within minimum separation of parked %s', name, obstacle.name)
                     if (getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False)
+                            and getattr(getattr(self.config, 'strategy', None), 'name', None) != 'l_chain'
                             and self.search_sweep is not None):
                         self.fleet_frame_routes = None
                         wave_schedule = self._wave_fanout_schedule()
@@ -1200,6 +1203,7 @@ class SwarmOrchestrator:
                         logger.warning("%s: using nominal fanout trajectory", v.name)
                 self.staged_holding_points = points
                 if (getattr(getattr(self, 'search_config', None), 'fleet_frame_routes', False)
+                        and getattr(getattr(self.config, 'strategy', None), 'name', None) != 'l_chain'
                         and self.search_sweep is not None and self.fleet_frame_routes is None):
                     try:
                         self.fleet_frame_routes = self._plan_fleet_frame_routes(
