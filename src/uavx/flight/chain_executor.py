@@ -74,6 +74,18 @@ def root_can_reach_extent(root: tuple[float, float, float],
     return math.dist(root, (x, y, altitude_m)) <= range_m
 
 
+def return_queue_slack(margins: Sequence[float], returns: Sequence[float]) -> float:
+    """Minimum remaining deadline margin after serial earliest-deadline returns."""
+    if len(margins) != len(returns):
+        raise ValueError('margins and returns must have equal length')
+    elapsed = 0.0
+    slack = math.inf
+    for margin, duration in sorted(zip(margins, returns), key=lambda item: item[0]):
+        elapsed += duration
+        slack = min(slack, margin - elapsed)
+    return slack
+
+
 TICK_BUDGET_S = 0.05  # Wall-time budget at cooperative boundaries; safety checks always run.
 
 
@@ -93,6 +105,8 @@ class ChainExecutor:
         self.launched = set()
         self._leg_reservations = {}
         self._climb_releases = {}
+        self._launch_targets = {}
+        self._formation_complete = False
         self.starts = {}
         self.next_index = 0
         self.sweep_y = geometry.bounds[2]
@@ -168,7 +182,6 @@ class ChainExecutor:
             if reservation is not None:
                 position = self._position(peer)
                 if (not all(math.isfinite(v) for v in position)
-                        or _segment_distance(start[:2], end[:2], reservation[0][:2], reservation[1][:2]) < separation
                         or _segment_distance(start[:2], end[:2], position[:2], reservation[1][:2]) < separation):
                     return False, peer
                 continue
@@ -255,6 +268,12 @@ class ChainExecutor:
             st = self.orch.drones[self.in_transit].state
             if st.armed or st.in_air:
                 names.append(self.in_transit)
+        if self._initial_launch:
+            for name in self.order:
+                if name in self.launched and name not in names:
+                    st = self.orch.drones[name].state
+                    if st.armed or st.in_air:
+                        names.append(name)
         if not names:
             return False
         holds, closest = measured_separation_holds([self._position(n) for n in names],
@@ -337,6 +356,7 @@ class ChainExecutor:
         if not await self._wait_leg_clear(name, climb):
             return False
         self.starts[name] = self.orch.mission_clock.sim_elapsed_s
+        self._event('launch_started', vehicle=name)
         self.launched.add(name)  # a failed launch may still be airborne
         self.orch._fanout_launch_started = True
         try:
@@ -472,8 +492,6 @@ class ChainExecutor:
                    and self.orch.drones[n].state.armed is False for n in names)
 
     async def _rotate_one(self, name):
-        import asyncio
-        from uavx.mission_campaign import refresh_charge
         started = self.orch.mission_clock.sim_elapsed_s
         self.in_transit = name
         try:
@@ -515,58 +533,11 @@ class ChainExecutor:
             if self.finishing or self.orch._progress_stopped() or self.failure:
                 return
             replacement = self._ready_parked(now)
-            if replacement is None:
-                replacement = name
-            while replacement == name and not self.finishing and not self.orch._progress_stopped() and not self.failure:
-                now = self.orch.mission_clock.sim_elapsed_s
-                refresh_charge(self.campaign_cfg, vehicle, now)
-                ready = self._ready_parked(now)
-                if ready is not None:
-                    replacement = ready
-                    break
-                await asyncio.sleep(min(self.orch._tick_s(), .2))
-            if self.finishing or self.orch._progress_stopped() or self.failure:
-                return
-            ordered = sorted(self.active + [replacement], key=self.order.index)
-            self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
-            # Inserting ahead of a holder changes its slot, so wait for its
-            # earlier movement to finish before proving the new envelope.
-            if any(self.order.index(n) > self.order.index(replacement) for n in self.active):
-                while self.active and not self.finishing and not self.orch._progress_stopped() and not self.failure:
-                    if (not await self._hold_separation() and all(
-                            math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
-                            for n in self.active)):
-                        break
-                    await asyncio.sleep(min(self.orch._tick_s(), .2))
-                if self.finishing or self.orch._progress_stopped() or self.failure:
-                    return
-            # For an appended replacement, holder slots do not change. Each
-            # launch leg is checked against their current-to-slot envelopes.
             index = self.order.index(name)
-            target = self._rejoin_slots[replacement]
-            self.in_transit = replacement
-            self._initial_launch = True
-            try:
-                launched = await self._launch_one(replacement, target)
-            finally:
-                self._initial_launch = False
-            if not launched:
-                if replacement in self._deadline_deferred:
-                    state = self.orch.drones[replacement].state
-                    if state.armed or state.in_air or state.relative_altitude_m > .5:
-                        from uavx.flight.command_delivery import Owner
-                        await self.orch._dispatch(replacement, 'hold', Owner.MISSION)
-                        if replacement not in self.active:
-                            self.active.append(replacement)
-                            self.active.sort(key=self.order.index)
-                    else:
-                        self.launched.discard(replacement)
-                        self.starts.pop(replacement, None)
-                        self._deadline_deferred.discard(replacement)
-                else:
-                    self.failure = 'CHAIN_RELAUNCH_FAILED'
             self.cycle_s = max(self.cycle_s, self.orch.mission_clock.sim_elapsed_s - started)
             self.next_index = (index + 1) % len(self.order)
+            if replacement is not None:
+                await self._fill_parked(replacement)
         finally:
             self._lane_target = None
             self._rejoin_slots = None
@@ -601,9 +572,15 @@ class ChainExecutor:
         """Fill a vacant slot without waiting for another rotation."""
         import asyncio
         from uavx.flight.command_delivery import Owner
-        self.in_transit = name
         ordered = sorted(self.active + [name], key=self.order.index)
-        self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
+        slots = dict(zip(ordered, self._slots(len(ordered))))
+        now = self.orch.mission_clock.sim_elapsed_s
+        slack = self._return_slack(now, (name, now, slots[name]))
+        if slack < self.cfg.rotation_lead_s:
+            self._event('launch_capped', vehicle=name, slack_s=slack)
+            return
+        self.in_transit = name
+        self._rejoin_slots = slots
         try:
             if self.finishing or self.orch._progress_stopped():
                 return
@@ -613,12 +590,19 @@ class ChainExecutor:
                 while self.active and not self.finishing and not self.orch._progress_stopped():
                     if min(self._rotation_choice(self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0:
                         return
-                    if all(math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
-                           for n in self.active):
+                    if (not await self._hold_separation() and all(
+                            math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
+                            for n in self.active)):
                         break
                     await asyncio.sleep(min(self.orch._tick_s(), .2))
                 if self.finishing or self.orch._progress_stopped():
                     return
+            # Recheck after any wait for holders to settle.
+            now = self.orch.mission_clock.sim_elapsed_s
+            slack = self._return_slack(now, (name, now, self._rejoin_slots[name]))
+            if slack < self.cfg.rotation_lead_s:
+                self._event('launch_capped', vehicle=name, slack_s=slack)
+                return
             # Appending preserves holder slots; launch guards check their
             # current-to-slot motion envelopes before every leg.
             self._initial_launch = True
@@ -717,6 +701,37 @@ class ChainExecutor:
             return RotationChoice(index, 'individual_deadline', choice.worst_margin_s, tuple(margins))
         return choice
 
+    def _return_slack(self, now, extra=None):
+        """Budget the serial return queue, including launches still in transit."""
+        speed = min(5.0, self.cfg.max_speed_mps)
+        battery = self.orch.config.safety.battery
+        reserve = max(.25, self.orch.search_sweep.endurance_reserve_fraction)
+        critical = max(.20, battery.critical_rth_percent / 100)
+        # Evaluate the queue when the proposed launch reaches its slot.
+        transit = (math.dist(self._position(extra[0]), extra[2]) / speed
+                   if extra is not None else 0.0)
+        due_time = now + transit
+        entries = [(n, self.starts[n], self._position(n)) for n in self.active]
+        entries.extend((n, self.starts[n], slot) for n, slot in self._launch_targets.items()
+                       if n in self.starts and n not in self.active)
+        if extra is not None and extra[0] not in {entry[0] for entry in entries}:
+            entries.append(extra)
+        margins, returns = [], []
+        for name, start, position in entries:
+            estimate = math.dist(position, (*self.identities[name].pad, 0.0)) / speed + 60.0
+            margins.append(recovery_deadline(battery.uav_max_flight_time_s, estimate,
+                                            reserve, critical, self.cfg.recovery_inflation)
+                           - max(0.0, due_time - start))
+            returns.append(estimate * self.cfg.recovery_inflation)
+        return return_queue_slack(margins, returns)
+
+    def _check_formation_complete(self):
+        if (not self._formation_complete and self.order and len(self.active) == len(self.order)
+                and all(math.dist(self._position(n), slot) <= self.cfg.slot_tolerance_m
+                        for n, slot in zip(self.active, self._active_slots()))):
+            self._formation_complete = True
+            self._event('formation_complete')
+
     async def _tick(self, now):
         import asyncio
         import time
@@ -750,6 +765,7 @@ class ChainExecutor:
             await self._hold_separation()
         else:
             await self._move_chain(dt, deadline=deadline)
+        self._check_formation_complete()
         if self.failure:
             return self.failure
         if time.monotonic() >= deadline:
@@ -759,6 +775,11 @@ class ChainExecutor:
             self.rotation_task = None
         if self.rotation_task is None:
             choice = self._rotation_choice(now) if self.active else None
+            if (choice is not None and choice.reason != 'individual_deadline'
+                    and self._return_slack(now) <= self.cfg.rotation_lead_s):
+                index = min(range(len(self.active)), key=lambda i: choice.individual_margins_s[i])
+                choice = RotationChoice(index, 'staggered_return', choice.worst_margin_s,
+                                        choice.individual_margins_s)
             if (choice is not None and choice.index is not None and choice.reason == 'ordered'
                     and self.cfg.opening_sweep_defer_rotation and not self.opening_sweep_done):
                 if not self._opening_sweep_deferred:
@@ -874,24 +895,52 @@ class ChainExecutor:
         try:
             slots = self._slots(len(self.order))
             self._initial_launch = True
-            for name, target in zip(self.order, slots):
-                if self.orch._progress_stopped():
-                    reason = self.orch._stop_request or 'STOPPED'
-                    break
-                margins = (dict(zip(self.active, self._rotation_choice(
-                    self.orch.mission_clock.sim_elapsed_s).individual_margins_s))
-                    if self.active else {})
-                if margins and min(margins.values()) <= 0:
-                    self._event('launch_deferred', vehicle=name, reason='individual_deadline',
-                                margins_s=margins)
-                    break
-                self._climb_releases[name] = asyncio.Event()
-                launched = await self._launch_one(name, target)
-                self._climb_releases.pop(name, None)
-                if not launched:
-                    if name not in self._deadline_deferred:
+            launch_tasks = []
+
+            async def monitor_launch_separation():
+                while True:
+                    await self._hold_separation()
+                    await asyncio.sleep(min(self.orch._tick_s(), .2))
+
+            monitor = asyncio.create_task(monitor_launch_separation())
+            try:
+                for name, target in zip(self.order, slots):
+                    if self.orch._progress_stopped():
+                        reason = self.orch._stop_request or 'STOPPED'
+                        break
+                    now = self.orch.mission_clock.sim_elapsed_s
+                    slack = self._return_slack(now, (name, now, target))
+                    if slack < self.cfg.rotation_lead_s:
+                        self._event('launch_capped', vehicle=name, slack_s=slack)
+                        break
+                    self._climb_releases[name] = asyncio.Event()
+                    self._launch_targets[name] = target
+                    task = asyncio.create_task(self._launch_one(name, target))
+                    launch_tasks.append((name, task))
+                    release = asyncio.create_task(self._climb_releases[name].wait())
+                    try:
+                        await asyncio.wait((task, release), return_when=asyncio.FIRST_COMPLETED)
+                    finally:
+                        release.cancel()
+                        await asyncio.gather(release, return_exceptions=True)
+                    if task.done() and not task.result() and name not in self._deadline_deferred:
                         reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
-                    break
+                        break
+                results = await asyncio.gather(*(task for _, task in launch_tasks))
+                for (name, _), launched in zip(launch_tasks, results):
+                    if not launched and name not in self._deadline_deferred:
+                        reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
+                self._check_formation_complete()
+            finally:
+                monitor.cancel()
+                await asyncio.gather(monitor, return_exceptions=True)
+                for _, task in launch_tasks:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*(task for _, task in launch_tasks), return_exceptions=True)
+                for name, _ in launch_tasks:
+                    self._climb_releases.pop(name, None)
+                    self._launch_targets.pop(name, None)
             self._initial_launch = False
             # Recover interrupted airborne legs to their own pads. A vehicle
             # deferred before arming remains eligible for a later launch.
