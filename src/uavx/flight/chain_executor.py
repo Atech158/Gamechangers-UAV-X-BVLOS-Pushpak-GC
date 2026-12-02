@@ -294,7 +294,15 @@ class ChainExecutor:
                 destinations.append((lane_x, target[1], self.cfg.altitude_m))
             elif abs(target[1] - self.sweep_y) < 1e-6:
                 direction = -1. if self.sweep_y < self.geometry.root[1] else 1.
-                lane_y = self.sweep_y + direction * offset
+                candidates = (self.sweep_y + direction * offset,
+                              self.sweep_y - direction * offset)
+                lane_y = next((y for y in candidates
+                               if fence.min_y_m <= y <= fence.max_y_m
+                               and self._allowed((lane_x, y, self.cfg.altitude_m))
+                               and self._allowed((target[0], y, self.cfg.altitude_m))), None)
+                if lane_y is None:
+                    self._event('launch_refused', vehicle=name, reason='no side lane')
+                    return False
                 destinations.extend([(lane_x, lane_y, self.cfg.altitude_m),
                                      (target[0], lane_y, self.cfg.altitude_m)])
             self._launch_lane_targets[name] = tuple(destinations)

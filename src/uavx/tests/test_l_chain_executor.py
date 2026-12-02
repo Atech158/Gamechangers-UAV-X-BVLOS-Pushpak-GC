@@ -768,6 +768,35 @@ def test_initial_western_launch_uses_outside_lane(chain_fake):
     assert points[-1] == target
 
 
+@pytest.mark.parametrize('sweep_y, expected_y', [(-500., -475.), (500., 475.)])
+def test_initial_horizontal_lane_inside_fence_at_sweep_edges(chain_fake, sweep_y, expected_y):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, orch = chain_fake
+    ex.sweep_y = sweep_y
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    target = (-300., sweep_y, 25.)
+    assert asyncio.run(ex._launch_one('u1', target))
+    points = [p.position for p in orch._fly_fanout_vehicle.await_args.args[1].trajectory.points]
+    assert (-572., expected_y, 25.) in points
+    assert (-300., expected_y, 25.) in points
+    assert abs(expected_y - sweep_y) >= orch.config.safety.min_separation_m + 5.
+    assert all(ex._allowed(point) for point in points)
+
+
+def test_initial_horizontal_lane_refused_without_full_clearance(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, orch = chain_fake
+    ex.sweep_y = 0.
+    orch.config.safety.geofence.min_y_m = -20.
+    orch.config.safety.geofence.max_y_m = 20.
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    assert not asyncio.run(ex._launch_one('u1', (-300., 0., 25.)))
+    orch._fly_fanout_vehicle.assert_not_awaited()
+    assert 'no side lane' in ex._events_path.read_text()
+
+
 def test_initial_lane_blocked_waits(chain_fake):
     import asyncio
     from unittest.mock import Mock
