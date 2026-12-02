@@ -1,0 +1,219 @@
+{
+ "mission_dir": "evidence/P1.10-10UAV-STAGEB-16B/mission",
+ "termination_reason": "SEARCH_COMPLETE",
+ "wall_s": 618.147,
+ "sim_s": 1165.124,
+ "rtf_mean": 1.885,
+ "frame_coverage": {
+  "cells_total": 3300,
+  "cells_observed": 3300,
+  "fraction_observed": 1.0,
+  "cells_revisited": 2516,
+  "revisit_count": 5974,
+  "accepted_frames": 9412,
+  "rejected_frames": {
+   "pose_sync": 2,
+   "geofence": 82862,
+   "altitude": 24289
+  }
+ },
+ "coverage_cells_area_m2_assumed_2m_cells": 13200,
+ "coverage_of_1km2_pct": 1.32,
+ "camera_detections": 0,
+ "frames_in": 116565,
+ "reports_created": 0,
+ "report_status": {
+  "WITHIN_DEADLINE": 0,
+  "LATE": 0,
+  "PENDING": 0,
+  "EVIDENCE_MISSING": 0,
+  "INVALID_TIMELINE": 0
+ },
+ "report_latency_max_s": null,
+ "report_latency_mean_s": null,
+ "completed_pois": 0,
+ "total_pois": 0,
+ "packets_generated": 0,
+ "packets_delivered": 0,
+ "comms_downtime_s": 0.0,
+ "relay_reallocations": 0,
+ "min_sep_m": 22.24,
+ "max_alt_m": 39.71,
+ "max_speed_mps": 4.88,
+ "safety": "COMPLIANT",
+ "safety_violations": 0,
+ "geofence_violations": 0,
+ "battery_critical_rth_count": 0,
+ "no_uav_zero_charge_violation": true,
+ "failsafe_events": [],
+ "per_uav": {
+  "ardupilot_iris_gimbal_0": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.601,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.41,
+   "companion_hb_max_sim_gap_s": 2.459,
+   "min_battery_pct": 49.2,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-573.043",
+    "32.939"
+   ]
+  },
+  "ardupilot_iris_gimbal_1": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.601,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.446,
+   "companion_hb_max_sim_gap_s": 2.676,
+   "min_battery_pct": 32.4,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-528.444",
+    "-2.421"
+   ]
+  },
+  "ardupilot_iris_gimbal_2": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.605,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.434,
+   "companion_hb_max_sim_gap_s": 2.605,
+   "min_battery_pct": 30.5,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-565.992",
+    "40.063"
+   ]
+  },
+  "ardupilot_iris_gimbal_3": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.617,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.309,
+   "companion_hb_max_sim_gap_s": 1.855,
+   "min_battery_pct": 23.5,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-573.117",
+    "-37.819"
+   ]
+  },
+  "ardupilot_iris_gimbal_4": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.601,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.305,
+   "companion_hb_max_sim_gap_s": 1.827,
+   "min_battery_pct": 26.3,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-558.941",
+    "47.143"
+   ]
+  },
+  "ardupilot_iris_gimbal_5": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.605,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.402,
+   "companion_hb_max_sim_gap_s": 2.411,
+   "min_battery_pct": 20.9,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-551.886",
+    "-59.025"
+   ]
+  },
+  "ardupilot_iris_gimbal_6": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.609,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.401,
+   "companion_hb_max_sim_gap_s": 2.406,
+   "min_battery_pct": 48.4,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-548.453",
+    "-2.389"
+   ]
+  },
+  "ardupilot_iris_gimbal_7": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.604,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.308,
+   "companion_hb_max_sim_gap_s": 1.849,
+   "min_battery_pct": 45.1,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-538.452",
+    "-2.356"
+   ]
+  },
+  "ardupilot_iris_gimbal_8": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.601,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.319,
+   "companion_hb_max_sim_gap_s": 1.914,
+   "min_battery_pct": 52.8,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-606.028",
+    "-3.076"
+   ]
+  },
+  "ardupilot_iris_gimbal_9": {
+   "samples": 1213,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 0.611,
+   "telemetry_sample_gap_max_s": 0.547,
+   "companion_hb_max_wall_gap_s": 0.329,
+   "companion_hb_max_sim_gap_s": 1.972,
+   "min_battery_pct": 51.1,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-558.399",
+    "-2.413"
+   ]
+  }
+ },
+ "console_counts": {
+  "link_lost": 0,
+  "failsafe_triggered": 0,
+  "battery_rth": 0,
+  "relay_on_station": 2,
+  "recovery_confirmed": 1,
+  "escalation": 4
+ },
+ "relay_planned_connectivity_lines": [
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_0] Relay connectivity on the planned path: 28% connected (without relays 0%), longest gap 337 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_1] Relay connectivity on the planned path: 45% connected (without relays 0%), longest gap 152 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_2] Relay connectivity on the planned path: 50% connected (without relays 0%), longest gap 98 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_3] Relay connectivity on the planned path: 26% connected (without relays 0%), longest gap 250 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_4] Relay connectivity on the planned path: 12% connected (without relays 0%), longest gap 380 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_5] Relay connectivity on the planned path: 0% connected (without relays 0%), longest gap 1031 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_6] Relay connectivity on the planned path: 0% connected (without relays 0%), longest gap 1026 m, worst carry unbounded sim-s",
+  "10:39:29 [INFO] (uavx.swarm_orchestrator) [ardupilot_iris_gimbal_7] Relay connectivity on the planned path: 0% connected (without relays 0%), longest gap 595 m, worst carry unbounded sim-s"
+ ]
+}

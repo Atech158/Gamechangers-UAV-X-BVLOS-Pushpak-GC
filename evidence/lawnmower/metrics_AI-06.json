@@ -1,0 +1,210 @@
+{
+ "mission_dir": "evidence/UAVSIM-AI-06/run_007_20261202_015349_IST",
+ "termination_reason": "SEARCH_BUDGET_EXHAUSTED",
+ "wall_s": 1780.997,
+ "sim_s": 2065.862,
+ "rtf_mean": 1.16,
+ "frame_coverage": {
+  "cells_total": 250000,
+  "cells_observed": 59558,
+  "fraction_observed": 0.238,
+  "cells_revisited": 17207,
+  "revisit_count": 20946,
+  "accepted_frames": 9251,
+  "rejected_frames": {
+   "pose_sync": 68,
+   "geofence": 140682,
+   "altitude": 56687
+  }
+ },
+ "coverage_cells_area_m2_assumed_2m_cells": 238232,
+ "coverage_of_1km2_pct": 23.82,
+ "camera_detections": 3,
+ "frames_in": 206688,
+ "reports_created": 58,
+ "report_status": {
+  "WITHIN_DEADLINE": 0,
+  "LATE": 58,
+  "PENDING": 0,
+  "EVIDENCE_MISSING": 0,
+  "INVALID_TIMELINE": 0
+ },
+ "report_latency_max_s": 761.1,
+ "report_latency_mean_s": 407.909,
+ "completed_pois": 0,
+ "total_pois": 0,
+ "packets_generated": 0,
+ "packets_delivered": 0,
+ "comms_downtime_s": 0.0,
+ "relay_reallocations": 0,
+ "min_sep_m": 30.75,
+ "max_alt_m": 39.74,
+ "max_speed_mps": 4.85,
+ "safety": "COMPLIANT",
+ "safety_violations": 0,
+ "geofence_violations": 0,
+ "battery_critical_rth_count": 1,
+ "no_uav_zero_charge_violation": true,
+ "failsafe_events": [],
+ "per_uav": {
+  "ardupilot_iris_gimbal_0": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.0,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.336,
+   "companion_hb_max_sim_gap_s": 1.2,
+   "min_battery_pct": 48.6,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-573.073",
+    "-37.687"
+   ]
+  },
+  "ardupilot_iris_gimbal_1": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.336,
+   "companion_hb_max_sim_gap_s": 1.202,
+   "min_battery_pct": 34.6,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-551.92",
+    "-58.969"
+   ]
+  },
+  "ardupilot_iris_gimbal_2": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.001,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.338,
+   "companion_hb_max_sim_gap_s": 1.2,
+   "min_battery_pct": 20.9,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-615.085",
+    "-51.921"
+   ]
+  },
+  "ardupilot_iris_gimbal_3": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.329,
+   "companion_hb_max_sim_gap_s": 1.2,
+   "min_battery_pct": 49.5,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-573.106",
+    "32.984"
+   ]
+  },
+  "ardupilot_iris_gimbal_4": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.34,
+   "companion_hb_max_sim_gap_s": 1.202,
+   "min_battery_pct": 19.5,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-608.482",
+    "47.546"
+   ]
+  },
+  "ardupilot_iris_gimbal_5": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.327,
+   "companion_hb_max_sim_gap_s": 1.202,
+   "min_battery_pct": 32.7,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-551.892",
+    "54.103"
+   ]
+  },
+  "ardupilot_iris_gimbal_6": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.332,
+   "companion_hb_max_sim_gap_s": 1.202,
+   "min_battery_pct": 50.1,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-608.429",
+    "-82.338"
+   ]
+  },
+  "ardupilot_iris_gimbal_7": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.335,
+   "companion_hb_max_sim_gap_s": 1.202,
+   "min_battery_pct": 32.9,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-605.988",
+    "-14.955"
+   ]
+  },
+  "ardupilot_iris_gimbal_8": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.338,
+   "companion_hb_max_sim_gap_s": 1.2,
+   "min_battery_pct": 31.3,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-558.461",
+    "-2.329"
+   ]
+  },
+  "ardupilot_iris_gimbal_9": {
+   "samples": 3535,
+   "link_up_pct": 100.0,
+   "hb_age_max_s": 1.003,
+   "telemetry_sample_gap_max_s": 1.317,
+   "companion_hb_max_wall_gap_s": 1.335,
+   "companion_hb_max_sim_gap_s": 1.202,
+   "min_battery_pct": 33.5,
+   "final_phase": "LANDED_DISARMED",
+   "final_armed": "0",
+   "final_xy": [
+    "-606.061",
+    "14.974"
+   ]
+  }
+ },
+ "console_counts": {
+  "link_lost": 0,
+  "failsafe_triggered": 0,
+  "battery_rth": 2,
+  "relay_on_station": 0,
+  "recovery_confirmed": 3,
+  "escalation": 10
+ },
+ "relay_planned_connectivity_lines": []
+}

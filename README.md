@@ -1,3 +1,5 @@
+> **Stage 2 submission:** see [SUBMISSION_README.md](SUBMISSION_README.md) (evidence classes, results, videos, weights, adapter, configs) and [REPRODUCE_SUBMISSION.md](REPRODUCE_SUBMISSION.md). Tag `stage2-submission`.
+
 # UAV-X-BVLOS-TECHFEST
 
 ## DEMO1 vertical slice (M001 + ArUco + disturbance console)

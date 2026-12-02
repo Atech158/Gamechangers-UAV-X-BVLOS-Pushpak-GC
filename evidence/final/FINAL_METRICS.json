@@ -1,0 +1,585 @@
+{
+ "generated": "2026-12-02 IST",
+ "notes": [
+  "Class A = ASEE research simulator with synthetic perception; Class B = lightweight sim of production controller, OFFLINE SYNTHETIC; Class C = Webots+ArduPilot SITL, the only full-physics evidence.",
+  "Strongest chain Webots evidence = RUN23 at e478ef5. Submission source 9fcb36f was NOT flown in Webots (RUN24 held); it was evaluated in lightsim only.",
+  "No disturbance was injected in any Webots chain run; disturbance results exist only in lightsim panel tests (088146b).",
+  "Non-chain reference (lawnmower, Webots): STAGEB-16B db50b89 100% of 13,200 m2 strip = 1.32% of 1 km2, 0 POIs; UAVSIM-AI-06 4c00f9d 23.82% coverage, 58 reports all LATE; LAWNMOWER-FINAL-01 fe0d75d 1.32%, 0 POIs (see ~/grokbot_runs/submission/lawnmower/STATUS.md)."
+ ],
+ "metrics": {
+  "1_mission_completion_rate_pct": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "10/10 synthetic POIs received on time = 100%; evaluator overall success=False (coverage_complete failed)",
+    "method": "result.poi_received/poi_total; result.success, result.failures"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "flight_summary.mission_completion_rate_pct=null (0/0 POIs configured)"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "mission_metrics.mission_completion_rate_pct=null; completed_pois 0 / total_pois 0 (no POI list in config); termination CHAIN_RELAUNCH_FAILED"
+   }
+  ],
+  "2_mission_completion_time_s": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "3468.5 s (end_reason COMPLETED, all 14 grounded)",
+    "method": "result.t_end"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "Not completed: terminated CHAIN_RELAUNCH_FAILED at 5416.6 sim-s",
+    "method": "summary.simulated_s, termination_reason"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim fix2_aa6f4aa (rolling-recharge WIP, dev branch)",
+    "source_commit": "aa6f4aa",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/fix2_aa6f4aa.out + fix2_aa6f4aa/flight_summary.json",
+    "scenario": "baseline",
+    "value": "Not completed: terminated CHAIN_RELAUNCH_FAILED at 2325.6 sim-s",
+    "method": "summary.simulated_s"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "Not completed: terminated CHAIN_RELAUNCH_FAILED; elapsed 2944.774 s (wall_clock_duration_s), sim_mission_duration_s 2037.453 s, RTF mean 0.692",
+    "method": "mission_metrics fields as logged"
+   }
+  ],
+  "3_priority_weighted_score": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "no priority-weighted score field in ASEE result"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "priority_weighted_score=null"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "priority_weighted_score=null (N/A, no POIs)"
+   }
+  ],
+  "4_packet_delivery_ratio_pct": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED as packet PDR (POI report receipt 10/10 = 100%)",
+    "method": "result.poi_received/poi_detected"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "packet_delivery_status=UNDEFINED_NO_PACKETS"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "total_packets_generated=0 -> packet_delivery_status UNDEFINED_NO_PACKETS"
+   }
+  ],
+  "5_communication_latency_ms": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "POI detection->GCS receipt: mean 1045 ms, max 1500 ms",
+    "method": "result.latency_det_to_rx_mean/max x1000"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "0 packets; no reports"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "DTN hop latency NOT EVALUATED (0 packets; logged 0.00 ms is a no-data default). Detection-to-GCS report latency: mean 32,926 ms, max 95,703 ms; 2/8 within 10 s deadline, 6 LATE (hop model, bandwidth assumed)",
+    "method": "detection_to_gcs.latency_mean_s/latency_max_s/status_counts x1000"
+   }
+  ],
+  "6_connectivity_availability_pct": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "100% (fleet_uptime_frac 1.0, min individual uptime 1.0, 0 interruption events)",
+    "method": "result.fleet_uptime_frac, indiv_uptime_min"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "lightsim has no RF link model output used for availability"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "100.0% for each of 14 UAVs (MAVLink GCS/companion link only; mesh relay graph NOT EVALUATED)",
+    "method": "per UAV: telemetry samples after first heartbeat with heartbeat_age_s <= 5.0 s / samples (run_metrics.py -> metrics_RUN23.json)"
+   }
+  ],
+  "7_communication_downtime_s": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "0.0 s",
+    "method": "result.fleet_downtime_s"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "0.0 s (logged; no link model)",
+    "method": "comms_downtime_s"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "0.0 s (logged; 0 link-lost events, no link disturbance injected)",
+    "method": "comms_downtime_s; console count 'link lost'=0"
+   }
+  ],
+  "8_relay_reallocations": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "no field"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "0",
+    "method": "relay_reallocations"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "0 (no failures to trigger reallocation; active_relays_count 0)",
+    "method": "relay_reallocations"
+   }
+  ],
+  "9_recovery_time_s": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "no failure injected in reference run"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "total_failure_events=0, so average_recovery_time_s=0.0 is a no-data default"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "panel lightsim run_expiry (disturbance injection, 14 UAV)",
+    "source_commit": "088146b (test/panel-on-ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/panel/PANEL_TEST_ON_CURRENT.md; ~/grokbot_runs/panel_test/run_expiry/",
+    "scenario": "disturbance",
+    "value": "Disturbance clearance (not node recovery): PACKET_LOSS 60 s -> COMPLETED 60.2 s after apply; COMMS_OUTAGE 30 s -> COMPLETED 30.2 s after apply",
+    "method": "completed_time_s - applied_time_s from panel API"
+   }
+  ],
+  "10_network_reconfiguration_efficiency": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "-"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "-"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "no reconfiguration events"
+   }
+  ],
+  "11_performance_after_uav_link_failures": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "reference run is nominal (no disturbance)"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "NOT EVALUATED",
+    "method": "no disturbance injected in RUN23"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "panel lightsim run_expiry (disturbance injection, 14 UAV)",
+    "source_commit": "088146b (test/panel-on-ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/panel/PANEL_TEST_ON_CURRENT.md; ~/grokbot_runs/panel_test/run_expiry/",
+    "scenario": "disturbance",
+    "value": "EMERGENCY_TASK dispatched to UAV1 at T+903.6 s; PACKET_LOSS (50%/60 s, UAV5) and COMMS_OUTAGE (30 s, 28 links) applied and expired; UAV_FAILURE (UAV5, T+1317.6 s) -> full-fleet recall DISTURBANCE_FAILURE (known limitation), all landed own pad, 0 safety stops, min sep 42.1 m; 7/14 had launched",
+    "method": "panel injector results + summary"
+   }
+  ],
+  "12_collision_count": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "0 (collision_events 0, crashes 0, separation_events 0)",
+    "method": "evaluator trajectory"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "0 (no safety violations; run24)",
+    "method": "total_safety_violations"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "0 (collision_risks 0; but safety_compliance=UNVERIFIED because speed_samples_evaluated=0)",
+    "method": "mission_metrics collision_risks / safety summary"
+   }
+  ],
+  "13_min_inter_uav_separation_m": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "20.567 m (limit 20 m)",
+    "method": "result.min_separation_m"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "42.05 m (run24); 22.89 m (fix2_aa6f4aa)",
+    "method": "summary.min_pairwise_airborne_3d.distance_m"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "30.51 m (limit 20 m)",
+    "method": "min_inter_uav_separation_m"
+   }
+  ],
+  "14_area_coverage_pct": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "95.495% (38,198/40,000 5 m cells; NE corner 0%)",
+    "method": "result.cells_covered/cells_total"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "2.37% (5,916/250,000 2 m cells)",
+    "method": "search_coverage.fraction_observed"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim fix2_aa6f4aa (rolling-recharge WIP, dev branch)",
+    "source_commit": "aa6f4aa",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/fix2_aa6f4aa.out + fix2_aa6f4aa/flight_summary.json",
+    "scenario": "baseline",
+    "value": "8.10% (fix2_aa6f4aa, WIP)",
+    "method": "search_coverage.fraction_observed"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "2.65% (6,627/250,000 2 m cells; 13,224 accepted frames)",
+    "method": "frame_coverage.cells_observed/cells_total from logged accepted camera footprints"
+   }
+  ],
+  "15_unique_pois_detected_verified_reported": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "SYNTHETIC: 10 detected / 0 verified (no confirmation stage) / 10 reported on time; 5 false reports",
+    "method": "result.poi_detected, poi_verified, poi_on_time, false_reports"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "0 / 0 / 0",
+    "method": "pois_reported=[]"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "8 object reports with verified evidence delivered to GCS (1 duplicate report); camera 'detections' counter 0; unique ground-truth POIs NOT EVALUATED (no POI list, no hidden ground truth used)",
+    "method": "detection_to_gcs.reports_created, duplicate_reports; camera.detections"
+   }
+  ],
+  "16_uavs_safely_recovered": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "14/14 (not_recovered 0, unsafe_landings 0)",
+    "method": "result.not_recovered"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "14/14 landed on own pad (run24, fix2)",
+    "method": "recovery_by_vehicle, all_landed_own_pad"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "14/14 ended LANDED/DISARMED at own pads (final telemetry within ~0.2 m of pad). 13 via mission fan-in; UAV11 isolated after autopilot NATIVE_RTL/OPERATOR_TAKEOVER in SEARCH, disarmed at its pad 21:41:14 IST. Console: 'Recovery confirmed: every vehicle landed and disarmed.' Caveat: post-mission rtl_seq_run23.log (21:44 IST teardown) records a manual disarm step for SITL id 11; safety_compliance UNVERIFIED.",
+    "method": "final row per fleet_telemetry CSV + mission_console.log"
+   }
+  ],
+  "17_battery_failsafe_count": [
+   {
+    "evidence_class": "A",
+    "class_label": "ASEE strategy evaluation (research model, SYNTHETIC perception, nominal)",
+    "run_id": "GCSEQ:nominal_official:screening:230100 (ordered_rotation_continuation_extra, rules 5fdd68a64de3c463)",
+    "source_commit": "ASEE workspace ~/pushpak-asee-complete (not a git commit of mission code)",
+    "evidence_path": "/home/azureuser/pushpak-asee-complete/reports/l_shape_opening_20261201/ordered_rotation_continuation_extra_results.json (+ ORDERED_ROTATION_STRATEGY.md)",
+    "scenario": "baseline",
+    "value": "0 (reserve_events 0, endurance_events 0)",
+    "method": "evaluator"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim run24_9fcb36f_full",
+    "source_commit": "9fcb36f",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/run24_9fcb36f_full/{summary.json,flight_summary.json}",
+    "scenario": "baseline",
+    "value": "0 (run24, fix2)",
+    "method": "battery_rth_events; battery_critical_rth_count"
+   },
+   {
+    "evidence_class": "B",
+    "class_label": "Lightweight production-controller sim (OFFLINE SYNTHETIC, not SITL/Webots acceptance)",
+    "run_id": "lightsim diag_ceiling_46a0775 (diagnostic only, not a candidate)",
+    "source_commit": "46a0775",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/lightsim/diag_ceiling_46a0775.out",
+    "scenario": "baseline",
+    "value": "9 battery RTH + critical events (UAV5-13); fast-launch ceiling diagnostic, rejected",
+    "method": "safety_events/battery_critical_rth_count"
+   },
+   {
+    "evidence_class": "C",
+    "class_label": "Webots + ArduPilot SITL flight (genuine full-physics)",
+    "run_id": "UAVSIM-LCHAIN-01 RUN23 (mission dir run_022_20261202_205210_IST, 14 UAV, 20:52-21:41 IST 2 Dec)",
+    "source_commit": "e478ef5 (dev/ai-strategy)",
+    "evidence_path": "/home/azureuser/grokbot_runs/pipeline/logs/UAVSIM-LCHAIN-01/run23/mission_metrics.json (+ mission_console.log, run_022_*/fleet_telemetry, metrics_RUN23.json)",
+    "scenario": "baseline",
+    "value": "0 (battery_critical_rth_count 0, battery_critical_events 0; ArduPilot BATT_FS_*_ACT=0, companion monitor)",
+    "method": "mission_metrics"
+   }
+  ]
+ }
+}
