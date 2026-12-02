@@ -4322,7 +4322,7 @@ class SwarmOrchestrator:
             if not final_wave:
                 # A blocked packed wave must not hide a clear outer aircraft.
                 # Replan each candidate alone and retain all live release gates.
-                for name in self._fanout_recovery_order(remaining, fleet)[:1]:
+                for name in (self._fanout_recovery_order(remaining, fleet) if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain' else self._fanout_recovery_order(remaining, fleet)[:1]):
                     for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
                         st = self.drones[name].state
                         current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
@@ -4346,7 +4346,7 @@ class SwarmOrchestrator:
                 if not final_wave:
                     # Recheck a single aircraft against a 22 m 3D corridor.
                     # The same guard remains active throughout execution.
-                    for name in self._fanout_recovery_order(remaining, fleet)[:1]:
+                    for name in (self._fanout_recovery_order(remaining, fleet) if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain' else self._fanout_recovery_order(remaining, fleet)[:1]):
                         self._fanout_serial_clearance_mover = name
                         for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
                             st = self.drones[name].state
