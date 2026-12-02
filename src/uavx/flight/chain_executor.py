@@ -92,6 +92,7 @@ class ChainExecutor:
         self.active = []
         self.launched = set()
         self._leg_reservations = {}
+        self._climb_releases = {}
         self.starts = {}
         self.next_index = 0
         self.sweep_y = geometry.bounds[2]
@@ -291,7 +292,13 @@ class ChainExecutor:
         self.launched.add(name)  # a failed launch may still be airborne
         self.orch._fanout_launch_started = True
         try:
-            ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic(), leg_guard=self._wait_leg_clear)
+            def climbed():
+                release = self._climb_releases.get(name)
+                if release is not None:
+                    release.set()
+
+            ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic(),
+                                                    leg_guard=self._wait_leg_clear, climb_complete=climbed)
             if ok:
                 ok = await self.orch._fanout_wait_at(name, target, self.orch.fleet_safety_cfg.climb_timeout_wall_s,
                                                      tolerance_m=self.cfg.slot_tolerance_m)
@@ -636,12 +643,26 @@ class ChainExecutor:
                 if self.orch._progress_stopped():
                     reason = self.orch._stop_request or 'STOPPED'
                     break
-                tasks.append(asyncio.create_task(self._launch_one(name, target)))
-                await asyncio.sleep(0)
-                if tasks[-1].done() and (tasks[-1].cancelled() or
-                                         tasks[-1].exception() is not None or
-                                         tasks[-1].result() is not True):
+                if any(t.done() and (t.cancelled() or t.exception() is not None or t.result() is not True)
+                       for t in tasks):
                     reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
+                    break
+                release = asyncio.Event()
+                self._climb_releases[name] = release
+                task = asyncio.create_task(self._launch_one(name, target))
+                tasks.append(task)
+                while not release.is_set() and not task.done():
+                    pending = [t for t in tasks if not t.done()]
+                    climbed = asyncio.create_task(release.wait())
+                    await asyncio.wait([*pending, climbed], return_when=asyncio.FIRST_COMPLETED)
+                    climbed.cancel()
+                    await asyncio.gather(climbed, return_exceptions=True)
+                    if any(t.done() and (t.cancelled() or t.exception() is not None or t.result() is not True)
+                           for t in tasks):
+                        reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
+                        break
+                self._climb_releases.pop(name, None)
+                if reason != 'COMPLETED':
                     break
             if tasks:
                 results = await asyncio.gather(*tasks, return_exceptions=True)
