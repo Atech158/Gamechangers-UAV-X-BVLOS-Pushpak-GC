@@ -1026,3 +1026,79 @@ def test_initial_clearance_timeout_is_deferred(chain_fake):
     assert not asyncio.run(asyncio.wait_for(ex._wait_leg_clear('u1', (-500., 0., 25.)), 1.))
     assert 'u1' in ex._deadline_deferred
     assert 'clearance timeout' in ex._events_path.read_text()
+
+
+def test_parked_replacement_launches_before_holders_finish_respacing(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex.active = ['u1']
+    ex.launched = {'u1'}
+    ex.starts['u1'] = 0.
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-470., -70., 25.)])
+    ex._launch_one = AsyncMock(return_value=True)
+    assert ex._position('u1') != (-520., 0., 25.)
+    asyncio.run(asyncio.wait_for(ex._fill_parked('u2'), .5))
+    ex._launch_one.assert_awaited_once_with('u2', (-470., -70., 25.))
+
+
+def test_fanout_clearance_timeout_is_deferred_for_chain(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, orch = chain_fake
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    async def blocked(*args, **kwargs):
+        kwargs['clearance_timeout']()
+        return False
+    orch._fly_fanout_vehicle.side_effect = blocked
+    assert not asyncio.run(ex._launch_one('u1', (-520., 0., 25.)))
+    assert 'u1' in ex._deadline_deferred
+    assert 'fanout clearance timeout' in ex._events_path.read_text()
+
+
+def test_fanout_clearance_timeout_callback_does_not_stop_mission():
+    import asyncio
+    import time
+    from uavx.flight.fleet_safety import VehicleIdentity
+    from uavx.tests.test_fanout_executor import _bare_orchestrator, _planned_schedule
+    fleet = [VehicleIdentity('a', 1, (0., 0.))]
+    orch = _bare_orchestrator(fleet, {'a': 20.})
+    schedule = _planned_schedule(fleet, {'a': (100., 0., 20.)})
+    orch.fleet_safety_cfg.climb_timeout_wall_s = 0.
+    callbacks = []
+    assert not asyncio.run(orch._fly_fanout_vehicle(
+        'a', schedule['a'], time.monotonic(), clearance_timeout=lambda: callbacks.append('deferred')))
+    assert callbacks == ['deferred']
+    assert not orch._stop_request
+
+
+def test_launch_reservation_blocks_holder_motion_envelope(chain_fake):
+    from unittest.mock import Mock
+    ex, orch = chain_fake
+    ex.active = ['u2']
+    peer = orch.drones['u2'].state
+    peer.local_x_m, peer.local_y_m = -500., -50.
+    ex._active_slots = Mock(return_value=[(-500., 50., 25.)])
+    assert ex._leg_clear('u1', (-550., 0., 25.), (-450., 0., 25.)) == (False, 'u2')
+
+
+def test_parked_insertion_waits_for_changed_holder_slot(chain_fake):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex.active = ['u2']
+    ex.launched = {'u2'}
+    ex.starts['u2'] = 0.
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-400., -70., 25.)])
+    ex._rotation_choice = Mock(return_value=SimpleNamespace(individual_margins_s=(100.,)))
+    ex._launch_one = AsyncMock(return_value=True)
+
+    async def exercise():
+        task = asyncio.create_task(ex._fill_parked('u1'))
+        await asyncio.sleep(.01)
+        ex._launch_one.assert_not_awaited()
+        orch.drones['u2'].state.local_x_m = -400.
+        await asyncio.wait_for(task, .5)
+        ex._launch_one.assert_awaited_once()
+    asyncio.run(exercise())

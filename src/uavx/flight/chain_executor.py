@@ -343,8 +343,13 @@ class ChainExecutor:
                 if release is not None:
                     release.set()
 
+            def clearance_timeout():
+                self._deadline_deferred.add(name)
+                self._event('launch_deferred', vehicle=name, reason='fanout clearance timeout')
+
             ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic(),
-                                                    leg_guard=self._wait_leg_clear, climb_complete=climbed)
+                                                    leg_guard=self._wait_leg_clear, climb_complete=climbed,
+                                                    clearance_timeout=clearance_timeout)
             if ok:
                 ok = await self.orch._fanout_wait_at(name, target, self.orch.fleet_safety_cfg.climb_timeout_wall_s,
                                                      tolerance_m=self.cfg.slot_tolerance_m)
@@ -488,15 +493,19 @@ class ChainExecutor:
                 await asyncio.sleep(min(self.orch._tick_s(), .2))
             if self.finishing or self.orch._progress_stopped() or self.failure:
                 return
-            # Reserve the returning member's slot before opening the lane.
-            while self.active and not self.finishing and not self.orch._progress_stopped() and not self.failure:
-                if (not await self._hold_separation() and all(
-                        math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
-                        for n in self.active)):
-                    break
-                await asyncio.sleep(min(self.orch._tick_s(), .2))
-            if self.finishing or self.orch._progress_stopped() or self.failure:
-                return
+            # Inserting ahead of a holder changes its slot, so wait for its
+            # earlier movement to finish before proving the new envelope.
+            if any(self.order.index(n) > self.order.index(replacement) for n in self.active):
+                while self.active and not self.finishing and not self.orch._progress_stopped() and not self.failure:
+                    if (not await self._hold_separation() and all(
+                            math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
+                            for n in self.active)):
+                        break
+                    await asyncio.sleep(min(self.orch._tick_s(), .2))
+                if self.finishing or self.orch._progress_stopped() or self.failure:
+                    return
+            # For an appended replacement, holder slots do not change. Each
+            # launch leg is checked against their current-to-slot envelopes.
             index = self.order.index(name)
             target = self._rejoin_slots[replacement]
             self.in_transit = replacement
@@ -535,15 +544,22 @@ class ChainExecutor:
         ordered = sorted(self.active + [name], key=self.order.index)
         self._rejoin_slots = dict(zip(ordered, self._slots(len(ordered))))
         try:
-            while self.active and not self.finishing and not self.orch._progress_stopped():
-                if min(self._rotation_choice(self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0:
-                    return
-                if all(math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
-                       for n in self.active):
-                    break
-                await asyncio.sleep(min(self.orch._tick_s(), .2))
             if self.finishing or self.orch._progress_stopped():
                 return
+            # An insertion before a holder changes its slot; settle first so
+            # a previous command cannot leave the newly checked envelope.
+            if any(self.order.index(n) > self.order.index(name) for n in self.active):
+                while self.active and not self.finishing and not self.orch._progress_stopped():
+                    if min(self._rotation_choice(self.orch.mission_clock.sim_elapsed_s).individual_margins_s) <= 0:
+                        return
+                    if all(math.dist(self._position(n), self._rejoin_slots[n]) <= self.cfg.slot_tolerance_m
+                           for n in self.active):
+                        break
+                    await asyncio.sleep(min(self.orch._tick_s(), .2))
+                if self.finishing or self.orch._progress_stopped():
+                    return
+            # Appending preserves holder slots; launch guards check their
+            # current-to-slot motion envelopes before every leg.
             self._initial_launch = True
             try:
                 ok = await self._launch_one(name, self._rejoin_slots[name])
