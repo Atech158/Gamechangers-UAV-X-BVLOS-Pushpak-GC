@@ -212,14 +212,14 @@ def test_name_and_sysid_selection_keep_given_order():
 
 
 @pytest.mark.parametrize("selection, message", [
-    (11, "at most 10"), ("1,2,3,4,5,6,7,8,9,10,11", "at most 10"), (0, "at least 1"),
+    (15, "at most 14"), ("1,2,3,4,5,6,7,8,9,10,11,12,13,14,15", "at most 14"), (0, "at least 1"),
     ("1,1", "repeats"), ("ardupilot_iris_gimbal_9", "not found"),
 ])
 def test_invalid_selections_rejected(selection, message):
     m = load_uavsim_manifest(fleet_manifest(n=8))
     with pytest.raises(ValueError, match=message):
         select_uavsim_vehicles(m, selection)
-    assert MAX_FLEET_VEHICLES == 10
+    assert MAX_FLEET_VEHICLES == 14
 
 
 def test_count_beyond_manifest_rejected():
@@ -472,3 +472,9 @@ def test_vehicle_disconnect_mid_mission_does_not_retarget_others(cfg, tmp_path, 
     assert orch.vehicle_outcomes == {"ardupilot_iris_gimbal_2": "OPERATOR_TAKEOVER"}
     assert orch._active_vehicle_ids() == ["ardupilot_iris_gimbal_0", "ardupilot_iris_gimbal_1",
                                           "ardupilot_iris_gimbal_3"]
+
+
+def test_binding_accepts_fourteen_vehicles():
+    manifest = load_uavsim_manifest(fleet_manifest(n=14))
+    assert len(select_uavsim_vehicles(manifest, 14)) == 14
+    assert len(select_uavsim_vehicles(manifest, ','.join(str(i) for i in range(1, 15)))) == 14

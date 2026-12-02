@@ -83,7 +83,7 @@ def _reject_shared_identity(chosen: Sequence[UAVSimVehicle], everyone: Sequence[
                 validate_fleet_identity([c, o])
 
 
-MAX_FLEET_VEHICLES = 10  # Binding limit; flight planning and all safety gates still apply.
+MAX_FLEET_VEHICLES = 14  # Competition maximum; planning and safety gates still apply.
 
 
 def world_origin_from_manifest(manifest: UAVSimManifest) -> Tuple[float, float]:
