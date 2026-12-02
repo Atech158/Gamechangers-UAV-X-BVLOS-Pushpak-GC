@@ -507,18 +507,17 @@ class ChainExecutor:
             self._event('contraction_error', error=repr(exc))
             self.failure = 'CHAIN_EXECUTION_FAILED'
         confirmed = True
-        for name in names:
+        if names:
             try:
-                await self.orch._recover_fanout_search([name])
-                landed = await self._confirm([name])
+                # Fan-in needs the complete airborne fleet as holders. It still
+                # serializes l-chain releases and verifies each landing.
+                await self.orch._recover_fanout_search(names)
+                confirmed = await self._confirm(names)
             except Exception as exc:
-                self._event('recovery_error', vehicle=name, error=repr(exc))
-                landed = False
-            if not landed:
+                self._event('recovery_error', vehicles=names, error=repr(exc))
                 confirmed = False
-                break  # do not release another aircraft past an unconfirmed recovery
-            if name in self.active:
-                self.active.remove(name)
+            if confirmed:
+                self.active = [name for name in self.active if name not in names]
         if names:
             try:
                 if not await self._confirm(list(reversed(names))):
