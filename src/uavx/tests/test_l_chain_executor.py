@@ -606,6 +606,35 @@ def test_config_altitude_flows_to_plan_takeoff_and_monitor():
     assert 'layer 25.0 + 1.5' in event.args[2]
     assert orch._interrupt_climbs.await_args.args[0][0][2] == 'ALTITUDE_OVERSHOOT'
 
+    # A returning vehicle can legitimately be above its launch layer while
+    # another takeoff runs the same fleet-wide safety tick.
+    orch.climb_status['u'] = 'RETURNING'
+    orch._hop_safety_event.reset_mock()
+    asyncio.run(SwarmOrchestrator._takeoff_safety_tick(orch, {}))
+    orch._hop_safety_event.assert_not_called()
+
+
+def test_rotation_claims_return_before_recovery_yields(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    ex.starts = {'u1': 0., 'u2': 0.}
+    ex._deadline_deferred = {'u2'}
+    orch.climb_status = {'u1': 'CLIMBED', 'u2': 'CLIMBED'}
+    seen = []
+
+    async def recover(names):
+        seen.append((names[0], orch.climb_status[names[0]]))
+        await asyncio.sleep(0)
+
+    orch._recover_fanout_search = recover
+    ex._confirm = AsyncMock(return_value=True)
+    ex.finishing = True
+    asyncio.run(ex._rotate_one('u1'))
+    assert seen == [('u2', 'RETURNING'), ('u1', 'RETURNING')]
+    assert orch.climb_status == {'u1': 'LANDED', 'u2': 'LANDED'}
+
 
 def test_blocked_leg_clearance_times_out(chain_fake):
     import asyncio
