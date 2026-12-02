@@ -91,6 +91,7 @@ class ChainExecutor:
         self.order = list(self.identities)
         self.active = []
         self.launched = set()
+        self._leg_reservations = {}
         self.starts = {}
         self.next_index = 0
         self.sweep_y = geometry.bounds[2]
@@ -150,11 +151,19 @@ class ChainExecutor:
         """Conservatively check the horizontal leg against peer motion envelopes."""
         from uavx.flight.fleet_safety import _segment_distance
         slots = dict(zip(self.active, self._active_slots())) if self.active else {}
-        separation = self.orch.config.safety.min_separation_m
+        separation = max(22.0, self.orch.config.safety.min_separation_m)
         for peer, drone in self.orch.drones.items():
             if peer == name:
                 continue
             state = drone.state
+            reservation = self._leg_reservations.get(peer)
+            if reservation is not None:
+                position = self._position(peer)
+                if (not all(math.isfinite(v) for v in position)
+                        or _segment_distance(start[:2], end[:2], reservation[0][:2], reservation[1][:2]) < separation
+                        or _segment_distance(start[:2], end[:2], position[:2], reservation[1][:2]) < separation):
+                    return False, peer
+                continue
             if not (getattr(state, 'armed', False) or getattr(state, 'in_air', False)):
                 continue
             position = self._position(peer)
@@ -182,6 +191,14 @@ class ChainExecutor:
         import asyncio
         import time
         deadline = time.monotonic() + self.orch.fleet_safety_cfg.climb_timeout_wall_s
+        previous = self._leg_reservations.get(name)
+        if previous is not None:
+            # Keep the old corridor reserved until arrival is measured, including
+            # when fanout search's own optional arrival wait is disabled.
+            if not await self.orch._fanout_wait_at(
+                    name, previous[1], self.orch.fleet_safety_cfg.climb_timeout_wall_s,
+                    tolerance_m=self.cfg.slot_tolerance_m):
+                return False
         while not self.orch._progress_stopped() and not self.finishing:
             if time.monotonic() >= deadline:
                 self._event('leg_refused', vehicle=name, reason='clearance timeout', target=target)
@@ -194,6 +211,8 @@ class ChainExecutor:
             if clear and self._lane_target == target and not self._side_lane_clear(start, target):
                 clear, peer = False, 'chain polyline'
             if clear and self._allowed(target):
+                # The proof and reservation are atomic between cooperative yields.
+                self._leg_reservations[name] = (start, target)
                 return True
             if not self._allowed(target):
                 self._event('leg_refused', vehicle=name, target=target)
@@ -270,10 +289,13 @@ class ChainExecutor:
             return False
         self.launched.add(name)  # a failed launch may still be airborne
         self.orch._fanout_launch_started = True
-        ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic(), leg_guard=self._wait_leg_clear)
-        if ok:
-            ok = await self.orch._fanout_wait_at(name, target, self.orch.fleet_safety_cfg.climb_timeout_wall_s,
-                                                 tolerance_m=self.cfg.slot_tolerance_m)
+        try:
+            ok = await self.orch._fly_fanout_vehicle(name, single, time.monotonic(), leg_guard=self._wait_leg_clear)
+            if ok:
+                ok = await self.orch._fanout_wait_at(name, target, self.orch.fleet_safety_cfg.climb_timeout_wall_s,
+                                                     tolerance_m=self.cfg.slot_tolerance_m)
+        finally:
+            self._leg_reservations.pop(name, None)
         if ok:
             if name not in self.active:
                 self.active.append(name)
@@ -533,13 +555,22 @@ class ChainExecutor:
         self.orch._mission_phase = 'SEARCH'
         try:
             slots = self._slots(len(self.order))
+            tasks = []
             for name, target in zip(self.order, slots):
                 if self.orch._progress_stopped():
                     reason = self.orch._stop_request or 'STOPPED'
                     break
-                if not await self._launch_one(name, target):
+                tasks.append(asyncio.create_task(self._launch_one(name, target)))
+                await asyncio.sleep(0)
+                if tasks[-1].done() and (tasks[-1].cancelled() or
+                                         tasks[-1].exception() is not None or
+                                         tasks[-1].result() is not True):
                     reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
                     break
+            if tasks:
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+                if any(result is not True for result in results):
+                    reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             last_tick = -math.inf

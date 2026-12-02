@@ -624,3 +624,9 @@ def test_initial_failed_launch_stops_before_next_vehicle(chain_fake):
     result = asyncio.run(ex.run())
     assert result == 'CHAIN_LAUNCH_FAILED'
     ex._launch_one.assert_awaited_once()
+
+
+def test_reserved_unarmed_departure_blocks_crossing_leg(chain_fake):
+    ex, _ = chain_fake
+    ex._leg_reservations['u2'] = ((0., -30., 25.), (0., 30., 25.))
+    assert ex._leg_clear('u1', (-30., 0., 25.), (30., 0., 25.)) == (False, 'u2')
