@@ -121,7 +121,9 @@ perception:
 
   aruco_dict_name: DICT_4X4_50
   verify_max_alt_m: 16.5
-  low_alt_verification: false
+  low_alt_verification: true
+  verify_divert_alt_m: 15.0
+  verification_timeout_s: 30.0
   detect_max_pose_age_s: 1.5
 
   object_detection_enabled: true

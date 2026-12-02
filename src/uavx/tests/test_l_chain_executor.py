@@ -630,3 +630,22 @@ def test_reserved_unarmed_departure_blocks_crossing_leg(chain_fake):
     ex, _ = chain_fake
     ex._leg_reservations['u2'] = ((0., -30., 25.), (0., 30., 25.))
     assert ex._leg_clear('u1', (-30., 0., 25.), (30., 0., 25.)) == (False, 'u2')
+
+
+def test_chain_verification_path_checks_links_and_separation():
+    from types import SimpleNamespace as NS
+    from uavx.flight.chain_executor import ChainExecutor
+
+    executor = ChainExecutor.__new__(ChainExecutor)
+    def drone(x, y, z=25):
+        return NS(state=NS(local_x_m=x, local_y_m=y, relative_altitude_m=z, armed=True, in_air=True))
+    executor.orch = NS(drones={'a': drone(50, 0), 'b': drone(100, 0)},
+                       config=NS(safety=NS(min_separation_m=20)),
+                       _positions_fresh=lambda ids: {i: True for i in ids})
+    executor.active = ['a', 'b']
+    executor.in_transit = None
+    executor.geometry = NS(root=(0, 0, 0), root_range=100, link_budget=95)
+    executor._allowed = lambda point: True
+    assert executor._verification_gate('a', (50, 0), 15)
+    assert not executor._verification_gate('a', (120, 0), 15)  # root link
+    assert not executor._verification_gate('a', (90, 0), 15)  # peer separation

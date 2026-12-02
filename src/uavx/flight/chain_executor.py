@@ -98,6 +98,7 @@ class ChainExecutor:
         self.direction = 1
         self.in_transit = None
         self.rotation_task = None
+        self.verification_task = None
         self.failure = None
         self.finishing = False
         self.cycle_s = cfg.rotation_cycle_estimate_s
@@ -430,6 +431,54 @@ class ChainExecutor:
             self._rejoin_slots = None
             self.in_transit = None
 
+    def _verification_gate(self, name, target_xy, altitude):
+        """Prove the straight leg against live chain neighbors and traffic."""
+        if name not in self.active or self.in_transit is not None:
+            return False
+        start = self._position(name)
+        end = (*target_xy, altitude)
+        if not all(math.isfinite(v) for v in (*start, *end)) or not self._allowed(end):
+            return False
+        if not all(self.orch._positions_fresh(list(self.orch.drones)).values()):
+            return False
+        index = self.active.index(name)
+        neighbors = [(self.geometry.root if index == 0 else self._position(self.active[index - 1]),
+                      min(self.geometry.root_range, self.geometry.link_budget) if index == 0
+                      else self.geometry.link_budget)]
+        if index + 1 < len(self.active):
+            neighbors.append((self._position(self.active[index + 1]), self.geometry.link_budget))
+        if any(not all(math.isfinite(v) for v in peer) or
+               max(math.dist(start, peer), math.dist(end, peer)) > limit
+               for peer, limit in neighbors):
+            return False
+        delta = tuple(b - a for a, b in zip(start, end))
+        length2 = sum(v * v for v in delta)
+        separation = max(22.0, self.orch.config.safety.min_separation_m)
+        for peer, drone in self.orch.drones.items():
+            if peer == name or not (drone.state.armed or drone.state.in_air):
+                continue
+            point = self._position(peer)
+            if not all(math.isfinite(v) for v in point):
+                return False
+            t = (max(0.0, min(1.0, sum((p - a) * d for p, a, d in
+                                              zip(point, start, delta)) / length2)) if length2 else 0.0)
+            if math.dist(point, tuple(a + t * d for a, d in zip(start, delta))) < separation:
+                return False
+        return True
+
+    async def _verify_one(self, name):
+        import asyncio
+        from uavx.flight.command_delivery import Owner
+        self.orch._chain_verification_gate = self._verification_gate
+        try:
+            timeout = 2 * self.orch.perception_config.verification_timeout_s + 10.0
+            await asyncio.wait_for(self.orch._verification_at_waypoint(name, self.cfg.altitude_m, [name]), timeout)
+        except asyncio.TimeoutError:
+            await self.orch._dispatch(name, 'hold', Owner.MISSION)
+            self.failure = 'CHAIN_VERIFICATION_TIMEOUT'
+        finally:
+            self.orch._chain_verification_gate = None
+
     async def _tick(self, now):
         import asyncio
         import time
@@ -447,6 +496,14 @@ class ChainExecutor:
             return 'CHAIN_LIVE_GUARD'
         if time.monotonic() >= deadline:
             return 'CHAIN_TICK_BUDGET_EXCEEDED'
+        if self.verification_task is not None:
+            if self.verification_task.done():
+                await self.verification_task
+                self.verification_task = None
+                if self.failure:
+                    return self.failure
+            else:
+                return None
         dt = 1.0 if self._last_tick is None else max(0.0, now - self._last_tick)
         self._last_tick = now
         await self._move_chain(dt, deadline=deadline)
@@ -476,6 +533,25 @@ class ChainExecutor:
                 self.in_transit = self.active[choice.index]
                 self.rotation_task = asyncio.create_task(self._rotate_one(self.in_transit))
                 self._event('rotation', vehicle=self.in_transit, reason=choice.reason)
+            elif (getattr(self.orch, 'verification', None) is not None
+                  and any(t.status == 'QUEUED' and t.refused_until_s <= now
+                          for t in self.orch.verification.queue.tasks.values())
+                  and all(math.dist(self._position(n), slot) <= self.cfg.slot_tolerance_m
+                          for n, slot in zip(self.active, self._active_slots()))):
+                altitude = min(self.cfg.altitude_m, self.orch.perception_config.verify_max_alt_m,
+                               self.orch.perception_config.verify_divert_alt_m or self.cfg.altitude_m)
+                candidates = {c.candidate_id: c for c in self.orch.verification.tracker.items}
+                eligible = [(n, candidates[t.candidate_id]) for t in self.orch.verification.queue.tasks.values()
+                            if t.status == 'QUEUED' and t.refused_until_s <= now and t.candidate_id in candidates
+                            for n in self.active
+                            if self._verification_gate(n, candidates[t.candidate_id].enu, altitude)]
+                if eligible:
+                    from uavx.flight.command_delivery import Owner
+                    for name in self.active:
+                        if not await self.orch._dispatch(name, 'hold', Owner.MISSION):
+                            return 'CHAIN_COMMAND_FAILED'
+                    name, _ = min(eligible, key=lambda pair: math.dist(self._position(pair[0])[:2], pair[1].enu))
+                    self.verification_task = asyncio.create_task(self._verify_one(name))
         return None
 
     async def _contract(self):
@@ -588,6 +664,12 @@ class ChainExecutor:
             self._event('execution_error', error=repr(exc))
         finally:
             self.finishing = True
+            if self.verification_task is not None:
+                self.verification_task.cancel()
+                try:
+                    await self.verification_task
+                except asyncio.CancelledError:
+                    pass
             if self.rotation_task is not None:
                 # Recovery must finish before another recovery is started.
                 try:

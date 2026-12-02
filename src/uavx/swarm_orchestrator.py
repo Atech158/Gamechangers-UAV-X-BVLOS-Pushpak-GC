@@ -8417,6 +8417,10 @@ class SwarmOrchestrator:
 
     def _verification_path(self, u_id, target_xy, altitude, ceiling):
         """Refuse missing or stale airborne traffic, including isolated vehicles."""
+        chain_gate = getattr(self, "_chain_verification_gate", None)
+        if chain_gate is not None and not chain_gate(u_id, target_xy, altitude):
+            self._verification_path_reason = "chain link or separation budget"
+            return None
         if self._predictive_warn():
             st = self.drones[u_id].state
             start = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
