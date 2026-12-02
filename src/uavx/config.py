@@ -426,6 +426,8 @@ class LChainConfig:
     sweep_speed_mps: float = 3.1
     max_speed_mps: float = 5.0
     slot_tolerance_m: float = 6.0
+    sweep_advance_tolerance_m: float = 15.0
+    opening_sweep_defer_rotation: bool = True
     launch_spacing_s: float = 15.0
     recovery_inflation: float = 1.35
     rotation_cycle_estimate_s: float = 130.0
@@ -730,7 +732,11 @@ def load_mission_config(
     chain = LChainConfig()
     if (raw.get("strategy") or {}).get("name", "lawnmower") == "l_chain":
         chain_raw = raw.get("l_chain") or {}
-        chain = LChainConfig(**{key: float(value) for key, value in chain_raw.items()})
+        defer = chain_raw.get("opening_sweep_defer_rotation", True)
+        if not isinstance(defer, bool):
+            raise ValueError("invalid or unsafe l_chain configuration")
+        chain = LChainConfig(**{key: (value if key == "opening_sweep_defer_rotation" else float(value))
+                                for key, value in chain_raw.items()})
         selection = (raw.get("flight_backend") or {}).get("uavsim_vehicles")
         selectors = str(selection).split(",") if selection is not None else []
         vals = (*vars(chain).values(), safety.min_separation_m, safety.max_flight_speed_mps,
@@ -743,6 +749,7 @@ def load_mission_config(
                 or not 0 < chain.sweep_speed_mps <= 3.1
                 or not 0 < chain.max_speed_mps <= min(5.0, safety.max_flight_speed_mps)
                 or not 0 < chain.slot_tolerance_m <= 6.0
+                or chain.sweep_advance_tolerance_m < chain.slot_tolerance_m
                 or chain.launch_spacing_s < 15.0 or chain.recovery_inflation < 1.35
                 or chain.rotation_cycle_estimate_s <= 0
                 or safety.min_separation_m < 20.0

@@ -97,6 +97,8 @@ class ChainExecutor:
         self.next_index = 0
         self.sweep_y = geometry.bounds[2]
         self.direction = 1
+        self.opening_sweep_done = False
+        self._opening_sweep_deferred = False
         self.in_transit = None
         self.rotation_task = None
         self.verification_task = None
@@ -378,11 +380,16 @@ class ChainExecutor:
             return False
         slots = targets if targets is not None else self._active_slots()
         settled = all(math.dist(p, t) <= self.cfg.slot_tolerance_m for p, t in zip(positions, slots))
-        if advance and settled and self.in_transit is None:
+        sweep_settled = all(math.dist(p, t) <= self.cfg.sweep_advance_tolerance_m
+                            for p, t in zip(positions, slots))
+        if advance and sweep_settled and self.in_transit is None:
             ymin, ymax = self.geometry.bounds[2:]
             proposed = self.sweep_y + self.direction * min(1.0, max(0.0, dt)) * self.cfg.sweep_speed_mps
             if proposed >= ymax:
                 proposed, self.direction = ymax, -1
+                if not self.opening_sweep_done:
+                    self.opening_sweep_done = True
+                    self._event('opening_sweep_complete', sweep_y=proposed)
             elif proposed <= ymin:
                 proposed, self.direction = ymin, 1
             self.sweep_y = proposed
@@ -752,6 +759,12 @@ class ChainExecutor:
             self.rotation_task = None
         if self.rotation_task is None:
             choice = self._rotation_choice(now) if self.active else None
+            if (choice is not None and choice.index is not None and choice.reason == 'ordered'
+                    and self.cfg.opening_sweep_defer_rotation and not self.opening_sweep_done):
+                if not self._opening_sweep_deferred:
+                    self._event('opening_sweep_defer_ordered', vehicle=self.active[choice.index])
+                    self._opening_sweep_deferred = True
+                choice = None
             if choice is not None and choice.index is not None:
                 import asyncio
                 self.in_transit = self.active[choice.index]
@@ -900,6 +913,9 @@ class ChainExecutor:
                     self._deadline_deferred.discard(name)
             self.active.sort(key=self.order.index)
             search_start = None
+            if not self.active and not self.opening_sweep_done:
+                self.opening_sweep_done = True
+                self._event(opening_sweep_complete, sweep_y=self.sweep_y)
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             coverage = getattr(self.orch, 'frame_coverage', None)

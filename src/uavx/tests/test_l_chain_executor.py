@@ -271,6 +271,7 @@ def test_chain_rotation_order_and_individual_override(chain_fake, starts, cycle,
     ex.active = ['u1', 'u2']
     ex.starts = starts
     ex.cycle_s = cycle
+    ex.opening_sweep_done = True
     ex._move_chain = AsyncMock(return_value=True)
     async def exercise():
         release = asyncio.Event()
@@ -1230,3 +1231,106 @@ def test_later_fresh_recovery_confirmation_supersedes_initial_timeout(chain_fake
     ex._confirm = AsyncMock(side_effect=[False, True])
     assert asyncio.run(ex._recover_all())
     assert ex._confirm.await_count == 2
+
+
+def test_opening_sweep_defers_only_ordered_rotation(chain_fake):
+    import asyncio
+    import json
+    from unittest.mock import AsyncMock, Mock
+    from uavx.flight.chain_executor import RotationChoice
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    ex.starts = {'u1': 0., 'u2': 0.}
+    ex._move_chain = AsyncMock()
+    ex._ready_parked = Mock(return_value=None)
+    ex._rotate_one = AsyncMock()
+    ordered = RotationChoice(0, 'ordered', -1., (100., 100.))
+    ex._rotation_choice = Mock(return_value=ordered)
+
+    async def exercise():
+        await ex._tick(1.)
+        await ex._tick(2.)
+        assert ex.rotation_task is None
+        ex._rotation_choice.return_value = RotationChoice(0, 'individual_deadline', -1., (0., 100.))
+        await ex._tick(3.)
+        assert ex.in_transit == 'u1'
+        await ex.rotation_task
+        ex.rotation_task = None
+        ex.in_transit = None
+        ex._rotation_choice = Mock(wraps=type(ex)._rotation_choice.__get__(ex))
+        ex.battery_rotation_requests = {'u2'}
+        await ex._tick(4.)
+        assert ex.in_transit == 'u2'
+        await ex.rotation_task
+        ex.rotation_task = None
+        ex.in_transit = None
+        ex.opening_sweep_done = True
+        ex._rotation_choice = Mock(return_value=ordered)
+        await ex._tick(5.)
+        assert ex.in_transit == 'u1'
+        await ex.rotation_task
+    asyncio.run(exercise())
+    events = [json.loads(line)['event'] for line in ex._events_path.read_text().splitlines()]
+    assert events.count('opening_sweep_defer_ordered') == 1
+
+
+@pytest.mark.parametrize('error, hold, advances', [(10., False, True), (20., False, False), (10., True, False)])
+def test_sweep_advance_tolerance_and_hold(chain_fake, error, hold, advances):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex.active = ['u1']
+    pos = ex._position('u1')
+    ex._slots = Mock(return_value=[(pos[0] + error, pos[1], pos[2])])
+    ex._hold_separation = AsyncMock(return_value=hold)
+    old = ex.sweep_y
+    asyncio.run(ex._move_chain())
+    assert (ex.sweep_y > old) is advances
+    assert ex.cfg.slot_tolerance_m == 6.
+    if error == 10. and not hold:
+        assert orch._dispatch.await_count == 1  # Still outside the assembly tolerance.
+
+
+def test_opening_sweep_completes_at_upper_bound(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    ex, _ = chain_fake
+    ex.active = ['u1']
+    ex.sweep_y = ex.geometry.bounds[3] - 1.
+    ex._slots = Mock(return_value=[ex._position('u1')])
+    ex._hold_separation = AsyncMock(return_value=False)
+    asyncio.run(ex._move_chain())
+    assert ex.opening_sweep_done and ex.sweep_y == ex.geometry.bounds[3]
+    assert ex.direction == -1
+    assert 'opening_sweep_complete' in ex._events_path.read_text()
+
+
+@pytest.mark.parametrize('field,value', [('sweep_advance_tolerance_m', 5.),
+                                         ('sweep_advance_tolerance_m', float('nan')),
+                                         ('opening_sweep_defer_rotation', 'false')])
+def test_new_chain_config_rejects_invalid_values(tmp_path, field, value):
+    import yaml
+    with open('config/l_chain_14uav.yaml') as f:
+        raw = yaml.safe_load(f)
+    raw['l_chain'][field] = value
+    path = tmp_path / 'mission.yaml'
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match='unsafe l_chain'):
+        load_mission_config(path)
+
+
+def test_opening_sweep_deferral_can_be_disabled(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    from uavx.flight.chain_executor import RotationChoice
+    ex, _ = chain_fake
+    ex.active = ['u1']
+    ex.cfg.opening_sweep_defer_rotation = False
+    ex._rotation_choice = Mock(return_value=RotationChoice(0, 'ordered', -1., (1.,)))
+    ex._move_chain = AsyncMock()
+    ex._rotate_one = AsyncMock()
+    async def exercise():
+        await ex._tick(1.)
+        assert ex.in_transit == 'u1'
+        await ex.rotation_task
+    asyncio.run(exercise())
