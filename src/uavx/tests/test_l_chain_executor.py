@@ -295,8 +295,8 @@ def test_chain_run_reports_unconfirmed_recovery_and_excludes_failed_launch(chain
     orch._fly_fanout_vehicle.side_effect = [False, True]
     result = asyncio.run(ex.run())
     assert result == 'RECOVERY_UNCONFIRMED'
-    assert ex.active == ['u2']
-    orch._recover_fanout_search.assert_awaited_once_with(['u2'])
+    assert ex.active == []
+    orch._recover_fanout_search.assert_awaited_once_with(['u1'])
     assert orch._confirm_fleet_recovery.await_count == 2
 
 
@@ -600,3 +600,27 @@ def test_config_altitude_flows_to_plan_takeoff_and_monitor():
     assert event.args[1] == 'CLIMB_ALTITUDE_OVERSHOOT'
     assert 'layer 25.0 + 1.5' in event.args[2]
     assert orch._interrupt_climbs.await_args.args[0][0][2] == 'ALTITUDE_OVERSHOOT'
+
+
+def test_blocked_leg_clearance_times_out(chain_fake):
+    import asyncio
+    from unittest.mock import Mock
+    ex, orch = chain_fake
+    orch.fleet_safety_cfg.climb_timeout_wall_s = .005
+    ex._leg_clear = Mock(return_value=(False, 'peer'))
+    ex._allowed = Mock(return_value=True)
+    ex._hold_separation = __import__('unittest.mock', fromlist=['AsyncMock']).AsyncMock()
+    assert not asyncio.run(ex._wait_leg_clear('u1', (-500., 0., 25.)))
+    assert 'clearance timeout' in ex._events_path.read_text()
+
+
+def test_initial_failed_launch_stops_before_next_vehicle(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-500., 0., 25.)])
+    ex._launch_one = AsyncMock(return_value=False)
+    ex._recover_all = AsyncMock(return_value=True)
+    result = asyncio.run(ex.run())
+    assert result == 'CHAIN_LAUNCH_FAILED'
+    ex._launch_one.assert_awaited_once()

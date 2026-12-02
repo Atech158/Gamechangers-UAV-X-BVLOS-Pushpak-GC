@@ -180,7 +180,12 @@ class ChainExecutor:
 
     async def _wait_leg_clear(self, name, target):
         import asyncio
+        import time
+        deadline = time.monotonic() + self.orch.fleet_safety_cfg.climb_timeout_wall_s
         while not self.orch._progress_stopped() and not self.finishing:
+            if time.monotonic() >= deadline:
+                self._event('leg_refused', vehicle=name, reason='clearance timeout', target=target)
+                return False
             start = self._position(name)
             if not all(math.isfinite(v) for v in start):
                 self._event('leg_refused', vehicle=name, reason='invalid position')
@@ -533,7 +538,9 @@ class ChainExecutor:
                 if self.orch._progress_stopped():
                     reason = self.orch._stop_request or 'STOPPED'
                     break
-                await self._launch_one(name, target)
+                if not await self._launch_one(name, target):
+                    reason = self.orch._stop_request or 'CHAIN_LAUNCH_FAILED'
+                    break
             if not self.active and reason == 'COMPLETED':
                 reason = 'CHAIN_NO_VEHICLES'
             last_tick = -math.inf

@@ -6,7 +6,9 @@ pose timestamps must use the same clock as image timestamps.
 import math
 from collections import Counter
 
-from uavx.perception.camera_pipeline import decode_frame, FrameRejected, camera_off_nadir_deg, project_pixel_to_ground
+import numpy as np
+
+from uavx.perception.camera_pipeline import validate_frame, FrameRejected, camera_off_nadir_deg, project_pixel_to_ground
 
 
 def sweep_coverage_extent(area, geofence):
@@ -54,7 +56,7 @@ class FrameCoverage:
         if self.topics.get(frame.uav_id) != frame.topic:
             return reject('camera_identity')
         try:
-            decode_frame(frame)
+            validate_frame(frame)
         except (FrameRejected, ValueError):
             return reject('invalid_image')
         if not math.isfinite(frame.stamp_s) or frame.stamp_s <= self._last_frame.get(frame.uav_id, -math.inf):
@@ -80,25 +82,29 @@ class FrameCoverage:
         except ValueError:
             return reject('footprint')
         # Count cell centres inside the convex footprint and the configured geofence.
-        imin = max(0, math.floor((min(p[0] for p in polygon) - x0) / self.cell_m))
-        imax = min(self.nx, math.ceil((max(p[0] for p in polygon) - x0) / self.cell_m))
-        jmin = max(0, math.floor((min(p[1] for p in polygon) - y0) / self.cell_m))
-        jmax = min(self.ny, math.ceil((max(p[1] for p in polygon) - y0) / self.cell_m))
-        for i in range(imin, imax):
-            for j in range(jmin, jmax):
-                x = x0 + (i + .5)*self.cell_m
-                y = y0 + (j + .5)*self.cell_m
-                if x > x1 or y > y1:
-                    continue
-                cross = [(polygon[(k+1)%4][0]-polygon[k][0])*(y-polygon[k][1]) -
-                         (polygon[(k+1)%4][1]-polygon[k][1])*(x-polygon[k][0]) for k in range(4)]
-                if all(c >= -1e-9 for c in cross) or all(c <= 1e-9 for c in cross):
-                    if (i, j) in self.last and frame.stamp_s - self.last[(i, j)] >= self.min_revisit_interval:
-                        self.revisits[(i, j)] += 1
-                        self.last[(i, j)] = frame.stamp_s
-                    elif (i, j) not in self.last:
-                        self.last[(i, j)] = frame.stamp_s
-                    self.count[(i, j)] += 1
+        imin = min(self.nx, max(0, math.floor((min(p[0] for p in polygon) - x0) / self.cell_m)))
+        imax = max(0, min(self.nx, math.ceil((max(p[0] for p in polygon) - x0) / self.cell_m)))
+        jmin = min(self.ny, max(0, math.floor((min(p[1] for p in polygon) - y0) / self.cell_m)))
+        jmax = max(0, min(self.ny, math.ceil((max(p[1] for p in polygon) - y0) / self.cell_m)))
+        # Allocate only the footprint's bounding box, never the whole coverage grid.
+        x = x0 + (np.arange(imin, imax)[:, None] + .5) * self.cell_m
+        y = y0 + (np.arange(jmin, jmax)[None, :] + .5) * self.cell_m
+        positive = np.ones((imax - imin, jmax - jmin), dtype=bool)
+        negative = positive.copy()
+        for k in range(4):
+            a, b = polygon[k], polygon[(k + 1) % 4]
+            cross = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])
+            positive &= cross >= -1e-9
+            negative &= cross <= 1e-9
+        rows, cols = np.nonzero((positive | negative) & (x <= x1) & (y <= y1))
+        for row, col in zip(rows.tolist(), cols.tolist()):
+            key = (imin + row, jmin + col)
+            if key in self.last and frame.stamp_s - self.last[key] >= self.min_revisit_interval:
+                self.revisits[key] += 1
+                self.last[key] = frame.stamp_s
+            elif key not in self.last:
+                self.last[key] = frame.stamp_s
+            self.count[key] += 1
         self._last_frame[frame.uav_id] = frame.stamp_s
         self.accepted += 1
         return True

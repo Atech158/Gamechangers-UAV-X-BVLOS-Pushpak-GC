@@ -166,10 +166,10 @@ class DetectionReportingService:
         if self.object_worker is None:
             return
         try:
-            if getattr(self, "object_report_enabled", False):
-                self._cache_object_frame(result.observation.observation_id, result.frame_bgr)
-            self.object_worker.submit(result.frame_bgr, FrameRef(
+            submitted = self.object_worker.submit(result.frame_bgr, FrameRef(
                 result.observation.observation_id, frame.uav_id, frame.seq, frame.stamp_s, frame.width, frame.height, pose))
+            if submitted is not False and getattr(self, "object_report_enabled", False):
+                self._cache_object_frame(result.observation.observation_id, result.frame_bgr)
         except Exception:  # noqa: BLE001
             self.object_errors += 1
 

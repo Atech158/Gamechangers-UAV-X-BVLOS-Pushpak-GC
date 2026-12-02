@@ -210,3 +210,18 @@ def test_card_evidence_path_is_reportlink_not_the_legacy_relay_packet_queue():
     assert net.gcs.is_confirmed(p.packet_id)
     assert net.relay.pending_packets == [] and net.relay.delivered_packets == []
     assert net.relay.gcs_acked_packet_ids == set()
+
+
+def test_tick_reuses_graph_and_rebuilds_after_position_change():
+    from unittest.mock import patch
+    net = Net({f'U{i}': (-300.0, float(i), 20.0) for i in range(14)})
+    for i in range(14):
+        p, blob = packet(marker=i, uav=f'U{i}')
+        net.link.submit(p, blob, net.t)
+    with patch.object(net.link, '_distance', wraps=net.link._distance) as distance:
+        net.link.tick(net.t)
+        # 15 nodes: exactly one directed graph, rather than one per queued report.
+        assert distance.call_count == 15 * 14
+    net.pos['U0'] = (10000., 0., 20.)
+    graph = net.link._graph(net.link._positions())
+    assert not graph['U0'][net.gcs_node].is_connected

@@ -78,6 +78,8 @@ class FrameReceiver:
             except OSError:
                 return
             conn.settimeout(1.0)
+            # Reconnecting bridges must not leave one retained Thread per connection.
+            self._threads = [thread for thread in self._threads if thread.is_alive()]
             thread = threading.Thread(target=self._read_loop, args=(conn,), name="camera-read", daemon=True)
             thread.start()
             self._threads.append(thread)

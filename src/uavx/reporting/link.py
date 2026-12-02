@@ -139,6 +139,8 @@ class ReportLink:
 
     def _graph(self, nodes: Dict[str, Position]) -> Dict[str, Dict[str, LinkQuality]]:
         """Links from true geometry, overlaid with the relay layer's disturbance overrides."""
+        if nodes is getattr(self, '_tick_nodes', None) and getattr(self, '_tick_graph', None) is not None:
+            return self._tick_graph
         graph: Dict[str, Dict[str, LinkQuality]] = {n: {} for n in nodes}
         for a, pa in nodes.items():
             for b, pb in nodes.items():
@@ -155,6 +157,8 @@ class ReportLink:
                                               connected, distance)
                 else:
                     graph[a][b] = LinkQuality(0.0, self.config.hop_latency_s * 1000.0, -60.0, distance <= limit, distance)
+        if nodes is getattr(self, '_tick_nodes', None):
+            self._tick_graph = graph
         return graph
 
     def _route_from(self, node: str, nodes: Dict[str, Position], destination: Optional[str] = None) -> Optional[List[str]]:
@@ -242,10 +246,14 @@ class ReportLink:
     # ------------------------------------------------------------------ one tick of simulated time
     def tick(self, now_s: float) -> None:
         nodes = self._positions()
-        self._deliver_acks(now_s, nodes)
-        self._finish_or_abort_transfers(now_s, nodes)
-        self._start_transfers(now_s, nodes)
-        self._resend_unacknowledged(now_s)
+        self._tick_nodes, self._tick_graph = nodes, None
+        try:
+            self._deliver_acks(now_s, nodes)
+            self._finish_or_abort_transfers(now_s, nodes)
+            self._start_transfers(now_s, nodes)
+            self._resend_unacknowledged(now_s)
+        finally:
+            self._tick_nodes, self._tick_graph = None, None
 
     def _finish_or_abort_transfers(self, now_s: float, nodes: Dict[str, Position]) -> None:
         for sender, transfer in sorted(list(self._active.items()),

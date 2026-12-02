@@ -185,3 +185,43 @@ def test_coverage_07_offline_replay_accepts_in_roi_once_attitude_is_reported():
     assert fixed.stats()['cells_observed'] > 0
     assert fixed.stats()['rejected_frames'].get('attitude', 0) == 0
 
+
+
+def test_vector_footprint_matches_scalar_cell_centres():
+    from uavx.perception.camera_pipeline import project_pixel_to_ground
+    c = FrameCoverage((-50, 51, -50, 51), 2, {'a': '/a'}, 2.0, 1, 30, 1, 50, 2)
+    for seq, (x, y, yaw) in enumerate(((0, 0, 17), (49, 49, 45), (-49, 3, 93), (0, 0, 17)), 1):
+        p = PoseSample(float(seq), x, y, 25, yaw, NADIR_Q)
+        f = frame(float(seq))
+        poly = [project_pixel_to_ground(u, v, f.width, f.height, p, c.hfov)
+                for u, v in ((0, 0), (f.width, 0), (f.width, f.height), (0, f.height))]
+        expected = set()
+        for i in range(c.nx):
+            for j in range(c.ny):
+                cx, cy = c.extent[0] + (i + .5)*c.cell_m, c.extent[2] + (j + .5)*c.cell_m
+                cross = [(poly[(k+1)%4][0]-poly[k][0])*(cy-poly[k][1]) -
+                         (poly[(k+1)%4][1]-poly[k][1])*(cx-poly[k][0]) for k in range(4)]
+                if cx <= c.extent[1] and cy <= c.extent[3] and (all(v >= -1e-9 for v in cross) or all(v <= 1e-9 for v in cross)):
+                    expected.add((i, j))
+        before = c.count.copy()
+        assert c.observe(f, p, 0)
+        assert {key for key in c.count if c.count[key] > before[key]} == expected
+
+
+def test_camera_receiver_discards_finished_connection_threads(monkeypatch):
+    from unittest.mock import Mock
+    from uavx.perception import camera_source
+    receiver = camera_source.FrameReceiver()
+    dead = Mock(is_alive=Mock(return_value=False))
+    alive = Mock(is_alive=Mock(return_value=True))
+    receiver._threads = [dead, alive]
+    conn = Mock()
+    def accept():
+        receiver._stop.set()
+        return conn, None
+    receiver._server = Mock(accept=accept)
+    created = Mock()
+    monkeypatch.setattr(camera_source.threading, 'Thread', Mock(return_value=created))
+    receiver._accept_loop()
+    assert receiver._threads == [alive, created]
+    created.start.assert_called_once()

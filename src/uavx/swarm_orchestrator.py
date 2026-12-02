@@ -2266,8 +2266,12 @@ class SwarmOrchestrator:
         pad = (*entry.trajectory.points[0].position[:2], 0.0)
         drones = getattr(self, 'drones', None)
         departing_drone = drones.get(name) if drones is not None else None
+        clearance_deadline = time.monotonic() + cfg.climb_timeout_wall_s
         while True:
             if self._progress_stopped():
+                return False
+            if time.monotonic() >= clearance_deadline:
+                self._request_stop('FANOUT_TIMEOUT', f'{name}: launch clearance')
                 return False
             state = getattr(departing_drone, 'state', None)
             if state is None or not all(hasattr(state, field) for field in
