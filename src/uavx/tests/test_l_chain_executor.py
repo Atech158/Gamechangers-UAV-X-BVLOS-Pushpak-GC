@@ -251,11 +251,11 @@ def test_chain_final_recovery_requires_ground_confirmation(chain_fake):
     ex, orch = chain_fake
     ex.launched = {'u1', 'u2'}
     assert not asyncio.run(ex._recover_all())
-    orch._recover_fanout_search.assert_awaited_once_with(['u2'])
+    orch._recover_fanout_search.assert_awaited_once_with(['u2', 'u1'])
     for drone in orch.drones.values():
         drone.state.armed = drone.state.in_air = False
     assert asyncio.run(ex._recover_all())
-    assert [c.args[0] for c in orch._recover_fanout_search.await_args_list] == [['u2'], ['u2'], ['u1']]
+    assert [c.args[0] for c in orch._recover_fanout_search.await_args_list] == [['u2', 'u1'], ['u2', 'u1']]
 
 
 @pytest.mark.parametrize('starts,cycle,expected', [({'u1': 0., 'u2': 0.}, 1000., 'u1'),

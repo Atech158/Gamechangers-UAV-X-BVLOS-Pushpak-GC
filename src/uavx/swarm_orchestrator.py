@@ -3759,6 +3759,14 @@ class SwarmOrchestrator:
             statuses = {name: self._recovery_ground_status(name) for name in fleet}
             missing = set(fleet) - set(vehicles) - set(classes) - {
                 name for name, status in statuses.items() if status == 'ON_PAD'}
+            if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
+                # A rotation recovers one aircraft while the rest hold in flight.
+                # The leg guard includes these holders and checks their identity,
+                # telemetry, motion and separation before every release.
+                missing -= {name for name in missing if name in self.drones
+                            and self.drones[name].state.armed
+                            and self.drones[name].state.relative_altitude_m > .5
+                            and self._commandable(name)[0]}
             unverified = [p.name for p in parked if statuses.get(p.name) != 'ON_PAD']
             if statuses and all(status is not None for status in statuses.values()):
                 off_pad = [name for name, status in statuses.items() if status == 'OFF_PAD']
