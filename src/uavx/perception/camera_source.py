@@ -33,6 +33,8 @@ class FrameReceiver:
     def __init__(self, host: str = "127.0.0.1", port: int = 15800, queue_per_uav: int = 8):
         self.host, self.port = host, int(port)
         self.queue_per_uav = int(queue_per_uav)
+        if self.queue_per_uav < 1:
+            raise ValueError("queue_per_uav must be positive")
         self._queues: Dict[str, Deque[RawCameraFrame]] = {}
         self._lock = threading.Lock()
         self._stop = threading.Event()

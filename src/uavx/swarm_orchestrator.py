@@ -8789,20 +8789,68 @@ class SwarmOrchestrator:
                 clock.observe_autopilot(uav_id, sim_s)
         frames = self.frame_receiver.drain()
         self._camera_health(frames)
+        stats = getattr(self, "_camera_work_stats", None)
+        if stats is None:
+            stats = self._camera_work_stats = {"dropped_tick": 0, "skipped_parked": 0}
+        # Route identities before selecting the newest valid frame.
         frames_before_routing = list(frames)
         if self.camera_router is not None:
             for u_id in self.vehicle_outcomes:
                 self.camera_router.isolate(u_id)
             frames = self.camera_router.route(frames)
+        rejected_routing = [f for f in frames_before_routing if id(f) not in {id(x) for x in frames}]
+        newest = {}
+        for frame in frames:
+            previous = newest.get(frame.uav_id)
+            if previous is None or (frame.stamp_s, frame.seq) > (previous.stamp_s, previous.seq):
+                newest[frame.uav_id] = frame
+        stats["dropped_tick"] += len(frames) - len(newest)
+        airborne = getattr(self, "_reporting_airborne_seen", set())
+        airborne.update(getattr(self, "_flight_airborne_seen", set()))
+        for uav_id, drone in self.drones.items():
+            altitude = getattr(drone.state, "relative_altitude_m", None)
+            if altitude is not None and math.isfinite(altitude) and altitude >= 2.0:
+                airborne.add(uav_id)
+        self._reporting_airborne_seen = airborne
+        frames = []
+        for uav_id, frame in newest.items():
+            drone = self.drones.get(uav_id)
+            state = getattr(drone, "state", None)
+            altitude = getattr(state, "relative_altitude_m", None)
+            if (uav_id not in airborne and altitude is not None and math.isfinite(altitude)
+                    and altitude < 2.0 and getattr(state, "armed", None) is False
+                    and getattr(state, "in_air", None) is not True):
+                stats["skipped_parked"] += 1
+            else:
+                frames.append(frame)
+        # Rotate priority so a tight budget cannot permanently starve later vehicles.
+        if frames:
+            offset = getattr(self, "_camera_work_rotation", 0) % len(frames)
+            frames = frames[offset:] + frames[:offset]
+            self._camera_work_rotation = offset + 1
+        frames_before_routing = list(frames) + rejected_routing
         service = self.reporting
         coverage = self.frame_coverage
         def work():
             for uav_id, pose in poses:
                 service.update_pose(uav_id, pose)
+            started = time.monotonic()
+            processed = []
             for frame in frames:
+                if time.monotonic() - started >= 0.05:
+                    break
                 service.process_frame(frame)
+                processed.append(frame)
+            stats["dropped_tick"] += len(frames) - len(processed)
+            now = time.monotonic()
+            total_dropped = stats["dropped_tick"] + getattr(self.frame_receiver, "frames_dropped", 0)
+            if total_dropped > getattr(self, "_camera_warned_drops", 0) and now - getattr(self, "_camera_last_warning", -float("inf")) >= 30.0:
+                logger.warning("Camera backlog: %d frames dropped (receiver and reporting tick)", total_dropped)
+                self._camera_warned_drops = total_dropped
+                self._camera_last_warning = now
+            frames_used = processed
             if getattr(self, "demo1_evidence", None) is not None:
-                for frame in frames:
+                for frame in frames_used:
                     try:
                         self.demo1_evidence.observe(frame)
                     except Exception:  # noqa: BLE001
@@ -8812,8 +8860,11 @@ class SwarmOrchestrator:
                 except Exception:  # noqa: BLE001
                     logger.exception("DEMO1 evidence drain() failed")
             if coverage is not None:
-                accepted_ids = {id(frame) for frame in frames}
+                accepted_ids = {id(frame) for frame in frames_used}
+                budget_dropped_ids = {id(frame) for frame in frames if id(frame) not in accepted_ids}
                 for frame in frames_before_routing:
+                    if id(frame) in budget_dropped_ids:
+                        continue
                     if id(frame) not in accepted_ids:
                         reason = ("camera_identity" if coverage.topics.get(frame.uav_id) != frame.topic
                                   else "camera_router")
@@ -8847,6 +8898,7 @@ class SwarmOrchestrator:
         self.reporting = None
         self.frame_receiver.stop()
         report = service.summary()
+        report["camera"].update(getattr(self, "_camera_work_stats", {"dropped_tick": 0, "skipped_parked": 0}))
         report["camera"]["frames_received"] = self.frame_receiver.frames_received
         report["camera"]["frames_dropped_before_processing"] = self.frame_receiver.frames_dropped
         report["reporting_tick_errors"] = self.reporting_tick_errors
