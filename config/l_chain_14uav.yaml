@@ -153,3 +153,4 @@ l_chain:
   slot_tolerance_m: 6.0
   launch_spacing_s: 15.0
   recovery_inflation: 1.35
+  rotation_cycle_estimate_s: 130.0

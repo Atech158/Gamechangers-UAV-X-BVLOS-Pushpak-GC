@@ -428,6 +428,7 @@ class LChainConfig:
     slot_tolerance_m: float = 6.0
     launch_spacing_s: float = 15.0
     recovery_inflation: float = 1.35
+    rotation_cycle_estimate_s: float = 130.0
 
 
 @dataclass
@@ -743,6 +744,7 @@ def load_mission_config(
                 or not 0 < chain.max_speed_mps <= min(5.0, safety.max_flight_speed_mps)
                 or not 0 < chain.slot_tolerance_m <= 6.0
                 or chain.launch_spacing_s < 15.0 or chain.recovery_inflation < 1.35
+                or chain.rotation_cycle_estimate_s <= 0
                 or safety.min_separation_m < 20.0
                 or safety.battery.warning_percent < 25.0
                 or safety.battery.critical_rth_percent < 20.0
