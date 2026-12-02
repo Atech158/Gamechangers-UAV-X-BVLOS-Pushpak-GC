@@ -1,0 +1,23 @@
+{
+ "coverage_pct": 2.37,
+ "full_formation_t_s": null,
+ "max_simultaneously_active": 7,
+ "battery_rth_events": 0,
+ "battery_critical_events": 0,
+ "safety_stops": 0,
+ "connectivity_all_airborne_linked_to_GCS_pct": 44.7,
+ "landings_recharges": 24,
+ "launches_total": 29,
+ "redeployments": 15,
+ "rotations": 24,
+ "min_sep_m": 42.0,
+ "geofence_violations": 0,
+ "all_landed_own_pad": true,
+ "termination": "CHAIN_RELAUNCH_FAILED",
+ "sim_s": 5416,
+ "active_survey_drone_s": 17375,
+ "active_survey_pct_of_fleet_time": 22.9,
+ "active_pct_of_airborne": 79.4,
+ "min_battery_pct": 21.71666666673538,
+ "deadline_overruns": 12
+}
