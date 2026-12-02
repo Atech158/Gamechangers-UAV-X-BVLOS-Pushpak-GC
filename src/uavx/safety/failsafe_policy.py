@@ -95,6 +95,7 @@ class FailsafeInputs:
     position_valid: bool = True                # False: position fields are not finite numbers
     target_xy: Optional[Tuple[float, float]] = None   # the mission target the distance is to (new leg = new window)
     mission_pad_land: bool = False
+    confirmed_own_pad_landing: bool = False
 
 
 @dataclass
@@ -191,6 +192,8 @@ class FailsafeSupervisor:
     def evaluate(self, i: FailsafeInputs) -> FailsafeDecision:
         events: List[FailsafeEvent] = []
         self._guard_clock(i)
+        if i.confirmed_own_pad_landing and not i.armed and not i.airborne:
+            self._operator_latched = self._pad_land_interrupted = self._pad_land_seen = False
         if not (i.armed and i.airborne):
             return FailsafeDecision(FailsafeAction.CONTINUE)
 

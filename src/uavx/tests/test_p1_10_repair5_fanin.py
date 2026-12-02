@@ -73,6 +73,23 @@ def test_mode_attribution_requires_active_pad_command_and_interface_request():
     assert FailsafeSupervisor().evaluate(orch._failsafe_inputs(drone, 0., 0.)).action == FailsafeAction.OPERATOR_TAKEOVER
 
 
+def test_fanin_progress_requires_fresh_commanded_own_pad_descent():
+    orch, _ = fake_recovery()
+    drone = orch.drones['c']
+    pad = orch.fleet_identities[2].pad
+    drone.state.local_x_m, drone.state.local_y_m = pad
+    drone.state.relative_altitude_m = 9.
+    drone.state.armed = True
+    drone.state.flight_mode = 'LAND'
+    drone.iface._mission_land_mode_requested = True
+    orch._fanout_active_pad_landings = {'c'}
+    orch._fanout_pad_landings = {'c': pad}
+    assert orch._fanin_descent_progress('c', 10.) == 9.
+    assert orch._fanin_descent_progress('c', 9.) is None
+    drone.state.local_x_m += 10.
+    assert orch._fanin_descent_progress('c', 10.) is None
+
+
 @pytest.mark.parametrize('stale,offset', [(True, 0.03), (False, 5.)])
 def test_unconfirmed_disarm_allows_remaining_recovery(stale, offset):
     orch, commands = fake_recovery()

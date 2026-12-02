@@ -214,7 +214,7 @@ def link(c):
     i = ArduPilotFlightInterface("u", sysid=1, mavlink_endpoint=f"udp:127.0.0.1:{c.port}")
     i.enable_companion_heartbeat(250)
     i.renew_companion_lease(300.0)
-    assert i.connect(10.0)
+    assert i.connect(10.0, request_streams=False)
     return i
 
 
@@ -564,3 +564,21 @@ def test_campaign_refuses_the_neighbouring_pad_configuration(tmp_path):
                         "config/uavsim_2uav_campaign.yaml", "--uavsim-manifest", str(tmp_path / "m.json"),
                         "--log-root", str(tmp_path / "log")], capture_output=True, text=True, cwd=ROOT)
     assert p.returncode == 2 and "20 m rule" in p.stderr + p.stdout
+
+
+@pytest.mark.parametrize('request_streams', [False, True])
+def test_connection_stream_requests_can_be_disabled_for_passive_verifier(monkeypatch, request_streams):
+    from unittest.mock import Mock
+    from uavx.flight import ardupilot_interface as module
+    hb = Mock()
+    hb.get_srcSystem.return_value = 1
+    hb.get_srcComponent.return_value = module.AUTOPILOT_COMPONENT_ID
+    conn = Mock()
+    conn.wait_heartbeat.return_value = hb
+    conn.motors_armed.return_value = False
+    monkeypatch.setattr(module.mavutil, 'mavlink_connection', Mock(return_value=conn))
+    interface = module.ArduPilotFlightInterface('u', sysid=1, mavlink_endpoint='udp:127.0.0.1:14550')
+    monkeypatch.setattr(interface, 'poll_telemetry', Mock())
+    assert interface.connect(1., request_streams=request_streams)
+    assert conn.mav.request_data_stream_send.called is request_streams
+    assert conn.mav.command_long_send.called is request_streams

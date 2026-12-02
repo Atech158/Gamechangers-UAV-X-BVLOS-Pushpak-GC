@@ -12,6 +12,8 @@ def test_chain_config_loads():
     assert cfg.gcs.comm_range_m == 100
     assert len(cfg.flight_backend.uavsim_vehicles.split(',')) == 14
     assert cfg.l_chain.recovery_inflation == 1.35
+    from uavx.flight.search_sweep import SearchSweep
+    assert SearchSweep.from_dict(cfg.flight_backend.search_sweep).deadline_wall_s == 5400.0
 
 
 @pytest.mark.parametrize('section,key,value', [
@@ -655,6 +657,24 @@ def test_launches_are_serial_until_previous_route_finishes(chain_fake):
     asyncio.run(exercise())
 
 
+def test_search_budget_does_not_report_incomplete_coverage_as_completed(chain_fake):
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    ex, orch = chain_fake
+    ex._slots = Mock(return_value=[(-520., 0., 25.), (-500., 0., 25.)])
+    ex._recover_all = AsyncMock(return_value=True)
+    orch.search_sweep.max_search_sim_s = 0.
+    orch.frame_coverage = SimpleNamespace(stats=lambda: {'fraction_observed': 0.25})
+    async def launch(name, target):
+        ex.active.append(name)
+        ex.launched.add(name)
+        ex.starts[name] = orch.mission_clock.sim_elapsed_s
+        return True
+    ex._launch_one = AsyncMock(side_effect=launch)
+    assert asyncio.run(ex.run()) == 'COVERAGE_INCOMPLETE'
+
+
 def test_reserved_unarmed_departure_blocks_crossing_leg(chain_fake):
     ex, _ = chain_fake
     ex._leg_reservations['u2'] = ((0., -30., 25.), (0., 30., 25.))
@@ -1102,3 +1122,69 @@ def test_parked_insertion_waits_for_changed_holder_slot(chain_fake):
         await asyncio.wait_for(task, .5)
         ex._launch_one.assert_awaited_once()
     asyncio.run(exercise())
+
+
+def test_recharged_own_pad_vehicle_becomes_eligible_again():
+    from types import SimpleNamespace as NS
+    from uavx.flight.chain_executor import ChainExecutor
+    from uavx.mission_campaign import CampaignConfig, CampaignVehicle
+    ex = ChainExecutor.__new__(ChainExecutor)
+    ex.order, ex.active, ex.launched = ['u'], [], {'u'}
+    ex.campaign_cfg = CampaignConfig()
+    ex.campaign = {'u': CampaignVehicle('u', 1, sorties=1, flown_since_charge_s=100, ready_at_sim_s=120)}
+    state = NS(armed=False, in_air=False, battery_percentage=80., local_x_m=0., local_y_m=0.)
+    ex.identities = {'u': NS(pad=(0., 0.))}
+    ex.orch = NS(drones={'u': NS(state=state, rx_age_s=lambda kind: 0.)},
+                 _recovery_ground_status=lambda name: 'ON_PAD')
+    assert ex._ready_parked(119) is None
+    assert ex._ready_parked(121) is None
+    state.battery_percentage = 100.
+    assert ex._ready_parked(121) == 'u'
+    ex.orch._recovery_ground_status = lambda name: 'OFF_PAD'
+    assert ex._ready_parked(121) is None
+
+
+def test_battery_request_forces_the_named_individual_rotation(chain_fake):
+    ex, _ = chain_fake
+    ex.active = ['u1', 'u2']
+    ex.starts = {'u1': 0., 'u2': 0.}
+    ex.battery_rotation_requests = {'u2'}
+    choice = ex._rotation_choice(10.)
+    assert choice.index == 1 and choice.reason == 'individual_deadline'
+    assert choice.individual_margins_s[1] <= 0
+
+
+def test_rejoin_moves_tail_first_and_blocks_step_into_holder(chain_fake):
+    import asyncio
+    from unittest.mock import Mock
+    ex, orch = chain_fake
+    ex.active = ['u1', 'u2']
+    for name, y in [('u1', 0.), ('u2', -30.)]:
+        state = orch.drones[name].state
+        state.local_x_m, state.local_y_m = -470., y
+    from types import SimpleNamespace as NS
+    orch.drones['replacement'] = NS(state=NS(armed=False, in_air=False))
+    ex.in_transit = 'replacement'
+    ex._rejoin_slots = {'u1': (-470., -20., 25.), 'u2': (-470., -60., 25.)}
+    # The replacement is on the ground; the tail moves first.
+    asyncio.run(ex._move_chain(1., advance=False))
+    assert orch._dispatch.await_args.args[0] == 'u2'
+    # Once the tail is held, a step that would cross the 22 m buffer is refused.
+    orch._dispatch.reset_mock()
+    ex.in_transit = None
+    ex._rejoin_slots = None
+    ex._active_slots = Mock(return_value=[(-470., -20., 25.), (-470., -30., 25.)])
+    orch.drones['u2'].state.local_y_m = -23.
+    asyncio.run(ex._move_chain(1., advance=False))
+    assert all(call.args[0] != 'u1' for call in orch._dispatch.await_args_list)
+
+
+def test_later_fresh_recovery_confirmation_supersedes_initial_timeout(chain_fake):
+    import asyncio
+    from unittest.mock import AsyncMock
+    ex, _ = chain_fake
+    ex.launched = {'u1'}
+    ex._contract = AsyncMock()
+    ex._confirm = AsyncMock(side_effect=[False, True])
+    assert asyncio.run(ex._recover_all())
+    assert ex._confirm.await_count == 2
