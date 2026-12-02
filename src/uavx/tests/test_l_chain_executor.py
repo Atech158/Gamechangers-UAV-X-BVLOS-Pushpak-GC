@@ -42,3 +42,33 @@ def test_conservative_fourteen_vehicle_queue_is_infeasible():
     decision = ordered_rotation_decision([0] * 14, [0] * 14, 130, 1200, .25, .20)
     assert decision.action == 'recover'
     assert decision.remaining_s == pytest.approx(840 - 1.35 * 13 * 130)
+
+
+def test_individual_deadline_overrides_order_and_late_queue_starts_rotation():
+    from uavx.flight.chain_executor import select_rotation
+    args = dict(cycle_s=130, endurance_s=1200, reserve_fraction=.25, critical_fraction=.20)
+    late_queue = select_rotation([0] * 14, [0] * 14, **args)
+    assert (late_queue.index, late_queue.reason) == (0, 'ordered')
+    urgent = select_rotation([0, 840, 0], [0, 0, 0], **args)
+    assert (urgent.index, urgent.reason) == (1, 'individual_deadline')
+    assert select_rotation([0, 0], [0, 0], in_transit=True, **args).index is None
+
+
+def test_measured_separation_and_root_extent_reachability():
+    from uavx.flight.chain_executor import measured_separation_holds, root_can_reach_extent
+    holds, minimum = measured_separation_holds([(0, 0, 0), (0, 0, 19), (100, 0, 0)], 20)
+    assert holds == {0, 1}
+    assert minimum == 19
+    assert not root_can_reach_extent((-615, 0, 1.5), (-500, 500, -500, 500), 25, 100)
+    with pytest.raises(ValueError):
+        measured_separation_holds([(float('nan'), 0, 0)], 20)
+
+
+def test_cycle_estimate_is_positive(tmp_path):
+    with open('config/l_chain_14uav.yaml') as f:
+        raw = yaml.safe_load(f)
+    raw['l_chain']['rotation_cycle_estimate_s'] = 0
+    path = tmp_path / 'config.yaml'
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ValueError, match='unsafe l_chain'):
+        load_mission_config(path)
