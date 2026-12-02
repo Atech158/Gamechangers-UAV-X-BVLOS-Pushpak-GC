@@ -2,49 +2,38 @@
 
 ## Status
 
-Incomplete. The requested execution adapter, ordered airborne handovers and recharge are not implemented. `_run_mission` continues to reject `l_chain` before initialization. The 14-aircraft configuration is for offline validation only and is not flight-ready. No simulator, SITL, Webots or mission was run.
+**Incomplete; not flight-ready.** `SwarmOrchestrator._run_mission` still refuses `l_chain` before initialization. The requested `ChainExecutor` class, mission wiring, live flight loop and handover machinery are not implemented. `src/uavx/flight/chain_executor.py` currently contains offline decision helpers only. No simulator, SITL, Webots, or mission was run.
 
-## Implemented offline
+There is an additional configuration conflict requiring resolution: the GCS is at (-615, 0, 1.5), and the search extent is [-500, 500] in x and y. The nearest point in that extent at 25 m AGL is approximately 117.4 m from the GCS, beyond the 100 m GCS range and 95 m target link. Therefore no first chain target can simultaneously be inside this extent and connected to the GCS. A geofenced transit corridor or a changed extent is needed if the target-extent restriction is retained. The geofence includes that corridor, but the request also requires targets to be inside the extent.
 
-`src/uavx/strategy/l_chain.py:ordered_rotation_decision` calculates the fleet's worst live-airtime margin using each remaining aircraft's recovery estimate, its fixed-order queue position, at least 1.35 inflation, the greater reserve and critical-RTH fraction, and the fixed 60 seconds. It signals recovery if the margin is already negative, and does not release another aircraft while one is in transit. This is a decision primitive, not a rotation state machine or a safety proof. `src/uavx/config.py:load_mission_config` validates the chain configuration; `config/l_chain_14uav.yaml` records the intended parameters and 14 manifest selectors.
+## Owner decisions and implemented work
 
-The base configuration's `recovery_cycle_sim_s: 130` makes the requested rotation infeasible under the requested queue rule: for UAV index 13, queue wait alone is 13 × 130 × 1.35 = 2,281.5 seconds; available time after 25% reserve and 60 seconds is 840 seconds. This ignores additional recovery and airborne time, so is optimistic. An independently substantiated, much shorter upper-bound cycle estimate or a changed operating requirement would be needed for this exact 14-vehicle rotation. The planner must not substitute a faster estimate without evidence.
+1. The owner directs per-aircraft launch through the existing guarded arm/link/EKF/takeoff path and own-pad recovery through existing guarded recovery, with landed and disarmed confirmation; minimal equivalent guard-preserving steps may be written where reuse is insufficient. This is not yet integrated. `takeoff_fleet(ids=...)` does not filter its real multi-aircraft path; `_fly_fanout_vehicle` uses `_dispatch`, but also relies on fanout schedules, safety supervision and state. `_recover_fanout_search_tiered` is guarded but requires integration that keeps other airborne aircraft as obstacles.
+2. The owner makes order preferred, with individual deadlines and existing critical battery/RTH failsafes overriding order. A negative strict-order estimate is advisory, not a launch veto. The sweep should pause for rotation, with root-first re-spacing or shortening, and the cycle estimate must be the maximum of configured and measured landing-to-rejoin durations. `select_rotation` implements the offline choice only; it does not initiate or supervise a return, rejoin, or immediate override. `l_chain.rotation_cycle_estimate_s` defaults to 130 seconds and is validated positive. No runtime measurement or run-summary estimate exists yet.
+3. The owner sets the competition binding maximum to 14; `uavsim_binding.MAX_FLEET_VEHICLES` is now 14. Selection still rejects more than 14, repeated/unknown selectors and duplicate identities. The unrelated `fleet_transition_plan` limit remains unchanged. The requested chain path does not yet exist, so its avoidance of that planner has not been established for all configurations.
 
-## Safety gates and remaining work
+The prior strict 14-vehicle queue estimate remains negative: 13 × 130 × 1.35 = 2,281.5 seconds of inflated queue delay versus 840 seconds after the configured reserve and fixed 60 seconds, before recovery or live airborne time. This observation must not become a new launch refusal under the owner's decision.
 
-- `SwarmOrchestrator._run_fleet_preflight` and `_takeoff_fleet_multi` supervise existing departures; `takeoff_fleet(ids=...)` does not restrict the real multi-aircraft path to those IDs. A per-aircraft re-launch adapter must retain all arm, link, EKF, pad and corridor gates.
-- `SwarmOrchestrator._dispatch` provides command ownership and commandability. No chain targets are dispatched. A real chain executor still needs measured separation, geofence, AGL, velocity, connectivity and transition gates, plus a sim-time watchdog.
-- `_hop_safety_tick` and `_staged_live_guard` supervise existing missions; integration with chain handovers and loss of a member is missing.
-- `_fanout_recovery_leg_guard`, `_recover_fanout_search_tiered` and `_confirm_fleet_recovery` provide existing guarded recovery and confirmation. Their interfaces do not constitute an ordered recharge/relaunch protocol. Own-pad confirmation, recharge bookkeeping, and no off-pad normal landing must be implemented and tested.
-- `_object_worker`, `DetectionReportingService.tick`, and `route_dtn_packets_and_process_acks` remain unchanged. A chain loop must drive the required reporting and routing ticks.
-- The geometry primitive does not yet implement a validated full sweep, east continuation, moving handover re-spacing or final shortening. The strategy hooks remain empty. Static slot checks do not prove safe motion.
+## Safety mapping and remaining work
 
-`src/uavx/flight/uavsim_binding.py:MAX_FLEET_VEHICLES` is 10 and rejects 14 before `_run_mission`; `fleet_transition_plan.py` also limits its plans to ten. The manifest must supply 14 unique identities, sysids, endpoints and verified official pads; departure, recovery, and pad-planning limits and performance require review. In the separate Docker checkout, `docker/launch.py:configure` already derives scenario count and selectors from `FLEET_SIZE`/`--fleet-size` but defaults to 10. Its `docker/parameters.py` parser already accepts up to 14 and accepts `--config`; the image must include or mount the new config and explicitly select it. The launcher and manifest/pad generator must be validated for 14 before use. No Docker files were changed.
+- `chain_executor.measured_separation_holds` identifies all members of measured separation violations; it does not send holds or freeze a sweep.
+- `chain_executor.root_can_reach_extent` performs the static reachability check above. It does not validate paths or connectivity during motion.
+- `chain_executor.select_rotation` uses `ordered_rotation_decision` and individual `recovery_deadline` margins. It surfaces an individual deadline even during a handover; conflict resolution, physical release and the authoritative existing failsafes remain to be integrated.
+- `SwarmOrchestrator._dispatch`, `_hop_safety_tick`, `_fanout_recovery_leg_guard`, `_recover_fanout_search_tiered`, `_confirm_fleet_recovery`, `_reporting_tick`, and `route_dtn_packets_and_process_acks` are existing integration points, not connected to an L-chain loop. Reporting and YOLO/ArUco behavior are unchanged.
+- No speed clipping, geofence/altitude command gate, sim-time sweep, structured run log, campaign recharge, one-at-a-time final recovery, or measured landing-to-rejoin cycle update has been implemented in the new module.
 
-## Owner assumptions
+The radio, pad, coordinate and recharge assumptions in the prior readiness document remain assumptions, not moving-flight evidence. The existing predictive checks are configured as `warn`; no safety gate or threshold was weakened in this change. Fourteen-vehicle launch and recovery planning, manifest identity/pads, live separation and timebase behavior remain unvalidated.
 
-- UAV/UAV and UAV/GCS range 100 m; 20 m in the base config is legacy and the Docker entrypoint overrides it. Target links at most 95 m.
-- Runtime local metres; GCS at configured (-615, 0), search extent [-500, 500]², chain altitude 25 m AGL, ceiling 40 m AGL.
-- Own official GCS-apron pad landing, confirmed landed and disarmed, permits immediate campaign bookkeeping recharge; telemetry is never fabricated.
-- The sweep pauses during a fixed 0..N-1 one-at-a-time rotation. At least N-1 remain airborne and connected, re-spacing or shortening first; each rejoins before the next release.
-- AI-06 reported 686 s actual versus 527 s estimated recovery. Use live airtime and at least 1.35 inflation including ordered queue position; retain the existing reserve, critical RTH and 60-second allowance. Live failsafes remain authoritative.
+## Tests
 
-## Offline validation and intended command
+`timeout 900 python3 -m pytest src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py src/uavx/tests/test_phase2f_multi_uav.py -q -p no:cacheprovider -k 'chain or binding or invalid_selections or multi_selection'`: **23 passed, 54 deselected**. These are offline tests, not flight verification.
 
-`timeout 900 python3 -m pytest src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py src/uavx/tests/test_staged_return_executor.py -q -p no:cacheprovider`: 23 passed. These tests do not validate chain execution.
+A wider run of the same three files before correcting a stale binding-limit assertion reported **62 passed, 15 failed**. Five failures were the stale assertion, since corrected. A subsequent run of `src/uavx/tests/test_phase2f_multi_uav.py` reported **50 passed, 10 failed**. Those failures involve mock connection/pre-arm interfaces (including missing mock `mav` or `rx_age_s`); their baseline status has not been independently verified.
 
-`timeout 900 python3 -m pytest src/uavx/tests/test_l_chain_executor.py src/uavx/tests/test_chain_strategy_integration_skeleton.py -q -p no:cacheprovider`: 14 passed. These tests do not demonstrate a working executor or validate flight.
+## Proposed 14-UAV command
 
-A prospective direct invocation, after all missing implementation and 14-vehicle blockers are resolved, is:
+This is a proposal only; do not run until the missing executor, geometry conflict, and flight readiness are resolved:
 
 ```sh
 python3 scripts/run_swarm_mission.py --config config/l_chain_14uav.yaml --sim-mode sitl --flight-backend ardupilot --num-uavs 14 --uavsim-manifest /tmp/uavsim/rescue/manifest.json --uavsim-vehicles 1,2,3,4,5,6,7,8,9,10,11,12,13,14 --duration 2700
 ```
-
-The corresponding Docker invocation, once a suitable image is built and identified, is:
-
-```sh
-docker run --rm -v "$PWD/config/l_chain_14uav.yaml:/tmp/l_chain_14uav.yaml:ro" "$PUSHPAK_IMAGE" --mission --fleet-size 14 --config /tmp/l_chain_14uav.yaml --endurance-s 1200 --comm-range-m 100 --r-safe 20
-```
-
-`PUSHPAK_IMAGE` must name the locally built image. These commands are illustrative only and cannot succeed safely in the current state: the binding rejects fourteen vehicles and the mission adapter does not exist.

@@ -54,4 +54,4 @@ Status key: **VERIFIED** means read in code; **UNKNOWN** means not established b
 
 ## Integration status
 
-**INCOMPLETE** The `l_chain` registry entry and pure geometry/deadline primitives exist, and the configuration and conservative ordered queue decision are available offline. Mission execution still refuses `l_chain` before initialization. The UAVSim binding rejects more than ten vehicles. The base 130-second recovery cycle makes the 14-aircraft queue infeasible under the required 1.35 inflation and reserve. The owner has supplied the radio, coordinate and recharge assumptions; none proves moving-flight safety. See `CHAIN_INTEGRATION_REPORT.md` for the outstanding adapter, recovery and validation work.
+**INCOMPLETE** The 14-vehicle binding and offline decision helpers are available, but there is no wired flight executor and `_run_mission` still refuses `l_chain`. The configured GCS cannot reach any point inside the search extent at chain altitude within the 100 m radio range. Guarded launch, own-pad recovery, live supervision, rotation and recharge remain unimplemented and unverified. See `CHAIN_INTEGRATION_REPORT.md`.
