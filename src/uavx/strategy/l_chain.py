@@ -80,3 +80,42 @@ def recovery_deadline(endurance_s: float, recovery_s: float, reserve_fraction: f
 
 class LChainStrategy(StrategyPlugin):
     """Planner primitives only; no executable handover contract exists yet."""
+
+
+@dataclass(frozen=True)
+class RotationDecision:
+    action: str
+    index: int | None
+    remaining_s: float
+
+
+def ordered_rotation_decision(airtimes_s: Sequence[float], recovery_estimates_s: Sequence[float],
+                              cycle_s: float, endurance_s: float, reserve_fraction: float,
+                              critical_fraction: float, *, inflation: float = 1.35,
+                              next_index: int = 0, in_transit: bool = False) -> RotationDecision:
+    """Return the next ordered handover action using live airborne ages.
+
+    An in-progress handover is never followed by another release. A negative
+    remaining margin signals that the fleet must recover rather than launch a
+    rotation that cannot satisfy the supplied conservative queue estimate.
+    """
+    n = len(airtimes_s)
+    if not n or len(recovery_estimates_s) != n or not 0 <= next_index <= n:
+        raise ValueError("invalid rotation fleet or index")
+    if not isfinite(cycle_s) or cycle_s < 0 or any(not isfinite(t) or t < 0 for t in airtimes_s):
+        raise ValueError("invalid live airtime or cycle")
+    if next_index == n:
+        return RotationDecision("complete", None, 0.0)
+    margins = [recovery_deadline(endurance_s, recovery_estimates_s[i] + (i - next_index) * cycle_s,
+                                 reserve_fraction, critical_fraction, inflation) - airtimes_s[i]
+               for i in range(next_index, n)]
+    remaining = min(margins)
+    if in_transit:
+        return RotationDecision("wait", next_index, remaining)
+    if remaining < 0:
+        return RotationDecision("recover", None, remaining)
+    # Start at least one tick before the deadline; waiting for exact equality
+    # would miss it under a discrete 1 Hz mission clock.
+    if remaining <= 1.0:
+        return RotationDecision("rotate", next_index, remaining)
+    return RotationDecision("sweep", None, remaining)
