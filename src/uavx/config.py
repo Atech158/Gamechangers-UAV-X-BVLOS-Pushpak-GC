@@ -6,6 +6,7 @@ Parses parameter-driven mission YAML files into typed configuration models.
 from __future__ import annotations
 import os
 import random
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List, Optional, Dict, Any, Tuple
@@ -419,6 +420,17 @@ class StrategyConfig:
 
 
 @dataclass
+class LChainConfig:
+    link_target_m: float = 95.0
+    altitude_m: float = 25.0
+    sweep_speed_mps: float = 3.1
+    max_speed_mps: float = 5.0
+    slot_tolerance_m: float = 6.0
+    launch_spacing_s: float = 15.0
+    recovery_inflation: float = 1.35
+
+
+@dataclass
 class MissionConfig:
     mission: MissionInfo
     gcs: GCSConfig
@@ -431,6 +443,7 @@ class MissionConfig:
     search: SearchConfig = field(default_factory=SearchConfig)
     perception: PerceptionConfig = field(default_factory=PerceptionConfig)
     strategy: StrategyConfig = field(default_factory=StrategyConfig)
+    l_chain: LChainConfig = field(default_factory=LChainConfig)
     mesh: MeshConfig = field(default_factory=MeshConfig)
     flight_backend: FlightBackendConfig = field(default_factory=FlightBackendConfig)
     evaluation_params_path: Optional[str] = None
@@ -713,6 +726,30 @@ def load_mission_config(
             local_frame=str(fb.get("local_frame", "legacy")),
         )
 
+    chain = LChainConfig()
+    if (raw.get("strategy") or {}).get("name", "lawnmower") == "l_chain":
+        chain_raw = raw.get("l_chain") or {}
+        chain = LChainConfig(**{key: float(value) for key, value in chain_raw.items()})
+        selection = (raw.get("flight_backend") or {}).get("uavsim_vehicles")
+        selectors = str(selection).split(",") if selection is not None else []
+        vals = (*vars(chain).values(), safety.min_separation_m, safety.max_flight_speed_mps,
+                safety.battery.warning_percent, safety.battery.critical_rth_percent,
+                gcs.comm_range_m, comms.max_range_m)
+        reserve = float(((raw.get("flight_backend") or {}).get("search_sweep") or {}).get("endurance_reserve_fraction", .25))
+        if (not all(math.isfinite(v) for v in vals)
+                or not 0 < chain.link_target_m <= min(95.0, comms.max_range_m, gcs.comm_range_m)
+                or not 0 < chain.altitude_m < 40.0
+                or not 0 < chain.sweep_speed_mps <= 3.1
+                or not 0 < chain.max_speed_mps <= min(5.0, safety.max_flight_speed_mps)
+                or not 0 < chain.slot_tolerance_m <= 6.0
+                or chain.launch_spacing_s < 15.0 or chain.recovery_inflation < 1.35
+                or safety.min_separation_m < 20.0
+                or safety.battery.warning_percent < 25.0
+                or safety.battery.critical_rth_percent < 20.0
+                or not math.isfinite(reserve) or not .25 <= reserve < 1
+                or len(fleet) > 14 or len(selectors) > 14):
+            raise ValueError("invalid or unsafe l_chain configuration")
+
     return MissionConfig(
         mission=mission,
         gcs=gcs,
@@ -725,6 +762,7 @@ def load_mission_config(
         search=search_cfg,
         perception=perception_cfg,
         strategy=StrategyConfig(name=str((raw.get("strategy") or {}).get("name", "lawnmower"))),
+        l_chain=chain,
         mesh=mesh_cfg,
         flight_backend=fb_cfg,
         evaluation_params_path=evaluation_path,
