@@ -47,6 +47,7 @@ def select_rotation(airtimes_s: Sequence[float], recovery_s: Sequence[float], *,
 # follower compaction (about 33 seconds per landing in the measured run).
 ASEE_LANDING_SLOT_S = 33.0
 ASEE_QUEUE_SLOT_S = ASEE_LANDING_SLOT_S
+ASEE_TRIGGER_LEAD_S = 10.0
 ASEE_RELAUNCH_HORIZON_S = 55.0
 ASEE_MIN_FLEET = 8
 
@@ -2472,7 +2473,7 @@ class ChainExecutor:
         predictions, _ = predict_ordered_recovery(entries, now, endurance=battery.uav_max_flight_time_s,
             reserve=max(.25, self.orch.search_sweep.endurance_reserve_fraction),
             critical=max(.20, battery.critical_rth_percent / 100), inflation=self.cfg.recovery_inflation)
-        trigger = now + min(e['slack'] for e in predictions) - ASEE_QUEUE_SLOT_S
+        trigger = now + min(e['slack'] for e in predictions) - ASEE_TRIGGER_LEAD_S
         window = trigger - formation
         return window, len(names) * window
 
@@ -2559,7 +2560,7 @@ class ChainExecutor:
         if not predictions:
             return False
         limiting = min(predictions, key=lambda e: e['slack'])
-        lead = ASEE_QUEUE_SLOT_S
+        lead = ASEE_TRIGGER_LEAD_S
         if limiting['slack'] > lead:
             return False
         immediate = self._asee_deadline_prediction(now)[0] if horizon else predictions
@@ -2585,7 +2586,7 @@ class ChainExecutor:
         if len(self.order) != 14:
             return False
         predictions, _ = self._asee_deadline_prediction(now + ASEE_RELAUNCH_HORIZON_S * self.cfg.recovery_inflation)
-        if any(e['slack'] <= ASEE_QUEUE_SLOT_S for e in predictions):
+        if any(e['slack'] <= ASEE_TRIGGER_LEAD_S for e in predictions):
             return False
         if any(n not in self.starts for n in self.order):
             return False
@@ -3163,7 +3164,7 @@ class ChainExecutor:
                         return 'deadline_recovery_start'
                     predictions, _ = self._asee_deadline_prediction(
                         now + ASEE_RELAUNCH_HORIZON_S * self.cfg.recovery_inflation, extra=n)
-                    if any(e['slack'] <= ASEE_QUEUE_SLOT_S for e in predictions):
+                    if any(e['slack'] <= ASEE_TRIGGER_LEAD_S for e in predictions):
                         self._event('launch_deferred', vehicle=n, reason='fleet_recovery_deadline')
                         return 'deadline_recovery_start'
                     if n not in self.active and self._apron_request('LAUNCH', n, now):
@@ -3632,7 +3633,7 @@ class ChainExecutor:
             endurance=battery.uav_max_flight_time_s,
             reserve=max(.25, self.orch.search_sweep.endurance_reserve_fraction),
             critical=max(.20, battery.critical_rth_percent / 100), inflation=self.cfg.recovery_inflation)
-        lead = ASEE_QUEUE_SLOT_S
+        lead = ASEE_TRIGGER_LEAD_S
         if not predictions:
             return refuse('no_recovery_prediction')
         margin = min(p['slack'] for p in predictions) - lead

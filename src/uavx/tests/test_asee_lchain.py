@@ -1100,7 +1100,8 @@ def test_recorded_seven_aircraft_queue_trigger_and_touchdowns():
     initial = 659.6
     prediction, _ = predict_ordered_recovery(entries, initial, endurance=1200.,
                                               reserve=.25, critical=.20, inflation=1.35)
-    new_trigger = initial + min(p['slack'] for p in prediction) - 33.
+    # Decision lead is 10 s; the apron occupancy remains 33 s.
+    new_trigger = initial + min(p['slack'] for p in prediction) - 10.
     old_admissions = [initial + 27.1755 + i * 33. * 1.35 for i in range(7)]
     old_trigger = initial + min(start + 759. - admission
                                 for start, admission in zip(starts, old_admissions)) - 33. * 1.35
@@ -1521,9 +1522,8 @@ def test_coverage_admission_recorded_launch_timeline(chain_fake, monkeypatch, fl
     print(f'N={n} W={window:.1f}s')
     assert n == expected_n
     if floor == 0:
-        # Touchdown now includes the aircraft's own 33 s landing; the old
-        # admission-based proxy instead included an inflated trigger lead.
-        assert window == pytest.approx(293.5, abs=0.2)
+        # The 10 s trigger lead extends the window by 23 s; landing stays 33 s.
+        assert window == pytest.approx(316.5, abs=0.2)
     proposed_window, proposed_proxy = ex._asee_deployment_proxy(
         list(ex._asee_initial_admitted) + [name], now, name)
     assert proposed_proxy <= event.kwargs['proxy']

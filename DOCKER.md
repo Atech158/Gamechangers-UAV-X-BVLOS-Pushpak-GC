@@ -12,7 +12,7 @@ After cloning the techfest repository, with this branch and its files committed:
 ```sh
 git clone <techfest-repository-url> pushpak-uavx
 cd pushpak-uavx
-git checkout dev/docker-rc2
+git checkout dev/docker-rc3
 docker build -t pushpak-uavx:rc .
 mkdir -p out
 docker run --rm -v "$PWD/out:/out" pushpak-uavx:rc
@@ -41,14 +41,14 @@ docker run --rm -v "$PWD/out:/out" pushpak-uavx:rc python3 tools/verify_run.py /
 
 An `ACCEPTANCE PASS` is expected, not guaranteed; inspect the logs and exit
 status. In validation runs of this branch (base: protected tag
-`ckpt-asee-compliant-f9b0712`, tested commit `4871f62`) the lightweight mission
-launched 8 of the 14 UAVs, ran two sorties (about 1828 simulated seconds, about
-37-51 s wall) and ended with termination reason `deadline_recovery_start`: the
+`ckpt-asee-compliant-07272e4`, tested commit `2145786`) the lightweight mission
+launched 8 of the 14 UAVs, ran two sorties (about 1874 simulated seconds, about
+37-52 s wall) and ended with termination reason `deadline_recovery_start`: the
 per-aircraft battery-deadline gate started the final ordered recovery of sortie 2
-and a third sortie was refused (`sortie_limit`). Search coverage was about 40.1-40.5%
-(40.46% in the development harness; it varies by a few tenths of a percent between
+and a third sortie was refused (`sortie_limit`). Search coverage was about 44.7-45.1%
+(45.06% in the development harness; it varies by a few tenths of a percent between
 runs); 0 deadline overruns, all UAVs on their own pads, minimum separation about
-24.9 m, minimum battery 44.5-44.6%. This is far below the 85% target and is not
+24.8 m, minimum battery 42.6%. This is far below the 85% target and is not
 evidence of full-mission coverage.
 The checker evaluates the lightweight artifacts, not full-physics acceptance.
 Files written to `out/` by the default (root) container are root-owned.
