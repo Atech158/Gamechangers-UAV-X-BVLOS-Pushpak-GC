@@ -59,7 +59,7 @@ def test_mission_strategy_wiring(strategy, initialized):
     fake = SimpleNamespace(config=cfg, initialize=initialize, shutdown=shutdown,
         _termination_reason='INITIAL_FAILURE', _build_mission_clock=Mock(return_value=clock),
         _start_fleet_telemetry_log=Mock(), _start_liveness=Mock(), _start_detection_reporting=Mock(),
-        _point_cameras=AsyncMock(), fleet_safety_cfg=SimpleNamespace(climb_timeout_wall_s=1, strict_prearm=True,
+        _point_cameras=AsyncMock(), fleet_safety_cfg=SimpleNamespace(climb_timeout_wall_s=1, strict_prearm=False,
                                                                    staged_departure=True),
         _wait_fanin_parked_proof=AsyncMock(), _progress_stopped=Mock(return_value=False),
         _run_fleet_preflight=Mock(return_value=[]), _wait_prearm_link=AsyncMock(),
@@ -77,6 +77,7 @@ def test_mission_strategy_wiring(strategy, initialized):
         executor.assert_called_once()
         assert executor.call_args.args[1].altitude == cfg.l_chain.altitude_m == 25.0
         fake._run_fleet_preflight.assert_called_once()
+        fake._wait_prearm_link.assert_awaited_once()
         fake._strict_prearm_failures.assert_awaited_once()
     elif strategy == 'lawnmower' and initialized:
         assert calls == ['initialize', 'waves', 'shutdown']

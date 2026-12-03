@@ -51,6 +51,66 @@ def test_stageb12_holder_blocks_low_corridor_even_in_warning_mode():
     assert orch._fanout_recovery_leg_guard('a', (-612, 3, 0), ['b'])
 
 
+def test_chain_return_doglegs_around_live_nonreturning_holder():
+    import asyncio
+    from types import SimpleNamespace as NS
+    orch, commands = fake_recovery()
+    orch.config.strategy = NS(name='l_chain')
+    orch.fleet_safety_cfg.recovery_timeout_wall_s = 5
+    orch.fleet_identities = orch.fleet_identities[:2]
+    orch.drones.pop('c')
+    orch.staged_holding_points = {}
+    orch._staged_live_guard = lambda: None
+    for name, x in [('a', 100.), ('b', 50.)]:
+        st = orch.drones[name].state
+        st.local_x_m, st.local_y_m, st.relative_altitude_m = x, 0., 25.
+        st.velocity_ned = (0., 0., 0.)
+    asyncio.run(asyncio.wait_for(orch._recover_fanout_search(['a']), 2))
+    assert ('a', 'land') in commands
+    legs = [e['target'] for e in orch.safety_timeline['fanout_recovery']['events']
+            if e.get('uav') == 'a' and e['event'] == 'LEG_STARTED']
+    assert any(abs(target[1]) >= 30 for target in legs)
+    assert orch.drones['b'].state.armed
+
+
+def test_chain_return_releases_and_reacquires_reservation_after_refusal():
+    import asyncio
+    from types import SimpleNamespace as NS
+    orch, commands = fake_recovery()
+    orch.config.strategy = NS(name='l_chain')
+    orch.fleet_safety_cfg.recovery_timeout_wall_s = 5
+    orch.fleet_identities = orch.fleet_identities[:1]
+    orch.drones = {'a': orch.drones['a']}
+    orch.staged_holding_points = {}
+    orch._staged_live_guard = lambda: None
+    state = orch.drones['a'].state
+    state.in_air = True
+    state.local_x_m, state.local_y_m, state.relative_altitude_m = 100., 0., 25.
+    state.velocity_ned = (0., 0., 0.)
+    grants, releases = [], []
+    table = NS(granted={})
+    async def acquire(name, kind):
+        grants.append(name)
+        table.granted[name] = True
+        return True
+    def release(name):
+        releases.append(name)
+        table.granted.pop(name, None)
+    orch._active_chain_executor = NS(pad_reservations=table, _acquire_pad=acquire, _release_pad=release)
+    original = orch._fanout_recovery_leg_guard
+    refused = False
+    def guard(name, target, holders, **kwargs):
+        nonlocal refused
+        if name in table.granted and not refused:
+            refused = True
+            return 'temporary refusal'
+        return original(name, target, holders, **kwargs)
+    orch._fanout_recovery_leg_guard = guard
+    asyncio.run(asyncio.wait_for(orch._recover_fanout_search(['a']), 2))
+    assert refused and len(grants) >= 2 and len(releases) >= 2
+    assert not table.granted and ('a', 'land') in commands
+
+
 def test_emergency_aircraft_warns_in_warning_mode(caplog):
     orch, _ = fake_recovery()
     orch._staged_live_guard = lambda: None

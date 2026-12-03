@@ -421,6 +421,9 @@ class StrategyConfig:
 
 @dataclass
 class LChainConfig:
+    asee_mode: bool = False
+    asee_slot_of_vehicle: dict = field(default_factory=dict)
+    asee_launch_order: list = field(default_factory=list)
     link_target_m: float = 95.0
     altitude_m: float = 25.0
     sweep_speed_mps: float = 3.1
@@ -428,10 +431,14 @@ class LChainConfig:
     slot_tolerance_m: float = 6.0
     sweep_advance_tolerance_m: float = 15.0
     opening_sweep_defer_rotation: bool = True
+    concurrent_returns: bool = False
     launch_spacing_s: float = 15.0
     recovery_inflation: float = 1.35
     rotation_cycle_estimate_s: float = 130.0
     rotation_lead_s: float = 30.0
+    return_feasibility_model: str = "resource_parallel"
+    max_parallel_returns: int = 2
+    max_concurrent_launches: int = 2
 
 
 @dataclass
@@ -734,13 +741,26 @@ def load_mission_config(
     if (raw.get("strategy") or {}).get("name", "lawnmower") == "l_chain":
         chain_raw = raw.get("l_chain") or {}
         defer = chain_raw.get("opening_sweep_defer_rotation", True)
-        if not isinstance(defer, bool):
+        if (not isinstance(defer, bool) or not isinstance(chain_raw.get("concurrent_returns", False), bool)
+                or not isinstance(chain_raw.get("asee_mode", False), bool)):
             raise ValueError("invalid or unsafe l_chain configuration")
-        chain = LChainConfig(**{key: (value if key == "opening_sweep_defer_rotation" else float(value))
+        integer_keys = {"max_parallel_returns", "max_concurrent_launches"}
+        if any(isinstance(chain_raw.get(k), bool) or not isinstance(chain_raw.get(k), int)
+               for k in integer_keys if k in chain_raw):
+            raise ValueError("invalid or unsafe l_chain configuration")
+        mapping = chain_raw.get("asee_slot_of_vehicle", {})
+        launch_order = chain_raw.get("asee_launch_order", [])
+        if (not isinstance(mapping, dict) or not isinstance(launch_order, list)
+                or any(isinstance(v, bool) or not isinstance(v, int) for v in list(mapping.values()) + launch_order)
+                or (mapping and sorted(mapping.values()) != list(range(len(mapping))))
+                or (launch_order and sorted(launch_order) != list(range(len(launch_order))))
+                or (mapping and launch_order and len(mapping) != len(launch_order))):
+            raise ValueError("invalid ASEE slot mapping or launch order")
+        chain = LChainConfig(**{key: (value if key in integer_keys | {"opening_sweep_defer_rotation", "concurrent_returns", "asee_mode", "return_feasibility_model", "asee_slot_of_vehicle", "asee_launch_order"} else float(value))
                                 for key, value in chain_raw.items()})
         selection = (raw.get("flight_backend") or {}).get("uavsim_vehicles")
         selectors = str(selection).split(",") if selection is not None else []
-        vals = (*vars(chain).values(), safety.min_separation_m, safety.max_flight_speed_mps,
+        vals = (*(v for v in vars(chain).values() if isinstance(v, (int, float))), safety.min_separation_m, safety.max_flight_speed_mps,
                 safety.battery.warning_percent, safety.battery.critical_rth_percent,
                 gcs.comm_range_m, comms.max_range_m)
         reserve = float(((raw.get("flight_backend") or {}).get("search_sweep") or {}).get("endurance_reserve_fraction", .25))
@@ -753,6 +773,9 @@ def load_mission_config(
                 or chain.sweep_advance_tolerance_m < chain.slot_tolerance_m
                 or chain.launch_spacing_s < 15.0 or chain.recovery_inflation < 1.35
                 or chain.rotation_cycle_estimate_s <= 0 or chain.rotation_lead_s < 0
+                or chain.return_feasibility_model not in ("resource_parallel", "wave_parallel", "serial_legacy")
+                or not 1 <= chain.max_parallel_returns <= 4
+                or not 1 <= chain.max_concurrent_launches <= 3
                 or safety.min_separation_m < 20.0
                 or safety.battery.warning_percent < 25.0
                 or safety.battery.critical_rth_percent < 20.0

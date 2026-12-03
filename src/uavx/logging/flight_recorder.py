@@ -56,6 +56,7 @@ class FlightRecorder:
         run_prefix: Optional[str] = None,
         is_smoke_test: bool = False,
         custom_log_dir: Optional[Union[str, Path]] = None,
+        l_chain_evidence: bool = False,
     ):
         self.base_logs_dir = Path(base_logs_dir)
         self.is_smoke_test = is_smoke_test
@@ -109,14 +110,18 @@ class FlightRecorder:
         ])
 
         self._rf_comms_writer = csv.writer(self._rf_comms_file)
-        self._rf_comms_writer.writerow([
-            "timestamp", "packet_id", "src_uav", "relay_path", "dst", "hop_count", "latency_ms", "pdr_pct"
-        ])
+        self._rf_comms_writer.writerow(
+            ["timestamp", "src_uav", "airborne", "link_status", "relay_path", "dst", "hop_count",
+             "all_airborne_connected"] if l_chain_evidence else
+            ["timestamp", "packet_id", "src_uav", "relay_path", "dst", "hop_count", "latency_ms", "pdr_pct"]
+        )
 
         self._safety_writer = csv.writer(self._safety_file)
-        self._safety_writer.writerow([
-            "timestamp", "min_inter_uav_sep_m", "closest_pair", "max_speed_mps", "max_height_m", "geofence_status"
-        ])
+        self._safety_writer.writerow(
+            ["timestamp", "min_inter_uav_sep_m", "closest_pair", "separation_limit_m", "envelope_status"]
+            if l_chain_evidence else
+            ["timestamp", "min_inter_uav_sep_m", "closest_pair", "max_speed_mps", "max_height_m", "geofence_status"]
+        )
 
         self._battery_writer = csv.writer(self._battery_file)
         self._battery_writer.writerow([
@@ -231,6 +236,15 @@ class FlightRecorder:
                     geofence_status,
                 ])
                 self._safety_file.flush()
+
+    def record_l_chain_sample(self, timestamp, rf_rows, separation, pair, limit, status):
+        """Write one modeled connectivity and measured separation snapshot."""
+        with self._lock:
+            if not self._rf_comms_file.closed:
+                self._rf_comms_writer.writerows(rf_rows)
+            if not self._safety_file.closed:
+                self._safety_writer.writerow([f"{timestamp:.3f}",
+                    "" if separation is None else f"{separation:.3f}", pair, limit, status])
 
     def record_battery_power(
         self,

@@ -630,6 +630,7 @@ class SwarmOrchestrator:
             base_logs_dir="logs",
             is_smoke_test=is_smoke_test,
             custom_log_dir=self.flight_logger.run_dir,
+            l_chain_evidence=getattr(config.strategy, "name", None) == "l_chain",
         )
         self._last_logged_delivered_idx: int = 0
 
@@ -1728,6 +1729,60 @@ class SwarmOrchestrator:
                 if u in self.drones and u not in self.vehicle_outcomes:
                     self._hop_safety_event(u, "SEPARATION", v.message, needs_recovery=True)
 
+    def _record_l_chain_evidence(self, now_s: float) -> None:
+        """Sample the monitor's airborne positions and a range-based GCS graph, once per sim second."""
+        previous = getattr(self, '_l_chain_evidence_at', None)
+        if previous is not None and now_s - previous < 1.0:
+            return
+        self._l_chain_evidence_at = now_s
+        states = {name: self.telemetry_map.get(name, drone.state) for name, drone in self.drones.items()}
+        enforce = self.fleet_safety_cfg is not None and self.fleet_safety_cfg.enforce_min_separation
+        airborne = {name: t for name, t in states.items()
+                    if (bool(t.armed) or t.relative_altitude_m > 0.5) if enforce} if enforce else {
+                        name: t for name, t in states.items() if t.in_air}
+        def position(t):
+            return (t.local_x_m, t.local_y_m, t.relative_altitude_m)
+        valid = {n: position(t) for n, t in airborne.items()
+                 if all(math.isfinite(v) for v in position(t))}
+        g = self.config.gcs
+        root = (g.local_x_m, g.local_y_m, g.local_z_m)
+        paths = {n: [n, g.id] for n, p in valid.items() if math.dist(p, root) <= g.comm_range_m}
+        link_budget = min(self.config.l_chain.link_target_m, self.config.comms.max_range_m)
+        pending = list(paths)
+        while pending:
+            relay = pending.pop(0)
+            for n, p in valid.items():
+                if n not in paths and math.dist(p, valid[relay]) <= link_budget:
+                    paths[n] = [n] + paths[relay]
+                    pending.append(n)
+        all_connected = len(paths) == len(airborne)
+        rows = []
+        for name in sorted(states):
+            path = paths.get(name, [])
+            status = 'CONNECTED' if path else ('DISCONNECTED' if name in airborne else 'GROUNDED')
+            rows.append([f'{now_s:.3f}', name, name in airborne, status, ' -> '.join(path),
+                         g.id, len(path) - 1 if path else '', all_connected])
+        def monitor_distance(a, b):
+            # Match SafetyMonitor's geographic fallback when both local XY positions are zero.
+            if a.local_x_m != 0.0 or a.local_y_m != 0.0 or b.local_x_m != 0.0 or b.local_y_m != 0.0:
+                return math.dist(position(a), position(b))
+            dy = math.radians(b.latitude_deg - a.latitude_deg) * 6371000.0
+            dx = (math.radians(b.longitude_deg - a.longitude_deg) * 6371000.0 *
+                  math.cos(math.radians((a.latitude_deg + b.latitude_deg) / 2.0)))
+            return math.sqrt(dx * dx + dy * dy + (a.relative_altitude_m - b.relative_altitude_m) ** 2)
+        pairs = [(monitor_distance(a, b), na, nb)
+                 for i, (na, a) in enumerate(airborne.items())
+                 for nb, b in list(airborne.items())[i+1:]]
+        limit = self.config.safety.min_separation_m
+        if any(not math.isfinite(d) for d, _, _ in pairs):
+            distance, pair, status = None, '', 'UNKNOWN'
+        elif pairs:
+            distance, a, b = min(pairs)
+            pair, status = f'{a}-{b}', 'BREACH' if distance < limit else 'SAFE'
+        else:
+            distance, pair, status = None, '', 'NO_PAIR'
+        self.flight_recorder.record_l_chain_sample(now_s, rows, distance, pair, limit, status)
+
     async def _separation_guard_tick(self, now_s: float) -> None:
         if self.config.safety.separation_guard == "none":
             return
@@ -2271,7 +2326,7 @@ class SwarmOrchestrator:
             await asyncio.sleep(min(self._tick_s(), .2))
         return False
 
-    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None, climb_complete=None, clearance_timeout=None) -> bool:
+    async def _fly_fanout_vehicle(self, name: str, entry: Any, t0: float, *, leg_guard=None, climb_complete=None, clearance_timeout=None, takeoff_altitude=None) -> bool:
         """One vehicle's share of _takeoff_fanout: wait for its schedule start_s, climb, then GUIDED through
         every remaining vertex of its planned trajectory. False (never an exception) on any refusal; the
         caller requests the mission stop. Reuses the same climb-task/safety-tick/interrupt machinery as the
@@ -2333,17 +2388,23 @@ class SwarmOrchestrator:
         self.altitude_plan.lock(name)
         self.climb_status[name] = "CLIMBING"
         started = time.monotonic()
-        task = asyncio.create_task(self._dispatch(name, "takeoff", Owner.CLIMB, self.altitude_plan.altitude(name)))
-        while not task.done():
-            await self._takeoff_safety_tick({name: task})
-            if self._progress_stopped():
-                await self._interrupt_climb(name, task, self._stop_request or "FANOUT_STOP", "fanout stop", True)
-                return False
-            if time.monotonic() - started > cfg.climb_timeout_wall_s:
-                await self._stop_climb_task(name, task)
-                self._request_stop("FANOUT_TIMEOUT", f"{name}: climb")
-                return False
-            await asyncio.sleep(interval)
+        task = asyncio.create_task(self._dispatch(name, "takeoff", Owner.CLIMB,
+                                                  takeoff_altitude if takeoff_altitude is not None else self.altitude_plan.altitude(name)))
+        try:
+            while not task.done():
+                await self._takeoff_safety_tick({name: task})
+                if self._progress_stopped():
+                    await self._interrupt_climb(name, task, self._stop_request or "FANOUT_STOP", "fanout stop", True)
+                    return False
+                if time.monotonic() - started > cfg.climb_timeout_wall_s:
+                    await self._stop_climb_task(name, task)
+                    self._request_stop("FANOUT_TIMEOUT", f"{name}: climb")
+                    return False
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            raise
         ok = not task.cancelled() and task.exception() is None and task.result() is True
         if not ok:
             self._request_stop("FANOUT_COMMAND_FAILED", f"{name}: takeoff")
@@ -2351,9 +2412,20 @@ class SwarmOrchestrator:
         self.climb_status[name] = "CLIMBED"
         if self._fanout_search_enabled() or climb_complete is not None:
             pad_top = (trajectory.points[0].position[0], trajectory.points[0].position[1],
-                       self.altitude_plan.altitude(name))
+                       takeoff_altitude if takeoff_altitude is not None else self.altitude_plan.altitude(name))
             if not await self._fanout_wait_at(name, pad_top, cfg.climb_timeout_wall_s, taking_off=True):
                 self._request_stop('FANOUT_ARRIVAL_UNCONFIRMED', f'{name}: climb')
+                return False
+        if takeoff_altitude is not None:
+            top = (pad[0], pad[1], self.altitude_plan.altitude(name))
+            if leg_guard is None or not await leg_guard(name, top):
+                return False
+            lat, lon = local_xy_to_gps(*top[:2])
+            if not await self._dispatch(name, 'goto_location', Owner.CLIMB, lat, lon, top[2]):
+                self._request_stop('FANOUT_COMMAND_FAILED', f'{name}: climb continuation')
+                return False
+            if not await self._fanout_wait_at(name, top, cfg.climb_timeout_wall_s, taking_off=True):
+                self._request_stop('FANOUT_ARRIVAL_UNCONFIRMED', f'{name}: climb continuation')
                 return False
         if climb_complete is not None:
             climb_complete()
@@ -2415,10 +2487,9 @@ class SwarmOrchestrator:
             self._termination_reason = "FLEET_PREFLIGHT_FAILED"
             logger.error("Fleet preflight FAILED; nothing takes off: %s", failures)
             return
-        if cfg.strict_prearm or self._predictive_warn():
-            await self._wait_prearm_link()
-            if self._progress_stopped():
-                return
+        await self._wait_prearm_link()
+        if self._progress_stopped():
+            return
         failures = await self._strict_prearm_failures()      # Phase 1.1 gates (off unless configured)
         if self._progress_stopped():
             return                                           # stopped while checking: nothing was commanded
@@ -2795,6 +2866,18 @@ class SwarmOrchestrator:
         """
         ledger = self.command_ledger
         drone = self.drones.get(u_id)
+        def blocked_takeoff():
+            chain = getattr(self, '_active_chain_executor', None)
+            if (op == 'takeoff' and drone is not None and chain is not None
+                    and getattr(getattr(chain, 'cfg', None), 'asee_mode', False)
+                    and chain._asee_deadline_stop
+                    and not chain._asee_airborne(u_id)):
+                chain._event('post_trigger_takeoff_blocked', vehicle=u_id)
+                ledger.record(u_id, op, owner, Delivery.FAILED, 'deadline recovery started')
+                return True
+            return False
+        if blocked_takeoff():
+            return False
         if op == "takeoff" and isinstance(drone, AsyncArduPilotBackend) and self.altitude_plan is not None:
             ready, reason = await self._prearm_pad_guard(u_id)
             if not ready:
@@ -2803,6 +2886,8 @@ class SwarmOrchestrator:
                 ledger.record(u_id, op, owner, Delivery.FAILED, reason if reason.startswith("pre-arm guard error:") else f"pre-arm refused: {reason}")
                 logger.error("[%s] pre-arm refused on ground: %s", u_id, reason)
                 return False
+        if blocked_takeoff():
+            return False
         if self.altitude_plan is not None:            # fleet (2F) path: the gate is enforced
             ok, why = self._commandable(u_id, need_position=op not in HEARTBEAT_ONLY)
         else:
@@ -2819,7 +2904,7 @@ class SwarmOrchestrator:
                 getattr(self, '_flight_armed_seen', set()).discard(u_id)
                 getattr(self, '_flight_airborne_seen', set()).discard(u_id)
             getattr(self, '_commanded_own_pad_landings', {}).pop(u_id, None)
-        if op == 'land' and owner == Owner.SCHEDULER and u_id in getattr(self, '_fanout_active_pad_landings', ()):
+        if op == 'land' and owner in (Owner.SCHEDULER, Owner.CLIMB) and u_id in getattr(self, '_fanout_active_pad_landings', ()):
             pad = getattr(self, '_fanout_pad_landings', {}).get(u_id)
             identity = next((v for v in self.fleet_identities if v.name == u_id), None)
             if pad is not None and identity is not None and tuple(pad) == tuple(identity.pad):
@@ -3697,6 +3782,11 @@ class SwarmOrchestrator:
                 raise _FanInTerminalStall()
             refresh_battery_priority()
             now_sim = sim_now()
+            chain = getattr(self, '_active_chain_executor', None)
+            yield_blocker = getattr(chain, '_yield_return_blocker', None)
+            if yield_blocker is not None:
+                for mover in vehicles:
+                    await yield_blocker(mover, reason, now_sim)
             for name in getattr(self, '_fanout_active_pad_landings', ()):
                 altitude = self._fanin_descent_progress(name, descent_altitudes.get(name))
                 if altitude is not None:
@@ -4077,9 +4167,20 @@ class SwarmOrchestrator:
         landing_start_lock = asyncio.Lock()
 
         async def execute_leg(name, holders, route, pad):
-            """Fly one wave member's route to its ASSIGNED pad (route[-1][:2]), land, disarm."""
+            chain = getattr(self, '_active_chain_executor', None)
+            try:
+                return await execute_leg_reserved(name, holders, route, pad, chain)
+            finally:
+                if chain is not None:
+                    chain._release_pad(name)
+
+        async def execute_leg_reserved(name, holders, route, pad, chain):
+            """Fly the guarded route and reserve the pad before final approach."""
             reached = True
-            for target in route:
+            for route_index, target in enumerate(route):
+                if chain is not None and route_index == len(route) - 1:
+                    if not await chain._acquire_pad(name, 'landing'):
+                        return False
                 problem = self._fanout_recovery_leg_guard(name, target, holders)
                 if problem:
                     report(problem)
@@ -4099,6 +4200,8 @@ class SwarmOrchestrator:
                         best_delivery_distance = distance
                         progress()
                     problem = self._fanout_recovery_leg_guard(name, target, holders)
+                    if chain is not None and route_index == len(route) - 1 and name not in chain.pad_reservations.granted:
+                        problem = f'{name}: landing reservation expired'
                     if problem and command_problem is None:
                         command_problem = problem
                         report(problem)
@@ -4129,6 +4232,8 @@ class SwarmOrchestrator:
                 best_distance = math.dist((st.local_x_m, st.local_y_m, st.relative_altitude_m), target)
                 while True:
                     problem = self._fanout_recovery_leg_guard(name, target, holders)
+                    if chain is not None and route_index == len(route) - 1 and name not in chain.pad_reservations.granted:
+                        problem = f'{name}: landing reservation expired'
                     st = self.drones[name].state
                     if problem:
                         if not await safe_hold(name):
@@ -4184,6 +4289,9 @@ class SwarmOrchestrator:
                           if getattr(self, 'vehicle_outcomes', {}).get(n) == 'AUTOPILOT_LAND'):
                     await pause('emergency descent disarm pending')
                 if touchdown_unconfirmed.is_set():
+                    return False
+                if chain is not None and name not in chain.pad_reservations.granted:
+                    await safe_hold(name)
                     return False
                 refresh_battery_priority()
                 priority = getattr(self, 'battery_critical_rth_uavs', set())
@@ -4409,7 +4517,46 @@ class SwarmOrchestrator:
                             break
                     if final_wave:
                         break
-                if not final_wave:
+                if not final_wave and getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
+                    # Try a dogleg around live holders. Each segment, including
+                    # descent, must pass the same 30 m / 24 m release guard.
+                    fence = self.config.safety.geofence
+                    for name in self._fanout_recovery_order(remaining, fleet):
+                        for _, pad, bearing in self._plan_recovery_release_wave({name}, fleet, ground_completed, single_fallback=True):
+                            st = self.drones[name].state
+                            current = (st.local_x_m, st.local_y_m, st.relative_altitude_m)
+                            dx, dy = pad[0] - current[0], pad[1] - current[1]
+                            length = math.hypot(dx, dy)
+                            if length < 1.0:
+                                continue
+                            holders = sorted(remaining - {name})
+                            for layer in (st.relative_altitude_m, low, high):
+                                if not min_alt <= layer <= ceiling:
+                                    continue
+                                for offset in (40.0, -40.0, 80.0, -80.0):
+                                    waypoint = ((current[0] + pad[0]) / 2 - dy / length * offset,
+                                                (current[1] + pad[1]) / 2 + dx / length * offset, layer)
+                                    if not (fence.min_x_m <= waypoint[0] <= fence.max_x_m and
+                                            fence.min_y_m <= waypoint[1] <= fence.max_y_m):
+                                        continue
+                                    route = [(current[0], current[1], layer), waypoint, (*pad, layer)]
+                                    projected = current
+                                    for target in route + [(*pad, 0.0)]:
+                                        problem = self._fanout_recovery_leg_guard(name, target, holders, start_override=projected)
+                                        if problem:
+                                            last_reason = problem
+                                            break
+                                        projected = target
+                                    else:
+                                        final_wave = [(name, holders, route, pad, bearing)]
+                                        break
+                                if final_wave:
+                                    break
+                            if final_wave:
+                                break
+                        if final_wave:
+                            break
+                if not final_wave and getattr(getattr(self.config, 'strategy', None), 'name', None) != 'l_chain':
                     # Recheck a single aircraft against a 22 m 3D corridor.
                     # The same guard remains active throughout execution.
                     for name in (self._fanout_recovery_order(remaining, fleet) if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain' else self._fanout_recovery_order(remaining, fleet)[:1]):
@@ -4436,6 +4583,9 @@ class SwarmOrchestrator:
                             break
                         self._fanout_serial_clearance_mover = None
                 if not final_wave:
+                    if getattr(getattr(self.config, 'strategy', None), 'name', None) == 'l_chain':
+                        await pause(last_reason)
+                        continue
                     if 'corridor clearance' not in last_reason:
                         await pause(last_reason)
                         continue
@@ -7343,6 +7493,11 @@ class SwarmOrchestrator:
         self._autopilot_failsafe_tick()
         self._flight_integrity_tick()
         self._separation_tick(sim)
+        if getattr(getattr(self.config, "strategy", None), "name", None) == "l_chain":
+            try:
+                self._record_l_chain_evidence(sim)
+            except Exception:  # Evidence failures must not change mission control.
+                logger.exception("L-chain evidence sample failed")
         await self._separation_guard_tick(sim)
         for u_id, (xy, alt, ceiling) in list(self._verification_active_paths.items()):
             if not self._verification_path(u_id, xy, alt, ceiling):
@@ -7861,13 +8016,14 @@ class SwarmOrchestrator:
                 self._termination_reason = self._stop_request or 'STOPPED'
                 return await self.shutdown()
             failures = self._run_fleet_preflight()
-            if not failures and (cfg.strict_prearm or self._predictive_warn()):
+            if not failures:
                 await self._wait_prearm_link()
             if not failures and not self._progress_stopped():
                 failures = await self._strict_prearm_failures()
             if failures:
                 self.preflight_failures = failures
                 self._termination_reason = 'FLEET_PREFLIGHT_FAILED'
+                logger.error('L-chain preflight FAILED; nothing takes off: %s', self.preflight_failures)
                 return await self.shutdown()
             if self._progress_stopped():
                 self._termination_reason = self._stop_request or 'STOPPED'
@@ -9138,6 +9294,7 @@ class SwarmOrchestrator:
                     # A previous verification fault is terminal for automatic recovery:
                     # re-entering would recreate the same blocked verification loop.
                     land_tasks = ([self._supervised_recovery(queue)] if queue and
+                                  not getattr(self, '_asee_recovery_owned', False) and
                                   not getattr(self, '_fanout_verification_blocked', False) else [])
             else:
                 land_tasks = [drone.land() for drone in self.drones.values() if drone.state.in_air]
