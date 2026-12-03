@@ -1079,11 +1079,40 @@ def test_ordered_recovery_prediction_uses_serial_apron_and_individual_deadlines(
                dict(vehicle='tail', start_s=100, transit_s=100, compaction_s=10)]
     result, makespan = predict_ordered_recovery(entries, 200, endurance=1200,
                                                 reserve=.25, critical=.2, inflation=1.35)
-    assert result[0]['predicted_completion'] == pytest.approx(258.05)
-    assert result[1]['predicted_completion'] == pytest.approx(393.05)
+    assert result[0]['predicted_completion'] == pytest.approx(246.5)
+    assert result[1]['predicted_completion'] == pytest.approx(378.)
     assert result[0]['deadline'] == pytest.approx(759)
     assert result[1]['deadline'] == pytest.approx(859)
-    assert makespan == pytest.approx(193.05)
+    assert makespan == pytest.approx(178.)
+
+
+def test_recorded_seven_aircraft_queue_trigger_and_touchdowns():
+    from uavx.flight.chain_executor import predict_ordered_recovery
+
+    # First-sortie takeoff starts and recovery order from rf4_10773fc_asee_spread.
+    starts = [0., 54.4, 98.5, 142.8, 196.8, 212., 239.5]
+    names = ['10', '2', '13', '6', '3', '0', '1']
+    # The recorded head admission was 27.1755 s after the old trigger.
+    # Equal ready times reproduce its queue-dominated prediction without claiming
+    # the event log recorded every aircraft's individual transit distance.
+    entries = [dict(vehicle=n, start_s=start, transit_s=27.1755 / 1.35)
+               for n, start in zip(names, starts)]
+    initial = 659.6
+    prediction, _ = predict_ordered_recovery(entries, initial, endurance=1200.,
+                                              reserve=.25, critical=.20, inflation=1.35)
+    new_trigger = initial + min(p['slack'] for p in prediction) - 33.
+    old_admissions = [initial + 27.1755 + i * 33. * 1.35 for i in range(7)]
+    old_trigger = initial + min(start + 759. - admission
+                                for start, admission in zip(starts, old_admissions)) - 33. * 1.35
+    assert new_trigger > old_trigger
+    predicted, _ = predict_ordered_recovery(entries, new_trigger, endurance=1200.,
+                                            reserve=.25, critical=.20, inflation=1.35)
+    for entry, p in zip(entries, predicted):
+        assert p['predicted_completion'] - entry['start_s'] <= 759.
+        assert p['predicted_completion'] - p['predicted_admission'] == pytest.approx(33.)
+        # A full 33 s actual apron occupancy matches the predicted touchdown.
+        actual_touchdown = p['predicted_admission'] + 33.
+        assert actual_touchdown - entry['start_s'] + 60. + 1.35 * 60. <= 900.
 
 
 def test_measured_formation_requires_immediate_recovery():
@@ -1116,14 +1145,14 @@ def test_launch_admission_refuses_fleet_deadline_breach(chain_fake):
     assert 'launch_refused_deadline' in ex._events_path.read_text()
 
 
-def test_prediction_compares_admission_not_touchdown():
+def test_prediction_compares_touchdown_to_deadline():
     from uavx.flight.chain_executor import predict_ordered_recovery
     entries = [dict(vehicle='a', start_s=0., transit_s=0.)]
     result, _ = predict_ordered_recovery(entries, 750., endurance=1200., reserve=.25,
                                          critical=.20, inflation=1.35)
     assert result[0]['predicted_admission'] == 750.
     assert result[0]['deadline'] == 759.
-    assert result[0]['slack'] == 9.
+    assert result[0]['slack'] == -24.
     assert result[0]['predicted_completion'] > result[0]['deadline']
 
 
@@ -1465,7 +1494,7 @@ def test_landing_gate_ignores_parked_aircraft_but_blocks_airborne(chain_fake):
     assert not ex._asee_land_ready(landing)
 
 
-@pytest.mark.parametrize('floor,expected_n', [(0, 2), (7, 7)])
+@pytest.mark.parametrize('floor,expected_n', [(0, 2), (7, 9)])
 def test_coverage_admission_recorded_launch_timeline(chain_fake, monkeypatch, floor, expected_n):
     from types import SimpleNamespace
     import uavx.flight.chain_executor as ce
@@ -1492,7 +1521,9 @@ def test_coverage_admission_recorded_launch_timeline(chain_fake, monkeypatch, fl
     print(f'N={n} W={window:.1f}s')
     assert n == expected_n
     if floor == 0:
-        assert window == pytest.approx(303.4, abs=0.2)
+        # Touchdown now includes the aircraft's own 33 s landing; the old
+        # admission-based proxy instead included an inflated trigger lead.
+        assert window == pytest.approx(293.5, abs=0.2)
     proposed_window, proposed_proxy = ex._asee_deployment_proxy(
         list(ex._asee_initial_admitted) + [name], now, name)
     assert proposed_proxy <= event.kwargs['proxy']
@@ -1551,7 +1582,10 @@ def test_partial_compaction_commands_only_inward(chain_fake):
     assert [ex._asee_arc(ex._position(n)) for n in ex.active] == pytest.approx([91.65, 186.65])
 
 
-def test_initial_floor_slots_follow_launch_order_without_passing(chain_fake):
+def test_initial_floor_slots_follow_launch_order_without_passing(chain_fake, monkeypatch):
+    # Fixture geometry is the 7-aircraft fleet; pin it independent of the default fleet size.
+    import uavx.flight.chain_executor as _ce
+    monkeypatch.setattr(_ce, "ASEE_MIN_FLEET", 7)
     from types import SimpleNamespace
     ex, _ = chain_fake
     ex.cfg.asee_mode = True
@@ -1622,7 +1656,10 @@ def test_capped_sweep_freezes_until_formation_settled(chain_fake):
     assert any(call.args[0] == 'capped_sweep_interlock' for call in ex._event.call_args_list)
 
 
-def test_capped_clearance_waits_retries_and_falls_back_without_duplicate_slots(chain_fake):
+def test_capped_clearance_waits_retries_and_falls_back_without_duplicate_slots(chain_fake, monkeypatch):
+    # Fixture geometry is the 7-aircraft fleet; pin it independent of the default fleet size.
+    import uavx.flight.chain_executor as _ce
+    monkeypatch.setattr(_ce, "ASEE_MIN_FLEET", 7)
     ex, orch = chain_fake
     ex.order = [str(i) for i in range(14)]
     ex._asee_launch_order = list(ex.order)
