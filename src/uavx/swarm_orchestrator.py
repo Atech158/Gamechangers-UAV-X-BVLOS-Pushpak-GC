@@ -9224,7 +9224,7 @@ class SwarmOrchestrator:
             evidence_clock.update()
         clock = (evidence_clock or self.mission_clock).report()
         if evidence_clock is not None:
-            summary.mission_elapsed_time_s = clock["clock_wall_duration_s"]
+            summary.mission_elapsed_time_s = clock["sim_mission_duration_s"]
             summary.wall_clock_duration_s = clock["clock_wall_duration_s"]
         summary.mission_clock_source = clock["mission_clock_source"]
         summary.sim_mission_duration_s = clock["sim_mission_duration_s"]
@@ -9316,6 +9316,12 @@ class SwarmOrchestrator:
             if self.flight_backend == FLIGHT_BACKEND_ARDUPILOT and self.altitude_plan is not None:
                 # 2F-1c0: hop safety keeps running through recovery; confirm landed+disarmed before any success.
                 await self._confirm_fleet_recovery(self.flight_profile.recovery_confirm_wall_s if self.flight_profile else 0.0)
+                # Keep MAVLink and the companion heartbeat alive while recovery
+                # remains unconfirmed. An operator can restore telemetry or
+                # intervene; dropping the link here triggers an in-place LAND.
+                while self.safety_timeline.get("airborne_after_recovery"):
+                    logger.critical("Recovery remains unconfirmed; retaining companion heartbeat and telemetry")
+                    await self._confirm_fleet_recovery(30.0)
                 await self._stop_liveness()                # 2F-1c-E: final record, with the confirmed status
                 await self._stop_fleet_telemetry_log()     # 2F-1c-A: final sample after confirmation, links still open
                 await self._stop_hop_safety()

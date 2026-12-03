@@ -1121,6 +1121,68 @@ def test_initial_launch_discards_adjacent_pad_fanout_vertices(chain_fake):
     ex._wait_leg_clear.assert_awaited_once_with('u1', (-606., -9., 25.))
 
 
+def test_asee_launch_uses_original_segments_at_chain_altitude(chain_fake):
+    import asyncio
+    import math
+    from unittest.mock import AsyncMock, Mock
+    from uavx.flight.asee_lchain import launch_route
+    from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
+
+    ex, orch = chain_fake
+    ex.cfg.asee_mode = True
+    pad = (*ex.identities['u1'].pad, 0.)
+    target = (-470., -300., 25.)
+    trajectory = Trajectory('u1', 'search', 'test', (TimedPoint(0., pad), TimedPoint(1., target)))
+    orch._wave_fanout_schedule.return_value = {'u1': ScheduledLaunch(0, 'search', trajectory, 0.)}
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    ex._allowed = Mock(return_value=True)
+    legacy = []
+    previous = pad
+    for xy in launch_route(0, pad[1], target[:2]):
+        destination = (*xy, 25.)
+        count = max(1, math.ceil(math.dist(previous, destination) / 40.))
+        legacy.extend(tuple(previous[i] + (destination[i] - previous[i]) * k / count
+                            for i in range(3)) for k in range(1, count + 1))
+        previous = destination
+    position = [pad]
+    moves = []
+    ex._position = Mock(side_effect=lambda name: position[0])
+    async def move(name, destination, tolerance):
+        moves.append(destination)
+        position[0] = destination
+    ex._asee_move = AsyncMock(side_effect=move)
+    orch.mission_clock.update.side_effect = lambda: setattr(orch.mission_clock, 'sim_elapsed_s', orch.mission_clock.sim_elapsed_s + 1.)
+    assert asyncio.run(ex._launch_one('u1', target))
+    points = orch._fly_fanout_vehicle.await_args.args[1].trajectory.points
+    assert len(points) == 2 and points[0].position == pad
+    assert points[1].time_s == pytest.approx(max(1., math.dist(pad, legacy[0]) / 5.))
+    actual = [points[1].position, *moves[1:]]
+    assert [p[:2] for p in actual] == [p[:2] for p in legacy]
+    assert all(p[2] == target[2] for p in actual)
+
+
+def test_staged_takeoff_reserves_full_climb_column(chain_fake, monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+    from uavx.flight.fanout_launch import ScheduledLaunch, TimedPoint, Trajectory
+
+    ex, orch = chain_fake
+    ex.cfg.asee_mode = True
+    pad = (*ex.identities['u1'].pad, 0.)
+    target = (-470., -300., 25.)
+    trajectory = Trajectory('u1', 'search', 'test', (TimedPoint(0., pad), TimedPoint(1., target)))
+    orch._wave_fanout_schedule.return_value = {'u1': ScheduledLaunch(0, 'search', trajectory, 0.)}
+    monkeypatch.setattr('uavx.flight.asee_lchain.launch_route',
+                        lambda *args: ((pad[0] + 40., pad[1]), target[:2]))
+    ex._asee_vertices['other'] = {(pad[0] + 20., pad[1])}
+    ex._wait_leg_clear = AsyncMock(return_value=True)
+    ex._allowed = Mock(return_value=True)
+    orch._fly_fanout_vehicle.return_value = False
+    assert not asyncio.run(ex._launch_one('u1', target))
+    ex._wait_leg_clear.assert_awaited_once_with('u1', (*pad[:2], 25.))
+    assert orch._fly_fanout_vehicle.await_args.kwargs['takeoff_altitude'] < 25.
+
+
 def test_adjacent_airborne_pad_blocks_climb_clearance(chain_fake):
     import asyncio
     ex, orch = chain_fake

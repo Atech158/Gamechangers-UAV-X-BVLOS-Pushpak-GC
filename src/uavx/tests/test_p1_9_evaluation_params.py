@@ -12,7 +12,7 @@ from uavx.reporting.link import ReportLinkConfig
 
 
 def test_official_range_matches_mission_and_profile():
-    params = load_evaluation_params(evaluation_params_path())
+    params = load_evaluation_params(Path("~/meity_grand_challenge/test/params.yaml").expanduser())
     mission = load_mission_config()
     profile = yaml.safe_load(Path('config/competition_constraints.yaml').read_text())
     assert params.r_comm_m == mission.comms.max_range_m == mission.gcs.comm_range_m == profile['radio_range_m'] == 100
