@@ -26,6 +26,6 @@ No safety gate was disabled. Per-aircraft battery deadlines are enforced in flig
 Secrets regex scan (private keys, GitHub/AWS/Google/Slack tokens, high-entropy key=value): only a test fixture string in `tests/test_workspace_intelligence_mcp.py` (intentional fake). No `.env`, key or credential files. Large files: pre-existing evidence logs/tlogs in `phase_reports/` (inherited from the submission, unchanged). Machine-specific paths remain in historical evidence, some configs/scripts/tests (not on the Docker path).
 
 ## Known issues
-- Run-to-run coverage variation (35.17-35.20 % observed in Docker; 35.64 % in the development harness; cause of the difference UNKNOWN).
+- Run-to-run coverage variation: identical code gave 35.17 %, 35.18 %, 35.20 % and 35.64 % in fresh Docker containers and 35.64 % in the development harness; cause UNKNOWN. The headline figure for this release is the validated run (35.20 %); the best observed is 35.64 %.
 - `docker run` as root writes root-owned files to `/out` (use `--user`).
 - Build requires reachable PyPI; during validation PyPI was unreachable from Main for a period and the final tested image was built from a pinned local wheel directory using the optional `PIP_*` build args (same pins). Default-PyPI builds passed earlier on f13741d (see evidence).
