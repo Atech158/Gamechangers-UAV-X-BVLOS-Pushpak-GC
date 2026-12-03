@@ -296,34 +296,34 @@ def effective_battery_pct(autopilot_pct: Optional[float], model_pct: float) -> f
 
 
 class FleetSimSource:
-    """
-    Phase 2F: simulation-time source for SEVERAL lock-stepped vehicles, robust to losing any one of them.
+    """A fleet timeline anchored independently to each autopilot clock.
 
-    Each vehicle's `time_boot_ms` has its own boot offset, so switching the clock from one vehicle to another
-    would jump. Instead this keeps a fleet counter that advances by the largest per-vehicle increase since that
-    vehicle's previous sample. All vehicles share the world clock (lockstep), so a healthy fleet advances exactly
-    once per step, and one silent, isolated or rebooted vehicle (its time going backwards re-anchors it) neither
-    stops nor rewinds the mission clock. Returns None until any vehicle has reported.
+    Taking the largest *increment* on each poll double-counts asynchronous
+    telemetry updates. Compare each source against its own anchor instead.
+    A restarted or newly observed source joins at the current fleet time.
     """
 
     def __init__(self, sources: Callable[[], Dict[str, Optional[float]]]):
         self._sources = sources
         self._last: Dict[str, float] = {}
+        self._offset: Dict[str, float] = {}
         self._elapsed: Optional[float] = None
 
     def __call__(self) -> Optional[float]:
-        step = 0.0
-        for key, sample in self._sources().items():
-            if sample is None:
+        samples = self._sources()
+        joining = []
+        for key, sample in samples.items():
+            if sample is None or not math.isfinite(float(sample)):
                 continue
             sample = float(sample)
+            if self._elapsed is None:
+                self._elapsed = 0.0
             previous = self._last.get(key)
+            if previous is None or sample < previous:
+                joining.append((key, sample))
+            else:
+                self._elapsed = max(self._elapsed, sample + self._offset[key])
             self._last[key] = sample
-            if previous is not None and sample > previous:
-                step = max(step, sample - previous)
-        if self._elapsed is None:
-            if not self._last:
-                return None
-            self._elapsed = 0.0
-        self._elapsed += step
+        for key, sample in joining:
+            self._offset[key] = self._elapsed - sample
         return self._elapsed
