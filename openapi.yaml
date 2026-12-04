@@ -6,42 +6,6 @@ info:
 servers:
   - url: http://localhost:8000
 paths:
-  /api/inject:
-    post:
-      summary: Inject a disturbance through the authenticated console
-      description: Console server (separate from workspace watcher). Emergency coordinates require explicit operator_known_location provenance; hidden targets are rejected.
-      parameters:
-        - in: header
-          name: X-Demo-Token
-          required: true
-          schema: {type: string}
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [type, target]
-              properties:
-                type: {type: string, enum: [UAV_FAILURE, COMMS_OUTAGE, PACKET_LOSS, EMERGENCY_TASK]}
-                target: {type: string}
-                params:
-                  type: object
-                  description: Type-specific parameters; emergency coordinates need provenance inside params.
-                  properties:
-                    provenance: {type: string, enum: [operator_known_location, hidden_target]}
-                    local_x_m: {type: number}
-                    local_y_m: {type: number}
-                    duration_s: {type: number}
-                    rate: {type: number}
-      responses:
-        "200":
-          description: Disturbance event record, including rejected application requests
-          content:
-            application/json:
-              schema: {type: object, additionalProperties: true}
-        "400": {description: Invalid JSON or missing type/target}
-        "401": {description: Unauthorized}
   /get_workspace_summary:
     get:
       operationId: get_workspace_summary

@@ -422,7 +422,6 @@ class StrategyConfig:
 @dataclass
 class LChainConfig:
     asee_mode: bool = False
-    asee_fleet_size: int = 8
     asee_slot_of_vehicle: dict = field(default_factory=dict)
     asee_launch_order: list = field(default_factory=list)
     link_target_m: float = 95.0
@@ -745,7 +744,7 @@ def load_mission_config(
         if (not isinstance(defer, bool) or not isinstance(chain_raw.get("concurrent_returns", False), bool)
                 or not isinstance(chain_raw.get("asee_mode", False), bool)):
             raise ValueError("invalid or unsafe l_chain configuration")
-        integer_keys = {"max_parallel_returns", "max_concurrent_launches", "asee_fleet_size"}
+        integer_keys = {"max_parallel_returns", "max_concurrent_launches"}
         if any(isinstance(chain_raw.get(k), bool) or not isinstance(chain_raw.get(k), int)
                for k in integer_keys if k in chain_raw):
             raise ValueError("invalid or unsafe l_chain configuration")
@@ -775,7 +774,6 @@ def load_mission_config(
                 or chain.launch_spacing_s < 15.0 or chain.recovery_inflation < 1.35
                 or chain.rotation_cycle_estimate_s <= 0 or chain.rotation_lead_s < 0
                 or chain.return_feasibility_model not in ("resource_parallel", "wave_parallel", "serial_legacy")
-                or chain.asee_fleet_size < 1
                 or not 1 <= chain.max_parallel_returns <= 4
                 or not 1 <= chain.max_concurrent_launches <= 3
                 or safety.min_separation_m < 20.0

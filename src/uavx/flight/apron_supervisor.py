@@ -26,7 +26,6 @@ class ApronSupervisor:
         self.positions = {}
         self.reservations = {}
         self.recovery_priority = set()
-        self.allow_clear_recovery_bypass = False
 
     def request(self, op, vehicle, now, deadline=math.inf, slot=0):
         if op not in ('LAUNCH', 'LANDING') or vehicle not in self.pads:
@@ -83,7 +82,7 @@ class ApronSupervisor:
         landings = sorted((r for r in self.pending.values() if r.op == 'LANDING'),
                           key=lambda r: (r.vehicle not in self.recovery_priority, r.deadline, r.slot, r.vehicle))
         priority = [r for r in landings if r.vehicle in self.recovery_priority]
-        if priority and not self.allow_clear_recovery_bypass:
+        if priority:
             landings = priority
         free = [r for r in landings if self.corridor_blocker(r.vehicle) is None]
         return free[0] if free else None

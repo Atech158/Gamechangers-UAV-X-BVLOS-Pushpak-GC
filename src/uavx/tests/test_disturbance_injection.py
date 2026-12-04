@@ -163,7 +163,7 @@ def test_validation_geofence_and_params(mock_orchestrator):
         event_id="d3",
         disturbance_type=DisturbanceType.EMERGENCY_TASK,
         target="E_OUT",
-        params={"local_x_m": 5000.0, "local_y_m": 5000.0, "priority": 5, "provenance": "operator_known_location"},
+        params={"local_x_m": 5000.0, "local_y_m": 5000.0, "priority": 5},
     )
     is_valid, err_code, msg = mgr.validate_request(req_geo, mock_orchestrator)
     assert not is_valid
@@ -275,7 +275,7 @@ def test_emergency_task_injection_and_preemption(mock_orchestrator):
     orch = mock_orchestrator
     initial_tasks = len(orch.planner.tasks)
 
-    rec = orch.inject_disturbance("/EMERGENCY-task --poi EMG_ALPHA --x 650 --y 450 --priority 10 --provenance operator_known_location")
+    rec = orch.inject_disturbance("/EMERGENCY-task --poi EMG_ALPHA --x 650 --y 450 --priority 10")
     assert rec.status == "SUCCESS"
     assert rec.lifecycle_state == DisturbanceLifecycleState.COMPLETED.value
 

@@ -195,7 +195,6 @@ class DisturbanceCommandParser:
                 disturbance_type=DisturbanceType.EMERGENCY_TASK,
                 target=poi_id,
                 params={
-                    "provenance": kv.get("provenance"),
                     "poi_id": poi_id,
                     "local_x_m": x,
                     "local_y_m": y,

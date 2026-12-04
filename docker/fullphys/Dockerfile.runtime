@@ -1,6 +1,0 @@
-FROM pushpak/uavx-python:wip
-USER root
-COPY lib/ /opt/pushpak/runtime/lib/
-COPY ArduCopter/ /opt/pushpak/ardupilot/ArduCopter/
-COPY lib/ld-linux-x86-64.so.2 /opt/pushpak/webots/bin/ld-pushpak
-COPY webots-launcher.sh /opt/pushpak/webots/webots

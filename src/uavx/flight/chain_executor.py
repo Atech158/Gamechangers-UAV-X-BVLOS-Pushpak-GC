@@ -50,12 +50,6 @@ ASEE_QUEUE_SLOT_S = ASEE_LANDING_SLOT_S
 ASEE_TRIGGER_LEAD_S = 10.0
 ASEE_RELAUNCH_HORIZON_S = 55.0
 ASEE_MIN_FLEET = 8
-# FP01 (ckpt-asee-compliant-07272e4): a safety stop sets _progress_stopped() for the rest of
-# the mission, so a global no-landing-progress window gated on "not stopped" never fires during
-# the one recovery that matters. Bounded retry: refresh telemetry and give the apron this many
-# extra ASEE_RECOVERY_STALL_WINDOW_S windows before failing closed with RECOVERY_INFEASIBLE.
-ASEE_RECOVERY_STALL_WINDOW_S = 120.0
-ASEE_RECOVERY_STALL_RETRY_LIMIT = 2
 
 
 def predict_ordered_recovery(entries, now, *, endurance, reserve, critical, inflation,
@@ -258,7 +252,6 @@ class ChainExecutor:
         self._asee_stall_since = {}
         self._asee_stall_reason = {}
         self._asee_final = False
-        self._asee_recovery_stall_retries = 0
         self._asee_last_launch = -math.inf
         self._asee_last_takeoff = -math.inf
         self._asee_takeoff_lock = None
@@ -266,8 +259,6 @@ class ChainExecutor:
         self._asee_vertex_visits = {}
         self._asee_vertex_holds = set()
         self._asee_blocked_events = {}
-        self._asee_move_trace = {}
-        self._asee_carrot = {}
         self._asee_land_gate_events = {}
         self._asee_landing_deadlines = {}
         self._asee_wait_for = {}
@@ -333,7 +324,7 @@ class ChainExecutor:
         acquired = False
         self._pad_waited.discard(name)
         try:
-            while self._asee_final or not self.orch._progress_stopped():
+            while not self.orch._progress_stopped():
                 if kind == 'takeoff' and self.finishing:
                     return False
                 now = self.orch.mission_clock.sim_elapsed_s
@@ -424,12 +415,12 @@ class ChainExecutor:
         if self._asee_capped_slotting:
             if name not in self._asee_slot_assignments:
                 used = set(self._asee_slot_assignments.values())
-                available = [i for i in range(min(len(self.order), (ASEE_MIN_FLEET if getattr(self.cfg, "asee_fleet_size", 8) == 8 else self.cfg.asee_fleet_size))) if i not in used]
+                available = [i for i in range(min(len(self.order), ASEE_MIN_FLEET)) if i not in used]
                 if not available:
                     return rank
                 self._asee_slot_assignments[name] = (available[-1] if self._asee_sortie >= 2 or self._asee_slot_fallback else rank)
             return self._asee_slot_assignments[name]
-        return max(0, min(len(self.order), (ASEE_MIN_FLEET if getattr(self.cfg, "asee_fleet_size", 8) == 8 else self.cfg.asee_fleet_size)) - 1 - rank)
+        return max(0, min(len(self.order), ASEE_MIN_FLEET) - 1 - rank)
 
     def _asee_launch_route_clear(self, name):
         """Check stationary aircraft and occupied slots; moving traffic uses leg reservations."""
@@ -1111,21 +1102,16 @@ class ChainExecutor:
                 segmented.extend(tuple(previous[i] + (destination[i] - previous[i]) * k / count
                                        for i in range(3)) for k in range(1, count + 1))
                 previous = destination
-            legacy_destinations = segmented
-            destinations = [(*point[:2], self.cfg.altitude_m) for point in segmented]
-        else:
-            legacy_destinations = destinations
-        previous_legacy = points[-1].position
-        for destination, legacy_destination in zip(destinations, legacy_destinations):
-            if previous_legacy == legacy_destination:
+            destinations = segmented
+        for destination in destinations:
+            if points[-1].position == destination:
                 continue
             if not self._allowed(destination):
                 self._event('launch_refused', vehicle=name, reason='route outside fence')
                 return False
             end = points[-1]
-            points.append(TimedPoint(end.time_s + max(1.0, math.dist(previous_legacy, legacy_destination) /
+            points.append(TimedPoint(end.time_s + max(1.0, math.dist(end.position, destination) /
                                                       min(5.0, self.cfg.max_speed_mps)), destination))
-            previous_legacy = legacy_destination
         trajectory = Trajectory(name, entry.role, entry.trajectory.kind, tuple(points))
         single = ScheduledLaunch(entry.order, entry.role, trajectory, 0.0)
         # An admitted predecessor keeps its takeoff place even while blocked.
@@ -1152,10 +1138,7 @@ class ChainExecutor:
                 candidate = min(24., min(boundaries) - 1.)
                 if candidate >= 10.:
                     takeoff_altitude = candidate
-        # Reserve the entire vertical column before starting a staged climb.
-        # Reserving only its lower part lets a later launcher claim the pad
-        # while its continuation is blocked by the preceding outbound aircraft.
-        initial_climb = climb
+        initial_climb = (*climb[:2], takeoff_altitude) if takeoff_altitude is not None else climb
         while True:
             if not await self._wait_leg_clear(name, initial_climb):
                 return False
@@ -2502,7 +2485,7 @@ class ChainExecutor:
         next_window, next_proxy = self._asee_deployment_proxy(admitted + [name], now, name)
         # Fleet floor from the joint model (fleet_size_result.json: optimum ~7 under the
         # strict gate). The hard deadline admission check still applies to every launch.
-        if next_proxy <= proxy and len(admitted) >= (ASEE_MIN_FLEET if getattr(self.cfg, "asee_fleet_size", 8) == 8 else self.cfg.asee_fleet_size):
+        if next_proxy <= proxy and len(admitted) >= ASEE_MIN_FLEET:
             self._asee_deployment_capped = True
             self._event('deployment_capped', n=len(admitted), W=window, proxy=proxy)
             return False
@@ -2764,60 +2747,33 @@ class ChainExecutor:
         pos = self._position(name)
         distance = math.dist(pos, target)
         if distance <= tolerance:
-            self._asee_carrot.pop(name, None)
             return True
-        # Carrot lookahead: 2 s of travel plus braking distance (2.916 m/s^2). Latch next_pose until the
-        # vehicle approaches within 1 s + braking distance (so ArduCopter GUIDED does not reset its S-curve
-        # trajectory every 0.1 s tick) or until target/clearance changes.
+        # Carrot lookahead: 2 s of travel plus braking distance (2.916 m/s^2). A 5 m carrot re-issued only on
+        # arrival made every hop accelerate/brake (lightsim measured ~3.3 m/s on 5 m/s legs). The speed limit is
+        # unchanged; the longer swept segment is still checked by the 22 m leg clearance below.
         v = min(self.cfg.max_speed_mps, speed or 5.)
         step = min(distance, v * 2. + v * v / (2 * 2.916))
-        relatch_dist = min(distance, max(tolerance, v * 1.0 + v * v / (2 * 2.916)))
-        latched = self._asee_carrot.get(name)
-        next_pose = None
-        if latched is not None:
-            l_target, l_pose = latched
-            if (math.dist(target, l_target) <= 0.05
-                    and (math.dist(l_pose, target) <= 0.05 or math.dist(pos, l_pose) > relatch_dist)
-                    and self._allowed(l_pose)
-                    and self._leg_clear(name, pos, l_pose, commanded_only=True)[0]):
-                next_pose = l_pose
-        if next_pose is None:
-            next_pose = tuple(p + (q-p)*step/distance for p, q in zip(pos, target))
+        next_pose = tuple(p + (q-p)*step/distance for p, q in zip(pos, target))
         if (not self._allowed(target) or not self._allowed(next_pose)
-                or not self.orch._commandable(name)[0]):
-            self._asee_carrot.pop(name, None)
+                or not self.orch._commandable(name)[0] or self.orch._staged_live_guard()):
             self._asee_move_blocked(name, target, 'target_or_command_refused', None, None)
             self.failure = 'CHAIN_TARGET_REFUSED'
             return False
-        if self.orch._staged_live_guard():
-            self._asee_carrot.pop(name, None)
-            return False
         if await self._hold_separation():
-            self._asee_carrot.pop(name, None)
             peers = [(math.dist(pos, self._position(n)), n) for n in self.orch.drones if n != name]
             distance, peer = min(peers, default=(None, None))
             self._asee_move_blocked(name, target, 'separation_hold', peer, distance)
             return False
         clear, peer = self._leg_clear(name, pos, next_pose, commanded_only=True)
         if not clear:
-            self._asee_carrot.pop(name, None)
             distance = math.dist(pos, self._position(peer)) if peer in self.orch.drones else None
             self._asee_move_blocked(name, target, 'leg_clearance', peer, distance)
             if peer not in snake_peers:
                 await self._asee_note_wait(name, peer)
                 await self._asee_retreat_yielding_peer(name, peer, target)
         if clear:
-            self._asee_carrot[name] = (target, next_pose)
             self._asee_wait_for.pop(name, None)
             self._leg_reservations[name] = (pos, next_pose)
-            # FP01 F3 diagnostic (commanded carrot vs. achieved position): throttled, additive only,
-            # no behaviour/speed/gate change. Lets the next Webots run compare commanded progress
-            # against telemetry without guessing at the carrot's lightsim-tuned constants.
-            now = self.orch.mission_clock.sim_elapsed_s
-            if now - self._asee_move_trace.get(name, -math.inf) >= 3.:
-                self._asee_move_trace[name] = now
-                self._event('asee_move_commanded', vehicle=name, pos=pos, target=target,
-                            next_pose=next_pose, distance_to_target=distance, carrot_step=step, v=v)
             lat, lon = local_xy_to_gps(*next_pose[:2])
             if not await self.orch._dispatch(name, 'goto_location', Owner.CLIMB, lat, lon, next_pose[2]):
                 self._asee_move_blocked(name, target, 'dispatch_failed', None, None)
@@ -2856,7 +2812,6 @@ class ChainExecutor:
         from uavx.flight.command_delivery import Owner
         if await self.orch._dispatch(loser, 'hold', Owner.MISSION):
             self._asee_cycle_yields[loser] = (winner, self._position(winner))
-            self._asee_carrot.pop(loser, None)
             self._leg_reservations.pop(loser, None)
             self._event('wait_cycle_resolved', winner=winner, loser=loser,
                         rule='rotation_queue' if self.asee_state == 'ROTATING' and winner in self._asee_queue else 'route_progress')
@@ -3058,11 +3013,11 @@ class ChainExecutor:
         self._report(now)
         self._apron_observe()
         self._asee_queue_orphans(now)
-        if self.orch._progress_stopped() and not self._asee_final:
+        if self.orch._progress_stopped():
             return self.orch._stop_request or 'STOPPED'
         if self.orch._staged_live_guard():
             await self._hold_separation()
-            return None if self._asee_final else 'CHAIN_LIVE_GUARD'
+            return 'CHAIN_LIVE_GUARD'
         if self.failure:
             return self.failure
         if self._asee_deadline_stop and not self._asee_final:
@@ -3151,7 +3106,7 @@ class ChainExecutor:
             for n, (admitted, deadline) in list(self._asee_landing_deadlines.items()):
                 if ('LANDING', n) not in self._apron.active:
                     self._asee_landing_deadlines.pop(n, None)
-                elif now >= deadline and not (self._asee_final and self.orch._progress_stopped()):
+                elif now >= deadline:
                     self._event('RECOVERY_INFEASIBLE', vehicle=n, reason='landing_timeout', waited_s=now-admitted)
                     self.failure = 'RECOVERY_INFEASIBLE'
                     if self._asee_landing is not None and not self._asee_landing.done():
@@ -3187,16 +3142,15 @@ class ChainExecutor:
                     self._deadline_deferred.add(n)
                     self._event('launch_deferred_for_recovery', vehicle=n)
 
-            for n in (self._asee_queue if self.orch._progress_stopped() else
-                      (self._asee_queue[:1] if self._asee_final else self._asee_queue)):
+            for n in (self._asee_queue[:1] if self._asee_final else self._asee_queue):
                 if n not in self._asee_initial_pending and n not in self.launching:
                     slack = max(0., self._asee_battery(n, now) - (0. if self._asee_final else 300.))
                     deadline = now + slack
                     self._apron.request('LANDING', n, now, deadline, self.order.index(n))
-            # Per-vehicle battery deadline: unchanged from before fix1. rf4_517ef63 failed UAV6
-            # while landings ran every 32 s, so this does not also fire on queue-wait alone.
+            # Final recovery: 120 s without ANY landing progress (not 120 s in the queue); the battery
+            # deadline still applies per aircraft. rf4_517ef63 failed UAV6 while landings ran every 32 s.
             expired = [(r, now - r.requested) for r in self._apron.pending.values()
-                       if (not self._asee_final or not self.orch._progress_stopped()) and now >= r.deadline]
+                       if now >= r.deadline or (self._asee_final and now - max(r.requested, getattr(self, '_asee_last_landing_s', -math.inf)) >= 120.)]
             if expired:
                 req, waited = expired[0]
                 self._apron_update_approaches()
@@ -3204,30 +3158,6 @@ class ChainExecutor:
                 self._event('RECOVERY_INFEASIBLE', vehicle=req.vehicle, waited_s=waited, blocker=blocker)
                 self.failure = 'RECOVERY_INFEASIBLE'
                 return self.failure
-            # Global stall: 120 s without ANY landing progress (not 120 s in the queue). FP01
-            # (ckpt-asee-compliant-07272e4): _progress_stopped() is true for the rest of the
-            # mission once a safety stop fires, so gating this on "not stopped" (as the deadline
-            # check above still is) meant it could never fire during the one recovery that uses
-            # it, and a genuine apron deadlock (every corridor blocked) spun forever instead of
-            # reaching a decision. Bounded retry: refresh telemetry and allow
-            # ASEE_RECOVERY_STALL_RETRY_LIMIT extra windows before failing closed, so a stale
-            # blocker reading gets a chance to clear without turning this into the old
-            # unconditional immediate-RECOVERY_INFEASIBLE-on-any-stop behaviour.
-            if (self._asee_final and self._apron.pending and
-                    now - getattr(self, '_asee_last_landing_s', -math.inf) >= ASEE_RECOVERY_STALL_WINDOW_S):
-                stalled = min(self._apron.pending.values(), key=lambda r: r.requested)
-                waited = now - stalled.requested
-                self._apron_update_approaches()
-                blocker = next((r.vehicle for r in self._apron.active.values()), None) or self._apron.corridor_blocker(stalled.vehicle)
-                if self._asee_recovery_stall_retries < ASEE_RECOVERY_STALL_RETRY_LIMIT:
-                    self._asee_recovery_stall_retries += 1
-                    self._event('recovery_stall_retry', vehicle=stalled.vehicle, waited_s=waited, blocker=blocker,
-                                attempt=self._asee_recovery_stall_retries, limit=ASEE_RECOVERY_STALL_RETRY_LIMIT)
-                    self._asee_last_landing_s = now
-                else:
-                    self._event('RECOVERY_INFEASIBLE', vehicle=stalled.vehicle, waited_s=waited, blocker=blocker)
-                    self.failure = 'RECOVERY_INFEASIBLE'
-                    return self.failure
             if self._asee_relaunch is None and not self._asee_final:
                 for n in self._asee_charged:
                     if not self._asee_launch_deadline_ok(n, now):
@@ -3536,9 +3466,19 @@ class ChainExecutor:
         if getattr(self.cfg, 'asee_mode', False):
             import asyncio
             self._asee_final = True
-            # During a safety stop a blocked pad-column aircraft must not
-            # prevent another aircraft with a clear corridor from recovering.
-            self._apron.allow_clear_recovery_bypass = self.orch._progress_stopped()
+            if self.orch._progress_stopped() or self.orch._staged_live_guard():
+                vehicles = [n for n in self.order if n in self.orch.drones and
+                            (getattr(self.orch.drones[n].state, 'armed', False) or
+                             getattr(self.orch.drones[n].state, 'in_air', False))]
+                for n in list(self.pad_reservations.granted) + list(self.pad_reservations.waiting):
+                    self._release_pad(n)
+                self._leg_reservations.clear()
+                if vehicles:
+                    self.failure = 'RECOVERY_INFEASIBLE'
+                    self._event('RECOVERY_INFEASIBLE', vehicles=vehicles,
+                                reason='clearance after safety stop is not verified')
+                    return False
+                return True
             prior_failure = self.failure
             self.failure = None
             if self._asee_relaunch is not None and not self._asee_relaunch.done():
@@ -3578,7 +3518,6 @@ class ChainExecutor:
                                                  self._asee_arc(self._position(n)), self.order.index(n)))
             self._asee_recovery_arcs = {}
             self._asee_last_landing_s = now
-            self._asee_recovery_stall_retries = 0
             self.active = list(self._asee_queue)
             self.launched.update(self._asee_queue)
             now = self.orch.mission_clock.sim_elapsed_s
@@ -3910,7 +3849,7 @@ class ChainExecutor:
                         if not self._asee_coverage_admit(name, now):
                             self._apron.cancel_unstarted('LAUNCH', name)
                             break
-                        if self._asee_launch_order.index(name) >= (self._asee_sortie2_count if self._asee_sortie >= 2 else min(len(self.order), (ASEE_MIN_FLEET if getattr(self.cfg, "asee_fleet_size", 8) == 8 else self.cfg.asee_fleet_size))):
+                        if self._asee_launch_order.index(name) >= (self._asee_sortie2_count if self._asee_sortie >= 2 else min(len(self.order), ASEE_MIN_FLEET)):
                             self._asee_deployment_capped = True
                             self._apron.cancel_unstarted('LAUNCH', name)
                             self._event('deployment_capped', n=len(self._asee_initial_admitted),

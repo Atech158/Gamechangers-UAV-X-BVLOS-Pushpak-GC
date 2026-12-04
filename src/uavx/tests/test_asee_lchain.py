@@ -221,20 +221,20 @@ def test_vertex_clearance_waits_for_measured_exit_and_time(chain_fake):
     assert (follower, vertex) in ex._asee_vertex_holds
 
 
-def test_stop_recovery_waits_when_clearance_is_not_verified(chain_fake):
+def test_stop_recovery_is_bounded_and_reports_infeasible(chain_fake):
     import asyncio
     ex, orch = chain_fake
     ex.cfg.asee_mode = True
     orch._progress_stopped = Mock(return_value=True)
-    orch._staged_live_guard = Mock(return_value="unsafe separation")
     ex._event = Mock()
-    ex._hold_separation = AsyncMock(return_value=True)
-    async def check():
-        with pytest.raises(asyncio.TimeoutError):
-            await asyncio.wait_for(ex._recover_all(), .05)
-    asyncio.run(check())
-    assert ex.failure != 'RECOVERY_INFEASIBLE'
-    ex._hold_separation.assert_awaited()
+    orch._dispatch = AsyncMock()
+    ex._position = Mock(side_effect=lambda n: (0., 0., 25.) if n == ex.order[0] else (8.49, 0., 25.))
+    ex._leg_reservations[ex.order[0]] = ((0, 0, 25), (1, 0, 25))
+    assert asyncio.run(ex._recover_all()) is False
+    assert ex.failure == 'RECOVERY_INFEASIBLE'
+    assert not ex._leg_reservations
+    orch._dispatch.assert_not_awaited()
+    assert any(call.args[0] == 'RECOVERY_INFEASIBLE' for call in ex._event.call_args_list)
 
 
 SPREAD = [(-624., -15.), (-624., 15.), (-606., -15.), (-606., 15.),
@@ -980,101 +980,6 @@ def test_final_recovery_pending_landing_wait_is_bounded(chain_fake):
                and c.kwargs['blocker'] == blocker for c in ex._event.call_args_list)
 
 
-def test_fp01_safety_stop_with_every_corridor_blocked_retries_before_infeasible(chain_fake):
-    """Regression for FULLPHYS-FP01 (ckpt-asee-compliant-07272e4): gimbal_2, gimbal_10 and
-    gimbal_13 stayed armed and airborne after a mid-flight altitude safety stop. The executor
-    of record there declared RECOVERY_INFEASIBLE unconditionally on the stop itself (reason
-    'clearance after safety stop is not verified', l_chain_events.jsonl sim_s 666.26), before
-    ever attempting recovery; that dropped MAVLink, and ArduPilot's FS_GCS failsafe landed all
-    three off their pads. fix1 (86d4ace) made the stop enter the real recovery loop instead, but
-    the loop's only stall detector was gated on 'not _progress_stopped()', and a safety stop
-    leaves _progress_stopped() true for the rest of the mission - so with every landing corridor
-    genuinely blocked, the gate meant the detector could never fire: no bounded retry, and the
-    loop would never reach a decision. This checks three things: (1) the first stall tick, at the
-    moment a real FP01-style stop would hit, does NOT repeat the old immediate-infeasible bug;
-    (2) each bounded retry is reported, with telemetry refreshed, and recovery is never reported
-    as confirmed while still blocked; (3) once the retry budget is spent, it fails closed with
-    RECOVERY_INFEASIBLE rather than spinning forever."""
-    import asyncio
-    from uavx.flight.chain_executor import ASEE_RECOVERY_STALL_WINDOW_S, ASEE_RECOVERY_STALL_RETRY_LIMIT
-    from types import SimpleNamespace as NS
-    ex, orch = chain_fake
-    ex.cfg.asee_mode = True
-    orch._progress_stopped = Mock(return_value=True)   # the safety stop is in effect for good
-    ex._asee_final = True
-    ex.asee_state = 'ROTATING'
-    names = ['ardupilot_iris_gimbal_2', 'ardupilot_iris_gimbal_10', 'ardupilot_iris_gimbal_13']
-    ex.order = names
-    orch.drones.clear()
-    ex._apron.pads = {}
-    for i, n in enumerate(names):
-        orch.drones[n] = NS(state=NS(local_x_m=-600. + i, local_y_m=0., relative_altitude_m=25.,
-                                     armed=True, in_air=True))
-        pad = (-606. - 6. * i, -15. + 10. * i)
-        ex.identities[n] = NS(pad=pad)
-        ex._apron.pads[n] = pad
-    ex._asee_queue = list(names)
-    ex._asee_battery = Mock(return_value=500.)
-    ex._event = Mock()
-    ex._asee_last_landing_s = 0.
-    # Every landing corridor is blocked: this is the deadlock FIX1_RESULT.md left unresolved
-    # ("the approach scheduler can still stall when every corridor is blocked").
-    ex._apron.corridor_blocker = Mock(return_value='permanently_in_the_way')
-
-    def tick(t):
-        return asyncio.run(ex._asee_tick(t))
-
-    window = ASEE_RECOVERY_STALL_WINDOW_S
-    # Well inside the first window: must not reproduce the old unconditional-infeasible bug.
-    assert tick(window - 1.) is None
-    assert not any(c.args[0] == 'RECOVERY_INFEASIBLE' for c in ex._event.call_args_list)
-    assert ex.failure is None
-
-    # Exhaust the bounded retry budget one window at a time.
-    t = window - 1.
-    for attempt in range(1, ASEE_RECOVERY_STALL_RETRY_LIMIT + 1):
-        t += 1.
-        assert tick(t) is None, f'attempt {attempt}: must retry, not fail, within the bound'
-        retry_calls = [c for c in ex._event.call_args_list if c.args[0] == 'recovery_stall_retry']
-        assert retry_calls[-1].kwargs['attempt'] == attempt
-        assert retry_calls[-1].kwargs['blocker'] == 'permanently_in_the_way'
-        assert ex.failure is None
-        assert not any(c.args[0] == 'RECOVERY_INFEASIBLE' for c in ex._event.call_args_list)
-        t += window - 1.
-        assert tick(t) is None
-
-    # Budget spent: this must fail closed, never report success while still blocked.
-    t += 1.
-    assert tick(t) == 'RECOVERY_INFEASIBLE'
-    assert ex.failure == 'RECOVERY_INFEASIBLE'
-    infeasible_calls = [c for c in ex._event.call_args_list if c.args[0] == 'RECOVERY_INFEASIBLE']
-    assert infeasible_calls and infeasible_calls[-1].kwargs['blocker'] == 'permanently_in_the_way'
-    retry_calls = [c for c in ex._event.call_args_list if c.args[0] == 'recovery_stall_retry']
-    assert len(retry_calls) == ASEE_RECOVERY_STALL_RETRY_LIMIT
-
-    # No corridor was ever bypassed to get here: every admit() call this test exercised still
-    # saw the blocked corridor and refused.
-    assert all(('LANDING', n) not in ex._apron.active for n in names)
-
-
-def test_fp01_recovery_infeasible_is_never_reported_as_confirmed(chain_fake):
-    """The _recover_all loop that chain_executor.run() awaits must propagate a genuinely
-    infeasible recovery as False (RECOVERY NOT CONFIRMED upstream), never as a successful
-    'RECOVERED' - this is the guarantee that lets swarm_orchestrator's shutdown keep MAVLink and
-    the heartbeat alive instead of disconnecting and triggering an in-place ArduPilot failsafe
-    landing, as happened to gimbal_2/gimbal_10/gimbal_13 in FP01."""
-    import asyncio
-    ex, orch = chain_fake
-    ex.cfg.asee_mode = True
-    orch._progress_stopped = Mock(return_value=True)
-
-    async def failing_tick(now):
-        return 'RECOVERY_INFEASIBLE'
-    ex._asee_tick = failing_tick
-    assert asyncio.run(ex._recover_all()) is False
-    assert ex.asee_state != 'RECOVERED'
-
-
 def _sweep_fixture(chain_fake, rotating=False):
     ex, orch = chain_fake
     ex.cfg.asee_mode = True
@@ -1475,19 +1380,6 @@ def test_priority_column_landing_blocks_other_landing_when_corridor_blocked(chai
     ex._apron.corridor_blocker = Mock(side_effect=lambda n: other if n == priority else None)
     assert ex._apron.landing_choice() is None
     assert not ex._apron.admit('LANDING', other)[0]
-
-
-def test_stopped_recovery_can_admit_clear_landing_before_blocked_priority(chain_fake):
-    ex, orch = chain_fake
-    priority, other = ex.order
-    ex._apron.request('LANDING', priority, 405., 500.)
-    ex._apron.recovery_priority.add(priority)
-    ex._apron.request('LANDING', other, 405., 450.)
-    ex._apron.corridor_blocker = Mock(side_effect=lambda n: other if n == priority else None)
-    ex._apron.allow_clear_recovery_bypass = True
-    assert ex._apron.landing_choice().vehicle == other
-    assert ex._apron.admit('LANDING', other)[0]
-    assert not ex._apron.admit('LANDING', priority)[0]
 
 
 def test_started_launch_at_deadline_recovers_before_other_landing(chain_fake):
@@ -2105,57 +1997,3 @@ def test_sortie2_sweep_requires_close_tracking(chain_fake):
     orch.drones[ex.order[-1]].state.local_y_m += 4.
     ex._asee_advance_sweep(1.)
     assert ex.sweep_y == 300.
-
-
-def test_asee_move_latches_carrot_until_relatch_distance():
-    """F3: _asee_move keeps the same carrot setpoint until the vehicle approaches within relatch_dist."""
-    from types import SimpleNamespace
-    import asyncio
-    import math
-    from uavx.coordinates import gps_to_local_xy
-    from uavx.flight.chain_executor import ChainExecutor
-
-    dispatched = []
-    pos = [0.0, 0.0, 25.0]
-
-    class _Orch:
-        def __init__(self):
-            self.drones = {"u0": SimpleNamespace(state=SimpleNamespace(armed=True, local_x_m=0.0, local_y_m=0.0, relative_altitude_m=25.0))}
-            self.mission_clock = SimpleNamespace(sim_elapsed_s=10.0)
-        def _commandable(self, name):
-            return True, "ok"
-        def _staged_live_guard(self):
-            return False
-        async def _dispatch(self, name, op, owner, lat, lon, alt):
-            dispatched.append(gps_to_local_xy(lat, lon) + (alt,))
-            return True
-
-    ex = object.__new__(ChainExecutor)
-    ex.orch = _Orch()
-    ex.cfg = SimpleNamespace(max_speed_mps=4.8, altitude_m=25.0, min_separation_m=20.0)
-    ex._asee_carrot = {}
-    ex._asee_wait_for = {}
-    ex._leg_reservations = {}
-    ex._asee_move_trace = {}
-    ex._asee_blocked_events = {}
-    ex._position = lambda n: tuple(pos)
-    ex._allowed = lambda pt: True
-    ex._hold_separation = lambda: asyncio.sleep(0, result=False)
-    ex._leg_clear = lambda n, a, b, commanded_only=True: (True, None)
-    ex._event = lambda *a, **kw: None
-    ex._asee_move_blocked = lambda *a, **kw: None
-
-    target = (50.0, 0.0, 25.0)
-    asyncio.run(ex._asee_move("u0", target, tolerance=3.0))
-    first_pose = dispatched[-1]
-    assert 12.0 < first_pose[0] < 16.0
-
-    # Small step forward (2.0 m): must keep the exact same latched carrot
-    pos[0] = 2.0
-    asyncio.run(ex._asee_move("u0", target, tolerance=3.0))
-    assert math.dist(dispatched[-1][:2], first_pose[:2]) <= 1e-6
-
-    # Approach within relatch_dist (~8.75 m from first_pose): must advance carrot
-    pos[0] = first_pose[0] - 5.0
-    asyncio.run(ex._asee_move("u0", target, tolerance=3.0))
-    assert dispatched[-1][0] > first_pose[0] + 5.0

@@ -96,7 +96,7 @@ class DisturbanceManager:
         # 1. Duplicate Event ID
         if check_duplicate and request.event_id in self.records:
             existing = self.records[request.event_id]
-            if existing is not None:
+            if existing.status != DisturbanceLifecycleState.REJECTED.value:
                 return False, DisturbanceErrorCode.ERR_DIST_DUPLICATE_EVENT, f"Duplicate event ID: '{request.event_id}'"
 
         # 2. Check Disturbance Type
@@ -159,8 +159,6 @@ class DisturbanceManager:
 
         # D. EMERGENCY TASK
         elif request.disturbance_type == DisturbanceType.EMERGENCY_TASK:
-            if request.params.get("provenance") != "operator_known_location":
-                return False, DisturbanceErrorCode.ERR_DIST_INVALID_PARAM, "Emergency coordinates require provenance=operator_known_location; hidden targets belong to the simulator perception environment"
             poi_id = request.params.get("poi_id", request.target)
             planner = getattr(orchestrator, "planner", None)
             if planner and poi_id in planner.tasks:
@@ -221,8 +219,7 @@ class DisturbanceManager:
             record.status = "REJECTED"
             record.error_code = err_code.value
             record.error_details = err_msg
-            if record.event_id not in self.records:
-                self.records[record.event_id] = record
+            self.records[record.event_id] = record
             self.log_event(record)
             logger.warning(
                 "[DisturbanceManager] ❌ Disturbance request %s REJECTED: %s (%s)",
@@ -315,7 +312,27 @@ class DisturbanceManager:
             self._restore_disturbance(rec, orchestrator, elapsed_s)
             processed_events.append(rec)
 
-        # Injector declarations are not independent detection or recovery evidence.
+        # 3. Track Failure Detection and Recovery
+        for event_id, rec in self.records.items():
+            if rec.disturbance_type == DisturbanceType.UAV_FAILURE.value and rec.status == "SUCCESS":
+                target = rec.target
+                # Check detection (e.g. added to failed_nodes or heartbeat failure triggered)
+                if rec.detection_time_s is None:
+                    if hasattr(orchestrator, "failed_nodes") and target in orchestrator.failed_nodes:
+                        rec.detection_time_s = elapsed_s
+                        self.log_event(rec)
+
+                # Check recovery (e.g. all tasks reclaimed or relay replaced)
+                if rec.recovery_time_s is None and rec.detection_time_s is not None:
+                    planner = getattr(orchestrator, "planner", None)
+                    if planner:
+                        # If no pending in_progress tasks for this dead UAV
+                        has_stale_tasks = any(
+                            t.assigned_uav == target and t.in_progress for t in planner.tasks.values()
+                        )
+                        if not has_stale_tasks:
+                            rec.recovery_time_s = elapsed_s
+                            self.log_event(rec)
 
         return processed_events
 
@@ -440,7 +457,8 @@ class DisturbanceManager:
         endpoints = self._resolve_target_endpoints(target, orchestrator)
         for (node_a, node_b) in endpoints:
             # Set link override to loss_rate=1.0, is_connected=False
-            self._add_override(record.event_id, node_a, node_b, 1.0, False, orchestrator)
+            orchestrator.relay_manager.set_link_override(node_a, node_b, loss_rate=1.0, is_connected=False)
+            self._active_link_overrides[(node_a, node_b)] = {"loss_rate": 1.0, "is_connected": False}
 
         record.lifecycle_state = DisturbanceLifecycleState.ACTIVE.value
         record.status = "ACTIVE"
@@ -466,7 +484,8 @@ class DisturbanceManager:
 
         endpoints = self._resolve_target_endpoints(target, orchestrator)
         for (node_a, node_b) in endpoints:
-            self._add_override(record.event_id, node_a, node_b, rate, True, orchestrator)
+            orchestrator.relay_manager.set_link_override(node_a, node_b, loss_rate=rate, is_connected=True)
+            self._active_link_overrides[(node_a, node_b)] = {"loss_rate": rate, "is_connected": True}
 
         record.lifecycle_state = DisturbanceLifecycleState.ACTIVE.value
         record.status = "ACTIVE"
@@ -519,23 +538,12 @@ class DisturbanceManager:
 
         record.lifecycle_state = DisturbanceLifecycleState.COMPLETED.value
         record.status = "SUCCESS"
-        record.resulting_state = {"assigned_uav": assigned_uav, "priority": prio, "coordinates": (lx, ly), "provenance": "operator_known_location"}
+        record.resulting_state = {"assigned_uav": assigned_uav, "priority": prio, "coordinates": (lx, ly)}
         self.log_event(record)
         logger.warning(
             "[DisturbanceManager] 🚨 Emergency Task %s (Priority %d, at %.0fm, %.0fm) injected at T+%.1fs -> Dispatched to %s",
             poi_id, prio, lx, ly, elapsed_s, assigned_uav
         )
-
-    def _add_override(self, event_id, a, b, rate, connected, orchestrator):
-        owners = self._active_link_overrides.setdefault((a, b), {})
-        owners[event_id] = (rate, connected)
-        self._refresh_override(a, b, owners, orchestrator)
-
-    @staticmethod
-    def _refresh_override(a, b, owners, orchestrator):
-        orchestrator.relay_manager.set_link_override(a, b,
-            loss_rate=max(value[0] for value in owners.values()),
-            is_connected=all(value[1] for value in owners.values()))
 
     def _restore_disturbance(self, record: DisturbanceEventRecord, orchestrator: Any, elapsed_s: float) -> None:
         """Restore link quality and clear overrides when a temporary disturbance expires."""
@@ -543,13 +551,9 @@ class DisturbanceManager:
         endpoints = self._resolve_target_endpoints(target, orchestrator)
 
         for (node_a, node_b) in endpoints:
-            owners = self._active_link_overrides.get((node_a, node_b), {})
-            owners.pop(record.event_id, None)
-            if owners:
-                self._refresh_override(node_a, node_b, owners, orchestrator)
-            else:
-                orchestrator.relay_manager.clear_link_override(node_a, node_b)
-                self._active_link_overrides.pop((node_a, node_b), None)
+            orchestrator.relay_manager.clear_link_override(node_a, node_b)
+            if (node_a, node_b) in self._active_link_overrides:
+                del self._active_link_overrides[(node_a, node_b)]
 
         record.completed_time_s = elapsed_s
         record.lifecycle_state = DisturbanceLifecycleState.COMPLETED.value

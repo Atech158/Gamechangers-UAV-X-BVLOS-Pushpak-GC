@@ -127,8 +127,8 @@ perception:
   detect_max_pose_age_s: 1.5
 
   object_detection_enabled: true
-  object_python: /home/azureuser/webots-v1/p12/venv-demo/bin/python
-  object_model_path: /home/azureuser/uavx-artifacts/models/m001/best.pt
+  object_python: python3
+  object_model_path: models/m001/best.pt
   object_model_sha256:
     - c847a45dec3212c382ca36f8efb15749584d3abb518d7d09f3e955dbf8f80586
   object_conf: 0.25

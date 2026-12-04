@@ -1,5 +1,0 @@
-FROM pushpak/uavx-deps:1
-USER root
-COPY docker/requirements-pinned.txt /tmp/requirements-pinned.txt
-RUN python3 -m pip install --no-cache-dir -r /tmp/requirements-pinned.txt && \
-    python3 -m pip check
